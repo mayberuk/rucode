@@ -1,9 +1,9 @@
 # Usage and limits
 
-Track token usage, cache hit rates, estimated API-equivalent costs, and pooled subscription quotas across all connected environments.
+See how long each subscription account lasts, what is using it, and the tokens and estimated API-equivalent cost behind it, across all connected environments.
 
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
-- **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
+- **Quick shortcuts** (web/desktop on Usage): `L` (Accounts), `C` (Cost), `T` (Tokens), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
 
 ## Understand your usage
 
@@ -13,7 +13,7 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 - **Retention**: Servers keep scanned usage history for **92 days** by default (preserving Claude history after Claude's 30-day cleanup). Change `usageHistoryRetentionDays` in `<t3-home>/userdata/settings.json` (e.g. `365` or `"unlimited"`; views show up to 90 days).
 - **Legacy Grok Build ACP**: Usage history stays visible for instances previously granted usage access.
 - **Custom data directories**: Honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, and `XDG_DATA_HOME` (Muse). Use absolute or `~/` paths. Set `T3CODE_HOST_ID` to pin a container's host identity.
-- **Exclusions**: Codex and Claude Code 2.0.63+ text-generation runs (titles, commits, PR text, review guides) are not included.
+- **Text-generation runs**: RuCode's own Codex and Claude runs for titles, commits, PR text and review guides are counted from RuCode's record, with source **Text generation**, because those agents write no history file.
 
 ## Custom model prices and filtering
 
@@ -29,12 +29,19 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 }
 ```
 
-## Subscription limits
+## Accounts
 
-**Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
+**Usage → Accounts** groups your registered accounts into the pools you set up in **Settings → Accounts**, across every selected machine. An account signed in on several machines counts once.
 
+- **Each account** gets one line: its plan, a meter for whichever window (5-hour or weekly) has the least left, when that window resets, and a short status such as **In use**, **Runs out ~15:10**, or **Lasts past reset**. Meters show % left; switch to % used with **Settings → General → Show usage consumed**. Click the account to see both windows, reset credits, what is running on it, and each machine's sign-in and last reading.
+- **Each pool** says whether its accounts cover you until the weekly reset or when a **Gap** starts and how long it lasts. Under a gap, RuCode names the agents that will wait and suggests a **Pause candidate**; **Open in Board** takes you to that initiative. Open **Next 6 hours** to see every account's runs, waits, and resets on one timeline.
+- **What used this window?** Click any meter to see how far the window moved and what used it, ranked: initiatives link to their cost, threads open the thread, and work RuCode cannot attribute gets its own row.
+- **What's using your accounts** lists the biggest users of the current 5-hour windows with their cost per hour. **Show all** lists the rest, with threads outside initiatives folded into one row.
+- **Sign-in problems**: When every sign-in for an account has expired, click **Sign in again**. Other sign-in problems link to **Settings → Accounts**.
+- **Machines**: The page lists machines that did not answer with the time they last reported. If a refresh gets no answer within 30 seconds, the last readings stay on screen, marked with their time, and **Try again** reads them again.
+- **Other limits**: Instances that are not registered as accounts, hubs, and HTTP quota sources still appear below the pools.
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
-- **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
+- **Reset credits**: Expand an account to redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
 - **Provider notes**:
   - **OpenCode**: OpenCode 2 servers with usage reporting show Go allowances and Console budgets for the connected workspace. Local servers can also report Go usage from a Go API key (`OPENCODE_API_KEY`).
   - **Grok Build**: Reports monthly Auto + API quotas via `CURSOR_AUTH_TOKEN` or default-endpoint sign-in/`CURSOR_API_KEY`.
@@ -43,9 +50,23 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
 
+## Cost and tokens
+
+**Cost** and **Tokens** chart the selected period. Use **Group by** to split it by account, model, machine, project, thread, initiative, source, or day, and click a group to open its detail.
+
+## Count outside runs
+
+Claude Code runs you start outside RuCode, such as in your own terminal, use the same accounts. To count them, run this on the machine running the RuCode server and add its output to the shell or environment that starts `claude`:
+
+```sh
+t3 usage otel-env
+```
+
+It prints the environment lines that send those runs' usage to this machine's RuCode server. Start the server first; the command says so if it has not started.
+
 ## Connect a CLIProxyAPI hub
 
-Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.
+Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Accounts** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.
 
 ## Connect an HTTP quota source
 

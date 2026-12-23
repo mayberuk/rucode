@@ -214,7 +214,7 @@ const failed = (detail: string): JobsOutcome => ({ _tag: "failed", detail });
 function refusal(code: number | null, stderr: string): string {
   if (/^ERROR_CODE=daemon_unreachable$/m.test(stderr)) {
     return /permission denied|forbidden|peer uid/i.test(stderr)
-      ? "Airspace serves another login"
+      ? "airspace serves another login"
       : "no airspace service answers for this login";
   }
   return `aspc status exited with code ${code ?? "none"}: ${stderr.trim().split("\n")[0] ?? ""}`;

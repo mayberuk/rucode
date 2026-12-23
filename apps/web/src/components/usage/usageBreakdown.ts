@@ -1,108 +1,84 @@
-import type { UsageTokenTotals } from "@t3tools/contracts";
-import {
-  isModelCostUnknown,
-  type CategoryCost,
-  type ModelTotals,
-  type SpeedCost,
-} from "@t3tools/shared/usageMerge";
-import { formatDateTimeShort, formatHourShort } from "@t3tools/shared/usageFormat";
+import type { EnvironmentId, UsageTokenSplit } from "@t3tools/contracts";
+import { formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
+import * as DateTime from "effect/DateTime";
+import { msg, useLocale, useMessages, type Msg } from "gt-react";
 
-import { msg } from "gt-react";
-
+import { useAccountFleet } from "../../state/accounts";
 import type { ShareSegment } from "./UsageShareBar";
+import {
+  neutralInk,
+  removedAccountOrdinals,
+  tokenTypeRows,
+  type LabelContext,
+  type SpendMetric,
+  type TokenTypeRow,
+} from "./usageSpend.logic";
 
-// A 24-hour window across spring-forward opens and closes on the same wall hour; date those two rows.
-export function breakdownHourLabel(
-  hourStart: string,
-  hours: readonly string[],
-  timeZone: string,
-  hour12: boolean,
-  locale?: string,
-) {
-  const label = (hour: string) => formatHourShort(hour, timeZone, hour12, locale);
-  const first = hours[0];
-  const last = hours.at(-1);
-  const endsCollide =
-    first !== undefined && last !== undefined && first !== last && label(first) === label(last);
-  return endsCollide && (hourStart === first || hourStart === last)
-    ? formatDateTimeShort(hourStart, timeZone, hour12, locale)
-    : label(hourStart);
-}
-
-export function sortModelsByTokens(models: readonly ModelTotals[]) {
-  return models.toSorted(
-    (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
-  );
-}
-
-/** Unknown cost yields null cost share; unpriced models still have token shares. */
-export function modelShare(model: ModelTotals, metric: "cost" | "tokens"): number | null {
-  if (metric === "tokens") return model.tokenShare;
-  return isModelCostUnknown(model) ? null : model.costShare;
-}
-
-/** Returns null without input; cache writes count as misses because input was fully processed. */
-export function cacheHitRate({ tokens }: ModelTotals): number | null {
-  const input = tokens.uncachedInputTokens + tokens.cachedInputTokens + tokens.cacheCreationTokens;
-  return input === 0 ? null : tokens.cachedInputTokens / input;
-}
-
-/** Effective USD per million priced tokens, or `null` when none were priced. */
-export function costPerMillionTokens(model: ModelTotals): number | null {
-  const pricedTokens = model.totalTokens - model.unpricedTokens;
-  return pricedTokens <= 0 || isModelCostUnknown(model)
-    ? null
-    : (model.costUsd / pricedTokens) * 1_000_000;
-}
-
-const ink = (percent: number) =>
-  `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
-
-const TYPE_COLORS = {
-  input: ink(60),
-  cacheRead: ink(30),
-  cacheWrite: ink(72),
-  output: ink(100),
-  other: ink(44),
+const TYPE_COLORS: Record<TokenTypeRow["type"], string> = {
+  input: neutralInk(60),
+  cacheRead: neutralInk(40),
+  cacheWrite: neutralInk(72),
+  output: neutralInk(100),
 };
 
-export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
-  return [
-    {
-      label: msg({ context: "input tokens" })`Input`,
-      value: cost.input,
-      color: TYPE_COLORS.input,
-    },
-    { label: msg("Cache read"), value: cost.cacheRead, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: cost.cacheWrite, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Output"), value: cost.output, color: TYPE_COLORS.output },
-    {
-      label: msg("Other"),
-      value: cost.unsplit >= 0.005 ? cost.unsplit : 0,
-      color: TYPE_COLORS.other,
-    },
-  ];
+export const TOKEN_TYPE_LABELS: Record<TokenTypeRow["type"], string | Msg> = {
+  input: msg({ context: "input tokens" })`Input`,
+  output: msg("Output"),
+  cacheRead: msg("Cache read"),
+  cacheWrite: msg("Cache write"),
+};
+
+export const tokenTypeColor = (type: TokenTypeRow["type"]) => TYPE_COLORS[type];
+
+export function tokenTypeSegments(tokens: UsageTokenSplit): readonly ShareSegment[] {
+  // The share bar reads input-side tokens first, as the old Tokens by type bar did.
+  const order: ReadonlyArray<TokenTypeRow["type"]> = ["input", "cacheRead", "cacheWrite", "output"];
+  const rows = tokenTypeRows(tokens);
+  return order.map((type) => ({
+    label: TOKEN_TYPE_LABELS[type],
+    value: rows.find((row) => row.type === type)?.tokens ?? 0,
+    color: TYPE_COLORS[type],
+  }));
 }
 
-export function tokenTypeSegments(
-  tokens: Omit<UsageTokenTotals, "reasoningTokens">,
-): readonly ShareSegment[] {
-  return [
-    {
-      label: msg({ context: "input tokens" })`Input`,
-      value: tokens.uncachedInputTokens,
-      color: TYPE_COLORS.input,
-    },
-    { label: msg("Cache read"), value: tokens.cachedInputTokens, color: TYPE_COLORS.cacheRead },
-    { label: msg("Cache write"), value: tokens.cacheCreationTokens, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Output"), value: tokens.outputTokens, color: TYPE_COLORS.output },
-  ];
+export function formatMetric(metric: SpendMetric, value: number, locale?: string): string {
+  return metric === "cost" ? formatUsd(value, locale) : formatTokens(value, locale);
 }
 
-export function speedCostSegments(cost: SpeedCost): readonly ShareSegment[] {
-  return [
-    { label: msg("Standard"), value: cost.standard, color: ink(34) },
-    { label: msg("Fast"), value: cost.fast, color: ink(66) },
-    { label: msg("Ultrafast"), value: cost.ultrafast, color: ink(100) },
-  ];
+export function formatClock(
+  at: DateTime.Utc,
+  options: { readonly timeZone: string; readonly hour12: boolean; readonly locale?: string },
+): string {
+  return new Intl.DateTimeFormat(options.locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: options.hour12,
+    timeZone: options.timeZone,
+  }).format(DateTime.toEpochMillis(at));
+}
+
+/**
+ * Labels for grouped rows, from the merged account fleet of every connected machine. While
+ * `accountKeysLoading`, a removed account has no number yet and reads as loading.
+ */
+export function useUsageLabelContext(
+  accountKeys: ReadonlyArray<string>,
+  accountKeysLoading = false,
+): LabelContext & {
+  readonly labelOfEnvironment: (environmentId: EnvironmentId) => string;
+} {
+  const { fleet, load, labelOf } = useAccountFleet();
+  const resolve = useMessages();
+  const locale = useLocale();
+  return {
+    fleet,
+    registry: {
+      loading: load.loading.length > 0 || accountKeysLoading,
+      failed: load.failed.length > 0,
+    },
+    removedOrdinals: removedAccountOrdinals(accountKeys, fleet),
+    locale,
+    resolve,
+    labelOfEnvironment: labelOf,
+  };
 }

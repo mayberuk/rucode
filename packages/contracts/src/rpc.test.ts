@@ -406,6 +406,119 @@ describe("WebSocket RPC contracts", () => {
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
   });
+  describe("usage", () => {
+    const usageReadRpc = WsRpcGroup.requests.get("usage.read");
+    if (usageReadRpc === undefined) throw new Error("usage.read is not registered");
+    const decodePayload = Schema.decodeUnknownSync(Schema.toCodecJson(usageReadRpc.payloadSchema));
+    const encodePayload = Schema.encodeSync(Schema.toCodecJson(usageReadRpc.payloadSchema));
+    const decodeSuccess = Schema.decodeUnknownSync(Schema.toCodecJson(usageReadRpc.successSchema));
+    const encodeSuccess = Schema.encodeSync(Schema.toCodecJson(usageReadRpc.successSchema));
+    const decodeError = Schema.decodeUnknownSync(Schema.toCodecJson(usageReadRpc.errorSchema));
+    const status = {
+      state: "ready",
+      reason: null,
+      lastIngestAt: "2026-12-22T09:59:30.000Z",
+      otelReceiver: "listening",
+    };
+    const fleetRead = {
+      asOf: "2026-12-22T10:00:00.000Z",
+      partial: true,
+      machines: [
+        {
+          environmentId: "devbox-biruk",
+          label: "devbox · biruk",
+          state: "answered",
+          lastSeenAt: "2026-12-22T10:00:00.000Z",
+        },
+        {
+          environmentId: "macbook",
+          label: "MacBook",
+          state: "offline",
+          lastSeenAt: "2026-12-21T18:00:00.000Z",
+        },
+        {
+          environmentId: "devbox-work",
+          label: "devbox · work",
+          state: "unsupported",
+          lastSeenAt: null,
+        },
+      ],
+      answers: [
+        {
+          environmentId: "devbox-biruk",
+          asOf: "2026-12-22T10:00:00.000Z",
+          status,
+          body: { _tag: "accounts", result: [] },
+        },
+      ],
+    };
+
+    it("is registered as usage.read", () => {
+      expect(WS_METHODS.usageRead).toBe("usage.read");
+    });
+
+    it.each([
+      { request: { _tag: "accounts" }, reach: "fleet" },
+      { request: { _tag: "activity" }, reach: "machine" },
+      {
+        request: {
+          _tag: "window",
+          query: { accountKey: "claudeAgent:main:none", windowId: "five_hour" },
+        },
+        reach: "fleet",
+      },
+      {
+        request: {
+          _tag: "ledger",
+          query: {
+            start: "2026-12-15T00:00:00.000Z",
+            end: "2026-12-22T00:00:00.000Z",
+            bucket: "day",
+            groupBy: "account",
+            filter: { initiatives: ["usage-insights"] },
+            compareWithPrevious: true,
+          },
+        },
+        reach: "fleet",
+      },
+    ])("decodes a $request._tag read with $reach reach", (payload) => {
+      expect(encodePayload(decodePayload(payload))).toStrictEqual(payload);
+    });
+
+    it.each([
+      { request: { _tag: "accounts" }, reach: "everywhere" },
+      { request: { _tag: "accounts" } },
+      { request: { _tag: "spend" }, reach: "fleet" },
+      { request: { _tag: "window", query: { windowId: "five_hour" } }, reach: "fleet" },
+    ])("rejects the payload %j", (payload) => {
+      expect(() => decodePayload(payload)).toThrow();
+    });
+
+    it("round-trips a partial fleet read with each machine state", () => {
+      expect(encodeSuccess(decodeSuccess(fleetRead))).toStrictEqual(fleetRead);
+    });
+
+    it("rejects a machine state outside the contract", () => {
+      expect(() =>
+        decodeSuccess({
+          ...fleetRead,
+          machines: [{ ...fleetRead.machines[0], state: "timedOut" }],
+        }),
+      ).toThrow();
+    });
+
+    it("fails with a usage read error or an authorization refusal", () => {
+      const readError = { _tag: "UsageReadError", reason: "scanFailed", detail: "Ledger failed." };
+      expect({ ...decodeError(readError) }).toStrictEqual(readError);
+      const refusal = {
+        _tag: "EnvironmentAuthorizationError",
+        requiredScope: "diagnostics:read",
+        message: "Scope required.",
+      };
+      expect(decodeError(refusal)).toMatchObject(refusal);
+    });
+  });
+
   describe("issues.snapshot", () => {
     it("is registered as issues.snapshot with the snapshot wire schemas", () => {
       expect(WS_METHODS.issuesSnapshot).toBe("issues.snapshot");

@@ -130,6 +130,8 @@ import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
 import * as CoordinatorTurnContext from "./toolkits/coordinator/turnContext.ts";
 import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import * as UsageHandlers from "./toolkits/usage/handlers.ts";
+import { UsageToolkit } from "./toolkits/usage/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -1604,6 +1606,7 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerUsageToolkit = toolkitRegistration(UsageToolkit, UsageHandlers.layer);
 
 // The handover's timer and the message tool both call OrchestratorMcpService, which only
 // layerOrchestratorToolkit otherwise provides, so it is provided to both here.
@@ -1724,6 +1727,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerCoordinatorToolkit,
+  layerUsageToolkit,
 );
 
 const enabledWhenFallbackClient = {

@@ -330,8 +330,9 @@ const make = Effect.gen(function* () {
     const digest: WakeDigest = { id, createdAt, since, reason, items, text, messageId };
     lastWake = digest;
     pending = remaining;
-    pendingSince = remaining[0]?.observedAt ?? null;
-    urgent = false;
+    const rulesWait = remaining.some((item) => item.message === undefined);
+    pendingSince = rulesWait ? since : (remaining[0]?.observedAt ?? null);
+    urgent = urgent && rulesWait;
     urgentAt = null;
     retryAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.

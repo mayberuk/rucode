@@ -246,6 +246,7 @@ import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
+import * as LinkUsageHttp from "./peer/linkUsageHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
 import * as ConnectReachability from "./cloud/ConnectReachability.ts";
@@ -282,6 +283,13 @@ import { MuseUsageHome } from "@t3tools/provider-muse/server";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as OtlpUsageReceiver from "./usage/ledger/OtlpUsageReceiver.ts";
+import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import * as UsageInsights from "./usage/ledger/UsageInsights.ts";
+import * as UsageLedgerIngest from "./usage/ledger/UsageLedgerIngest.ts";
+import * as UsageLedgerRecorder from "./usage/ledger/UsageLedgerRecorder.ts";
+import * as UsageLedgerStore from "./usage/ledger/UsageLedgerStore.ts";
+import * as UsageLimitSampler from "./usage/ledger/UsageLimitSampler.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -966,8 +974,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it.
-  Layer.provideMerge(ProviderInstallationGate.layer),
+  // reference, so the runtime layer shares it. The ledger recorder sits there too, because the
+  // provider drivers hydration builds make the text generation that records its runs.
+  Layer.provideMerge(
+    Layer.mergeAll(
+      ProviderInstallationGate.layer,
+      UsageLedgerRecorder.layer.pipe(Layer.provideMerge(UsageLedgerStore.layer)),
+    ),
+  ),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
@@ -982,7 +996,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
 );
 
-const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
+// Over the base rather than in it, so they read its one AccountRegistry and ledger store.
+const layerUsageLedger = Layer.mergeAll(
+  UsageLedgerIngest.layer,
+  UsageLimitSampler.layer,
+  OtlpUsageReceiver.layer,
+  UsageInsights.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
+
+const layerRuntimeCoreDependencies = layerUsageLedger.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
   Layer.provideMerge(
@@ -1086,6 +1108,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    LinkUsageHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1157,10 +1180,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
-    Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
-      Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PeerLinks.layer),
-    ),
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      PeerThreadRelay.layer,
+      PeerClientPairing.layer,
+      UsageFederation.layer,
+    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(

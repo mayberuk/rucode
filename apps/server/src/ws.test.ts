@@ -8,8 +8,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  AccountKey,
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
+  type UsageFleetRead,
   AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -95,6 +98,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -211,6 +215,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
@@ -1713,6 +1718,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadManagement.ThreadManagementService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
+  Layer.mock(UsageFederation.UsageFederation)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
@@ -5127,6 +5133,104 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const usageReadRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, "usage.read"> =>
+      tag !== WS_METHODS.usageRead,
+  ),
+);
+const usageFleetRead: UsageFleetRead = {
+  asOf: DateTime.makeUnsafe("2026-12-22T10:00:00.000Z"),
+  partial: true,
+  machines: [
+    {
+      environmentId: EnvironmentId.make("devbox-biruk"),
+      label: "devbox · biruk",
+      state: "answered",
+      lastSeenAt: DateTime.makeUnsafe("2026-12-22T10:00:00.000Z"),
+    },
+    {
+      environmentId: EnvironmentId.make("macbook"),
+      label: "MacBook",
+      state: "offline",
+      lastSeenAt: DateTime.makeUnsafe("2026-12-21T18:00:00.000Z"),
+    },
+  ],
+  answers: [
+    {
+      environmentId: EnvironmentId.make("devbox-biruk"),
+      asOf: DateTime.makeUnsafe("2026-12-22T10:00:00.000Z"),
+      status: {
+        state: "ready",
+        reason: null,
+        lastIngestAt: DateTime.makeUnsafe("2026-12-22T09:59:40.000Z"),
+        otelReceiver: "listening",
+      },
+      body: { _tag: "accounts", result: [] },
+    },
+  ],
+};
+
+it.effect.each([
+  { scopes: [AuthOrchestrationReadScope, AuthDiagnosticsReadScope], allowed: true },
+  { scopes: [AuthOrchestrationReadScope], allowed: false },
+])(
+  "usage.read hands the request to the fleet read only with diagnostics read",
+  ({ scopes, allowed }) =>
+    Effect.gen(function* () {
+      const calls: Array<unknown> = [];
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        Layer.mock(UsageFederation.UsageFederation)({
+          read: (input) => Effect.sync(() => calls.push(input)).pipe(Effect.as(usageFleetRead)),
+        }),
+      );
+      const client = yield* RpcTest.makeClient(usageReadRpcs).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("usage-test"),
+              subject: "usage-test",
+              method: "browser-session-cookie",
+              scopes: [...scopes],
+            },
+            {},
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+      const request = {
+        request: {
+          _tag: "window" as const,
+          query: { accountKey: AccountKey.make("claudeAgent:main:none"), windowId: "five_hour" },
+        },
+        reach: "fleet" as const,
+      };
+      const result = yield* client[WS_METHODS.usageRead](request).pipe(Effect.result);
+      if (allowed) {
+        assert.deepEqual(result, Result.succeed(usageFleetRead));
+        assert.deepEqual(calls, [request]);
+      } else {
+        assert.equal(
+          Result.isFailure(result) && result.failure._tag,
+          "EnvironmentAuthorizationError",
+        );
+        assert.deepEqual(calls, []);
+      }
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
 const omittableShellTags = [

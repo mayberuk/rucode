@@ -33,6 +33,16 @@ describe("resolveT3McpToolPresentation", () => {
   });
 });
 
+describe("usage_read", () => {
+  it("is named for what it reads", () => {
+    expect(resolveT3McpToolPresentation("mcp__t3-code__usage_read")).toEqual({
+      displayName: "Read account usage",
+      logo: "t3-code",
+    });
+    expect(resolveT3McpSummaryAction("mcp__t3-code__usage_read", {})).toBe("capabilities");
+  });
+});
+
 describe("resolveT3McpSummaryAction", () => {
   it("summarizes an action tool by the action each call ran", () => {
     expect(resolveT3McpSummaryAction("mcp__t3-code__t3_queue", { action: "list" })).toBe(

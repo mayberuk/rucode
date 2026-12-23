@@ -65,6 +65,11 @@ const child = ThreadId.make("thread:child");
 const worker = ThreadId.make("thread:worker");
 const other = ThreadId.make("thread:other");
 const stranger = ThreadId.make("thread:stranger");
+const grandchild = ThreadId.make("thread:grandchild");
+const released = ThreadId.make("thread:released");
+const releasedChild = ThreadId.make("thread:released-child");
+const loopA = ThreadId.make("thread:loop-a");
+const loopB = ThreadId.make("thread:loop-b");
 const person = { kind: "person" } as const;
 
 const threads = new Map([
@@ -73,6 +78,11 @@ const threads = new Map([
   [worker, { title: "Fix the sidebar", parentThreadId: null, worktreePath: "/work/sidebar" }],
   [other, { title: "Other work", parentThreadId: null, worktreePath: null }],
   [stranger, { title: "Unrelated", parentThreadId: null, worktreePath: null }],
+  [grandchild, { title: "Helper's helper", parentThreadId: child, worktreePath: null }],
+  [released, { title: "Released", parentThreadId: parent, worktreePath: null }],
+  [releasedChild, { title: "Its helper", parentThreadId: released, worktreePath: null }],
+  [loopA, { title: "Loop A", parentThreadId: loopB, worktreePath: null }],
+  [loopB, { title: "Loop B", parentThreadId: loopA, worktreePath: null }],
 ]);
 
 const fact = <A>(value: A | null, source: Fact<A>["source"] = "rucode-events"): Fact<A> => ({
@@ -160,7 +170,12 @@ const host = (overrides: Partial<HostView> = {}): HostView => ({
 });
 
 type ThreadState = NonNullable<Effect.Success<ReturnType<WakeInputs["Service"]["threadState"]>>>;
-const quiet: ThreadState = { turnRunning: false, backgroundTasks: false, settled: false };
+const quiet: ThreadState = {
+  turnRunning: false,
+  backgroundTasks: false,
+  commandRunning: false,
+  settled: false,
+};
 
 class Rig extends Context.Service<
   Rig,
@@ -349,19 +364,17 @@ const observedSchedulerLayer = Layer.effect(
     const scheduler = yield* WakeScheduler;
     return WakeScheduler.of({
       ...scheduler,
-      enqueue: (item, urgent) =>
-        scheduler
-          .enqueue(item, urgent)
-          .pipe(Effect.tap(() => (urgent ? Queue.offer(rig.urgent, undefined) : Effect.void))),
       enqueueByRule: (item, recordFire) =>
-        scheduler.enqueueByRule(
-          item,
-          recordFire.pipe(
-            Effect.tap((outcome) =>
-              outcome === "now" ? Queue.offer(rig.urgent, undefined) : Effect.void,
+        Effect.gen(function* () {
+          let urgent = false;
+          yield* scheduler.enqueueByRule(
+            item,
+            recordFire.pipe(
+              Effect.tap((outcome) => Effect.sync(() => void (urgent = outcome === "now"))),
             ),
-          ),
-        ),
+          );
+          if (urgent) yield* Queue.offer(rig.urgent, undefined);
+        }),
     });
   }),
 ).pipe(Layer.provide(schedulerLayer));
@@ -1294,7 +1307,7 @@ describe("dispatch runs", () => {
 
   it.effect("a decision that needs a person wakes its driver's coordinator within a minute", () =>
     Effect.gen(function* () {
-      const { rig } = yield* begin;
+      const { rig, scheduler } = yield* begin;
       const elsewhere = decision({ dir: "/work/elsewhere" });
       yield* put(
         run({ run: "r-named", dir: "/work/main", threadId: parent, openDecisions: [elsewhere] }),
@@ -1307,8 +1320,13 @@ describe("dispatch runs", () => {
         }),
         run({
           run: "r-folder",
-          threadId: stranger,
           openDecisions: [decision({ id: "d-8", needsPerson: false, personOnly: "secret" })],
+        }),
+        run({
+          run: "r-released",
+          part: "released",
+          threadId: stranger,
+          openDecisions: [decision({ id: "d-10" })],
         }),
         run({
           run: "r-unlinked",
@@ -1331,6 +1349,57 @@ describe("dispatch runs", () => {
         "- Ship the wake rules: d-7: scope decision needs a person, in /work/elsewhere [decision-opened; dispatch-feed at 10:30Z]",
       ]);
       yield* ticks(30);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      assert.deepStrictEqual(
+        (yield* scheduler.lastWake)?.items.map(({ fact }) => fact.kind),
+        ["person-decision", "person-decision"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a run started by a driver's helper threads belongs to that driver", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putLink({
+        ...record(released).link,
+        releasedAt: at(-60),
+        workdir: null,
+      });
+      const named = (threadId: ThreadId, id: string) =>
+        run({ run: `r-${id}`, part: id, threadId, openDecisions: [decision({ id })] });
+      yield* put(
+        named(child, "d-helper"),
+        named(grandchild, "d-deeper"),
+        named(released, "d-released"),
+        named(releasedChild, "d-released-helper"),
+        named(loopA, "d-loop"),
+      );
+      yield* ticks(1);
+      assert.deepStrictEqual((yield* nextLines).toSorted(), [
+        "- Ship the wake rules: d-deeper: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+        "- Ship the wake rules: d-helper: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+      ]);
+      yield* ticks(30);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a notice whose wake could not be saved is sent on the next check, once", () =>
+    Effect.gen(function* () {
+      const { rig, rules } = yield* begin;
+      const sql = yield* SqlClient.SqlClient;
+      yield* put(run({ threadId: worker, openDecisions: [decision()] }));
+      yield* sql`CREATE TRIGGER no_wakes BEFORE INSERT ON coordinator_records
+        WHEN NEW.kind = 'wake' BEGIN SELECT RAISE(ABORT, 'disk full'); END`;
+      yield* ticks(1);
+      assert.strictEqual((yield* firesOf(rules, "decision-opened")).lastFiredAt, null);
+
+      yield* sql`DROP TRIGGER no_wakes`;
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* nextLines, [
+        "- Fix the sidebar: d-7: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+      ]);
+      yield* ticks(4);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -1523,6 +1592,27 @@ describe("dispatch runs", () => {
       assert.deepStrictEqual(yield* nextLines, [
         "- Fix the sidebar: no run or gate for 30 min; last: gate failed (coverage) [idle-nothing-to-wait-on; dispatch-feed at 13:30Z]",
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an idle line says when a background command still runs", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* setState(worker, { commandRunning: true });
+      const idle = publish({ kind: "thread-idle", threadId: worker, since: at(-600) });
+      yield* idle;
+      yield* sentinel;
+      assert.strictEqual(
+        (yield* nextLines)[0],
+        "- Fix the sidebar: idle since 10:20Z with a background command still running, no pause and its stage not done [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+      );
+      yield* put(gate(-900, "passed", [], { part: "part-1", outcome: "part-merged" }));
+      yield* idle;
+      yield* sentinel;
+      assert.strictEqual(
+        (yield* nextLines)[0],
+        "- Fix the sidebar: idle since 10:20Z with a background command still running and every part started so far merged [idle-nothing-to-wait-on; rucode-events at 10:30Z]",
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

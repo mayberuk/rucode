@@ -1,14 +1,14 @@
 import { msg } from "gt-react";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import type { UsageChartMetric } from "./UsageProviderChart";
 import { resolveShortcutCommand, type ShortcutEventLike } from "../../keybindings";
+import type { UsageView } from "./usageSearch";
 
-export type UsageMetric = UsageChartMetric | "limits";
+// `usage.limits` keeps its id so keybindings users saved before the Accounts view still work.
 export const METRIC_OPTIONS = [
+  { value: "accounts", label: msg("Accounts"), command: "usage.limits" },
   { value: "cost", label: msg("Cost"), command: "usage.cost" },
   { value: "tokens", label: msg("Tokens"), command: "usage.tokens" },
-  { value: "limits", label: msg("Limits"), command: "usage.limits" },
-] as const satisfies readonly { value: UsageMetric; label: string; command: KeybindingCommand }[];
+] as const satisfies readonly { value: UsageView; label: string; command: KeybindingCommand }[];
 
 export const WINDOW_OPTIONS = [
   { days: 1, label: msg("Past 24h"), command: "usage.period.day" },

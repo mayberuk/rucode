@@ -157,6 +157,14 @@ describe("KeybindingsSettings.logic", () => {
     );
   });
 
+  it("names the usage view commands after the Accounts · Cost · Tokens toggle", () => {
+    expect(
+      (["usage.limits", "usage.cost", "usage.tokens"] as const).map((command) =>
+        commandLabel(command),
+      ),
+    ).toEqual(["Usage: Accounts", "Usage: Cost", "Usage: Tokens"]);
+  });
+
   it("captures platform-specific mod shortcuts", () => {
     expect(
       keybindingFromKeyboardEvent(

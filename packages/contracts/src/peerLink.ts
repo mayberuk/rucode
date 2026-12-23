@@ -113,6 +113,12 @@ export const PEER_LINK_THREAD_STREAM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/s
 export const PEER_LINK_THREAD_HISTORY_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/history`;
 export const PEER_LINK_THREAD_ITEM_ROUTE = `${PEER_LINK_THREAD_ROUTE_PREFIX}/item`;
 
+/**
+ * Where an environment answers a usage read for itself alone to an environment linked to it:
+ * `POST` a `UsageReadRequest`, answered with a `UsageMachineAnswer`.
+ */
+export const PEER_LINK_USAGE_READ_ROUTE = "/api/links/usage/read";
+
 /** A thread on a linked environment, as a client of this environment names it. */
 export const PeerLinkThreadInput = Schema.Struct({
   /** The linked environment the thread lives in. */

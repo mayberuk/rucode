@@ -261,7 +261,12 @@ const inputs = Layer.effect(
       openQuestions: () => Effect.succeed([]),
       pendingInputRequest: () => Effect.succeed(null),
       threadState: () =>
-        Effect.succeed({ turnRunning: false, backgroundTasks: false, settled: false }),
+        Effect.succeed({
+          turnRunning: false,
+          backgroundTasks: false,
+          commandRunning: false,
+          settled: false,
+        }),
       machine: Effect.succeed({
         value: null,
         source: "referee" as const,

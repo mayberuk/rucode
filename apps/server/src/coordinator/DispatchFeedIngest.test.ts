@@ -8,12 +8,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
@@ -161,7 +163,7 @@ const harness = Effect.gen(function* () {
 
   const calls: Array<ProcessRunInput> = [];
   const dp = { reply: aliveReply(true) as Reply };
-  const failing = { write: null as FailingWrite | null, load: false };
+  const failing = { write: null as FailingWrite | null, load: false, setting: false };
   const sequence = { next: 1 };
   const processes = { threads: new Map<number, ThreadId>(), lookups: [] as Array<number> };
 
@@ -185,10 +187,15 @@ const harness = Effect.gen(function* () {
   const database = coordinatorStoreLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
   const storeContext = yield* Layer.build(database);
   const real = Context.get(storeContext, CoordinatorStore);
+  const sql = Context.get(storeContext, SqlClient.SqlClient);
   const store = {
     ...real,
     listDispatchRuns: (filter?: Parameters<typeof real.listDispatchRuns>[0]) =>
       failing.load ? Effect.fail(unavailable("listDispatchRuns")) : real.listDispatchRuns(filter),
+    getSetting: ((key) =>
+      failing.setting
+        ? Effect.fail(unavailable("getSetting"))
+        : real.getSetting(key)) as typeof real.getSetting,
     putDispatchRun: (run: Parameters<typeof real.putDispatchRun>[0]) =>
       failing.write === "putDispatchRun"
         ? Effect.fail(unavailable("putDispatchRun"))
@@ -280,6 +287,7 @@ const harness = Effect.gen(function* () {
     dp,
     processes,
     failing,
+    sql,
     store,
     service,
     build,
@@ -1054,10 +1062,11 @@ describe("DispatchFeedIngest first read", () => {
     withNewServer((h) =>
       Effect.gen(function* () {
         yield* h.link(DRIVER, DIR);
+        const dead = { run: "r-dead", part: "dead", dir: "/work/dead", pid: 30 };
         const failed = { run: "r-failed", part: "failed", pid: 31 };
         const gate = { part: "gate" };
         yield* h.append(
-          opened(0, { run: "r-dead", part: "dead", dir: "/work/dead", pid: 30 }),
+          opened(0, dead),
           opened(400, failed),
           { ...settledRun(410, "failed"), ...failed },
           raised(411, "past", { part: "failed", needs_person: true }),
@@ -1080,11 +1089,37 @@ describe("DispatchFeedIngest first read", () => {
         assert.strictEqual(stageOf(yield* h.facts()), "building");
         assert.strictEqual(h.calls.length, 0);
 
-        yield* h.append(phase(505, "p1"));
+        yield* h.append(phase(505, "p1"), heartbeat(505, dead));
         yield* h.refreshAt(506);
-        const [first] = yield* h.take(1);
+        assert.deepStrictEqual(
+          (yield* h.store.listDispatchRuns()).map(({ view }) => [view.part, view.state]).toSorted(),
+          [
+            ["core", "open"],
+            ["dead", "open"],
+          ],
+        );
+        const [first, second] = yield* h.take(2);
         assert.strictEqual(first!.kind, "run-changed");
         assert.deepStrictEqual(runOf(first).phases, { total: 2, passed: 2, failed: 0 });
+        assert.strictEqual(second!.kind, "run-changed");
+      }),
+    ),
+  );
+
+  it.effect("the next run of a part does not take over a dead run's old decision", () =>
+    withNewServer((h) =>
+      Effect.gen(function* () {
+        yield* h.link(DRIVER, DIR);
+        yield* h.append(opened(0, { run: "r-dead", pid: 30 }), raised(1, "old"));
+        yield* h.refreshAt(10_800);
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        yield* h.append(opened(10_810), raised(10_811, "new"));
+        yield* h.refreshAt(10_812);
+        assert.deepStrictEqual(
+          (yield* h.current).openDecisions.map((decision) => decision.id),
+          ["new"],
+        );
       }),
     ),
   );
@@ -1396,6 +1431,64 @@ describe("DispatchFeedIngest decisions", () => {
           ),
           [["r-a", "waiting", "/work/main", stamp(30)]],
         );
+      }),
+    ),
+  );
+
+  it.effect("a decision that waited without an initiative joins only its own part's run", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const hours = 3600;
+        const run = { run: "r-other", part: "other", dir: "/work/main", pid: 11 };
+        yield* h.append(
+          raised(0, "waiting", { dir: "/work/main", part: "core", wave: 1 }),
+          opened(10 * hours, { ...run, initiative: "init-two" }),
+        );
+        yield* h.refreshAt(10 * hours + 1);
+        const holders = h.store
+          .listDispatchRuns()
+          .pipe(
+            Effect.map((stored) =>
+              stored.flatMap(({ view }) => view.openDecisions.map(({ id }) => [view.run, id])),
+            ),
+          );
+        assert.deepStrictEqual(yield* holders, []);
+
+        yield* h.append(opened(11 * hours, { ...run, run: "r-core", part: "core", wave: 2 }));
+        yield* h.refreshAt(11 * hours + 1);
+        assert.deepStrictEqual(yield* holders, [["r-core", "waiting"]]);
+      }),
+    ),
+  );
+
+  it.effect("damaged stored decisions do not stop the feed, but a failed read does", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const warnings: Array<unknown> = [];
+        const logger = Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(message);
+        });
+        yield* h.append(raised(0, "waiting", { dir: "/work/main", initiative: "init-one" }));
+        yield* h.refreshAt(1);
+        yield* h.sql`UPDATE coordinator_kv SET value_json = '[{"id":"private-id"}]'
+          WHERE key = 'setting:unlinkedDecisions'`;
+
+        yield* h.append(opened(10));
+        yield* h.at(11);
+        const restarted = yield* h.build;
+        h.failing.setting = true;
+        yield* restarted.refresh;
+        assert.strictEqual((yield* restarted.health).state, "failed");
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        h.failing.setting = false;
+        yield* restarted.refresh.pipe(
+          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        );
+        assert.strictEqual((yield* restarted.health).state, "live");
+        assert.lengthOf(yield* h.store.listDispatchRuns(), 1);
+        assert.lengthOf(warnings, 1);
+        assert.notInclude(JSON.stringify(warnings), "private-id");
       }),
     ),
   );

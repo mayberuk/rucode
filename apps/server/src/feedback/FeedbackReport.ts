@@ -198,6 +198,8 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 theme clear",
   "t3 theme show",
   "t3 trace",
+  "t3 usage",
+  "t3 usage otel-env",
   "t3 trace summary",
   "t3 doctor",
   "t3 policy",
