@@ -24,7 +24,9 @@ export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
   const parked: DeskRow[] = [];
   const done: DeskRow[] = [];
   const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const today = (at: string) => Date.parse(at) >= midnight && Date.parse(at) <= now.getTime();
+  // A run can settle after the desk's clock last ticked, so the snapshot's time counts as now too.
+  const latest = Math.max(now.getTime(), Date.parse(snapshot.generatedAt));
+  const today = (at: string) => Date.parse(at) >= midnight && Date.parse(at) <= latest;
   for (const call of snapshot.calls.open) {
     if (call.status === "waits-for-you") needsYou.push(call);
     if (call.status === "to-review") decided.push(call);

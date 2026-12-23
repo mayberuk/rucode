@@ -11,6 +11,7 @@ import {
   type RemoteThread,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { AsyncResult } from "effect/reactivity";
 import { render } from "../../../test/render";
@@ -274,9 +275,13 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
       lastHeardAt: today(8, 48),
     }),
     named("closed", { settledAt: today(9, 0) }),
+    helperOf("solo", "gone", {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "question", since: today(13, 40) }),
+    }),
   ];
   await using screen = await render(desk({ threads }));
-  expect(headers(screen.container)).toEqual(["Building3", "Done today1"]);
+  expect(headers(screen.container)).toEqual(["Building4", "Done today1"]);
   const row = (id: string) =>
     screen.container.querySelector<HTMLElement>(`[data-thread-row="${id}"]`)!;
   const toggle = (id: string) => row(id).querySelector<HTMLElement>("[data-helpers-toggle]");
@@ -289,6 +294,13 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
   expect(orphan.textContent).toContain("5h 0m");
   expect(orphan.querySelector("[data-unknown-since]")).toBeNull();
   expect(orphan.querySelector("[data-row-value]")?.textContent).toBe("");
+
+  const solo = row("solo");
+  const soloWait = solo.querySelector<HTMLElement>("[data-helper-state='waiting']")!;
+  expect(soloWait.textContent).toBe("Needs you8m");
+  expect(soloWait.className).toContain("text-warning-foreground");
+  expect(soloWait.querySelector("svg")).not.toBeNull();
+  expect(solo.querySelector("[data-row-value]")?.textContent).toBe("");
 
   const waiting = toggle("asking")!;
   expect(waiting.textContent).toBe("1 helper");
@@ -341,6 +353,16 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
   await expect.element(fixerTitle).not.toBeInTheDocument();
 
   await quiet.click();
+  await screen.rerender(desk({ threads }));
+  await expect.element(quiet).toHaveAccessibleName("1 helper");
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  await expect.element(waiting).toHaveAttribute("aria-expanded", "true");
+
+  await userEvent.keyboard("{Shift}");
+  (fixerTitle.element() as HTMLElement).focus();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe("Title fixer"),
+  );
   await fixerTitle.hover();
   await screen.getByRole("button", { name: "Open Title fixer", exact: true }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${env}/fixer`));
@@ -458,3 +480,33 @@ it.each([null, undefined])(
     expect(headers(screen.container)).toEqual([]);
   },
 );
+it("keeps a list that opened for a wait open after the wait ends", async () => {
+  const link = (id: string) => ({ ...record().link, threadId: ThreadId.make(id) });
+  const run = record({ threadId: ThreadId.make("run"), link: link("run") });
+  const helper = record({
+    threadId: ThreadId.make("asks"),
+    title: "A long helper title",
+    link: link("asks"),
+    helper: { parentThreadId: ThreadId.make("run"), running: true },
+    stage: noFact,
+  });
+  const asking = {
+    ...helper,
+    group: "needs-you" as const,
+    waitingOn: fact({ kind: "person" as const, label: "question", since: at }),
+  };
+  await using screen = await render(desk({ threads: [run, asking] }));
+  const toggle = screen.getByRole("button", { name: /1 helper/ });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  await screen.rerender(desk({ threads: [run, helper] }));
+  await expect.element(toggle).toHaveAccessibleName("1 helper");
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+  const title = screen.container.querySelector<HTMLElement>('[data-helper-row="asks"] .truncate')!;
+  expect(title.parentElement!.className).toContain("pointer-coarse:pe-7");
+});
+it("labels an open run whose part merged, on its row and its stage track", async () => {
+  const thread = record({ stage: fact({ stage: "done", step: null, stageSource: "dispatch" }) });
+  await using screen = await render(desk({ threads: [thread] }));
+  expect(screen.container.querySelector("[data-stage-label]")?.textContent).toBe("Part merged");
+  await expect.element(screen.getByRole("img", { name: /^Part merged, stage/ })).toBeVisible();
+});

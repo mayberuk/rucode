@@ -9,13 +9,11 @@ import {
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { isRemoteReportStale } from "@t3tools/shared/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   CircleDashedIcon,
   MessageSquareIcon,
-  ArrowUpRightIcon,
   BotIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -33,7 +31,6 @@ import { releaseThread } from "~/rpc/coordinator";
 import { useProject } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -48,6 +45,7 @@ import {
   helpersText,
   resolvedDecisionChips,
   runMark,
+  runStageLabel,
   showFact,
   spendTone,
   STAGE_LABELS,
@@ -58,6 +56,7 @@ import {
   type StageClaimChip,
 } from "./coordinatorView.logic";
 import type { DeskRow } from "./coordinatorDesk.logic";
+import { HelperRow, HelperRunState, OpenThreadButton } from "./CoordinatorHelperRow";
 import { isUrl } from "./CoordinatorCallCard";
 import { ReconnectingGate } from "./CoordinatorRulesTab";
 import { useCoordinatorReadOnly } from "./coordinatorReadOnly";
@@ -342,7 +341,7 @@ function ThreadDetails({ record, feed, now, environmentId }: RowProps) {
           </FactValue>
         </Detail>
       )}
-      <Detail label={gt`Helpers`}>
+      <Detail label={gt`Helpers running`}>
         <FactValue shown={helpers}>
           {(value) => <Helpers claude={value.claude} codex={value.codex} />}
         </FactValue>
@@ -506,19 +505,26 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   } else {
     const prs = showFact(thread.pullRequests, feed, now);
     if (prs.kind === "unknown") return <UnknownSince {...prs} />;
-    // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
-    const wait = showFact(
-      { ...thread.waitingOn, value: { blocker: thread.waitingOn.value } },
-      feed,
-      now,
-    );
-    if (wait.kind === "unknown") return <UnknownSince {...wait} />;
-    const { blocker } = wait.value;
-    if (blocker) {
-      const ms = now.getTime() - Date.parse(blocker.since);
-      const age =
-        ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
-      return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+    // A helper's own row already shows its wait for the person.
+    const shownAsHelperState =
+      thread.helper != null &&
+      runMark(thread, feed, now) === "needs-you" &&
+      thread.waitingOn.value?.kind === "person";
+    if (!shownAsHelperState) {
+      // A live null means no blocker. A silent source also sends null, but cannot clear a wait.
+      const wait = showFact(
+        { ...thread.waitingOn, value: { blocker: thread.waitingOn.value } },
+        feed,
+        now,
+      );
+      if (wait.kind === "unknown") return <UnknownSince {...wait} />;
+      const { blocker } = wait.value;
+      if (blocker) {
+        const ms = now.getTime() - Date.parse(blocker.since);
+        const age =
+          ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
+        return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+      }
     }
     if (!pullRequest && thread.health === "stale" && thread.helper == null) {
       const since = thread.lastHeardAt ?? thread.status.observedAt;
@@ -544,38 +550,6 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   }
 }
 
-function useHelperState(record: CoordinatorThreadRecord, now: Date) {
-  const gt = useGT();
-  const m = useMessages();
-  const running = record.helper?.running === true;
-  const since = running ? record.link.createdAt : (record.lastHeardAt ?? record.link.createdAt);
-  return {
-    running,
-    label: running
-      ? gt({ context: "a coordinator helper thread that is running" })`Working`
-      : gt({ context: "a coordinator helper thread that is not running" })`Idle`,
-    age: formatDuration(now.getTime() - Date.parse(since), m),
-  };
-}
-
-function HelperRunState({
-  record,
-  now,
-}: {
-  readonly record: CoordinatorThreadRecord;
-  readonly now: Date;
-}) {
-  const { running, label, age } = useHelperState(record, now);
-  return (
-    <>
-      <span data-helper-state={running ? "working" : "idle"} className="truncate">
-        {label}
-      </span>
-      <span className="tabular-nums">{age}</span>
-    </>
-  );
-}
-
 function RowSummary({
   children,
   disclosure,
@@ -598,6 +572,9 @@ function RowSummary({
           observedAt: thread.reportedAt,
         }
     : showFact(thread.stage, feed, now);
+  const labelFor = (value: StageValue) =>
+    remote ? STAGE_LABELS[value.stage] : runStageLabel(thread, value.stage);
+  const stageLabel = stage.kind === "known" ? labelFor(stage.value) : undefined;
   const claim = !remote && stage.kind === "known" ? stageClaimChip(thread) : null;
   const staleRemote = remote && isRemoteReportStale(thread.reportedAt, now);
   const pr = feed.kind === "live" ? pullRequest : null;
@@ -650,15 +627,15 @@ function RowSummary({
         )}
       >
         {helperRun ? (
-          <HelperRunState record={thread} now={now} />
+          <HelperRunState record={thread} feed={feed} now={now} />
         ) : (
           <>
-            <StageTrack stage={stage} size="row" />
+            <StageTrack stage={stage} stageLabel={stageLabel} size="row" />
             {stage.kind === "unknown" ? (
               <UnknownSince {...stage} />
             ) : (
               <span data-stage-label="" className="truncate">
-                {m(STAGE_LABELS[stage.value.stage])}
+                {m(labelFor(stage.value))}
               </span>
             )}
           </>
@@ -679,98 +656,6 @@ function RowSummary({
           ) : null}
         </span>
       ) : null}
-    </div>
-  );
-}
-
-function OpenThreadButton({
-  record,
-  environmentId,
-}: {
-  readonly record: CoordinatorThreadRecord;
-  readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt`Open ${{ title: record.title }}`}
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(environmentId, record.threadId)),
-              })
-            }
-          />
-        }
-      >
-        <ArrowUpRightIcon />
-      </TooltipTrigger>
-      <TooltipPopup>{gt`Open thread`}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-function HelperRow({ record, feed, now, environmentId }: RowProps) {
-  const gt = useGT();
-  const m = useMessages();
-  const { running, label, age } = useHelperState(record, now);
-  let state: ReactNode;
-  if (feed.kind === "lost") {
-    state = (
-      <UnknownSince
-        since={record.lastHeardAt ?? record.status.observedAt}
-        source={record.status.source}
-      />
-    );
-  } else if (runMark(record, feed, now) === "needs-you") {
-    const wait = showFact(record.waitingOn, feed, now);
-    const person = wait.kind === "known" && wait.value?.kind === "person" ? wait.value : null;
-    const since = person?.since ?? record.status.observedAt;
-    state = (
-      <span
-        data-helper-state="waiting"
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-warning-foreground"
-      >
-        <ClockIcon aria-hidden className="size-3 shrink-0" />
-        <span className="truncate">{person?.label ?? gt`Needs you`}</span>
-        <span className="ms-auto shrink-0 tabular-nums">
-          {formatDuration(now.getTime() - Date.parse(since), m)}
-        </span>
-      </span>
-    );
-  } else {
-    state = (
-      <>
-        <span data-helper-state={running ? "working" : "idle"} className="truncate">
-          {label}
-        </span>
-        <span className="ms-auto shrink-0 tabular-nums">{age}</span>
-      </>
-    );
-  }
-  return (
-    <div
-      data-helper-row={record.threadId}
-      className="group/row relative min-w-0 rounded-lg hover:bg-foreground/5"
-    >
-      <div className="flex min-h-11 flex-col justify-center gap-1 px-2.5 py-1.5">
-        <div className="flex min-w-0 items-center gap-2 group-focus-within/row:pe-7 group-hover/row:pe-7">
-          <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-          <span className="truncate text-sm text-foreground/85">{record.title}</span>
-        </div>
-        <div className="flex min-w-0 items-center gap-1.5 ps-5 text-xs text-muted-foreground">
-          {state}
-        </div>
-      </div>
-      <span className="absolute end-1 top-1 z-[2] flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
-        <OpenThreadButton record={record} environmentId={environmentId} />
-      </span>
     </div>
   );
 }
@@ -803,18 +688,10 @@ function LocalRow(props: DeskRowProps & RowProps) {
   const m = useMessages();
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
-  const [helpersChoice, setHelpersChoice] = useState<{
-    open: boolean;
-    waiting: boolean;
-  } | null>(null);
   const helpersWaiting = helpers.some((helper) => runMark(helper, feed, now) === "needs-you");
-  let helpersOpen = helpersWaiting;
-  if (helpersChoice !== null) {
-    if (helpersChoice.waiting === helpersWaiting) {
-      helpersOpen = helpersChoice.open;
-    } else {
-      setHelpersChoice(null);
-    }
+  const [helperList, setHelperList] = useState({ open: helpersWaiting, waiting: helpersWaiting });
+  if (helperList.waiting !== helpersWaiting) {
+    setHelperList({ open: helperList.open || helpersWaiting, waiting: helpersWaiting });
   }
   const release = useRelease(record, feed, environmentId);
   const dim = coordinatorRunMark({ record, helpers }, feed, now) === "stale";
@@ -848,8 +725,8 @@ function LocalRow(props: DeskRowProps & RowProps) {
 
   return (
     <Collapsible
-      open={helpersOpen}
-      onOpenChange={(open) => setHelpersChoice({ open, waiting: helpersWaiting })}
+      open={helperList.open}
+      onOpenChange={(open) => setHelperList({ open, waiting: helpersWaiting })}
     >
       <div
         data-thread-row={record.threadId}

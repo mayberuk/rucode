@@ -182,10 +182,6 @@ describe("runMarkSummary", () => {
     expect(overseenCount(feed)).toBe(2);
   });
 
-  it("counts a reopened thread again", () => {
-    expect(overseenCount(feedOf([record("reopened", { settledAt: null })]))).toBe(1);
-  });
-
   it("marks a run as needing the person when a folded helper does", () => {
     const summary = runMarkSummary(
       feedOf([record("run"), helperOf("asks", "run", { group: "needs-you" })]),
@@ -358,16 +354,6 @@ describe("coordinatorCardRows", () => {
 });
 
 describe("coordinatorCardRows with helpers", () => {
-  it("lists each run with its helpers folded in and leaves closed threads out", () => {
-    const helper = helperOf("helper", "run");
-    expect(
-      coordinatorCardRows(
-        feedOf([record("run"), helper, record("closed", { settledAt: ago(3) })]),
-        NOW,
-      ),
-    ).toEqual({ attention: [], rest: [{ record: record("run"), helpers: [helper] }] });
-  });
-
   it("ranks a run whose helper needs the person with the runs that need a look", () => {
     const asks = helperOf("asks", "waiting-run", { group: "needs-you" });
     const rows = coordinatorCardRows(

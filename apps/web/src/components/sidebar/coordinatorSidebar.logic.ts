@@ -1,5 +1,4 @@
 import type {
-  CoordinatorSource,
   CoordinatorThreadRecord,
   EnvironmentId,
   RemoteThread,
@@ -14,10 +13,12 @@ import {
   isOpenRecord,
   runMark,
   showFact,
+  waitDatum,
   type CoordinatorHome,
   type CoordinatorRun,
   type RunMark,
   type SettledFeed,
+  type WaitDatum,
 } from "../coordinator/coordinatorView.logic";
 
 /** Past this many bars the row stops growing and shows "+N" instead. */
@@ -192,25 +193,12 @@ export function coordinatorCardRows(
 }
 
 export type CardDatum =
-  | { readonly kind: "waiting"; readonly label: string | null; readonly since: string }
+  | WaitDatum
   | { readonly kind: "no-word"; readonly since: string }
   | { readonly kind: "progress"; readonly done: number; readonly total: number }
   | { readonly kind: "hold"; readonly until: string }
   | { readonly kind: "due"; readonly at: string; readonly estimate: boolean }
-  | { readonly kind: "unknown"; readonly since: string; readonly source: CoordinatorSource }
   | { readonly kind: "none" };
-
-function waitDatum(record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): CardDatum {
-  const waitingOn = showFact(record.waitingOn, feed, now);
-  if (waitingOn.kind === "unknown" && record.waitingOn.value !== null) {
-    return { kind: "unknown", since: waitingOn.since, source: waitingOn.source };
-  }
-  const person =
-    waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? waitingOn.value : null;
-  return person === null
-    ? { kind: "waiting", label: null, since: record.status.observedAt }
-    : { kind: "waiting", label: person.label, since: person.since };
-}
 
 /** The one fact under a card row's title, the first of these that applies. */
 export function coordinatorCardDatum(

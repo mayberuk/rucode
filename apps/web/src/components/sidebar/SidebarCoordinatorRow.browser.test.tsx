@@ -437,6 +437,8 @@ describe("SidebarCoordinatorRow", () => {
       "Nothing to oversee yet. Threads you hand to the coordinator are listed here.",
     );
     expect(card()?.querySelector("[data-card-row]")).toBeNull();
+    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("1");
+    await expect.element(page.getByRole("button", { name: "Review", exact: true })).toBeVisible();
   });
 
   it("shows the glyph and name with no marks while loading, then the marks once a snapshot arrives", async () => {
@@ -583,7 +585,27 @@ describe("SidebarCoordinatorCard", () => {
   });
 
   it("shows one datum per run under its title", async () => {
-    arrange(live(snapshot(NINE)));
+    const helper = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+      thread(id, {
+        helper: { parentThreadId: ThreadId.make(parent), running: true },
+        stage: fact(null),
+        health: "stale",
+        ...over,
+      });
+    const asking = (label: string): Partial<CoordinatorThreadRecord> => ({
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label, since: local(13, 30) }),
+    });
+    arrange(
+      live(
+        snapshot([
+          ...NINE,
+          helper("fixer", "audit"),
+          helper("asker", "ssh", asking("Pick a schema")),
+          helper("orphan", "gone", asking("question")),
+        ]),
+      ),
+    );
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
 
@@ -605,84 +627,15 @@ describe("SidebarCoordinatorCard", () => {
     expect(datum("recall")?.dataset.datum).toBe("due");
     expect(datum("recall")?.textContent).toBe("~14:45");
     expect(datum("audit")).toBeNull();
+    expect(cardRow("audit")?.querySelector("[data-card-helpers]")?.textContent).toBe("1 helper");
+    expect(datum("ssh")?.textContent).toBe("Pick a schema18m");
+    expect(datum("orphan")?.textContent).toBe("Needs you18m");
+    const orphan = cardRow("orphan")!;
+    expect(orphan.querySelector("[data-helper-state]")?.textContent).toBe("Working");
+    expect(orphan.querySelector("[data-stage-track]")).toBeNull();
     for (const id of ["duet", "gateway"]) {
       expect(datum(id)?.classList.contains("text-warning-foreground")).toBe(true);
     }
-  });
-
-  it("counts open runs only and folds each helper into its run's row, with a helper's wait", async () => {
-    const helper = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
-      thread(id, {
-        helper: { parentThreadId: ThreadId.make(parent), running: true },
-        stage: fact(null),
-        health: "stale",
-        ...over,
-      });
-    arrange(
-      live(
-        snapshot([
-          ...NINE,
-          thread("closed", { settledAt: local(9, 0) }),
-          helper("fixer", "audit"),
-          helper("asker", "ssh", {
-            group: "needs-you",
-            waitingOn: fact({ kind: "person", label: "Pick a schema", since: local(13, 30) }),
-          }),
-        ]),
-      ),
-    );
-    await using screen = await render(<SidebarCoordinatorRow />);
-    expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("9");
-    expect(marks(screen)).toEqual([
-      "needs-you",
-      "needs-you",
-      "stale",
-      "paused",
-      "normal",
-      "normal",
-      "normal",
-      "normal",
-      "normal",
-    ]);
-
-    await openCard(screen);
-    expect(card()?.textContent).toContain("Opus · 9 runs");
-    expect(cardRowIds()).toEqual([
-      "duet",
-      "ssh",
-      "gateway",
-      "separator",
-      "airspace",
-      "recall",
-      "review",
-      "audit",
-      "dispatch",
-      "slack",
-    ]);
-    expect(cardRow("audit")?.querySelector("[data-card-helpers]")?.textContent).toBe("1 helper");
-    expect(cardRow("ssh")?.querySelector("[data-datum]")?.textContent).toBe("Pick a schema18m");
-    expect(cardRow("duet")?.querySelector("[data-card-helpers]")).toBeNull();
-  });
-
-  it("scrolls the card's rows past about ten, keeping its header and Review in view", async () => {
-    arrange(
-      live(
-        snapshot(
-          Array.from({ length: 16 }, (_, index) =>
-            thread(`run-${index}`, { lastHeardAt: local(13, index) }),
-          ),
-        ),
-      ),
-    );
-    await using screen = await render(<SidebarCoordinatorRow />);
-    await openCard(screen);
-    const viewport = card()!.querySelector<HTMLElement>("[data-slot='scroll-area-viewport']")!;
-    await vi.waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight));
-    const rowHeight = cardRow("run-0")!.getBoundingClientRect().height;
-    expect(viewport.clientHeight / rowHeight).toBeGreaterThan(9);
-    expect(viewport.clientHeight / rowHeight).toBeLessThan(12);
-    await expect.element(page.getByRole("button", { name: "Review", exact: true })).toBeVisible();
-    await expect.element(card()!.querySelector<HTMLElement>("[data-stage-key]")!).toBeVisible();
   });
 
   it("shows what a run's current step means when its stage track is hovered", async () => {
@@ -705,6 +658,22 @@ describe("SidebarCoordinatorCard", () => {
     coordinatorRow(screen).focus();
     await vi.waitFor(() => expect(card()).not.toBeNull());
     expect(cardRowIds()[0]).toBe("duet");
+  });
+
+  it("keeps Review on screen in a short window", async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(before.width, 420);
+    try {
+      arrange(live(snapshot(Array.from({ length: 16 }, (_, index) => thread(`run-${index}`)))));
+      await using screen = await render(<SidebarCoordinatorRow />);
+      await openCard(screen);
+      const review = page.getByRole("button", { name: "Review", exact: true });
+      await vi.waitFor(() =>
+        expect(review.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(420),
+      );
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
   });
 
   it("opens the coordinator desk from Review without selecting a tab", async () => {

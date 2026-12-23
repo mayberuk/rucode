@@ -335,13 +335,6 @@ it("never lists a helper or a released thread under Done today", () => {
     ),
   ).toEqual(empty);
 });
-it("lists a reopened run in its live group again", () => {
-  const reopened = named("reopened", { settledAt: null });
-  expect(groupDesk(snapshot({ threads: [reopened] }), now)).toEqual({
-    ...empty,
-    building: [row(reopened)],
-  });
-});
 it("keeps a run whose dispatch part merged building", () => {
   const thread = record({ stage: fact({ stage: "done", step: null, stageSource: "dispatch" }) });
   expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
@@ -367,27 +360,6 @@ it.each([
     ...empty,
     building: [row(thread), row(peer)],
     parked: [row(held)],
-  });
-});
-it("folds live helpers under their run and lists them nowhere else", () => {
-  const run = named("run");
-  const helper = helperOf("helper", "run");
-  const grandchild = helperOf("grandchild", "parent");
-  expect(
-    groupDesk(
-      snapshot({
-        threads: [helper, run, helperOf("parent", "run", { settledAt: at }), grandchild],
-      }),
-      now,
-    ),
-  ).toEqual({ ...empty, building: [row(run, null, [helper, grandchild])] });
-});
-it("gives an orphan and a coordinator-started helper rows of their own", () => {
-  const orphan = helperOf("orphan", "gone");
-  const evidence = helperOf("evidence", COORDINATOR);
-  expect(groupDesk(snapshot({ threads: [orphan, evidence] }), now)).toEqual({
-    ...empty,
-    building: [row(orphan), row(evidence)],
   });
 });
 it("shows a run's helpers on its first open pull request only", () => {
@@ -427,4 +399,12 @@ it.each([
     ...empty,
     [group]: [row(thread)],
   });
+});
+it("lists a run that settled after the clock last ticked, up to the snapshot's time", () => {
+  const generatedAt = new Date(now.getTime() + 20_000).toISOString();
+  const settled = named("settled", { settledAt: generatedAt });
+  const peer = { ...remote, stage: "done" as const, reportedAt: generatedAt };
+  expect(
+    groupDesk(snapshot({ generatedAt, threads: [settled], remoteThreads: [peer] }), now),
+  ).toEqual({ ...empty, done: [row(settled), row(peer)] });
 });

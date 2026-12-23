@@ -217,6 +217,27 @@ export function runMark(record: CoordinatorThreadRecord, feed: SettledFeed, now:
   return record.group === "paused" ? "paused" : "normal";
 }
 
+export type WaitDatum =
+  | { readonly kind: "waiting"; readonly label: string | null; readonly since: string }
+  | { readonly kind: "unknown"; readonly since: string; readonly source: CoordinatorSource };
+
+export function waitDatum(
+  record: CoordinatorThreadRecord,
+  feed: SettledFeed,
+  now: Date,
+): WaitDatum {
+  const waitingOn = showFact(record.waitingOn, feed, now);
+  if (waitingOn.kind === "unknown" && record.waitingOn.value !== null) {
+    return { kind: "unknown", since: waitingOn.since, source: waitingOn.source };
+  }
+  const person =
+    waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? waitingOn.value : null;
+  if (person === null) return { kind: "waiting", label: null, since: record.status.observedAt };
+  // The server labels every question wait "question", which is not copy to show.
+  const label = person.label === "question" ? null : person.label;
+  return { kind: "waiting", label, since: person.since };
+}
+
 export interface CoordinatorRun {
   readonly record: CoordinatorThreadRecord;
   readonly helpers: ReadonlyArray<CoordinatorThreadRecord>;
@@ -409,6 +430,12 @@ export const STAGE_LABELS: Record<CoordinatorStage, string | Msg> = {
   paused: msg({ context: "coordinator thread stage" })`Paused`,
   done: msg({ context: "coordinator thread stage" })`Done`,
 };
+
+const PART_MERGED_LABEL = msg({ context: "coordinator thread stage" })`Part merged`;
+
+/** A dispatch run reports done each time one of its parts merges, while the run stays open. */
+export const runStageLabel = (record: CoordinatorThreadRecord, stage: CoordinatorStage) =>
+  stage === "done" && isOpenRecord(record) ? PART_MERGED_LABEL : STAGE_LABELS[stage];
 
 export const GROUP_LABELS: Record<CoordinatorThreadGroup, string | Msg> = {
   "needs-you": msg({ context: "coordinator thread group heading" })`Needs you`,

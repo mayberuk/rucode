@@ -19,12 +19,14 @@ import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import {
   helpersText,
+  runStageLabel,
   showFact,
   STAGE_LABELS,
   type CoordinatorFeed,
   type CoordinatorRun,
   type SettledFeed,
 } from "../coordinator/coordinatorView.logic";
+import { HelperActivity } from "../coordinator/CoordinatorHelperRow";
 import { StageTrack } from "../coordinator/StageTrack";
 import { UnknownSince } from "../coordinator/UnknownSince";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -197,6 +199,7 @@ function CardRow({
   const m = useMessages();
   const { record, helpers } = run;
   const project = useProject(scopeProjectRef(environmentId, record.projectId));
+  const stage = showFact(record.stage, feed, now);
   return (
     <div
       data-card-row={record.threadId}
@@ -213,10 +216,23 @@ function CardRow({
         >
           {record.title}
         </button>
-        {/* The step text sits under the track, over the datum line, so the title keeps its width. */}
-        <span className="relative z-[1] ms-auto shrink-0 [&_[data-stage-description]]:absolute [&_[data-stage-description]]:end-0 [&_[data-stage-description]]:top-full [&_[data-stage-description]]:mt-1 [&_[data-stage-description]]:max-w-46">
-          <StageTrack stage={showFact(record.stage, feed, now)} size="card" showStepOnHover />
-        </span>
+        {record.helper != null && feed.kind === "live" ? (
+          <span className="ms-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <HelperActivity record={record} now={now} />
+          </span>
+        ) : (
+          // The step text sits under the track, over the datum line, so the title keeps its width.
+          <span className="relative z-[1] ms-auto shrink-0 [&_[data-stage-description]]:absolute [&_[data-stage-description]]:end-0 [&_[data-stage-description]]:top-full [&_[data-stage-description]]:mt-1 [&_[data-stage-description]]:max-w-46">
+            <StageTrack
+              stage={stage}
+              stageLabel={
+                stage.kind === "known" ? runStageLabel(record, stage.value.stage) : undefined
+              }
+              size="card"
+              showStepOnHover
+            />
+          </span>
+        )}
       </div>
       <div className="mt-0.75 flex min-h-4 min-w-0 items-center gap-3 ps-6">
         <Datum datum={coordinatorCardDatum(run, feed, now)} now={now} />
@@ -266,9 +282,9 @@ export function SidebarCoordinatorCard({
           ? model
           : `${model} · ${counted}`;
 
-  let body: ReactNode = null;
+  let list: ReactNode = null;
   if (settled !== null && runs === 0) {
-    body = (
+    list = (
       <p data-card-empty="" className="px-3 pb-1 text-xs text-muted-foreground">
         {gt`Nothing to oversee yet. Threads you hand to the coordinator are listed here.`}
       </p>
@@ -285,11 +301,11 @@ export function SidebarCoordinatorCard({
         onOpen={onOpenThread}
       />
     );
-    body = (
+    list = (
       <>
         {attention.length + rest.length > 0 ? <StageKey /> : null}
-        {/* About ten rows tall, so the header and Review stay in view however many runs are open. */}
-        <ScrollArea scrollFade className="h-auto max-h-140">
+        {/* About ten rows, fewer in a short window, so Review stays on screen. */}
+        <ScrollArea scrollFade className="h-auto max-h-[min(35rem,60dvh)]">
           <div className="flex flex-col gap-0.5">
             {attention.map(row)}
             {attention.length > 0 && rest.length > 0 ? (
@@ -298,16 +314,13 @@ export function SidebarCoordinatorCard({
             {rest.map(row)}
           </div>
         </ScrollArea>
-        <div className="mx-2 mt-1 h-px bg-foreground/8" />
-        <div className="flex items-center gap-2 px-3 pt-2">
-          {vouched ? <CoordinatorCallsBadge count={callsNeedingYou(settled)} /> : null}
-          <Button size="xs" variant="ghost" className="ms-auto" onClick={onReview}>
-            {gt({ context: "open the coordinator's calls to review" })`Review`}
-          </Button>
-        </div>
       </>
     );
   }
+  const openCalls =
+    settled === null
+      ? 0
+      : settled.snapshot.calls.counts.waitsForYou + settled.snapshot.calls.counts.toReview;
 
   return (
     <div data-coordinator-card="" className="flex w-80 flex-col px-2 py-2.5">
@@ -319,7 +332,18 @@ export function SidebarCoordinatorCard({
           </span>
         )}
       </div>
-      {body}
+      {list}
+      {settled !== null && (runs > 0 || openCalls > 0) ? (
+        <>
+          <div className="mx-2 mt-1 h-px bg-foreground/8" />
+          <div className="flex items-center gap-2 px-3 pt-2">
+            {vouched ? <CoordinatorCallsBadge count={callsNeedingYou(settled)} /> : null}
+            <Button size="xs" variant="ghost" className="ms-auto" onClick={onReview}>
+              {gt({ context: "open the coordinator's calls to review" })`Review`}
+            </Button>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

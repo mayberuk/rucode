@@ -1,6 +1,6 @@
 import type { StageValue } from "@t3tools/contracts";
 import { stageTrackPosition } from "@t3tools/shared/coordinator";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, type Msg } from "gt-react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -25,10 +25,12 @@ const TRACK_GAP = { row: "gap-0.5", card: "gap-1" } as const;
 
 export function StageTrack({
   stage,
+  stageLabel,
   size,
   showStepOnHover = false,
 }: {
   readonly stage: ShownFact<StageValue>;
+  readonly stageLabel?: string | Msg | undefined;
   readonly size: "row" | "card";
   readonly showStepOnHover?: boolean;
 }) {
@@ -51,7 +53,7 @@ export function StageTrack({
     label = gt`Stage unknown since ${{ time }}`;
     description = gt`unknown since ${{ time }}`;
   } else {
-    const stageName = m(STAGE_LABELS[model.stage]);
+    const stageName = m(stageLabel ?? STAGE_LABELS[model.stage]);
     const { index, of } = stageTrackPosition(model.stage);
     const position = index + 1;
     label =

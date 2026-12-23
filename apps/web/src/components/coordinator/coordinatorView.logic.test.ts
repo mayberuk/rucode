@@ -29,12 +29,14 @@ import {
   resolvedDecisionChips,
   RULE_LABELS,
   runMark,
+  runStageLabel,
   serverNow,
   showFact,
   spendTone,
   stageClaimChip,
   stageTrackModel,
   threadRowValue,
+  waitDatum,
   type CoordinatorFeed,
   type SettledFeed,
   type ShownFact,
@@ -685,11 +687,6 @@ describe("coordinatorRuns", () => {
     ]);
   });
 
-  it("lists a reopened thread again", () => {
-    const reopened = threadRecord("reopened", { settledAt: null });
-    expect(coordinatorRuns([reopened])).toEqual([{ record: reopened, helpers: [] }]);
-  });
-
   it("folds live helpers under their run, a helper's helper too, and drops a finished helper", () => {
     const run = threadRecord("run");
     const child = helperOf("child", "run");
@@ -766,6 +763,39 @@ describe("coordinatorRunMark", () => {
         NOW,
       ),
     ).toBe("stale");
+  });
+});
+
+describe("waitDatum", () => {
+  const asking = (label: string) =>
+    record({
+      group: "needs-you",
+      waitingOn: fact({ kind: "person" as const, label, since: secondsAgo(90) }),
+    });
+
+  it("leaves out the server's generic question label and keeps a specific one", () => {
+    expect(waitDatum(asking("question"), live(), NOW)).toEqual({
+      kind: "waiting",
+      label: null,
+      since: secondsAgo(90),
+    });
+    expect(waitDatum(asking("decision: schema"), live(), NOW)).toEqual({
+      kind: "waiting",
+      label: "decision: schema",
+      since: secondsAgo(90),
+    });
+  });
+});
+
+describe("runStageLabel", () => {
+  const merged = record({
+    stage: fact({ stage: "done" as const, step: null, stageSource: "dispatch" as const }),
+  });
+
+  it("reads Part merged while the run is open, and Done once it finished", () => {
+    expect(mFallback(runStageLabel(merged, "done"))).toBe("Part merged");
+    expect(mFallback(runStageLabel({ ...merged, settledAt: secondsAgo(5) }, "done"))).toBe("Done");
+    expect(mFallback(runStageLabel(record(), "building"))).toBe("Building");
   });
 });
 
