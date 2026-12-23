@@ -2369,7 +2369,12 @@ function CoordinatorWakesTimelineRow({
               </span>
               <div className="min-w-0 break-words">
                 {wake.items.length > 0 ? (
-                  <p className="text-muted-foreground">{wake.items.join(" · ")}</p>
+                  <ul className="flex flex-col gap-1 text-muted-foreground">
+                    {wake.items.map((item, index) => (
+                      // oxlint-disable-next-line react/no-array-index-key -- a wake's lines are fixed and can repeat
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
                 ) : null}
                 {wake.messages.length > 0 ? (
                   <p className="whitespace-pre-wrap text-muted-foreground">
