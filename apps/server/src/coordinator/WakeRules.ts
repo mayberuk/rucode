@@ -710,10 +710,29 @@ const make = Effect.gen(function* () {
         Effect.map(inputs.thread(threadId), (thread) => thread?.worktreePath ?? null),
       ),
     );
-    return Effect.fnUntraced(function* (run: DispatchRunView) {
-      if (run.threadId !== undefined) {
-        return records.find(({ threadId }) => threadId === run.threadId) ?? null;
+    const released = yield* Effect.cached(
+      store.listLinks().pipe(
+        Effect.map((links) => links.filter(({ releasedAt }) => releasedAt !== null)),
+        Effect.map((links) => new Set(links.map(({ threadId }) => threadId))),
+        Effect.mapError(storeFailed),
+      ),
+    );
+    /** The thread itself, or the driver that started it through helpers. A released one has none. */
+    const overseenStarter = Effect.fnUntraced(function* (threadId: ThreadId) {
+      const seen = new Set<ThreadId>();
+      let current: ThreadId | null = threadId;
+      while (current !== null && !seen.has(current)) {
+        const id: ThreadId = current;
+        const record = records.find((candidate) => candidate.threadId === id);
+        if (record !== undefined) return record;
+        if ((yield* released).has(id)) return null;
+        seen.add(id);
+        current = (yield* inputs.thread(id))?.parentThreadId ?? null;
       }
+      return null;
+    });
+    return Effect.fnUntraced(function* (run: DispatchRunView) {
+      if (run.threadId !== undefined) return yield* overseenStarter(run.threadId);
       const dirs = yield* worktrees;
       const inFolder = records.find((record, index) =>
         [record.run.value?.dir, dirs[index]].some((dir) => dir != null && sameDir(dir, run.dir)),

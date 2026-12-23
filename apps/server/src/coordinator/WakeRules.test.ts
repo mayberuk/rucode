@@ -65,6 +65,11 @@ const child = ThreadId.make("thread:child");
 const worker = ThreadId.make("thread:worker");
 const other = ThreadId.make("thread:other");
 const stranger = ThreadId.make("thread:stranger");
+const grandchild = ThreadId.make("thread:grandchild");
+const released = ThreadId.make("thread:released");
+const releasedChild = ThreadId.make("thread:released-child");
+const loopA = ThreadId.make("thread:loop-a");
+const loopB = ThreadId.make("thread:loop-b");
 const person = { kind: "person" } as const;
 
 const threads = new Map([
@@ -73,6 +78,11 @@ const threads = new Map([
   [worker, { title: "Fix the sidebar", parentThreadId: null, worktreePath: "/work/sidebar" }],
   [other, { title: "Other work", parentThreadId: null, worktreePath: null }],
   [stranger, { title: "Unrelated", parentThreadId: null, worktreePath: null }],
+  [grandchild, { title: "Helper's helper", parentThreadId: child, worktreePath: null }],
+  [released, { title: "Released", parentThreadId: parent, worktreePath: null }],
+  [releasedChild, { title: "Its helper", parentThreadId: released, worktreePath: null }],
+  [loopA, { title: "Loop A", parentThreadId: loopB, worktreePath: null }],
+  [loopB, { title: "Loop B", parentThreadId: loopA, worktreePath: null }],
 ]);
 
 const fact = <A>(value: A | null, source: Fact<A>["source"] = "rucode-events"): Fact<A> => ({
@@ -1339,6 +1349,33 @@ describe("dispatch runs", () => {
         (yield* scheduler.lastWake)?.items.map(({ fact }) => fact.kind),
         ["person-decision", "person-decision"],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a run started by a driver's helper threads belongs to that driver", () =>
+    Effect.gen(function* () {
+      const { rig } = yield* begin;
+      yield* (yield* CoordinatorStore.CoordinatorStore).putLink({
+        ...record(released).link,
+        releasedAt: at(-60),
+        workdir: null,
+      });
+      const named = (threadId: ThreadId, id: string) =>
+        run({ run: `r-${id}`, part: id, threadId, openDecisions: [decision({ id })] });
+      yield* put(
+        named(child, "d-helper"),
+        named(grandchild, "d-deeper"),
+        named(released, "d-released"),
+        named(releasedChild, "d-released-helper"),
+        named(loopA, "d-loop"),
+      );
+      yield* ticks(1);
+      assert.deepStrictEqual((yield* nextLines).toSorted(), [
+        "- Ship the wake rules: d-deeper: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+        "- Ship the wake rules: d-helper: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+      ]);
+      yield* ticks(30);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
     }).pipe(Effect.provide(testLayer)),
   );
 
