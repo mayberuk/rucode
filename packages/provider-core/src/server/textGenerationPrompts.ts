@@ -443,7 +443,7 @@ function avoidRule(projectTitle: string | undefined, others: string): string {
 function lengthRule(hasInstructions: boolean): string {
   return hasInstructions
     ? "- Follow the user's title instructions at the end of this prompt. Where they conflict with these rules, including on length and format, they win."
-    : "- 3-7 words, fewer than 40 characters.";
+    : "- 3-8 words, fewer than 40 characters.";
 }
 
 // Keep shared editorial rules in these two prompts in sync.
@@ -580,7 +580,11 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
     needsRefinement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   });
 
-  return { prompt, outputSchema };
+  // Rewritten here: upstream replaces `lengthRule`, so changing the word count there conflicts.
+  return {
+    prompt: hasInstructions ? prompt : prompt.replace("- 3-8 words,", "- 3-7 words,"),
+    outputSchema,
+  };
 }
 
 function delimiterAbsentFrom(label: string, content: string): string {
