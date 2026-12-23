@@ -18,6 +18,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -40,6 +41,9 @@ import {
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ProjectService from "../project/ProjectService.ts";
+import * as AccountRegistry from "../accounts/AccountRegistry.ts";
+import * as PluginCards from "../pluginCards/core/PluginCards.ts";
+import * as UsageFederation from "../usage/ledger/UsageFederation.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -450,6 +454,53 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
       );
     expect(click.message).toContain("Tool 'preview_act' not found");
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("serves usage_read as a read-only tool and sends its times as ISO strings", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-10-03T14:00:00.000Z"));
+    const server = yield* McpServer.McpServer;
+    expect(server.tools.map(({ tool }) => tool.name)).toEqual(["usage_read"]);
+    expect(server.tools[0]!.tool.annotations).toMatchObject({
+      title: "Read account usage",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+    });
+
+    const result = yield* callTool("usage_read", {});
+
+    expect(result.isError).toBe(false);
+    expect(result.structuredContent).toEqual({
+      asOf: "2026-10-03T14:00:00.000Z",
+      partial: false,
+      missingMachines: [],
+      pools: [],
+      burning: null,
+      thread: null,
+      spend: null,
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerUsageToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(
+          Layer.mergeAll(
+            McpToolAccessTestkit.liveThreadsLayer,
+            Layer.mock(UsageFederation.UsageFederation)({
+              read: () =>
+                DateTime.now.pipe(
+                  Effect.map((asOf) => ({ asOf, answers: [], machines: [], partial: false })),
+                ),
+            }),
+            Layer.mock(AccountRegistry.AccountRegistry)({ subscribe: () => Stream.empty }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+            Layer.mock(PluginCards.PluginCards)({}),
+          ),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect("advertises the compact input schema for every registered tool", () =>

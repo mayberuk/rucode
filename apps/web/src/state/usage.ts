@@ -4,7 +4,6 @@ import {
   AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
-  type UsageBucket,
   type UsageAccessRequest,
   type UsageSummary,
   type UsageProviderKind,
@@ -116,23 +115,9 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
-export function mergeAnsweredUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  keepBucket?: (bucket: UsageBucket) => boolean,
-): MergedUsage {
+function mergeAnsweredUsage(environments: readonly EnvironmentUsageStatus[]): MergedUsage {
   const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
-    summary === null
-      ? []
-      : [
-          {
-            environmentId,
-            label,
-            summary:
-              keepBucket === undefined
-                ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
-          },
-        ],
+    summary === null ? [] : [{ environmentId, label, summary }],
   );
   return mergeUsage(answered, USAGE_CONTRACT_VERSION);
 }

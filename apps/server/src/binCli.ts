@@ -16,6 +16,7 @@ import { environmentCommand } from "./cli/environment.ts";
 import { appCommand, fenceCommand, readActivationStatus } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
 import { pairCommand } from "./cli/pair.ts";
+import { usageCommand } from "./cli/usage.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
@@ -90,6 +91,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       appCommand,
       fenceCommand,
       pairCommand,
+      usageCommand,
       authCommand,
       environmentCommand,
       browserCommand,

@@ -2631,6 +2631,56 @@ describe("OrchestratorMcpService provider resolution", () => {
         omitted: provider.omittedModels ?? 0,
       }));
 
+    // The clock reads 14:00; a window at 100% limits its instance until it resets.
+    it.effect.each([
+      {
+        name: "one exhausted window",
+        windows: [{ usedPercent: 100, resetsAt: "2026-10-03T15:30:00.000Z" }],
+        limitedUntil: "2026-10-03T15:30:00.000Z",
+      },
+      {
+        name: "no exhausted window",
+        windows: [{ usedPercent: 99, resetsAt: "2026-10-03T15:30:00.000Z" }],
+        limitedUntil: null,
+      },
+      {
+        name: "an exhausted window that already reset",
+        windows: [{ usedPercent: 100, resetsAt: "2026-10-03T13:59:00.000Z" }],
+        limitedUntil: null,
+      },
+    ])("reports limitedUntil for $name", ({ windows, limitedUntil }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-03T14:00:00.000Z"));
+        const [codex, opencode] = catalog;
+        const capabilities = yield* capabilitiesWith(undefined, [
+          {
+            ...codex!,
+            usageLimits: {
+              checkedAt: "2026-10-03T13:55:00.000Z",
+              windows: windows.map((window) => ({
+                id: "session",
+                kind: "session" as const,
+                label: "5h",
+                ...window,
+              })),
+            },
+          },
+          opencode!,
+        ]);
+
+        assert.deepEqual(
+          capabilities.providers.map((provider) => [
+            provider.providerInstanceId,
+            provider.limitedUntil,
+          ]),
+          [
+            [codexInstanceId, limitedUntil],
+            [opencodeInstanceId, null],
+          ],
+        );
+      }),
+    );
+
     it.effect(
       "skips legacy models, lists the first 8 of large catalogs, and keeps pinned models",
       () =>

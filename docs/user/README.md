@@ -122,7 +122,7 @@ RuCode is an open-source control plane for coding agents. It gives the coding ag
 
 - [Running RuCode in the background](./background-service.md) — Background user service, `service.env`, Linux OOM protection, and `t3 doctor`.
 - [Updating RuCode](./updating.md) — Updating desktop, servers, providers, Stable/Nightly tracks, and restart continuation.
-- [Usage and limits](./usage.md) — Token/cost tracking, custom model pricing, pooled subscription quotas, CLIProxyAPI hubs, and HTTP quota sources.
+- [Usage and limits](./usage.md) — How long each account lasts and what uses it, token and cost tracking, custom model pricing, counting outside Claude Code runs, CLIProxyAPI hubs, and HTTP quota sources.
 - [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `t3 trace`.
 - [CLI reference (`t3`)](./cli.md) — Complete overview of `t3` subcommands.
 - [Product usage data and diagnostics](./telemetry.md) — Telemetry opt-in, agent feedback, mobile diagnostics, and OTLP export.
