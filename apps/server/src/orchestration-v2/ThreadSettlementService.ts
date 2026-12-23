@@ -59,16 +59,38 @@ export interface SettlementPullRequest {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const AGENT_THREAD_QUIET_MS = 10 * 60 * 1_000;
+const AGENT_THREAD_IDLE_MS = DAY_MS;
 const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
 const FENCE_RECHECK = "5 seconds";
 const AUTOMATIC_SETTLEMENT_COMMAND_PREFIX = "server:auto-settle:";
+const IDLE_SETTLEMENT_COMMAND_PREFIX = "server:idle-settle:";
 
 export function automaticSettlementCommandId(threadId: ThreadId, uuid: string): CommandId {
   return CommandId.make(`${AUTOMATIC_SETTLEMENT_COMMAND_PREFIX}${threadId}:${uuid}`);
 }
 
+function idleSettlementCommandId(threadId: ThreadId, uuid: string): CommandId {
+  return CommandId.make(`${IDLE_SETTLEMENT_COMMAND_PREFIX}${threadId}:${uuid}`);
+}
+
 export function isAutomaticSettlementCommandId(commandId: CommandId | null): boolean {
-  return commandId !== null && commandId.startsWith(AUTOMATIC_SETTLEMENT_COMMAND_PREFIX);
+  return (
+    commandId !== null &&
+    (commandId.startsWith(AUTOMATIC_SETTLEMENT_COMMAND_PREFIX) ||
+      commandId.startsWith(IDLE_SETTLEMENT_COMMAND_PREFIX))
+  );
+}
+
+/** An agent thread settled for inactivity alone; it keeps its terminals and runs no settle script. */
+export function isIdleSettlementCommandId(commandId: CommandId | null): boolean {
+  return commandId !== null && commandId.startsWith(IDLE_SETTLEMENT_COMMAND_PREFIX);
+}
+
+function isTopLevelAgentThread(
+  thread: Pick<ProjectionStore.ProjectionSettlementCandidate, "createdBy" | "lineage">,
+): boolean {
+  return thread.createdBy === "agent" && !isDelegatedAppThread(thread);
 }
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
@@ -201,6 +223,7 @@ export function isAutoSettlementCandidate(
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
+  if (thread.possibleQuestionAt != null) return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;
@@ -244,14 +267,22 @@ export function isSnoozed(
   return !wokeOnError;
 }
 
-export function resolveAutoSettlementAt(input: {
+interface AutoSettlementInput {
   readonly thread: ProjectionStore.ProjectionSettlementCandidate;
   readonly pullRequest: SettlementPullRequest | null;
   readonly nowMs: number;
   readonly autoSettleAfterDays: number | null;
   readonly autoSettleOnMerge: boolean;
   readonly autoSettleKeepPullRequests?: boolean;
-}): DateTime.Utc | null {
+}
+
+export function resolveAutoSettlementAt(input: AutoSettlementInput): DateTime.Utc | null {
+  return resolveAutoSettlement(input)?.settledAt ?? null;
+}
+
+function resolveAutoSettlement(
+  input: AutoSettlementInput,
+): { readonly settledAt: DateTime.Utc; readonly idle: boolean } | null {
   const { thread } = input;
   let pullRequest = input.pullRequest;
   const links = settlementPullRequestLinks(thread.pullRequests ?? []);
@@ -276,8 +307,17 @@ export function resolveAutoSettlementAt(input: {
   }
   if (!isAutoSettlementCandidate(thread, input.nowMs)) return null;
   const activityAtMs = threadActivityAtMs(thread);
+  const agentThread = isTopLevelAgentThread(thread);
   if (pullRequest !== null && pullRequestSettles(thread, pullRequest, input.autoSettleOnMerge)) {
-    return DateTime.makeUnsafe(activityAtMs);
+    const settled = { settledAt: DateTime.makeUnsafe(activityAtMs), idle: false };
+    if (!agentThread) return settled;
+    // An agent often keeps working right after its pull request lands, so wait for quiet.
+    const terminalAtMs = Date.parse(
+      (pullRequest.state === "merged" ? pullRequest.mergedAt : pullRequest.closedAt) ?? "",
+    );
+    return Math.max(activityAtMs, terminalAtMs) + AGENT_THREAD_QUIET_MS <= input.nowMs
+      ? settled
+      : null;
   }
   // Snooze defers inactivity settlement only; a finished pull request still settles the thread.
   if (isSnoozed(thread, input.nowMs)) return null;
@@ -287,15 +327,21 @@ export function resolveAutoSettlementAt(input: {
     thread.linkedPullRequest != null ||
     thread.branchPullRequest != null;
   if (input.autoSettleKeepPullRequests === true && hasPullRequest) return null;
-  if (input.autoSettleAfterDays === null) return null;
+  const idleAfterMs = agentThread
+    ? AGENT_THREAD_IDLE_MS
+    : input.autoSettleAfterDays === null
+      ? null
+      : input.autoSettleAfterDays * DAY_MS;
+  if (idleAfterMs === null) return null;
   const snoozedUntilMs = toMillis(thread.snoozedUntil);
   const timerWakeAtMs =
     snoozedUntilMs !== null && snoozedUntilMs <= input.nowMs ? snoozedUntilMs : null;
   const inactivityAtMs =
     latestMillis([activityAtMs, toMillis(thread.lastSnoozeWakeAt), timerWakeAtMs]) ?? activityAtMs;
-  return inactivityAtMs < input.nowMs - input.autoSettleAfterDays * DAY_MS
-    ? DateTime.makeUnsafe(inactivityAtMs)
-    : null;
+  const elapsed = agentThread
+    ? inactivityAtMs + idleAfterMs <= input.nowMs
+    : inactivityAtMs < input.nowMs - idleAfterMs;
+  return elapsed ? { settledAt: DateTime.makeUnsafe(inactivityAtMs), idle: agentThread } : null;
 }
 
 export class ThreadSettlementServiceV2 extends Context.Service<
@@ -377,6 +423,9 @@ export const make = Effect.gen(function* () {
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
+  // Domain events carry no command id, so the idle settlements this service dispatched are
+  // recorded by their settledAt before dispatch, ahead of their thread.settled event.
+  const idleSettlementsAt = new Map<ThreadId, number>();
   const noPullRequestRechecks = makeNoPullRequestRechecks();
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
@@ -400,7 +449,9 @@ export const make = Effect.gen(function* () {
     const candidates = threads.filter(
       (thread) =>
         thread.id !== coordinatorId &&
-        (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
+        (automaticSettlementEnabled ||
+          isDelegatedAppThread(thread) ||
+          thread.createdBy === "agent") &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 
@@ -409,6 +460,12 @@ export const make = Effect.gen(function* () {
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
         if (isDelegatedAppThread(thread)) {
           if (isSnoozed(thread, nowMs)) return null;
+          if (
+            thread.createdBy === "agent" &&
+            threadActivityAtMs(thread) + AGENT_THREAD_QUIET_MS > nowMs
+          ) {
+            return null;
+          }
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
           // The store returns a subagent once its parent is done, or once its own run ended and
           // the parent holds its result. A task delegated from a linked environment has no parent
@@ -429,7 +486,7 @@ export const make = Effect.gen(function* () {
           thread.projectId,
         ).settings;
         const decisionNow = yield* DateTime.now;
-        const settledAt = resolveAutoSettlementAt({
+        const settlement = resolveAutoSettlement({
           thread,
           pullRequest,
           nowMs: DateTime.toEpochMillis(decisionNow),
@@ -437,18 +494,34 @@ export const make = Effect.gen(function* () {
           autoSettleOnMerge: currentSettings.sidebarAutoSettleOnMerge,
           autoSettleKeepPullRequests: currentSettings.sidebarAutoSettleKeepPullRequests,
         });
-        if (settledAt === null) return thread;
+        if (settlement === null) return thread;
         // A terminal still running a program keeps its thread open; a later sweep settles it.
         if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
         const uuid = yield* random.uuidV4();
         if (thread.id === (yield* coordinator.read)) return null;
-        yield* orchestrator.dispatch({
-          type: "thread.auto-settle",
-          commandId: automaticSettlementCommandId(thread.id, uuid),
-          threadId: thread.id,
-          snapshotAt: thread.updatedAt,
-          settledAt,
-        });
+        const { settledAt, idle } = settlement;
+        const settledAtMs = DateTime.toEpochMillis(settledAt);
+        if (idle) idleSettlementsAt.set(thread.id, settledAtMs);
+        yield* orchestrator
+          .dispatch({
+            type: "thread.auto-settle",
+            commandId: (idle ? idleSettlementCommandId : automaticSettlementCommandId)(
+              thread.id,
+              uuid,
+            ),
+            threadId: thread.id,
+            snapshotAt: thread.updatedAt,
+            settledAt,
+          })
+          .pipe(
+            Effect.onError(() =>
+              Effect.sync(() => {
+                if (idle && idleSettlementsAt.get(thread.id) === settledAtMs) {
+                  idleSettlementsAt.delete(thread.id);
+                }
+              }),
+            ),
+          );
         return null;
       },
       (effect, thread) =>
@@ -926,8 +999,17 @@ export const make = Effect.gen(function* () {
 
   const cleanUpSettledThread = Effect.fn("ThreadSettlementServiceV2.cleanUpSettledThread")(
     function* (threadId: ThreadId) {
+      const idleSettledAtMs = idleSettlementsAt.get(threadId);
+      idleSettlementsAt.delete(threadId);
       const settled = yield* projections.getThread(threadId);
       if (settled.deletedAt !== null || settled.settledOverride !== "settled") return;
+      if (idleSettledAtMs !== undefined && idleSettledAtMs === toMillis(settled.settledAt)) {
+        // The projection write queued a settle script; an idle settlement only tidies the list.
+        if (settled.settledAt !== null) {
+          yield* pendingSettleScripts.settle(threadId, settled.settledAt);
+        }
+        return;
+      }
       const settledAt =
         settled.worktreePath !== null &&
         settled.settledAt !== null &&

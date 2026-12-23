@@ -6,6 +6,9 @@ import * as Path from "effect/Path";
 import { ProcessRunner } from "../../processRunner.ts";
 
 const FLAG_KEYS = ["area", "at", "by", "detail", "status", "summary"];
+const OPTIONAL_FLAG_KEYS = new Set(["id", "fixedBy"]);
+const ID_MAX_LENGTH = 64;
+const FIXED_BY = /^[0-9a-f]{7,40}$/;
 const STATUSES = new Set<string>(["open", "fixed", "wontfix"]);
 const FEATURES_DOC = "docs/operations/rucode-features.md";
 const FLAGS_FILE = "docs/operations/friction-flags.jsonl";
@@ -25,8 +28,13 @@ function parseFlagLine(line: string): Omit<FrictionFlag, "statusSource"> | null 
   }
   if (typeof row !== "object" || row === null || Array.isArray(row)) return null;
   const fields = row as Record<string, unknown>;
-  if (Object.keys(fields).toSorted().join() !== FLAG_KEYS.join()) return null;
-  const { at, by, area, summary, detail, status } = fields;
+  const required = Object.keys(fields).filter((key) => !OPTIONAL_FLAG_KEYS.has(key));
+  if (required.toSorted().join() !== FLAG_KEYS.join()) return null;
+  const { at, by, area, summary, detail, status, id, fixedBy } = fields;
+  if ("id" in fields && (typeof id !== "string" || id.length === 0 || id.length > ID_MAX_LENGTH)) {
+    return null;
+  }
+  if ("fixedBy" in fields && (typeof fixedBy !== "string" || !FIXED_BY.test(fixedBy))) return null;
   if (
     typeof at !== "string" ||
     typeof by !== "string" ||
@@ -38,7 +46,14 @@ function parseFlagLine(line: string): Omit<FrictionFlag, "statusSource"> | null 
   ) {
     return null;
   }
-  return { at, by, area, summary, detail, status: status as FlagStatus };
+  return {
+    at,
+    by,
+    area,
+    summary,
+    detail,
+    status: status === "open" && "fixedBy" in fields ? "fixed" : (status as FlagStatus),
+  };
 }
 
 export const readFlags = Effect.fn("FlagsReader.read")(function* (

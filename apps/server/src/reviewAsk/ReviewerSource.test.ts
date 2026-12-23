@@ -130,13 +130,17 @@ const timedOut: Run = (input) =>
     }),
   );
 
-const setup = Effect.fnUntraced(function* (reviewdesk: Run, glab?: Run) {
+const setup = Effect.fnUntraced(function* (
+  reviewdesk: Run,
+  glab?: Run,
+  environment: NodeJS.ProcessEnv = {},
+) {
   const calls: ProcessRunner.ProcessRunInput[] = [];
   const runner = ProcessRunner.ProcessRunner.of({
     run: (input) =>
       Effect.suspend(() => {
         calls.push(input);
-        return input.command === "glab"
+        return input.args[0] === "api"
           ? (glab?.(input) ?? exited(APPROVAL_STATE))
           : reviewdesk(input);
       }),
@@ -145,7 +149,10 @@ const setup = Effect.fnUntraced(function* (reviewdesk: Run, glab?: Run) {
     ReviewerSource.layer.pipe(
       Layer.provide(Layer.mergeAll(Layer.succeed(ProcessRunner.ProcessRunner, runner), Path.layer)),
     ),
-  ).pipe(Effect.provideService(HostProcess.HomeDirectory, "/home/example"));
+  ).pipe(
+    Effect.provideService(HostProcess.HomeDirectory, "/home/example"),
+    Effect.provideService(HostProcess.Environment, environment),
+  );
   return { reviewers: Context.get(context, ReviewerSource.ReviewerSource), calls };
 });
 
@@ -223,6 +230,24 @@ describe("ReviewerSource falling back to GitLab approval rules", () => {
       );
       expect(calls).toEqual([REVIEWDESK_CALL, GLAB_CALL]);
     }),
+  );
+
+  it.effect.each([
+    [" /home/user/.local/bin/glab\n", "/home/user/.local/bin/glab"],
+    ["   ", "glab"],
+  ] as const)(
+    "reads the approval state with the program T3CODE_GITLAB_COMMAND=%j names",
+    ([configured, command]) =>
+      Effect.gen(function* () {
+        const { reviewers, calls } = yield* setup(() => exited("", 1), undefined, {
+          T3CODE_GITLAB_COMMAND: configured,
+        });
+
+        expect(yield* reviewers.suggest({ prUrl: MR, authorUsername: "ines.m" })).toEqual(
+          FROM_GITLAB,
+        );
+        expect(calls).toEqual([REVIEWDESK_CALL, { ...GLAB_CALL, command }]);
+      }),
   );
 
   it.effect("falls back when the binary is missing from PATH and the home directory", () =>

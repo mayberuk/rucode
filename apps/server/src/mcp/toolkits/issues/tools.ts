@@ -241,22 +241,33 @@ export const ListThreadIssuesResult = Schema.Struct({
 });
 export type ListThreadIssuesResult = typeof ListThreadIssuesResult.Type;
 
+const ProjectInput = {
+  projectId: Schema.optional(
+    ProjectId.annotate({ description: "Defaults to this thread's project." }),
+  ),
+};
+
+const ListInput = {
+  ...ProjectInput,
+  state: Schema.optional(IssueListState.annotate({ description: "Defaults to open." })),
+  query: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
+      description: "Free text the tracker matches itself.",
+    }),
+  ),
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+  cursors: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+};
+
+const NewEntryInput = {
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
+};
+
 const ListIssuesTool = Tool.make("list_issues", {
   description:
-    "List issues in a project's tracker, newest updated first. Pass the returned nextCursors as cursors for the next page.",
-  parameters: Schema.Struct({
-    projectId: Schema.optional(
-      ProjectId.annotate({ description: "Defaults to this thread's project." }),
-    ),
-    state: Schema.optional(IssueListState.annotate({ description: "Defaults to open." })),
-    query: Schema.optional(
-      TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
-        description: "Free text the tracker matches itself.",
-      }),
-    ),
-    limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
-    cursors: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  }),
+    "List issues in a project's tracker, newest updated first. RuCode Notes are listed too, under the notes scope; list_notes lists them alone. Pass the returned nextCursors as cursors for the next page.",
+  parameters: Schema.Struct(ListInput),
   success: ListIssuesResult,
   failure: IssueToolError,
   dependencies,
@@ -282,18 +293,16 @@ const ReadIssueTool = Tool.make("read_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateIssueTool = Tool.make("create_issue", {
-  description: "File an issue in a project's tracker.",
+  description:
+    "File an issue in a project's tracker. RuCode Notes are filed here too, with the notes scope.",
   parameters: Schema.Struct({
-    projectId: Schema.optional(
-      ProjectId.annotate({ description: "Defaults to this thread's project." }),
-    ),
+    ...ProjectInput,
     scope: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description: "A bound team or repository, such as OPS. Defaults to the project's first.",
       }),
     ),
-    title: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
-    body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
+    ...NewEntryInput,
     labels: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(50))),
     assignees: Schema.optional(Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(25))),
   }),
@@ -306,6 +315,33 @@ const CreateIssueTool = Tool.make("create_issue", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true);
+
+const CreateNoteTool = Tool.make("create_note", {
+  description:
+    "Save a RuCode Note in a project: an idea, a finding or a follow-up to keep. Same as create_issue with scope notes.",
+  parameters: Schema.Struct({ ...ProjectInput, ...NewEntryInput }),
+  success: CreateIssueResult,
+  failure: IssueToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Create note")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false);
+
+const ListNotesTool = Tool.make("list_notes", {
+  description: "List a project's RuCode Notes, newest updated first.",
+  parameters: Schema.Struct(ListInput),
+  success: ListIssuesResult,
+  failure: IssueToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "List notes")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
 
 const CommentOnIssueTool = Tool.make("comment_on_issue", {
   description:
@@ -392,6 +428,8 @@ export const IssuesToolkit = Toolkit.make(
   ListIssuesTool,
   ReadIssueTool,
   CreateIssueTool,
+  CreateNoteTool,
+  ListNotesTool,
   CommentOnIssueTool,
   SetIssueStateTool,
   LinkIssueTool,

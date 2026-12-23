@@ -6,6 +6,7 @@ import {
   type ModelSelection,
   ThreadId,
   OrchestratorMcpFailure,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   type TaskFolderError,
@@ -20,6 +21,13 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import {
+  initiativeGroupId,
+  type LaunchRecord,
+  recordLaunch,
+} from "../../../coordinator/launchRecord.ts";
+import type { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -241,6 +249,81 @@ const withSavedProjectSettings = Effect.gen(function* () {
 const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
   Effect.orElseSucceed(() => (project: ProjectRecord) => project),
 );
+
+type LaunchParameters = Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>;
+
+// Never fails: the thread has already launched, so the result reports what was not done instead.
+const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(function* (input: {
+  readonly scope: McpInvocationContext.McpInvocationScope;
+  readonly threads: ThreadManagementService["Service"];
+  readonly thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "group">;
+  readonly initiative: NonNullable<LaunchParameters["initiative"]>;
+  readonly launcherThreadId: ThreadId | null;
+  readonly fresh: boolean;
+}) {
+  const { scope, threads, thread, initiative } = input;
+  const groupId = initiativeGroupId(initiative.initiativeId);
+  const notDone: Array<string> = [];
+  let filed = false;
+  if (!input.fresh) {
+    filed = thread.group?.id === groupId;
+    if (!filed)
+      notDone.push(
+        `This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group ${groupId}.`,
+      );
+  } else if (scope.threadGroups !== true) {
+    notDone.push(
+      `Thread groups is off on this machine, so the thread was not put in group ${groupId}.`,
+    );
+  } else {
+    const refused = yield* threads
+      .dispatch({
+        type: "thread.group.set",
+        // The thread's own id, so the group is set once and never again after the user moves it.
+        commandId: CommandId.make(`initiative-group:${thread.id}`),
+        threadId: thread.id,
+        group: { id: groupId, name: initiative.initiativeId },
+        expectedGroup: null,
+      })
+      .pipe(
+        Effect.as(null),
+        Effect.catch((error) => Effect.succeed(dispatchFailure(error).message)),
+        Effect.catchDefect(() => Effect.succeed(unavailable().message)),
+      );
+    filed = refused === null;
+    if (refused !== null) notDone.push(`The thread was not put in group ${groupId}: ${refused}`);
+  }
+  const record: LaunchRecord = {
+    initiativeId: initiative.initiativeId,
+    launcherThreadId: input.launcherThreadId,
+    orchestratorSession: initiative.orchestratorSession ?? null,
+    providerInstance: thread.modelSelection.instanceId,
+    recordedAt: DateTime.formatIso(yield* DateTime.now),
+  };
+  const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
+  let recorded = false;
+  if (Option.isNone(store)) {
+    notDone.push(
+      "The coordinator store is not running on this machine, so the launch was not recorded.",
+    );
+  } else {
+    const failed = yield* recordLaunch(store.value, thread.id, record).pipe(
+      Effect.as(null),
+      Effect.catch((error) => Effect.succeed(error.message)),
+      Effect.catchDefect(() => Effect.succeed("the coordinator store failed")),
+    );
+    recorded = failed === null;
+    if (failed !== null) notDone.push(`The launch was not recorded: ${failed}`);
+  }
+  const { recordedAt: _recordedAt, ...reported } = record;
+  return {
+    ...reported,
+    groupId,
+    recorded,
+    filed,
+    notDoneReason: notDone.length === 0 ? null : notDone.join(" "),
+  };
+});
 
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
@@ -555,10 +638,27 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
+      const fresh = !replaying && !result.resumed;
+      // A grouped thread cannot be refiled, so an initiative's driver never joins its launcher's group.
+      if (caller !== undefined && fresh && input.initiative === undefined)
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
+      const launchRecord =
+        input.initiative === undefined
+          ? undefined
+          : yield* recordInitiativeLaunch({
+              scope,
+              threads: context.threads,
+              thread,
+              initiative: input.initiative,
+              launcherThreadId:
+                input.initiative.launcherThreadId ??
+                caller?.id ??
+                scope.client?.senderThread?.threadId ??
+                null,
+              fresh,
+            });
       return {
         threadId: thread.id,
         link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
@@ -566,6 +666,7 @@ const launchesThread = McpToolAccess.startsThreads(
         modelSelection: thread.modelSelection,
         runId: run?.id ?? null,
         status: run?.status ?? null,
+        ...(launchRecord === undefined ? {} : { launchRecord }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.
@@ -579,12 +680,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-        // A task or a workflow step there belongs to its run here, not to a group.
+        // A task or a workflow step there belongs to its run here, not to a group. An initiative's
+        // driver is recorded and filed by the machine that runs it.
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||
           input.delegatedFrom !== undefined ||
-          input.workflowRun !== undefined
+          input.workflowRun !== undefined ||
+          input.initiative !== undefined
         )
           return launched;
         // The machine there refuses while its Thread groups is off, and an older one has no such tool.

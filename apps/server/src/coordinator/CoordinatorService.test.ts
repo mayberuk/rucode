@@ -40,15 +40,18 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
@@ -66,6 +69,9 @@ import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ProcessRunner } from "../processRunner.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
@@ -78,6 +84,7 @@ import {
 import {
   CoordinatorInputs,
   CoordinatorService,
+  inputsLayer,
   isCoordinatorThread,
   layer as serviceLayer,
   overseerOf,
@@ -262,7 +269,7 @@ const inputs = Layer.effect(
         budgetSeconds: 30,
         sources: [],
       }),
-      flags: () => Effect.succeed(null),
+      flags: () => Effect.succeed({ path: null, flags: null }),
       modelMix: (target) =>
         Effect.sync(() => {
           rig.lifecycle.routingTarget = target;
@@ -1154,6 +1161,178 @@ describe("who may change what", () => {
       const service = yield* CoordinatorService;
       assert.strictEqual(yield* refusalOf(service.flags(person, {})), "source_unreadable");
     }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+describe("the flags file path", () => {
+  // The real flags reading over real files; only git is stubbed.
+  const flagsStack = (root: string) => {
+    const realFlags = Layer.effect(
+      CoordinatorInputs,
+      Effect.gen(function* () {
+        const fake = yield* CoordinatorInputs;
+        const real = Context.get(yield* Layer.build(inputsLayer), CoordinatorInputs);
+        return CoordinatorInputs.of({
+          ...fake,
+          flags: real.flags,
+          thread: (threadId) =>
+            Effect.succeed({
+              title: `Title of ${threadId}`,
+              parentThreadId: null,
+              worktreePath: root,
+            }),
+        });
+      }),
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          inputs,
+          usageTestLayer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(HostResources)({}),
+          Layer.mock(ProviderRegistry)({}),
+          Layer.mock(ProcessRunner)({
+            run: (input) =>
+              input.command === "git" &&
+              input.args.join(" ") === "rev-parse --git-common-dir" &&
+              input.cwd === root
+                ? Effect.succeed({
+                    stdout: ".git\n",
+                    stderr: "",
+                    code: ChildProcessSpawner.ExitCode(0),
+                    timedOut: false,
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  })
+                : Effect.die(`unexpected process call: ${input.command} in ${input.cwd}`),
+          }),
+          NodeServices.layer,
+        ),
+      ),
+    );
+    return serviceLayer.pipe(
+      Layer.provideMerge(readsLayer),
+      Layer.provideMerge(Layer.mergeAll(doubles, realFlags, CoordinatorStore.layer)),
+      Layer.provideMerge(rigLayer),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+    );
+  };
+
+  const row = (summary: string) =>
+    JSON.stringify({
+      at: "2026-12-10T09:00:00Z",
+      by: "smith",
+      area: "rucode",
+      summary,
+      detail: summary,
+      status: "open",
+    });
+
+  const withRoot = <A, E, R>(
+    files: { readonly featuresDoc: boolean; readonly flags: string | null },
+    body: (paths: { readonly root: string; readonly discovered: string }) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-coordinator-flags-path-" });
+      const operations = path.join(root, "docs/operations");
+      const discovered = path.join(operations, "friction-flags.jsonl");
+      yield* fs.makeDirectory(operations, { recursive: true });
+      if (files.featuresDoc) {
+        yield* fs.writeFileString(path.join(operations, "rucode-features.md"), "# Features\n");
+      }
+      if (files.flags !== null) yield* fs.writeFileString(discovered, files.flags);
+      yield* TestClock.setTime(START);
+      return yield* body({ root, discovered }).pipe(Effect.provide(flagsStack(root)));
+    }).pipe(Effect.provide(NodeServices.layer));
+
+  const readFailure = Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const source = (yield* service.snapshot(person)).sources.find(
+      (entry) => entry.source === "flags-file",
+    );
+    const error = yield* Effect.flip(service.flags(person, {}));
+    assert.strictEqual(error.reason, "source_unreadable");
+    assert.strictEqual(source?.state, "failed");
+    return { health: source?.detail ?? "", error: error.detail };
+  });
+
+  const useFlagsFile = (flagsFilePath: string | null) =>
+    Effect.flatMap(CoordinatorService, (service) => service.setSettings(person, { flagsFilePath }));
+
+  it.effect("reads the file the setting names instead of the discovered one", () =>
+    withRoot({ featuresDoc: true, flags: row("discovered") }, ({ root }) =>
+      Effect.gen(function* () {
+        yield* begin;
+        const service = yield* CoordinatorService;
+        const summaries = Effect.map(service.flags(person, {}), (flags) =>
+          flags.map((entry) => entry.summary),
+        );
+        yield* useFlagsFile(null);
+        assert.deepStrictEqual(yield* summaries, ["discovered"]);
+        const chosen = `${root}/chosen.jsonl`;
+        yield* (yield* FileSystem.FileSystem).writeFileString(chosen, row("chosen"));
+        yield* useFlagsFile(chosen);
+        assert.deepStrictEqual(yield* summaries, ["chosen"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
+
+  it.effect("names an unreadable file from the setting, not the discovered one", () =>
+    withRoot({ featuresDoc: true, flags: row("discovered") }, ({ root, discovered }) =>
+      Effect.gen(function* () {
+        yield* begin;
+        const chosen = `${root}/gone.jsonl`;
+        yield* useFlagsFile(chosen);
+        const failure = yield* readFailure;
+        for (const detail of [failure.health, failure.error]) {
+          assert.include(detail, chosen);
+          assert.notInclude(detail, discovered);
+        }
+      }),
+    ),
+  );
+
+  it.effect("names an unreadable discovered file", () =>
+    withRoot({ featuresDoc: true, flags: null }, ({ discovered }) =>
+      Effect.gen(function* () {
+        yield* begin;
+        yield* useFlagsFile(null);
+        const failure = yield* readFailure;
+        assert.include(failure.health, discovered);
+        assert.include(failure.error, discovered);
+      }),
+    ),
+  );
+
+  it.effect("says no flags file was found when discovery finds none", () =>
+    withRoot({ featuresDoc: false, flags: null }, () =>
+      Effect.gen(function* () {
+        yield* begin;
+        yield* useFlagsFile(null);
+        const failure = yield* readFailure;
+        const notFound = "no flags file was found under the project roots";
+        assert.include(failure.health, notFound);
+        assert.include(failure.error, notFound);
+      }),
+    ),
+  );
+
+  it.effect("keeps a long path's end within the health detail's 200 characters", () =>
+    withRoot({ featuresDoc: false, flags: null }, ({ root }) =>
+      Effect.gen(function* () {
+        yield* begin;
+        const chosen = `${root}/${"deep/".repeat(60)}long-flags.jsonl`;
+        yield* useFlagsFile(chosen);
+        const failure = yield* readFailure;
+        assert.isAtMost(failure.health.length, 200);
+        assert.isTrue(failure.health.endsWith("deep/long-flags.jsonl"), failure.health);
+        assert.include(failure.error, chosen);
+      }),
+    ),
   );
 });
 

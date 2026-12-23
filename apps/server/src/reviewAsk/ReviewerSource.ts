@@ -120,6 +120,8 @@ function isCodeOwner(rule: typeof ApprovalRule.Type) {
 const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const home = yield* HostProcess.HomeDirectory;
+  const environment = yield* HostProcess.Environment;
+  const gitlabCommand = environment.T3CODE_GITLAB_COMMAND?.trim() || "glab";
   const path = yield* Path.Path;
 
   const collect = Effect.fn("ReviewerSource.collect")(function* ({
@@ -164,7 +166,7 @@ const make = Effect.gen(function* () {
 
     const gitlab = yield* runner
       .run({
-        command: "glab",
+        command: gitlabCommand,
         args: [
           "api",
           `projects/${mr.project}/merge_requests/${mr.iid}/approval_state`,

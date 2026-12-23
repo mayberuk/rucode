@@ -26,6 +26,7 @@ import {
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
+import { InitiativeId } from "../../../coordinator/launchRecord.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -175,6 +176,26 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    initiative: Schema.optional(
+      Schema.Struct({
+        initiativeId: InitiativeId.annotate({
+          description: "The initiative's slug: lowercase letters, digits and dashes.",
+        }),
+        launcherThreadId: Schema.optional(
+          ThreadId.annotate({
+            description: "The thread that planned or launched it. Default: this thread.",
+          }),
+        ),
+        orchestratorSession: Schema.optional(
+          Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({
+            description: "Your own id for this run, stored as given.",
+          }),
+        ),
+      }).annotate({
+        description:
+          "For a driver started for an initiative: records who launched it and files it in the initiative's thread group, not yours. The result's `launchRecord` says what was recorded and filed; the thread launches either way.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     threadId: ThreadId,
@@ -183,6 +204,18 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    launchRecord: Schema.optional(
+      Schema.Struct({
+        initiativeId: Schema.String,
+        groupId: Schema.String,
+        launcherThreadId: Schema.NullOr(ThreadId),
+        orchestratorSession: Schema.NullOr(Schema.String),
+        providerInstance: Schema.NullOr(Schema.String),
+        recorded: Schema.Boolean,
+        filed: Schema.Boolean,
+        notDoneReason: Schema.NullOr(Schema.String),
+      }),
+    ),
   }),
   dependencies: [
     ...shared.dependencies,

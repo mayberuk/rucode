@@ -154,6 +154,14 @@ describe("ClientSettings sidebar layout", () => {
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("boringSidebarEnabled");
   });
 
+  it.each([
+    [{}, false],
+    [{ sidebarWorkingShelfEnabled: true }, true],
+    [{ sidebarWorkingShelfEnabled: false }, false],
+  ] as const)("decodes stored %j to a Working shelf of %s", (stored, shown) => {
+    expect(decodeClientSettings(stored)).toHaveProperty("sidebarWorkingShelfEnabled", shown);
+  });
+
   it.each([false, true])("keeps boringSidebarEnabled set to %s", (boringSidebarEnabled) => {
     const stored = { boringSidebarEnabled, boringSidebarMultilineRows: true };
     for (const settings of [

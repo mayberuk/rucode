@@ -902,7 +902,11 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: layout,
+      sidebarWorkingShelfEnabled: true,
+    });
     const shortProject = project("web");
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");
@@ -1100,7 +1104,7 @@ describe("sidebar thread card layout", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
     const proj = project("t3code");
     const workingWithSubagents = makeThreadFixture({
       environmentId: proj.environmentId,
@@ -1193,6 +1197,91 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+  });
+
+  it("keeps a thread busy with background work in its row when the Working shelf is off", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    const proj = project("t3code");
+    const before = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-before"),
+      projectId: proj.id,
+      title: "Thread before",
+      activeOrderKey: "aa",
+    });
+    const busy = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-busy"),
+      projectId: proj.id,
+      title: "Thread busy with a watch",
+      activeOrderKey: "ba",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-busy"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+      latestRun: {
+        runId: RunId.make("run-busy"),
+        status: "running",
+        requestedAt: "2026-06-20T00:00:00.000Z",
+        startedAt: "2026-06-20T00:00:00.000Z",
+        completedAt: null,
+        assistantMessageId: null,
+      },
+      pendingBackgroundTasks: [
+        {
+          taskId: "watch-pr",
+          description: "Watching pull request #7",
+          kind: "monitor",
+          awaited: true,
+        },
+      ],
+    });
+    const after = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-after"),
+      projectId: proj.id,
+      title: "Thread after",
+      activeOrderKey: "ca",
+    });
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([before, busy, after]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText(busy.title)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /^Working\s*\d+$/ }))
+      .not.toBeInTheDocument();
+    const rowIds = [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")]
+      .map((row) => row.dataset.threadItem ?? "")
+      .flatMap((key) => [before, busy, after].filter((thread) => key.endsWith(thread.id)))
+      .map((thread) => thread.id);
+    expect(rowIds).toEqual([before.id, busy.id, after.id]);
   });
 });
 

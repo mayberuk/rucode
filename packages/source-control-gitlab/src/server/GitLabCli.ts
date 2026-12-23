@@ -520,6 +520,9 @@ export const hostOf = (value: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
     .replace(/\/.*$/, "");
 
+export const gitLabCommand = (environment: NodeJS.ProcessEnv): string =>
+  environment.T3CODE_GITLAB_COMMAND?.trim() || "glab";
+
 /** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
@@ -561,7 +564,7 @@ export const make = Effect.gen(function* () {
     return yield* process
       .run({
         operation: "GitLabCli.execute",
-        command: "glab",
+        command: gitLabCommand(environment),
         args: input.args,
         cwd: input.cwd,
         env: {

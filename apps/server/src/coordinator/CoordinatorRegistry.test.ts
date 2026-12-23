@@ -630,6 +630,30 @@ describe("CoordinatorRegistry links", () => {
         assert.strictEqual(readded.reason, "dispatch-driver");
       }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("releasing oversight of a driver leaves it in its initiative group", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const driver = ThreadId.make("thread:driver");
+      const group = { id: "init-rucode-small-fixes", name: "rucode-small-fixes" };
+      const created = threadCreated(driver, null);
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [{ ...created, payload: { ...created.payload, group } }],
+      });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      assert.deepStrictEqual((yield* projections.findThread(driver))?.group, group);
+
+      yield* registry.oversee({
+        threadId: driver,
+        reason: "dispatch-driver",
+        createdBy: "coordinator",
+      });
+      yield* registry.release(driver);
+
+      assert.deepStrictEqual(yield* registry.overseenThreadIds, [worker]);
+      assert.deepStrictEqual((yield* projections.findThread(driver))?.group, group);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
 
 it.effect("reads only current oversight, hold and pull request facts for hygiene", () =>

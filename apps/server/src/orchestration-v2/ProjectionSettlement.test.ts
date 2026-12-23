@@ -167,10 +167,15 @@ it.effect(
         openQuestions: [],
         possibleQuestionAt: old,
       });
+      const cleared = yield* createThread("cleared-question", {
+        openQuestions: [],
+        possibleQuestionAt: null,
+      });
       for (const [threadId, expected] of [
         [question, false],
         [completed, true],
-        [possible, true],
+        [possible, false],
+        [cleared, true],
       ] as const) {
         const projection = yield* store.getThreadProjection(threadId);
         const shell = ProjectionStore.threadShellFromProjection(projection);
@@ -288,7 +293,7 @@ it.effect(
         new Set([
           idle,
           completed,
-          possible,
+          cleared,
           queued,
           snoozed,
           woke,

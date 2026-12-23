@@ -366,6 +366,134 @@ describe("resolveAutoSettlementAt", () => {
       }),
     ).toEqual(shell().createdAt);
   });
+
+  const MINUTE_MS = 60 * 1_000;
+  const HOUR_MS = 60 * MINUTE_MS;
+
+  it.each([
+    {
+      name: "agent thread 9 minutes after the merge",
+      createdBy: "agent",
+      activity: { latestUserMessageAt: at(-HOUR_MS) },
+      mergedAt: at(-9 * MINUTE_MS),
+      expected: null,
+    },
+    {
+      name: "agent thread 10 minutes after the merge",
+      createdBy: "agent",
+      activity: { latestUserMessageAt: at(-HOUR_MS) },
+      mergedAt: at(-10 * MINUTE_MS),
+      expected: at(-HOUR_MS),
+    },
+    {
+      name: "agent thread whose run ended 9 minutes ago, after the merge",
+      createdBy: "agent",
+      activity: { latestRunCompletedAt: at(-9 * MINUTE_MS) },
+      mergedAt: at(-30 * MINUTE_MS),
+      expected: null,
+    },
+    {
+      name: "agent thread whose run ended 10 minutes ago, after the merge",
+      createdBy: "agent",
+      activity: { latestRunCompletedAt: at(-10 * MINUTE_MS) },
+      mergedAt: at(-30 * MINUTE_MS),
+      expected: at(-10 * MINUTE_MS),
+    },
+    {
+      name: "person's thread right after the merge",
+      createdBy: "user",
+      activity: { latestUserMessageAt: at(-HOUR_MS) },
+      mergedAt: at(-1),
+      expected: at(-HOUR_MS),
+    },
+  ] as const)("merged pull request: $name", ({ createdBy, activity, mergedAt, expected }) => {
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread: shell({ createdBy, ...activity }),
+        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(mergedAt) },
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+      }),
+    ).toEqual(expected);
+  });
+
+  it.each([
+    { name: "agent thread idle 24 hours", createdBy: "agent", days: 7, expected: true },
+    {
+      name: "agent thread idle 24 hours, day rule off",
+      createdBy: "agent",
+      days: null,
+      expected: true,
+    },
+    {
+      name: "agent thread idle 23 hours",
+      createdBy: "agent",
+      days: 7,
+      idleMs: 23 * HOUR_MS,
+      expected: false,
+    },
+    {
+      name: "pinned agent thread idle 24 hours",
+      createdBy: "agent",
+      days: 7,
+      overrides: { pinnedAt: at(-DAY_MS) },
+      expected: false,
+    },
+    {
+      name: "agent thread idle 24 hours waiting on a request",
+      createdBy: "agent",
+      days: 7,
+      overrides: {
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("question"),
+          kind: "user_input",
+          createdAt: at(-DAY_MS),
+        },
+      },
+      expected: false,
+    },
+    {
+      name: "agent thread idle 24 hours that may have asked a question",
+      createdBy: "agent",
+      days: 7,
+      overrides: { possibleQuestionAt: at(-DAY_MS) },
+      expected: false,
+    },
+    { name: "person's thread idle 24 hours", createdBy: "user", days: 7, expected: false },
+    {
+      name: "person's thread idle 24 hours, day rule at 1",
+      createdBy: "user",
+      days: 1,
+      expected: false,
+    },
+  ] satisfies ReadonlyArray<{
+    readonly name: string;
+    readonly createdBy: "agent" | "user";
+    readonly days: number | null;
+    readonly idleMs?: number;
+    readonly overrides?: Partial<SettlementShell>;
+    readonly expected: boolean;
+  }>)("idle rule: $name", ({ createdBy, days, idleMs = DAY_MS, overrides, expected }) => {
+    const endedAt = at(-idleMs);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread: shell({
+          createdBy,
+          latestUserMessageAt: at(-idleMs - HOUR_MS),
+          latestRunId: RunId.make("run-1"),
+          latestRunRequestedAt: at(-idleMs - HOUR_MS),
+          latestRunStartedAt: at(-idleMs - HOUR_MS),
+          latestRunCompletedAt: endedAt,
+          ...overrides,
+        }),
+        pullRequest: null,
+        nowMs: NOW_MS,
+        autoSettleAfterDays: days,
+        autoSettleOnMerge: true,
+      }),
+    ).toEqual(expected ? endedAt : null);
+  });
 });
 
 const NOW = "2026-08-28T12:00:00.000Z";
@@ -1686,6 +1814,172 @@ describe("ThreadSettlementServiceV2 worker", () => {
   );
 });
 
+describe("ThreadSettlementServiceV2 agent threads", () => {
+  const nowMs = Date.parse(NOW);
+  const minutesAgo = (minutes: number) => DateTime.makeUnsafe(nowMs - minutes * 60 * 1_000);
+  const testUuid = "01010101-0101-4101-8101-010101010101";
+  const nextMinute = Effect.fn(function* (
+    service: ThreadSettlementService.ThreadSettlementServiceV2["Service"],
+    snapshotReads: Queue.Queue<number>,
+  ) {
+    yield* TestClock.adjust("1 minute");
+    yield* Queue.take(snapshotReads);
+    yield* service.drain;
+  });
+
+  it.effect("settles a merged agent thread after 10 quiet minutes, not at 9", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const merged = makeThread("merged-agent", {
+        createdBy: "agent",
+        latestUserMessageAt: minutesAgo(60),
+        pullRequests: [
+          {
+            ...persistedLink("open", minutesAgo(60)),
+            snapshot: {
+              ...persistedLink("open", minutesAgo(60)).snapshot!,
+              state: "merged",
+              mergedAt: DateTime.formatIso(minutesAgo(9)),
+            },
+          },
+        ],
+      });
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([merged]),
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sidebarAutoSettleAfterDays: null,
+          sidebarAutoSettleOnMerge: true,
+        },
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.commands)).toEqual([]);
+        yield* nextMinute(service, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.commands)).toEqual([
+          {
+            type: "thread.auto-settle",
+            commandId: `server:auto-settle:${merged.id}:${testUuid}`,
+            threadId: merged.id,
+            snapshotAt: merged.updatedAt,
+            settledAt: minutesAgo(60),
+          },
+        ]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("settles a helper thread 10 minutes after its run, restarting on new activity", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const helper = makeThread("helper-agent", {
+        createdBy: "agent",
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("linked-environment"),
+          threadId: ThreadId.make("linked-parent"),
+          title: "Linked parent",
+        },
+        latestRunId: RunId.make("run-helper-1"),
+        latestRunRequestedAt: minutesAgo(30),
+        latestRunStartedAt: minutesAgo(30),
+        latestRunCompletedAt: minutesAgo(8),
+      });
+      const fixture = yield* makeHarness({ snapshot: makeSnapshot([helper]) });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* nextMinute(service, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.commands)).toEqual([]);
+        // A second run ends 9 minutes into the quiet window, which starts over from there.
+        const rerun = {
+          ...helper,
+          latestRunId: RunId.make("run-helper-2"),
+          latestRunRequestedAt: minutesAgo(5),
+          latestRunStartedAt: minutesAgo(5),
+          latestRunCompletedAt: minutesAgo(-1),
+          updatedAt: minutesAgo(-1),
+        };
+        yield* Ref.set(fixture.snapshots, makeSnapshot([rerun]));
+        yield* nextMinute(service, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.commands)).toEqual([]);
+        for (let quietMinutes = 2; quietMinutes <= 9; quietMinutes++) {
+          yield* nextMinute(service, fixture.snapshotReads);
+        }
+        expect(yield* Ref.get(fixture.commands)).toEqual([]);
+        yield* nextMinute(service, fixture.snapshotReads);
+        expect(yield* Ref.get(fixture.commands)).toEqual([
+          {
+            type: "thread.auto-settle",
+            commandId: `server:auto-settle:${helper.id}:${testUuid}`,
+            threadId: helper.id,
+            snapshotAt: rerun.updatedAt,
+          },
+        ]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect(
+    "settles an agent thread idle 24 hours with the idle command, and nothing it must not",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const idle = (id: string, overrides: Partial<SettlementShell> = {}) =>
+          makeThread(id, {
+            createdBy: "agent",
+            latestUserMessageAt: minutesAgo(25 * 60),
+            latestRunId: RunId.make(`run-${id}`),
+            latestRunRequestedAt: minutesAgo(25 * 60),
+            latestRunStartedAt: minutesAgo(25 * 60),
+            latestRunCompletedAt: minutesAgo(24 * 60),
+            ...overrides,
+          });
+        const agent = idle("idle-agent");
+        const recent = idle("recent-agent", { latestRunCompletedAt: minutesAgo(23 * 60) });
+        const pinned = idle("pinned-agent", { pinnedAt: minutesAgo(48 * 60) });
+        const asking = idle("asking-agent", {
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("question"),
+            kind: "user_input",
+            createdAt: minutesAgo(24 * 60),
+          },
+        });
+        const person = idle("idle-person", { createdBy: "user" });
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([agent, recent, pinned, asking, person]),
+          settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: 7 },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          const commands = yield* Ref.get(fixture.commands);
+          expect(commands).toEqual([
+            {
+              type: "thread.auto-settle",
+              commandId: `server:idle-settle:${agent.id}:${testUuid}`,
+              threadId: agent.id,
+              snapshotAt: agent.updatedAt,
+              settledAt: minutesAgo(24 * 60),
+            },
+          ]);
+          expect(ThreadSettlementService.isIdleSettlementCommandId(commands[0]!.commandId)).toBe(
+            true,
+          );
+          // Linked notes stay open, as for every other automatic settlement.
+          expect(
+            ThreadSettlementService.isAutomaticSettlementCommandId(commands[0]!.commandId),
+          ).toBe(true);
+          expect(
+            ThreadSettlementService.isIdleSettlementCommandId(
+              ThreadSettlementService.automaticSettlementCommandId(agent.id, testUuid),
+            ),
+          ).toBe(false);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+});
+
 describe("ThreadSettlementServiceV2 terminals", () => {
   it.effect.each(["re-engaged"] as const)(
     "skips settlement actions for a thread %s before the event ran",
@@ -1712,6 +2006,62 @@ describe("ThreadSettlementServiceV2 terminals", () => {
           assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
         }).pipe(Effect.provide(fixture.layer));
       }),
+  );
+
+  it.effect("leaves terminals and the settle script alone after an idle settlement", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const endedAt = DateTime.makeUnsafe(Date.parse(NOW) - DAY_MS);
+      const idle = makeThread("idle-agent", {
+        createdBy: "agent",
+        worktreePath: "/worktrees/idle",
+        latestUserMessageAt: DateTime.subtract(endedAt, { hours: 1 }),
+        latestRunId: RunId.make("run-idle-agent"),
+        latestRunRequestedAt: DateTime.subtract(endedAt, { hours: 1 }),
+        latestRunStartedAt: DateTime.subtract(endedAt, { hours: 1 }),
+        latestRunCompletedAt: endedAt,
+      });
+      const marker = appThread("marker-thread", "settled", "/worktrees/marker");
+      const currentThreads: Array<OrchestrationV2AppThread> = [marker];
+      let settledIdle: OrchestrationV2AppThread | undefined;
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([idle]),
+        currentThreads,
+        existingWorktreePaths: ["/worktrees/idle", "/worktrees/marker"],
+        onDispatch: (command) =>
+          Effect.sync(() => {
+            settledIdle = {
+              ...appThread(idle.id, "settled", "/worktrees/idle"),
+              createdBy: "agent",
+              settledAt: command.settledAt ?? null,
+            };
+            currentThreads.push(settledIdle);
+          }),
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        const pending = yield* PendingSettleScripts.PendingSettleScripts;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        const [command] = yield* Ref.get(fixture.commands);
+        expect(command?.commandId).toBe(
+          `server:idle-settle:${idle.id}:01010101-0101-4101-8101-010101010101`,
+        );
+        expect(command?.settledAt).toEqual(endedAt);
+        // The settlement's projection write queues a settle script for every worktree thread.
+        yield* pending.enqueue(idle.id, endedAt);
+        yield* fixture.publishEvent(settledEvent(settledIdle!));
+        yield* fixture.publishEvent(settledEvent(marker));
+        assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: marker.id });
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, marker.id);
+        expect(pending.has(idle.id)).toBe(false);
+        const afterRestart = yield* Effect.provide(
+          Effect.service(PendingSettleScripts.PendingSettleScripts),
+          Layer.fresh(PendingSettleScripts.layer),
+        );
+        expect(afterRestart.unstarted.map((script) => script.threadId)).not.toContain(idle.id);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
   );
 
   it.effect("runs the settle script in the thread's own worktree", () =>
