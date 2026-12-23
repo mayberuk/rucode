@@ -193,7 +193,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         ),
       }).annotate({
         description:
-          "For an initiative's driver: records its launcher and files it in the initiative's thread group, not yours. `launchRecord` reports both.",
+          "For an initiative's driver: records its launcher and files it under the initiative, not with your threads. `launchRecord` reports both.",
       }),
     ),
     // Made optional here: upstream edits the lines around `title` above, so changing it there conflicts.
