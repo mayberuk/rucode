@@ -669,6 +669,8 @@ describe("the snapshot a person sees", () => {
         (yield* service.snapshot(person)).threads.map(({ threadId }) => threadId),
         [...active.map(({ threadId }) => threadId), worker],
       );
+      const { text } = yield* service.handoverContext(person);
+      assert.include(text.split("\n"), "Closed threads not listed: 1.");
 
       yield* Ref.set(rig.records, [closed, dispatchDriver]);
       assert.deepStrictEqual(
@@ -1509,7 +1511,7 @@ describe("the dispatch delegate registration", () => {
       const { text } = yield* service.handoverContext(person);
       assert.deepStrictEqual(text.split("\n").slice(1, -1), [
         "Overseen threads: 2.",
-        "Closed threads are not listed.",
+        "Closed threads not listed: 2.",
         `- Title of ${worker} (${worker}): on-track, building`,
         `- Title of ${other} (${other}): done, done`,
       ]);
