@@ -7,7 +7,9 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -456,10 +458,23 @@ it.layer(NodeServices.layer)("DispatchPairBridge instructions", (it) => {
         const { handlers, script, delivered, events } = yield* setup();
         script.give = refusal(5, "locked", "ledger_locked", "The ledger is locked.");
 
+        // dp is located through real filesystem calls, so when the retry delay begins varies.
+        const clock = yield* Clock.Clock;
+        const delayed = yield* Deferred.make<void>();
         const fiber = yield* handlers[WS_METHODS.dispatchPairGiveInstruction](give()).pipe(
           Effect.flip,
+          Effect.provideService(Clock.Clock, {
+            ...clock,
+            sleep: (duration) =>
+              clock.sleep(duration).pipe(
+                Effect.forkChild({ startImmediately: true }),
+                Effect.tap(() => Deferred.succeed(delayed, undefined)),
+                Effect.flatMap(Fiber.join),
+              ),
+          }),
           Effect.forkChild({ startImmediately: true }),
         );
+        yield* Deferred.await(delayed);
         yield* TestClock.adjust("250 millis");
         const failure = yield* Fiber.join(fiber);
 
