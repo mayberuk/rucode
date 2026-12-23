@@ -4,7 +4,6 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-  type CoordinatorPullRequest,
   type Hold,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2AppThread,
@@ -54,14 +53,6 @@ const thread: OrchestrationV2AppThread = {
   lastVisitedAt: null,
   deletedAt: null,
 };
-const pr = (state: CoordinatorPullRequest["state"], number = 1): CoordinatorPullRequest => ({
-  number,
-  state,
-  repository: "github.com/a/b",
-  title: "Review",
-  checks: "passing",
-  url: "https://github.com/a/b/pull/" + number,
-});
 const snooze = {
   type: "thread.snooze",
   threadId: worker,
@@ -75,11 +66,7 @@ const unsnooze = {
   commandId: expect.stringMatching(/.+/),
 };
 
-const makeHarness = (restored?: {
-  hold: Hold | null;
-  snoozedUntil: DateTime.Utc | null;
-  pullRequests: CoordinatorPullRequest[];
-}) =>
+const makeHarness = (restored?: { hold: Hold | null; snoozedUntil: DateTime.Utc | null }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(start);
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
@@ -89,7 +76,6 @@ const makeHarness = (restored?: {
       coordinator: coordinator as ThreadId | null,
       overseen: true,
       hold: null as Hold | null,
-      pullRequests: [] as CoordinatorPullRequest[],
       snoozedUntil: null as DateTime.Utc | null,
       failDispatch: false,
       failRead: false,
@@ -105,9 +91,7 @@ const makeHarness = (restored?: {
           expect(id).toBe(worker);
           if (state.failRead)
             return Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "offline" }));
-          return Effect.succeed(
-            state.overseen ? { hold: state.hold, pullRequests: state.pullRequests } : null,
-          );
+          return Effect.succeed(state.overseen ? { hold: state.hold } : null);
         },
       }),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -255,8 +239,7 @@ it.effect.each(["coordinator", "released"] as const)("does not snooze a %s threa
 
 it.effect("leaves settling a merged thread to the settlement service", () =>
   Effect.gen(function* () {
-    const { state, commands, change, merge } = yield* setup;
-    state.pullRequests = [pr("merged")];
+    const { commands, change, merge } = yield* setup;
     yield* merge;
     yield* TestClock.adjust("25 hours");
     yield* change();
@@ -293,7 +276,6 @@ it.effect("resumes an existing hold on startup without another event", () =>
     const { commands } = yield* makeHarness({
       hold,
       snoozedUntil: at(60000),
-      pullRequests: [pr("merged")],
     });
     yield* TestClock.adjust(60000);
     expect(commands).toEqual([unsnooze]);
@@ -305,7 +287,6 @@ it.effect("keeps a person's changed snooze across a restart and through expiry",
     const { commands, change } = yield* makeHarness({
       hold,
       snoozedUntil: at(120000),
-      pullRequests: [],
     });
     yield* change();
     yield* TestClock.adjust(60000);

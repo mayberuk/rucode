@@ -7,7 +7,6 @@ import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
 
 const at = (minute: number, second = 0) =>
   `2026-12-22T10:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}.000Z`;
-const NOW = Date.parse(at(30));
 
 type Task = ReturnType<typeof presentThreadShell>["pendingBackgroundTasks"][number];
 
@@ -72,7 +71,7 @@ describe("watcherLabel", () => {
       pendingBackgroundTasks: [],
       latestRun: { ...completedRun(null), status: "running" },
     });
-    expect(watcherLabel(running, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
+    expect(watcherLabel(running)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
   });
 
   const finished = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
@@ -88,8 +87,8 @@ describe("watcherLabel", () => {
     ["finished checks", finished(pullRequest(at(16)))],
     ["a dismissed link", dismissed(pullRequest(at(16)))],
   ])("gives no CI label for %s", (_, link) => {
-    expect(watcherLabel(shell({ pullRequests: [link] }), NOW)).toBeNull();
-    expect(watcherLabel(shell({ pullRequests: [link], tasks: [task("command")] }), NOW)).toEqual({
+    expect(watcherLabel(shell({ pullRequests: [link] }))).toBeNull();
+    expect(watcherLabel(shell({ pullRequests: [link], tasks: [task("command")] }))).toEqual({
       kind: "shell",
       startedAtMs: Date.parse(at(20)),
     });
@@ -99,12 +98,12 @@ describe("watcherLabel", () => {
     const thread = shell({
       pullRequests: [finished(pullRequest(at(10))), pullRequest(at(16))],
     });
-    expect(watcherLabel(thread, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
+    expect(watcherLabel(thread)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
   });
 
   it("puts the pull request watch before an awaited shell", () => {
     const thread = shell({ tasks: [task("command")], pullRequests: [pullRequest(at(16))] });
-    expect(watcherLabel(thread, NOW)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
+    expect(watcherLabel(thread)).toEqual({ kind: "ci", startedAtMs: Date.parse(at(16)) });
   });
 
   it.each([
@@ -116,7 +115,7 @@ describe("watcherLabel", () => {
     ["a subagent ahead of a command", [task("subagent"), task("command")], "shell"],
     ["an unawaited command ahead of a monitor", [task("command", {}), task("monitor")], "watch"],
   ] as const)("times %s from the latest run's completion", (_, tasks, kind) => {
-    expect(watcherLabel(shell({ tasks }), NOW)).toEqual({ kind, startedAtMs: Date.parse(at(20)) });
+    expect(watcherLabel(shell({ tasks }))).toEqual({ kind, startedAtMs: Date.parse(at(20)) });
   });
 
   it.each([
@@ -134,25 +133,14 @@ describe("watcherLabel", () => {
       }),
     ],
   ])("gives no label for %s", (_, thread) => {
-    expect(watcherLabel(thread, NOW)).toBeNull();
+    expect(watcherLabel(thread)).toBeNull();
   });
 
   it.each([
     ["no run", shell({ tasks: [task("command")], noRun: true }), "shell"],
     ["an uncompleted run", shell({ tasks: [task("monitor")], completedAt: null }), "watch"],
-    [
-      "a completion in the future",
-      shell({ tasks: [task("command")], completedAt: at(31) }),
-      "shell",
-    ],
-    ["a watch started in the future", shell({ pullRequests: [pullRequest(at(31))] }), "ci"],
   ] as const)("gives the kind without a start time for %s", (_, thread, kind) => {
-    expect(watcherLabel(thread, NOW)).toEqual({ kind, startedAtMs: null });
-  });
-
-  it("keeps a start time of exactly now", () => {
-    const thread = shell({ pullRequests: [pullRequest(at(30))] });
-    expect(watcherLabel(thread, NOW)).toEqual({ kind: "ci", startedAtMs: NOW });
+    expect(watcherLabel(thread)).toEqual({ kind, startedAtMs: null });
   });
 });
 

@@ -116,9 +116,6 @@ const make = Effect.gen(function* () {
     switch (change.kind) {
       case "record-changed":
       case "hold-ended":
-      case "pull-request-state":
-      case "person-message":
-      case "thread-idle":
         return check(change.threadId);
       default:
         return Effect.void;

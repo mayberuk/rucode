@@ -185,13 +185,9 @@ export class CoordinatorRegistry extends Context.Service<
     readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
     /** Why the thread is overseen, or null when it is not. */
     readonly overseenReason: (threadId: ThreadId) => Effect.Effect<OverseenReason | null>;
-    readonly hygieneFor: (threadId: ThreadId) => Effect.Effect<
-      {
-        readonly hold: Hold | null;
-        readonly pullRequests: ReadonlyArray<CoordinatorPullRequest>;
-      } | null,
-      CoordinatorError
-    >;
+    readonly hygieneFor: (
+      threadId: ThreadId,
+    ) => Effect.Effect<{ readonly hold: Hold | null } | null, CoordinatorError>;
     readonly changes: Stream.Stream<RegistryChange>;
     /** Health of the `rucode-events` source. */
     readonly sourceHealth: Effect.Effect<SourceHealth>;
@@ -1398,7 +1394,6 @@ const make = Effect.gen(function* () {
       const facts = yield* factsOf(threadId);
       return {
         hold: decodeFact("hold", facts.get("hold"))?.value ?? null,
-        pullRequests: decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [],
       };
     }),
     changes: Stream.fromPubSub(changes),

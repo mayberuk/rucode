@@ -1213,8 +1213,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     jarvisWaitingCount !== null && jarvisWaitingCount > 0
       ? gt`${plural({ count: jarvisWaitingCount }, { one: part`${{ count: jarvisWaitingCount }} waiting on you`, other: part`${{ count: jarvisWaitingCount }} waiting on you` })}`
       : null;
-  // The label component holds a future start back, so none is filtered out here.
-  const watcher = watcherLabel(thread, Number.POSITIVE_INFINITY);
+  const watcher = watcherLabel(thread);
   const watcherKindLabel =
     watcher === null
       ? null

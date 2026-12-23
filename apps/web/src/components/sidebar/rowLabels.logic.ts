@@ -3,15 +3,15 @@ import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBa
 
 export interface WatcherLabel {
   readonly kind: "ci" | "shell" | "watch";
-  /** Epoch ms on the thread's server clock; null when the start is unknown. */
+  /** Epoch ms on the thread's server clock, which may not have reached it; null when unknown. */
   readonly startedAtMs: number | null;
 }
 
 /** What a thread is waiting on, when that is a pull request's checks, a shell or a monitor. */
-export function watcherLabel(thread: EnvironmentThreadShell, nowMs: number): WatcherLabel | null {
+export function watcherLabel(thread: EnvironmentThreadShell): WatcherLabel | null {
   const since = (kind: WatcherLabel["kind"], iso: string | null | undefined): WatcherLabel => {
     const startedAtMs = Date.parse(iso ?? "");
-    return { kind, startedAtMs: startedAtMs <= nowMs ? startedAtMs : null };
+    return { kind, startedAtMs: Number.isNaN(startedAtMs) ? null : startedAtMs };
   };
   // Read from the links: the pending list is empty during a run, while the watch stays on.
   // A watch outlives its checks until the pull request closes, so finished checks are not CI.
