@@ -14666,6 +14666,167 @@
   "6837963e9a802a65": "Bieżący folder",
   "e3c5b4c1821c139f": "Nie udało się skopiować żądania. Spróbuj ponownie.",
   "e2dd1df33d37f171": "Osiągnięto limit użycia ChatGPT",
+  "2201790694d70f1d": "Usunięte konto",
+  "47a19a7a841dc50d": "Konto",
+  "c98d1d558102c1bd": ["Na ", ["account"], " zostało ", ["percent"], "%"],
+  "09f121b07ae896a3": ["Limit ", ["account"], " wyczerpał się w trakcie tury"],
+  "de0ca7faf84faca9": ["Logowanie do ", ["account"], " wygasło"],
+  "fdbec0a84631eb6f": "przypięty",
+  "2b46b04a91e601b7": ["Reset ", ["account"]],
+  "41e7e322de48297e": ["Z powrotem na ", ["account"]],
+  "4c70fd9ab6b9f177": ["Przeniesiono z ", ["from"], " na ", ["to"]],
+  "62344d58a809bb4d": [
+    "Z powrotem na ",
+    ["account"],
+    " o ",
+    ["time"],
+    ". Dlaczego ten wątek został przeniesiony"
+  ],
+  "9f55cb3e6ef92a22": [
+    "Przeniesiono z ",
+    ["from"],
+    " na ",
+    ["to"],
+    " o ",
+    ["time"],
+    ". Dlaczego ten wątek został przeniesiony"
+  ],
+  "a46dbd0a4f51deed": ["Na ", ["account"], " zostało niewiele."],
+  "ad7dc81430fe7783": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%."
+  ],
+  "77105db70767720e": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Wątek był bezczynny, a na ", ["account"], " zostało niewiele."],
+  "d24ab2d57bcf6085": [
+    "Wątek był bezczynny, a w oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Wątek był bezczynny, a w oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": ["Przy obecnym tempie limit ", ["account"], " by się wyczerpał."],
+  "c980e0221b93f433": [
+    "Przy obecnym tempie limit ",
+    ["account"],
+    " wyczerpałby się przed resetem o ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": ["Limit ", ["account"], " wyczerpał się w trakcie tury."],
+  "66ba2dbad7cb4409": [
+    "Limit ",
+    ["account"],
+    " wyczerpał się w trakcie tury. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Logowanie do ", ["account"], " wygasło."],
+  "7fce59fa7195d674": ["Przypięto ten wątek do ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Wybrano powrót na ", ["account"], " po resecie."],
+  "32206c38a761681d": [
+    "Najpierw skompaktowano, z ",
+    ["from"],
+    ", a potem przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe."
+  ],
+  "374e3ae4b2340a9c": ["Najpierw skompaktowano, z ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Najpierw skompaktowano, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", a potem przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe."
+  ],
+  "1b2a43105c498381": ["Najpierw skompaktowano, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe.",
+  "e1b50da8bca9e5a2": [
+    "Przeniesiono jako podsumowanie, ",
+    ["tokens"],
+    " tokenów, bo natywne wznowienie nie było możliwe."
+  ],
+  "374b9bae9f85fb34": "Przeniesiono bez zmian.",
+  "b0188faaed578c92": ["Przeniesiono bez zmian, ", ["tokens"], " tokenów."],
+  "f0462004befbf6e0": [["tokens"], " zapisano w pamięci podręcznej ", ["account"]],
+  "4c311ff8875a448a": "Jeszcze nieznane",
+  "0f9994eb7d9ff15f": "Nieznane",
+  "ac23c52f695252e1": [["minutes"], " min czekania na ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h czekania na ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min czekania na ", ["account"]],
+  "391d21ccba2180a8": ["Zostaje na ", ["account"], ", dopóki jest przypięty."],
+  "9444e90236de26c7": ["Wraca na ", ["account"], " o ", ["time"], "."],
+  "5ff3b7400335bdea": ["Zostaje na ", ["account"], ", chyba że wybierzesz inaczej."],
+  "33fb8c64a675ba9a": ["Teraz na ", ["account"], "."],
+  "4fb6fc142b65a75a": "Dlaczego",
+  "f49380ed314107d0": "Kontekst",
+  "28ea21504aebff4a": "Pierwsza tura",
+  "e5d36303a0b54615": "Zaoszczędzono",
+  "86e02e3cf64e29cf": "Dalej",
+  "65d42d9bbccd129d": ["Wróć na ", ["account"], " o ", ["time"]],
+  "a7daef0d0e9994bc": ["Przypnij do ", ["account"]],
   "10521545b6e92148": "Wybrany projekt jest niedostępny. Połącz się ponownie i spróbuj ponownie.",
   "d34728de093178e2": "Serwer nie zgłosił, czy ten projekt znajduje się w katalogu głównym repozytorium, więc tego worktree nie można bezpiecznie użyć ponownie. Zaktualizuj serwer lub wybierz inną gałąź.",
   "19884bc2089327b0": "Ten projekt jest podkatalogiem repozytorium. Wybierz inną gałąź albo dodaj katalog główny repozytorium jako projekt, aby użyć tego worktree ponownie.",

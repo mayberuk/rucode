@@ -13627,6 +13627,169 @@
   "6837963e9a802a65": "Dossier actuel",
   "e3c5b4c1821c139f": "Impossible de copier la demande. Réessayez.",
   "e2dd1df33d37f171": "Limite d’utilisation ChatGPT atteinte",
+  "2201790694d70f1d": "Compte supprimé",
+  "47a19a7a841dc50d": "Compte",
+  "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
+  "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
+  "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
+  "fdbec0a84631eb6f": "épinglé",
+  "2b46b04a91e601b7": [["account"], " réinitialisé"],
+  "41e7e322de48297e": ["De retour sur ", ["account"]],
+  "4c70fd9ab6b9f177": ["Passé de ", ["from"], " à ", ["to"]],
+  "62344d58a809bb4d": [
+    "De retour sur ",
+    ["account"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "9f55cb3e6ef92a22": [
+    "Passé de ",
+    ["from"],
+    " à ",
+    ["to"],
+    " à ",
+    ["time"],
+    ". Pourquoi ce fil a changé de compte"
+  ],
+  "a46dbd0a4f51deed": [["account"], " était presque épuisé."],
+  "ad7dc81430fe7783": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "77105db70767720e": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Le fil était inactif et ", ["account"], " était presque épuisé."],
+  "d24ab2d57bcf6085": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    "."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Le fil était inactif et il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ". Elle se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " allait s’épuiser au rythme actuel."],
+  "c980e0221b93f433": [
+    ["account"],
+    " allait s’épuiser avant sa réinitialisation à ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " s’est épuisé en plein tour."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " s’est épuisé en plein tour. Il se réinitialise à ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["La connexion à ", ["account"], " a pris fin."],
+  "7fce59fa7195d674": ["Vous avez épinglé ce fil sur ", ["account"], "."],
+  "3a2dd9d039dc38d4": [
+    "Vous avez choisi de revenir sur ",
+    ["account"],
+    " après sa réinitialisation."
+  ],
+  "32206c38a761681d": [
+    "Compacté d’abord, depuis ",
+    ["from"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "374e3ae4b2340a9c": ["Compacté d’abord, depuis ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacté d’abord, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", puis transféré sous forme de résumé, car une reprise native était impossible."
+  ],
+  "1b2a43105c498381": ["Compacté d’abord, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Transféré sous forme de résumé, car une reprise native était impossible.",
+  "e1b50da8bca9e5a2": [
+    "Transféré sous forme de résumé, ",
+    ["tokens"],
+    " tokens, car une reprise native était impossible."
+  ],
+  "374b9bae9f85fb34": "Transféré tel quel.",
+  "b0188faaed578c92": ["Transféré tel quel, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " écrits dans le cache de ", ["account"]],
+  "4c311ff8875a448a": "Pas encore connu",
+  "0f9994eb7d9ff15f": "Inconnu",
+  "ac23c52f695252e1": [["minutes"], " min d’attente de ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h d’attente de ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min d’attente de ", ["account"]],
+  "391d21ccba2180a8": ["Reste sur ", ["account"], " tant qu’il est épinglé."],
+  "9444e90236de26c7": ["Revient sur ", ["account"], " à ", ["time"], "."],
+  "5ff3b7400335bdea": ["Reste sur ", ["account"], ", sauf si vous choisissez autrement."],
+  "33fb8c64a675ba9a": ["Désormais sur ", ["account"], "."],
+  "4fb6fc142b65a75a": "Pourquoi",
+  "f49380ed314107d0": "Contexte",
+  "28ea21504aebff4a": "Premier tour",
+  "e5d36303a0b54615": "Gagné",
+  "86e02e3cf64e29cf": "Ensuite",
+  "65d42d9bbccd129d": ["Revenir sur ", ["account"], " à ", ["time"]],
+  "a7daef0d0e9994bc": ["Épingler sur ", ["account"]],
   "10521545b6e92148": "Le projet sélectionné n’est pas disponible. Reconnectez-vous et réessayez.",
   "d34728de093178e2": "Le serveur n’a pas indiqué si ce projet est à la racine du dépôt, ce worktree ne peut donc pas être réutilisé en toute sécurité. Mettez à jour le serveur ou choisissez une autre branche.",
   "19884bc2089327b0": "Ce projet est un sous-répertoire du dépôt. Choisissez une autre branche ou ajoutez la racine du dépôt comme projet pour réutiliser ce worktree.",

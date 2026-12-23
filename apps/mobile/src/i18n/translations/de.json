@@ -13620,6 +13620,169 @@
   "6837963e9a802a65": "Aktueller Ordner",
   "e3c5b4c1821c139f": "Die Anfrage konnte nicht kopiert werden. Versuch es erneut.",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
+  "2201790694d70f1d": "Entferntes Konto",
+  "47a19a7a841dc50d": "Konto",
+  "c98d1d558102c1bd": [["account"], " hatte noch ", ["percent"], " % übrig"],
+  "09f121b07ae896a3": [["account"], " war mitten in der Runde aufgebraucht"],
+  "de0ca7faf84faca9": ["Anmeldung bei ", ["account"], " beendet"],
+  "fdbec0a84631eb6f": "festgelegt",
+  "2b46b04a91e601b7": [["account"], " zurückgesetzt"],
+  "41e7e322de48297e": ["Wieder auf ", ["account"]],
+  "4c70fd9ab6b9f177": ["Von ", ["from"], " zu ", ["to"], " gewechselt"],
+  "62344d58a809bb4d": [
+    "Wieder auf ",
+    ["account"],
+    " um ",
+    ["time"],
+    ". Warum dieser Thread gewechselt hat"
+  ],
+  "9f55cb3e6ef92a22": [
+    "Um ",
+    ["time"],
+    " von ",
+    ["from"],
+    " zu ",
+    ["to"],
+    " gewechselt. Warum dieser Thread gewechselt hat"
+  ],
+  "a46dbd0a4f51deed": [["account"], " wurde knapp."],
+  "ad7dc81430fe7783": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig."
+  ],
+  "77105db70767720e": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "8cbd06f86a4aa154": ["Der Thread war inaktiv und ", ["account"], " wurde knapp."],
+  "d24ab2d57bcf6085": [
+    "Der Thread war inaktiv und das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Der Thread war inaktiv und das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "9bd971ef353010a2": [["account"], " hätte beim aktuellen Tempo nicht gereicht."],
+  "c980e0221b93f433": [
+    ["account"],
+    " hätte beim aktuellen Tempo nicht bis zum Zurücksetzen um ",
+    ["time"],
+    " gereicht."
+  ],
+  "86b0ed0ccb7f2f28": [["account"], " war mitten in der Runde aufgebraucht."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " war mitten in der Runde aufgebraucht. Es wird um ",
+    ["time"],
+    " zurückgesetzt."
+  ],
+  "ce0d871976f9527f": ["Die Anmeldung bei ", ["account"], " wurde beendet."],
+  "7fce59fa7195d674": ["Du hast diesen Thread auf ", ["account"], " festgelegt."],
+  "3a2dd9d039dc38d4": [
+    "Du hast gewählt, nach dem Zurücksetzen zu ",
+    ["account"],
+    " zurückzukehren."
+  ],
+  "32206c38a761681d": [
+    "Zuerst komprimiert, von ",
+    ["from"],
+    ", dann als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "374e3ae4b2340a9c": ["Zuerst komprimiert, von ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Zuerst komprimiert, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", dann als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "1b2a43105c498381": ["Zuerst komprimiert, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Als Zusammenfassung übertragen, weil eine native Fortsetzung nicht möglich war.",
+  "e1b50da8bca9e5a2": [
+    "Als Zusammenfassung übertragen, ",
+    ["tokens"],
+    " Tokens, weil eine native Fortsetzung nicht möglich war."
+  ],
+  "374b9bae9f85fb34": "Unverändert übertragen.",
+  "b0188faaed578c92": ["Unverändert übertragen, ", ["tokens"], " Tokens."],
+  "f0462004befbf6e0": [["tokens"], " in den Cache von ", ["account"], " geschrieben"],
+  "4c311ff8875a448a": "Noch nicht bekannt",
+  "0f9994eb7d9ff15f": "Nicht bekannt",
+  "ac23c52f695252e1": [["minutes"], " Min. Warten auf ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " Std. Warten auf ", ["account"]],
+  "6bb9afa829088612": [["hours"], " Std. ", ["minutes"], " Min. Warten auf ", ["account"]],
+  "391d21ccba2180a8": ["Bleibt auf ", ["account"], ", solange festgelegt."],
+  "9444e90236de26c7": ["Kehrt um ", ["time"], " zu ", ["account"], " zurück."],
+  "5ff3b7400335bdea": ["Bleibt auf ", ["account"], ", solange du nichts anderes wählst."],
+  "33fb8c64a675ba9a": ["Jetzt auf ", ["account"], "."],
+  "4fb6fc142b65a75a": "Warum",
+  "f49380ed314107d0": "Kontext",
+  "28ea21504aebff4a": "Erste Runde",
+  "e5d36303a0b54615": "Gespart",
+  "86e02e3cf64e29cf": "Als Nächstes",
+  "65d42d9bbccd129d": ["Um ", ["time"], " zu ", ["account"], " zurückkehren"],
+  "a7daef0d0e9994bc": ["Auf ", ["account"], " festlegen"],
   "10521545b6e92148": "Das ausgewählte Projekt ist nicht verfügbar. Verbinde dich erneut und versuch es noch einmal.",
   "d34728de093178e2": "Der Server hat nicht gemeldet, ob dieses Projekt im Repository-Stammverzeichnis liegt, daher kann dieser Worktree nicht sicher wiederverwendet werden. Aktualisiere den Server oder wähle einen anderen Branch.",
   "19884bc2089327b0": "Dieses Projekt ist ein Unterverzeichnis eines Repositorys. Wähle einen anderen Branch oder füge das Repository-Stammverzeichnis als Projekt hinzu, um diesen Worktree wiederzuverwenden.",

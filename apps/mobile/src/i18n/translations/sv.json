@@ -13468,6 +13468,152 @@
   "6837963e9a802a65": "Nuvarande mapp",
   "e3c5b4c1821c139f": "Kunde inte kopiera begäran. Försök igen.",
   "e2dd1df33d37f171": "Användningsgränsen för ChatGPT har nåtts",
+  "2201790694d70f1d": "Borttaget konto",
+  "47a19a7a841dc50d": "Konto",
+  "c98d1d558102c1bd": [["account"], " hade ", ["percent"], " % kvar"],
+  "09f121b07ae896a3": [["account"], " tog slut mitt i omgången"],
+  "de0ca7faf84faca9": ["Inloggningen för ", ["account"], " upphörde"],
+  "fdbec0a84631eb6f": "fäst",
+  "2b46b04a91e601b7": [["account"], " återställdes"],
+  "41e7e322de48297e": ["Tillbaka på ", ["account"]],
+  "4c70fd9ab6b9f177": ["Flyttad från ", ["from"], " till ", ["to"]],
+  "62344d58a809bb4d": ["Tillbaka på ", ["account"], " kl. ", ["time"], ". Varför tråden flyttades"],
+  "9f55cb3e6ef92a22": [
+    "Flyttad från ",
+    ["from"],
+    " till ",
+    ["to"],
+    " kl. ",
+    ["time"],
+    ". Varför tråden flyttades"
+  ],
+  "a46dbd0a4f51deed": [["account"], " började ta slut."],
+  "ad7dc81430fe7783": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "77105db70767720e": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Tråden var inaktiv och ", ["account"], " började ta slut."],
+  "d24ab2d57bcf6085": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " skulle ta slut i nuvarande takt."],
+  "c980e0221b93f433": [["account"], " skulle ta slut före återställningen kl. ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " tog slut mitt i omgången."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " tog slut mitt i omgången. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Inloggningen för ", ["account"], " upphörde."],
+  "7fce59fa7195d674": ["Du fäste tråden vid ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Du valde att återgå till ", ["account"], " när det återställts."],
+  "32206c38a761681d": [
+    "Komprimerades först, från ",
+    ["from"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374e3ae4b2340a9c": ["Komprimerades först, från ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Komprimerades först, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "1b2a43105c498381": ["Komprimerades först, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Flyttades som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt.",
+  "e1b50da8bca9e5a2": [
+    "Flyttades som en sammanfattning, ",
+    ["tokens"],
+    " tokens, eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374b9bae9f85fb34": "Flyttades som den var.",
+  "b0188faaed578c92": ["Flyttades som den var, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " skrivet till cachen för ", ["account"]],
+  "4c311ff8875a448a": "Inte känt än",
+  "0f9994eb7d9ff15f": "Inte känt",
+  "ac23c52f695252e1": [["minutes"], " min väntan på ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h väntan på ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min väntan på ", ["account"]],
+  "391d21ccba2180a8": ["Stannar på ", ["account"], " medan den är fäst."],
+  "9444e90236de26c7": ["Återgår till ", ["account"], " kl. ", ["time"], "."],
+  "5ff3b7400335bdea": ["Stannar på ", ["account"], " om du inte väljer annat."],
+  "33fb8c64a675ba9a": ["Nu på ", ["account"], "."],
+  "4fb6fc142b65a75a": "Varför",
+  "f49380ed314107d0": "Kontext",
+  "28ea21504aebff4a": "Första omgången",
+  "e5d36303a0b54615": "Sparat",
+  "86e02e3cf64e29cf": "Härnäst",
+  "65d42d9bbccd129d": ["Återgå till ", ["account"], " kl. ", ["time"]],
+  "a7daef0d0e9994bc": ["Fäst vid ", ["account"]],
   "10521545b6e92148": "Det valda projektet är inte tillgängligt. Återanslut och försök igen.",
   "d34728de093178e2": "Servern rapporterade inte om projektet ligger i repots rot, så den här worktree kan inte återanvändas säkert. Uppdatera servern eller välj en annan gren.",
   "19884bc2089327b0": "Projektet är en underkatalog i ett repo. Välj en annan gren eller lägg till repots rot som projekt för att återanvända den här worktree.",

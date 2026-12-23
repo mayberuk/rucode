@@ -13352,6 +13352,147 @@
   "6837963e9a802a65": "Current folder",
   "e3c5b4c1821c139f": "Could not copy the request. Try again.",
   "e2dd1df33d37f171": "ChatGPT usage limit reached",
+  "2201790694d70f1d": "Removed account",
+  "47a19a7a841dc50d": "Account",
+  "c98d1d558102c1bd": [["account"], " had ", ["percent"], "% left"],
+  "09f121b07ae896a3": [["account"], " ran out mid-turn"],
+  "de0ca7faf84faca9": [["account"], "'s sign-in ended"],
+  "fdbec0a84631eb6f": "pinned",
+  "2b46b04a91e601b7": [["account"], " reset"],
+  "41e7e322de48297e": ["Back on ", ["account"]],
+  "4c70fd9ab6b9f177": ["Moved from ", ["from"], " to ", ["to"]],
+  "62344d58a809bb4d": ["Back on ", ["account"], " at ", ["time"], ". Why this thread moved"],
+  "9f55cb3e6ef92a22": [
+    "Moved from ",
+    ["from"],
+    " to ",
+    ["to"],
+    " at ",
+    ["time"],
+    ". Why this thread moved"
+  ],
+  "a46dbd0a4f51deed": [["account"], " was running low."],
+  "ad7dc81430fe7783": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "77105db70767720e": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["The thread was idle and ", ["account"], " was low."],
+  "d24ab2d57bcf6085": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "cf2d0ba793b7fc50": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " was on pace to run out."],
+  "c980e0221b93f433": [["account"], " was on pace to run out before its reset at ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " ran out mid-turn."],
+  "66ba2dbad7cb4409": [["account"], " ran out mid-turn. It resets at ", ["time"], "."],
+  "ce0d871976f9527f": [["account"], "'s sign-in ended."],
+  "7fce59fa7195d674": ["You pinned this thread to ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["You chose to return to ", ["account"], " once it reset."],
+  "32206c38a761681d": [
+    "Compacted first, from ",
+    ["from"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "374e3ae4b2340a9c": ["Compacted first, from ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacted first, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "1b2a43105c498381": ["Compacted first, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Moved as a summary because a native resume was not possible.",
+  "e1b50da8bca9e5a2": [
+    "Moved as a summary, ",
+    ["tokens"],
+    " tokens, because a native resume was not possible."
+  ],
+  "374b9bae9f85fb34": "Moved as is.",
+  "b0188faaed578c92": ["Moved as is, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " written to ", ["account"], "'s cache"],
+  "4c311ff8875a448a": "Not known yet",
+  "0f9994eb7d9ff15f": "Not known",
+  "ac23c52f695252e1": [["minutes"], " min of waiting for ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h of waiting for ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min of waiting for ", ["account"]],
+  "391d21ccba2180a8": ["Stays on ", ["account"], " while pinned."],
+  "9444e90236de26c7": ["Returns to ", ["account"], " at ", ["time"], "."],
+  "5ff3b7400335bdea": ["Stays on ", ["account"], " unless you choose."],
+  "33fb8c64a675ba9a": ["Now on ", ["account"], "."],
+  "4fb6fc142b65a75a": "Why",
+  "f49380ed314107d0": "Context",
+  "28ea21504aebff4a": "First turn",
+  "e5d36303a0b54615": "Saved",
+  "86e02e3cf64e29cf": "Next",
+  "65d42d9bbccd129d": ["Return to ", ["account"], " at ", ["time"]],
+  "a7daef0d0e9994bc": ["Pin to ", ["account"]],
   "10521545b6e92148": "The selected project is unavailable. Reconnect and try again.",
   "d34728de093178e2": "The server did not report whether this project is at the repository root, so this worktree cannot be reused safely. Update the server or choose another branch.",
   "19884bc2089327b0": "This project is a repository subdirectory. Choose another branch or add the repository root as a project to reuse this worktree.",

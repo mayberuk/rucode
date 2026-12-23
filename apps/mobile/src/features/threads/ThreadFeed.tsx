@@ -50,6 +50,7 @@ import {
   ThreadHandoffRow,
   ThreadModelSwitchDivider,
 } from "./thread-handoff-row";
+import { AccountSwitchDivider } from "./AccountSwitchDivider";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -2243,7 +2244,19 @@ function renderFeedEntry(
     );
   }
 
-  if (entry.type === "account-switch") return null;
+  if (entry.type === "account-switch") {
+    return (
+      <AccountSwitchDivider
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        record={entry.switch}
+        expanded={props.expandedWorkRows[entry.id] ?? false}
+        onToggle={() => props.onToggleWorkRow(entry.id, entry.id)}
+        formatTime={props.formatMessageTime}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
 
   if (entry.type === "html-render") {
     return (
@@ -4878,6 +4891,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             />
           ) : null}
           {info.item.type === "message" &&
+          !info.item.coveredByAccountSwitch &&
           !isCompactionCommandFeedEntry(info.item) &&
           info.item.message.projectedItem?.item.type === "user_message" &&
           info.item.message.projectedItem.item.modelSwitch ? (
