@@ -1,4 +1,4 @@
-import type { HostJob, ModelMix } from "@t3tools/contracts";
+import type { HostJob, ModelMix, SourceHealth } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
 import { ChevronRightIcon, CompassIcon, ServerIcon } from "lucide-react";
 
@@ -135,10 +135,25 @@ function JobShare({ job }: { readonly job: HostJob }) {
   return parts.length === 0 ? "–" : parts.join(" · ");
 }
 
-function JobsTable({ jobs }: { readonly jobs: ReadonlyArray<HostJob> }) {
+function JobsTable({
+  jobs,
+  source,
+}: {
+  readonly jobs: ReadonlyArray<HostJob>;
+  readonly source: SourceHealth | undefined;
+}) {
   const gt = useGT();
+  // With no live job source nothing was read, so an empty list says nothing about the machine.
+  if (source?.state !== "live") {
+    const reason = source?.detail;
+    return (
+      <p className="py-1 text-xs text-muted-foreground">
+        {reason === undefined ? gt`Job list unavailable` : gt`Job list unavailable: ${{ reason }}`}
+      </p>
+    );
+  }
   if (jobs.length === 0) {
-    return <p className="px-2.5 py-1 text-xs text-muted-foreground">{gt`No jobs running`}</p>;
+    return <p className="py-1 text-xs text-muted-foreground">{gt`No jobs running`}</p>;
   }
   return (
     <table className="w-full border-collapse text-xs tabular-nums">
@@ -310,7 +325,10 @@ export function CoordinatorHostLine({
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-2 px-2.5 pt-0.5 pb-2">
-          <JobsTable jobs={host.value.jobs} />
+          <JobsTable
+            jobs={host.value.jobs}
+            source={feed.snapshot.sources.find((source) => source.source === "referee")}
+          />
           <div className="flex items-center gap-2 text-xs">
             <span className="shrink-0 text-muted-foreground">
               {gt({ context: "host line, which models did the work" })`Models`}

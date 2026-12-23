@@ -1,11 +1,14 @@
 import {
+  CommandId,
   EnvironmentId,
   CoordinatorCallId,
   CoordinatorError,
   GrantEntryId,
   MessageId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  ProviderTurnId,
   type CoordinatorCall,
   type OrchestrationV2ThreadShell,
   StandingOrderId,
@@ -24,8 +27,11 @@ import {
   type RoutingTarget,
   type RuleId,
   type SourceHealth,
+  type WakeItem,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,
@@ -44,9 +50,15 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
+import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as Folders from "../project/ManagedProjectFolders.ts";
@@ -54,6 +66,7 @@ import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant } from "./CoordinatorGrant.ts";
 import {
@@ -83,6 +96,7 @@ import {
   WakeScheduler,
   CacheWindowSource,
   WakeDelivery,
+  deliveryLayer,
   layer as realScheduler,
 } from "./WakeScheduler.ts";
 
@@ -174,18 +188,19 @@ interface Lifecycle {
   created: ThreadId[];
   sent: string[];
   operations: string[];
+  settles: CommandId[];
   active: boolean;
   failure?:
     | "scratch"
     | "dispatch"
     | "send"
-    | "interrupt"
+    | "stop"
     | "timeout"
     | "wait"
     | "settle"
     | "projection"
     | "missing";
-  endedBeforeInterrupt?: boolean;
+  endedBeforeStop?: boolean;
   usedTokens?: number;
   budget?: number;
   routingTarget?: RoutingTarget | null;
@@ -212,7 +227,7 @@ const rigLayer = Layer.effect(
   Rig,
   Effect.gen(function* () {
     return Rig.of({
-      lifecycle: { created: [], sent: [], operations: [], active: false },
+      lifecycle: { created: [], sent: [], operations: [], settles: [], active: false },
       records: yield* Ref.make<ReadonlyArray<CoordinatorThreadRecord>>([record(worker)]),
       coordinatorThread: yield* Ref.make<ThreadId | null>(coordinator),
       eventsHealth: yield* Ref.make<SourceHealth["state"]>("live"),
@@ -238,6 +253,8 @@ const inputs = Layer.effect(
         Effect.succeed({ title: `Title of ${threadId}`, parentThreadId: null, worktreePath: null }),
       openQuestions: () => Effect.succeed([]),
       pendingInputRequest: () => Effect.succeed(null),
+      threadState: () =>
+        Effect.succeed({ turnRunning: false, backgroundTasks: false, settled: false }),
       machine: Effect.succeed({
         value: null,
         source: "referee" as const,
@@ -296,6 +313,20 @@ const threadLayers = (state: Lifecycle) => {
     Layer.mock(ThreadManagement.ThreadManagementService)({
       dispatch: (command) =>
         Effect.gen(function* () {
+          if (command.type === "thread.stop") {
+            const { commandId, ...stop } = command;
+            assert.isNotEmpty(commandId);
+            assert.deepStrictEqual(stop, {
+              type: "thread.stop",
+              threadId: current(),
+              stopDelegatedTasks: false,
+            });
+            assert.isTrue(state.active);
+            state.operations.push("stop");
+            if (state.failure === "stop") return yield* disabled;
+            if (state.endedBeforeStop) state.active = false;
+            return {} as never;
+          }
           assert.strictEqual(command.type, "thread.create");
           if (command.type !== "thread.create") return yield* Effect.die("unexpected command");
           const { threadId, commandId, ...payload } = command;
@@ -396,31 +427,6 @@ const threadLayers = (state: Lifecycle) => {
           state.sent.push(messageId);
           return {} as never;
         }),
-      interruptThread: ({ commandId, ...input }) =>
-        Effect.gen(function* () {
-          assert.isNotEmpty(commandId);
-          assert.deepStrictEqual(input, {
-            projectId: scratch,
-            threadId: current(),
-            runId: activeRun,
-            followRestart: true,
-          });
-          assert.isTrue(state.active);
-          state.operations.push("interrupt");
-          if (state.failure === "interrupt") return yield* disabled;
-          if (state.endedBeforeInterrupt) {
-            state.active = false;
-            return {
-              type: "already_terminal" as const,
-              run: { id: activeRun, status: "completed" } as never,
-            };
-          }
-          return {
-            type: "interrupt_requested" as const,
-            run: { id: activeRun } as never,
-            dispatch: {} as never,
-          };
-        }),
       waitForThread: ({ timeoutMs, ...input }) =>
         Effect.gen(function* () {
           assert.isAbove(timeoutMs, 0);
@@ -429,7 +435,7 @@ const threadLayers = (state: Lifecycle) => {
             threadId: current(),
             runId: activeRun,
           });
-          assert.strictEqual(state.operations.at(-1), "interrupt");
+          assert.strictEqual(state.operations.at(-1), "stop");
           state.operations.push("wait");
           if (state.failure === "wait") return yield* disabled;
           state.active = state.failure === "timeout";
@@ -437,11 +443,11 @@ const threadLayers = (state: Lifecycle) => {
         }),
       settleThread: ({ commandId, ...input }) =>
         Effect.gen(function* () {
-          assert.isNotEmpty(commandId);
+          assert.notInclude(state.settles, commandId);
+          state.settles.push(commandId);
           assert.deepStrictEqual(input, { threadId: current(), byOwnAgent: false });
-          assert.isFalse(state.active);
           state.operations.push("settle");
-          if (state.failure === "settle") return yield* disabled;
+          if (state.failure === "settle" || state.active) return yield* disabled;
           return { sequence: 1 };
         }),
     }),
@@ -542,6 +548,7 @@ const doubles = Layer.unwrap(
       }),
       Layer.mock(WakeScheduler)({
         start: () => Effect.void,
+        dropPending: Effect.void,
         pending: Effect.succeed([]),
         nextBatchAt: Effect.succeed(null),
         cacheWindow: Effect.succeed(null),
@@ -2101,7 +2108,7 @@ const storedCall = (status: CoordinatorCall["status"]): CoordinatorCall => ({
 
 describe("removing a coordinator", () => {
   it.effect(
-    "interrupts and drains the run, settles, releases even missing threads, supersedes only open calls and keeps login records",
+    "stops and drains the run, settles, releases even missing threads, supersedes only open calls and keeps login records",
     () =>
       Effect.gen(function* () {
         const store = yield* CoordinatorStore.CoordinatorStore;
@@ -2180,7 +2187,7 @@ describe("removing a coordinator", () => {
           Option.getOrThrow(yield* store.getRecord("remote-thread", remoteRow.id)).status,
           "released",
         );
-        assert.deepStrictEqual(rig.lifecycle.operations, ["interrupt", "wait", "settle"]);
+        assert.deepStrictEqual(rig.lifecycle.operations, ["stop", "wait", "settle"]);
         assert.isFalse(rig.lifecycle.active);
         assert.deepStrictEqual(yield* store.listLinks(), [
           { ...record(other).link, workdir: null, releasedAt: at(0) },
@@ -2235,21 +2242,21 @@ describe("removing a coordinator", () => {
       }).pipe(Effect.provide(profileLayer)),
   );
 
-  it.effect("settles without waiting if the run finished before interruption", () =>
+  it.effect("settles without waiting if the run finished before it was stopped", () =>
     Effect.gen(function* () {
       const service = yield* startService;
       yield* service.create(person, createInput);
       const state = (yield* Rig).lifecycle;
       state.active = true;
-      state.endedBeforeInterrupt = true;
+      state.endedBeforeStop = true;
       assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
-      assert.deepStrictEqual(state.operations, ["scratch", "dispatch", "interrupt", "settle"]);
+      assert.deepStrictEqual(state.operations, ["scratch", "dispatch", "stop", "settle"]);
       assert.isFalse(state.active);
     }).pipe(Effect.provide(profileLayer)),
   );
 
-  it.effect.each(["interrupt", "wait", "timeout"] as const)(
-    "keeps the coordinator registered on %s failure",
+  it.effect.each(["stop", "wait", "timeout", "settle"] as const)(
+    "finishes on %s failure, leaving the thread open, and allows a new coordinator",
     (failure) =>
       Effect.gen(function* () {
         const service = yield* startService;
@@ -2257,15 +2264,12 @@ describe("removing a coordinator", () => {
         const state = (yield* Rig).lifecycle;
         state.active = true;
         state.failure = failure;
-        assert.strictEqual(yield* refusalOf(service.remove(person)), "source_unreadable");
-        const expected = {
-          interrupt: ["interrupt"],
-          wait: ["interrupt", "wait"],
-          timeout: ["interrupt", "wait"],
-        };
-        assert.deepStrictEqual(state.operations, ["scratch", "dispatch", ...expected[failure]]);
-        assert.deepStrictEqual(yield* service.profile, createdProfile);
-        assert.strictEqual((yield* service.snapshot(person)).coordinatorThreadId, threadId);
+        assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+        assert.isFalse(yield* service.isCoordinatorThread(threadId));
+        assert.isNull(yield* service.profile);
+        assert.strictEqual(yield* refusalOf(service.remove(person)), "not_configured");
+        const second = yield* service.create(person, createInput);
+        assert.notStrictEqual(second.threadId, threadId);
       }).pipe(Effect.provide(profileLayer)),
   );
 
@@ -2310,35 +2314,252 @@ describe("removing a coordinator", () => {
       assert.isFalse(yield* service.isCoordinatorThread(created.threadId));
     }).pipe(Effect.provide(profileLayer)),
   );
+});
 
-  it.effect("retries a failed settlement after restart with the coordinator cleared", () =>
+const driver = ProviderDriverKind.make("claudeAgent");
+const claude = ProviderInstanceId.make("claudeAgent");
+const claudeInput = { ...createInput, providerInstanceId: claude };
+
+/** A provider whose turns run until they are interrupted. */
+const endlessTurns = (started: Queue.Queue<ProviderAdapter.ProviderAdapterV2TurnInput>) => {
+  const turns = new Map<
+    ProviderTurnId,
+    (status: "running" | "interrupted") => Effect.Effect<void>
+  >();
+  return {
+    instanceId: claude,
+    driver,
+    getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+    openSession: ({ providerSessionId }) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        return {
+          instanceId: claude,
+          driver,
+          providerSessionId,
+          providerSession: {
+            id: providerSessionId,
+            driver,
+            providerInstanceId: claude,
+            status: "ready",
+            cwd: import.meta.dirname,
+            model: createInput.model,
+            capabilities: ClaudeProviderCapabilitiesV2,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.fromQueue(events),
+          ensureThread: ({ threadId }) =>
+            Effect.succeed({
+              id: ProviderThreadId.make(`provider-thread:${threadId}`),
+              driver,
+              providerInstanceId: claude,
+              providerSessionId,
+              appThreadId: threadId,
+              ownerNodeId: null,
+              nativeThreadRef: { driver, nativeId: `native:${threadId}`, strength: "strong" },
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+            }),
+          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          startTurn: (turn) => {
+            const id = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+            const report = (status: "running" | "interrupted") =>
+              Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver,
+                providerTurn: {
+                  id,
+                  providerThreadId: turn.providerThread.id,
+                  nodeId: turn.rootNodeId,
+                  runAttemptId: turn.attemptId,
+                  nativeTurnRef: null,
+                  ordinal: turn.providerTurnOrdinal,
+                  status,
+                  startedAt: now,
+                  completedAt: status === "running" ? null : now,
+                },
+              }).pipe(
+                Effect.andThen(
+                  status === "running"
+                    ? Effect.void
+                    : Queue.offer(events, {
+                        type: "turn.terminal",
+                        driver,
+                        providerThreadId: turn.providerThread.id,
+                        providerTurnId: id,
+                        runOrdinal: turn.runOrdinal,
+                        status,
+                        failure: null,
+                        threadDisposition: "reusable",
+                      }),
+                ),
+                Effect.asVoid,
+              );
+            turns.set(id, report);
+            return report("running").pipe(
+              Effect.andThen(Queue.offer(started, turn)),
+              Effect.asVoid,
+            );
+          },
+          steerTurn: () => Effect.die("unused"),
+          interruptTurn: ({ providerTurnId }) =>
+            turns.get(providerTurnId)?.("interrupted") ?? Effect.void,
+          respondToRuntimeRequest: () => Effect.die("unused"),
+          readThreadSnapshot: () => Effect.die("unused"),
+          rollbackThread: () => Effect.die("unused"),
+          forkThread: () => Effect.die("unused"),
+        };
+      }),
+  } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+};
+
+const pendingItem: WakeItem = {
+  ruleId: "thread-failed",
+  threadId: worker,
+  threadTitle: "Fix the sidebar",
+  fact: { kind: "run-failed", text: "its run failed" },
+  source: "rucode-events",
+  observedAt: at(0),
+  count: 1,
+};
+
+describe("removing a coordinator through the real orchestrator", () => {
+  const orchestrated = Effect.gen(function* () {
+    const started = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2TurnInput>();
+    const holder: { read: Effect.Effect<ThreadId | null> } = { read: Effect.succeed(null) };
+    const context = yield* Layer.build(
+      serviceLayer.pipe(
+        Layer.provideMerge(readsLayer),
+        Layer.provideMerge(realScheduler),
+        Layer.provideMerge(registryLayer),
+        Layer.provideMerge(deliveryLayer),
+        Layer.provideMerge(ThreadManagement.layer),
+        Layer.provideMerge(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "coordinator-removal" },
+            ProviderAdapterRegistry.layerSingle(endlessTurns(started)),
+            { databaseLayer: SqlitePersistence.layerMemory },
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            CommandReceiptStore.layer,
+            Layer.mock(CacheWindowSource)({
+              read: () =>
+                Effect.succeed(
+                  fact({ windowSeconds: 3600, lastModelCallAt: at(0), lapsesAt: at(3600) }),
+                ),
+            }),
+          ),
+        ),
+        Layer.provideMerge(profileInfra),
+        Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+        Layer.provideMerge(ServerConfig.layerTest(import.meta.dirname, { prefix: "removal-" })),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ).pipe(Effect.provideService(CoordinatorThread, holder));
+    const service = Context.get(context, CoordinatorService);
+    const threads = Context.get(context, ThreadManagement.ThreadManagementService);
+    const scheduler = Context.get(context, WakeScheduler);
+    const delivery = Context.get(context, WakeDelivery);
+    holder.read = Context.get(context, CoordinatorRegistry).coordinatorThreadId;
+    const { threadId } = yield* service.create(person, claudeInput);
+    const send = (text: string, type: "start_immediately" | "queue_after_active") =>
+      threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send:${text}`),
+        threadId,
+        messageId: MessageId.make(`message:${text}`),
+        text,
+        attachments: [],
+        dispatchMode: { type },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* send("What is going on?", "start_immediately");
+    yield* Queue.take(started);
+    for (const id of ["first", "second"])
+      yield* delivery.deliver({
+        threadId,
+        messageId: MessageId.make(`message:coordinator-wake:${id}`),
+        text: `${id} wake`,
+      });
+    const statuses = Effect.map(threads.getThreadRecords(threadId, ["runs"]), ({ runs }) =>
+      runs.map((run) => run.status),
+    );
+    const store = Context.get(context, CoordinatorStore.CoordinatorStore);
+    return { service, store, threads, scheduler, threadId, send, statuses };
+  });
+
+  it.effect("ends the turn, its queued wakes and the pending batch, then allows a new one", () =>
     Effect.gen(function* () {
-      const state = (yield* Rig).lifecycle;
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const service = yield* startService;
-          const { threadId } = yield* service.create(person, createInput);
-          state.active = true;
-          state.failure = "settle";
-          assert.strictEqual(yield* refusalOf(service.remove(person)), "source_unreadable");
-          assert.isFalse(state.active);
-          assert.isFalse(yield* service.isCoordinatorThread(threadId));
-          assert.isNull(yield* service.profile);
-        }),
-      );
-      delete state.failure;
-      const service = yield* startService;
+      yield* TestClock.setTime(START);
+      const { service, threads, scheduler, threadId, statuses } = yield* orchestrated;
+      yield* scheduler.enqueue(pendingItem, true);
+      assert.deepStrictEqual(yield* statuses, ["running", "queued", "queued"]);
+
       assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+      assert.deepStrictEqual(yield* statuses, ["interrupted", "cancelled", "cancelled"]);
+      const shell = yield* threads.getThreadShell(threadId);
+      assert.isNull(shell!.activeRunId);
+      assert.strictEqual(shell!.settledOverride, "settled");
+      assert.isFalse(yield* service.isCoordinatorThread(threadId));
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+
+      const next = yield* service.create(person, claudeInput);
+      assert.notStrictEqual(next.threadId, threadId);
+      yield* TestClock.adjust("2 hours");
+      assert.isNull(yield* scheduler.lastWake);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a message the person queued, unsent, in the thread it leaves open", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { service, threads, threadId, statuses, send } = yield* orchestrated;
+      yield* send("queued by the person", "queue_after_active");
+
+      assert.deepStrictEqual(yield* service.remove(person), { released: 0, supersededCalls: 0 });
+      assert.deepStrictEqual(yield* statuses, ["interrupted", "queued", "queued", "queued"]);
+      const shell = yield* threads.getThreadShell(threadId);
+      assert.isNull(shell!.activeRunId);
+      assert.isNull(shell!.settledOverride);
       assert.strictEqual(yield* refusalOf(service.remove(person)), "not_configured");
-      assert.deepStrictEqual(state.operations, [
-        "scratch",
-        "dispatch",
-        "interrupt",
-        "wait",
-        "settle",
-        "settle",
-      ]);
-    }).pipe(Effect.provide(profileLayer)),
+      yield* service.create(person, claudeInput);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("finishes a removal whose settle was refused before a restart", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { service, store, threads, threadId } = yield* orchestrated;
+      const commandId = CommandId.make("coordinator-settle:refused");
+      yield* Effect.flip(threads.settleThread({ threadId, commandId, byOwnAgent: false }));
+      yield* service.setCoordinatorThread(person, null);
+      yield* threads.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("stopped-by-hand"),
+        threadId,
+      });
+      const { projectId, activeRunId } = (yield* threads.getThreadShell(threadId))!;
+      yield* threads.waitForThread({ threadId, projectId, runId: activeRunId!, timeoutMs: 1 });
+      const counts = { released: 2, supersededCalls: 1 };
+      yield* store.putSetting("coordinatorRemoval", { threadId, commandId, ...counts }, at(0));
+
+      assert.deepStrictEqual(yield* service.remove(person), counts);
+      assert.strictEqual((yield* threads.getThreadShell(threadId))!.settledOverride, "settled");
+      yield* service.create(person, claudeInput);
+    }).pipe(Effect.scoped),
   );
 });
 

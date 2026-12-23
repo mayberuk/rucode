@@ -2,9 +2,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
+  MessageId,
   NodeId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -61,6 +64,17 @@ const testLayer = callsLayer.pipe(
   Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provideMerge(ServerConfig.layerTest("/work/main", { prefix: "coordination-test-" })),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const realInputsLayer = inputsLayer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ProcessRunner)({}),
+      Layer.mock(HostResources)({}),
+      Layer.mock(ProviderRegistry)({}),
+    ),
+  ),
+  Layer.provideMerge(testLayer),
 );
 
 const orchestratedLayer = ThreadManagement.layer.pipe(
@@ -317,20 +331,91 @@ it.effect("reads what a thread asks for the coordinator that runs it, only while
     assert.strictEqual(yield* inputs.pendingInputRequest(driver), requestId);
     yield* request(requestId, "user_input", "resolved");
     assert.strictEqual(yield* inputs.pendingInputRequest(driver), null);
-  }).pipe(
-    Effect.provide(
-      inputsLayer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(ProcessRunner)({}),
-            Layer.mock(HostResources)({}),
-            Layer.mock(ProviderRegistry)({}),
-          ),
-        ),
-        Layer.provideMerge(testLayer),
-      ),
-    ),
-  ),
+  }).pipe(Effect.provide(realInputsLayer)),
+);
+
+it.effect("reads whether a thread is in a turn, waits on its own task or is settled", () =>
+  Effect.gen(function* () {
+    const { write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const inputs = yield* CoordinatorInputs;
+    const now = DateTime.makeUnsafe(START);
+    const quiet = { turnRunning: false, backgroundTasks: false, settled: false };
+    yield* write("thread.created", thread(driver, "agent"));
+    assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
+
+    const runId = RunId.make("run:gate");
+    const turn = (status: "running" | "completed") =>
+      sink.write({
+        events: [
+          {
+            type: status === "running" ? "run.created" : "run.updated",
+            id: EventId.make(`event:${runId}:${status}`),
+            threadId: driver,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: runId,
+              threadId: driver,
+              ordinal: 1,
+              providerInstanceId: provider,
+              modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+              providerThreadId: null,
+              userMessageId: MessageId.make("message:gate"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status,
+              queuePosition: null,
+              requestedAt: now,
+              startedAt: now,
+              completedAt: status === "running" ? null : now,
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          },
+        ],
+      });
+    yield* turn("running");
+    assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, turnRunning: true });
+
+    yield* turn("completed");
+    const driverKind = ProviderDriverKind.make("claudeAgent");
+    yield* sink.write({
+      events: [
+        {
+          type: "provider-thread.updated",
+          id: EventId.make("event:provider-thread"),
+          threadId: driver,
+          driver: driverKind,
+          providerInstanceId: provider,
+          occurredAt: now,
+          payload: {
+            id: ProviderThreadId.make("provider-thread:gate"),
+            driver: driverKind,
+            providerInstanceId: provider,
+            providerSessionId: null,
+            appThreadId: driver,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            pendingBackgroundTasks: [{ kind: "command", taskId: "task:gate" }],
+          },
+        },
+      ],
+    });
+    assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, backgroundTasks: true });
+
+    const settled = { ...thread(driver, "agent"), settledOverride: "settled" as const };
+    yield* write("thread.metadata-updated", settled);
+    assert.include(yield* inputs.threadState(driver), { settled: true });
+  }).pipe(Effect.provide(realInputsLayer)),
 );
 
 it.effect("open cards follow a handover, also one made just before a restart", () =>

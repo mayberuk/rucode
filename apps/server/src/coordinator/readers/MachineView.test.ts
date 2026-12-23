@@ -22,159 +22,106 @@ import {
 import { HostResources } from "../../resourceTelemetry/HostResources.ts";
 import {
   groupByLogin,
-  isRefereeStatus,
   oneLine,
+  parseAirspaceJobs,
   parseProcessStatus,
   parseProcessTicks,
   parseProcStatPerCore,
-  parseRefereeJobs,
   sampleMachine,
 } from "./MachineView.ts";
 
+const JOB = "j-20261210T090000-41";
+
+// A running entry of `aspc --no-local --json status` (aspc 0.1.0), with paths and arguments replaced.
 const job = (overrides: Record<string, unknown> = {}) => ({
-  id: "abc",
-  session_id: "s1",
-  kind: "build",
-  command: "cargo test",
-  state: "running",
-  unit: "dp-job-abc.scope",
-  started_at: "2026-12-10T09:00:00Z",
-  gate_workers: 4,
-  lease: { bytes: 8_000_000_000, memory_current_bytes: 3_000_000_000 },
-  fence: { cpus: 6 },
+  id: "dp-gl-FIXTURE",
+  job: JOB,
+  kind: "run",
+  repo: null,
+  gate: null,
+  step: null,
+  shard: null,
+  of: null,
+  threads: 6,
+  started_at: "2026-12-10T09:00:00.126190317Z",
+  mem_current: 3_000_000_000,
+  label: "gate-lock",
+  argv: ["/opt/fixture/bin/runner", "--token", "private-argument"],
   ...overrides,
 });
 
-const session = {
-  session_id: "s1",
-  label: "coord work",
-  cwd: "/work/x",
-  memory_current_bytes: 1_000_000_000,
-};
-
-const status = (jobs: ReadonlyArray<unknown>, sessions: ReadonlyArray<unknown> = [session]) => ({
-  referee: { pid: 1 },
-  jobs,
-  sessions,
+const status = (running: ReadonlyArray<unknown>) => ({
+  type: "status",
+  server_version: "0.1.0",
+  proto: 1,
+  mode: "desk",
+  host: { name: "fixture", threads: 32, busy_threads: 18.8 },
+  running,
+  queued: [],
 });
 
-describe("parseRefereeJobs", () => {
-  it("returns a running job with its share, live memory, label and cwd", () => {
-    assert.deepStrictEqual(parseRefereeJobs(status([job()])), [
+describe("parseAirspaceJobs", () => {
+  it("returns a running job with its cores, memory in use and start time", () => {
+    assert.deepStrictEqual(parseAirspaceJobs(status([job()])), [
       {
-        id: "abc",
-        label: "coord work",
-        kind: "build",
+        id: JOB,
+        label: "gate-lock",
+        kind: "run",
         threadId: null,
         requestedByCoordinator: false,
-        startedAt: "2026-12-10T09:00:00.000Z",
-        share: { cpus: 6, memoryBytes: 8_000_000_000, workers: 4 },
+        startedAt: "2026-12-10T09:00:00.126Z",
+        share: { cpus: 6, memoryBytes: null, workers: null },
         use: { cpus: null, memoryBytes: 3_000_000_000 },
         shareUsed: null,
-        unit: "dp-job-abc.scope",
-        cwd: "/work/x",
       },
     ]);
   });
 
   it.each([
-    [6, 6],
-    ["0-5", 6],
-    ["2-15,25-26,29", 17],
-    ["3", 1],
-    ["abc", null],
-    ["5-2", null],
-    ["1,,2", null],
-    ["", null],
-    [-1, null],
-    [null, null],
-    [undefined, null],
-  ])("reads fence.cpus %j as %j CPUs", (cpus, expected) => {
-    const [parsed] = parseRefereeJobs(status([job({ fence: { cpus } })]));
-    assert.strictEqual(parsed?.share.cpus, expected);
+    [{ gate: "full", step: "unit", label: "x" }, "full unit"],
+    [{ gate: "full", step: null }, "full"],
+    [{ gate: null, step: null, label: "cargo build" }, "cargo build"],
+    [{ label: null }, "runner"],
+    [{ label: "", argv: ["make", "private-argument"] }, "make"],
+    [{ label: null, argv: [] }, "run"],
+    [{ label: "x".repeat(80) }, "x".repeat(80)],
+    [{ label: "x".repeat(81) }, `${"x".repeat(79)}…`],
+  ])("names a job %j as %j", (fields, expected) => {
+    assert.strictEqual(parseAirspaceJobs(status([job(fields)]))?.[0]?.label, expected);
   });
 
-  it("has no CPU share when the job has no fence", () => {
-    const { fence: _fence, ...unfenced } = job();
-    assert.strictEqual(parseRefereeJobs(status([unfenced]))[0]?.share.cpus, null);
+  it("never carries a job's arguments", () => {
+    const parsed = parseAirspaceJobs(status([job({ label: null })]));
+    assert.isFalse(JSON.stringify(parsed).includes("private-argument"));
   });
 
-  it("leaves out jobs that are not running", () => {
-    const parsed = parseRefereeJobs(
-      status([
-        job({ id: "q", state: "queued" }),
-        job({ id: "x", state: "exited" }),
-        job({ id: "r" }),
-      ]),
-    );
+  it.each([[0], [-1], [null], ["6"]])("has no CPU share for threads %j", (threads) => {
+    assert.strictEqual(parseAirspaceJobs(status([job({ threads })]))?.[0]?.share.cpus, null);
+  });
+
+  it.each([["garbage"], [null], [12]])("gives a null start for %j", (started_at) => {
+    assert.strictEqual(parseAirspaceJobs(status([job({ started_at })]))?.[0]?.startedAt, null);
+  });
+
+  it("skips entries with no job id or no object shape", () => {
+    const parsed = parseAirspaceJobs(status([job({ job: "" }), null, "text", 7, [], job()]));
     assert.deepStrictEqual(
-      parsed.map((entry) => entry.id),
-      ["r"],
+      parsed?.map((entry) => entry.id),
+      [JOB],
     );
   });
 
-  it.each([["0001-01-01T00:00:00Z"], ["garbage"], [null], [12]])(
-    "gives a null start for %j",
-    (started_at) => {
-      assert.strictEqual(parseRefereeJobs(status([job({ started_at })]))[0]?.startedAt, null);
-    },
-  );
-
-  it("labels a job by its session, then its command, then its id", () => {
-    const parsed = parseRefereeJobs(
-      status([
-        job({ id: "a" }),
-        job({ id: "b", session_id: "none" }),
-        job({ id: "c", session_id: "none", command: "" }),
-      ]),
-    );
-    assert.deepStrictEqual(
-      parsed.map((entry) => [entry.label, entry.cwd]),
-      [
-        ["coord work", "/work/x"],
-        ["cargo test", null],
-        ["c", null],
-      ],
-    );
-  });
-
-  it("skips entries with no id or no object shape", () => {
-    const parsed = parseRefereeJobs(
-      status([job({ id: "" }), null, "text", 7, [], job({ id: "ok" })]),
-    );
-    assert.deepStrictEqual(
-      parsed.map((entry) => entry.id),
-      ["ok"],
-    );
-  });
-
-  it("has a null unit and null live memory when the job reports neither", () => {
-    const { unit: _unit, lease: _lease, ...bare } = job();
-    const [parsed] = parseRefereeJobs(status([bare]));
-    assert.strictEqual(parsed?.unit, null);
-    assert.strictEqual(parsed?.use.memoryBytes, null);
-    assert.strictEqual(parsed?.share.memoryBytes, null);
-  });
-
-  it.each([[null], [[]], ["text"], [{}], [{ jobs: "none" }]])(
-    "gives no jobs for %j",
-    (document) => {
-      assert.deepStrictEqual(parseRefereeJobs(document), []);
-    },
-  );
-});
-
-describe("isRefereeStatus", () => {
   it.each([
-    [{ referee: {}, jobs: [] }, true],
-    [{ referee: {} }, true],
-    [{ jobs: [] }, false],
-    [{ referee: {}, jobs: "x" }, false],
-    [{ referee: [] }, false],
-    [[], false],
-    [null, false],
-  ])("%j is %j", (document, expected) => {
-    assert.strictEqual(isRefereeStatus(document), expected);
+    [null],
+    [[]],
+    ["text"],
+    [{}],
+    [{ running: [] }],
+    [{ type: "status" }],
+    [{ type: "status", running: "none" }],
+    [{ type: "error", running: [] }],
+  ])("reads %j as no airspace answer, not as an empty list", (document) => {
+    assert.isNull(parseAirspaceJobs(document));
   });
 });
 
@@ -418,9 +365,8 @@ describe("oneLine", () => {
 });
 
 const HOME = "/home/fixture";
-const UNIT = "dp-job-abc.scope";
 const USER_SLICE = "/sys/fs/cgroup/user.slice";
-const CGROUP = `${USER_SLICE}/user-1001.slice/user@1001.service/agents.slice/agents-jobs.slice/${UNIT}`;
+const CGROUP = `${USER_SLICE}/user-1001.slice/user@1001.service/app.slice/airspace.service/jobs/${JOB}`;
 
 const runOutput = ({
   code = 0,
@@ -510,16 +456,16 @@ const fileSystemFor = (world: World) => {
   return { layer, reads };
 };
 
-type DpReply = ProcessRunOutput | { readonly fail: Error };
+type AspcReply = ProcessRunOutput | { readonly fail: Error };
 
-const runnerFor = (reply: DpReply) => {
+const runnerFor = (reply: AspcReply) => {
   const calls: Array<ProcessRunInput> = [];
   const layer = Layer.succeed(ProcessRunner, {
     run: (input: ProcessRunInput) => {
       calls.push(input);
       if (
-        input.command !== "dp" ||
-        input.args.join(" ") !== "referee status --json" ||
+        input.command !== "aspc" ||
+        input.args.join(" ") !== "--no-local --json status" ||
         input.cwd !== HOME ||
         input.timeout !== "15 seconds"
       ) {
@@ -554,11 +500,11 @@ const hostResourcesFor = (value: HostResourcesSnapshot, takes?: "2 seconds") => 
   return { layer, reads: () => reads };
 };
 
-const dpStatus = (jobs: ReadonlyArray<unknown>, sessions: ReadonlyArray<unknown> = [session]) =>
-  runOutput({ stdout: JSON.stringify(status(jobs, sessions)) });
+const aspcStatus = (running: ReadonlyArray<unknown>) =>
+  runOutput({ stdout: JSON.stringify(status(running)) });
 
 const measure = (input: {
-  readonly reply: DpReply;
+  readonly reply: AspcReply;
   readonly world?: World;
   readonly platform?: NodeJS.Platform;
   readonly resources?: HostResourcesSnapshot;
@@ -583,7 +529,7 @@ const measure = (input: {
 describe("sampleMachine", () => {
   it.effect("measures a job's CPU use against its fence between the two samples", () =>
     Effect.gen(function* () {
-      const { fact, calls } = yield* measure({ reply: dpStatus([job()]) });
+      const { fact, calls } = yield* measure({ reply: aspcStatus([job()]) });
       assert.strictEqual(calls.length, 1);
       assert.strictEqual(fact.source, "host");
       assert.strictEqual(fact.budgetSeconds, 30);
@@ -592,13 +538,13 @@ describe("sampleMachine", () => {
       assert.isNotNull(view);
       assert.deepStrictEqual(view?.jobs, [
         {
-          id: "abc",
-          label: "coord work",
-          kind: "build",
+          id: JOB,
+          label: "gate-lock",
+          kind: "run",
           threadId: null,
           requestedByCoordinator: false,
-          startedAt: "2026-12-10T09:00:00.000Z",
-          share: { cpus: 6, memoryBytes: 8_000_000_000, workers: 4 },
+          startedAt: "2026-12-10T09:00:00.126Z",
+          share: { cpus: 6, memoryBytes: null, workers: null },
           use: { cpus: 1.5, memoryBytes: 3_000_000_000 },
           shareUsed: 0.25,
         },
@@ -608,7 +554,7 @@ describe("sampleMachine", () => {
 
   it.effect("reports the host's cores, memory, disk and the health of both sources", () =>
     Effect.gen(function* () {
-      const { fact, hostReads } = yield* measure({ reply: dpStatus([job()]) });
+      const { fact, hostReads } = yield* measure({ reply: aspcStatus([job()]) });
       const view = fact.value;
       assert.strictEqual(hostReads(), 1);
       assert.strictEqual(view?.host, NodeOS.hostname());
@@ -617,7 +563,7 @@ describe("sampleMachine", () => {
       assert.deepStrictEqual(view?.memory, {
         totalBytes: 16_000_000_000,
         usedBytes: 12_000_000_000,
-        agentsBytes: 4_000_000_000,
+        agentsBytes: null,
       });
       assert.deepStrictEqual(view?.disk, { usedFraction: 0.75 });
       assert.strictEqual(typeof view?.load1, "number");
@@ -641,9 +587,9 @@ describe("sampleMachine", () => {
 
   it.effect("finds a job's cgroup under whichever login's slice holds it", () =>
     Effect.gen(function* () {
-      const other = `${USER_SLICE}/user-1000.slice/user@1000.service/agents.slice/agents-jobs.slice/${UNIT}`;
+      const other = `${USER_SLICE}/user-1000.slice/user@1000.service/app.slice/airspace.service/jobs/${JOB}`;
       const { fact, reads } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: aspcStatus([job()]),
         world: defaultWorld({
           dirs: { [USER_SLICE]: ["user-1001.slice", "user-1000.slice"] },
           present: [other],
@@ -655,15 +601,18 @@ describe("sampleMachine", () => {
     }),
   );
 
-  it.effect(
-    "reports an empty agents total, not an unknown one, when the referee runs no jobs",
-    () =>
-      Effect.gen(function* () {
-        const { fact } = yield* measure({ reply: dpStatus([], []) });
-        assert.deepStrictEqual(fact.value?.jobs, []);
-        assert.strictEqual(fact.value?.memory.agentsBytes, 0);
-        assert.strictEqual(fact.sources.length, 2);
-      }),
+  it.effect("reports a live job source with no jobs when airspace runs none", () =>
+    Effect.gen(function* () {
+      const { fact } = yield* measure({ reply: aspcStatus([]) });
+      assert.deepStrictEqual(fact.value?.jobs, []);
+      assert.deepStrictEqual(
+        fact.sources.map((entry) => [entry.source, entry.state]),
+        [
+          ["host", "live"],
+          ["referee", "live"],
+        ],
+      );
+    }),
   );
 
   describe("login groups", () => {
@@ -699,7 +648,7 @@ describe("sampleMachine", () => {
         // Over 1 s at 100 ticks a second: alice 140 + 150 ticks = 2.9 threads, bob 30 ticks = 0.3.
         // Processes that cannot be measured (new, unreadable, counter backwards) add nothing.
         const { fact } = yield* measure({
-          reply: dpStatus([]),
+          reply: aspcStatus([]),
           world: procs([
             { pid: 1, uid: 0, kb: 10, stat: [stat(1, 9000, 0), stat(1, 99000, 0)] },
             { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 1000, 500), stat(2, 1100, 540)] },
@@ -723,7 +672,7 @@ describe("sampleMachine", () => {
     it.effect("divides by the time between the two reads", () =>
       Effect.gen(function* () {
         const { fact } = yield* measure({
-          reply: dpStatus([]),
+          reply: aspcStatus([]),
           gap: "2 seconds",
           world: procs([
             { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 0, 0), stat(2, 250, 50)] },
@@ -743,7 +692,7 @@ describe("sampleMachine", () => {
     it.effect("has no groups when one login owns every process", () =>
       Effect.gen(function* () {
         const { fact } = yield* measure({
-          reply: dpStatus([]),
+          reply: aspcStatus([]),
           world: procs([
             { pid: 1, uid: 0, kb: 10, stat: [stat(1, 0, 0), stat(1, 500, 0)] },
             { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 0, 0), stat(2, 500, 0)] },
@@ -758,7 +707,7 @@ describe("sampleMachine", () => {
       () =>
         Effect.gen(function* () {
           const { fact } = yield* measure({
-            reply: dpStatus([]),
+            reply: aspcStatus([]),
             world: procs([
               { pid: 2, uid: 1000, kb: 2048, stat: [null, null] },
               { pid: 3, uid: 1001, kb: 1024, stat: [null, null] },
@@ -768,7 +717,7 @@ describe("sampleMachine", () => {
           assert.deepStrictEqual(fact.value?.memory, {
             totalBytes: 16_000_000_000,
             usedBytes: 12_000_000_000,
-            agentsBytes: 1_000_000_000,
+            agentsBytes: null,
           });
           assert.isNull(fact.value?.groups);
         }),
@@ -779,7 +728,7 @@ describe("sampleMachine", () => {
       () =>
         Effect.gen(function* () {
           const { fact } = yield* measure({
-            reply: dpStatus([]),
+            reply: aspcStatus([]),
             world: procs([
               { pid: 2, uid: 1000, kb: 2048, stat: [stat(2, 50, 0), stat(2, 50, 0)] },
               { pid: 3, uid: 1001, kb: 1024, stat: [null, stat(3, 100, 0)] },
@@ -796,7 +745,7 @@ describe("sampleMachine", () => {
   it.effect("gives no CPU use when the job's cgroup cannot be found", () =>
     Effect.gen(function* () {
       const { fact } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: aspcStatus([job()]),
         world: defaultWorld({ present: [] }),
       });
       assert.deepStrictEqual(fact.value?.jobs[0]?.use, { cpus: null, memoryBytes: 3_000_000_000 });
@@ -808,7 +757,7 @@ describe("sampleMachine", () => {
   it.effect("gives no CPU use when the cgroup's usage counter went backwards", () =>
     Effect.gen(function* () {
       const { fact } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: aspcStatus([job()]),
         world: defaultWorld({
           files: { [`${CGROUP}/cpu.stat`]: [cpuStat(2_000_000), cpuStat(1_000)] },
         }),
@@ -821,31 +770,31 @@ describe("sampleMachine", () => {
   it.effect("gives no CPU use when the cgroup's cpu.stat cannot be read", () =>
     Effect.gen(function* () {
       const { fact } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: aspcStatus([job()]),
         world: defaultWorld({ files: { [`${CGROUP}/cpu.stat`]: "missing" } }),
       });
       assert.isNull(fact.value?.jobs[0]?.use.cpus);
     }),
   );
 
-  it.effect("gives CPU use but no share fraction when the job has no usable CPU fence", () =>
+  it.effect("gives CPU use but no share fraction when the job holds no threads", () =>
     Effect.gen(function* () {
-      for (const fence of [{}, { cpus: 0 }, { cpus: "x" }]) {
-        const { fact } = yield* measure({ reply: dpStatus([job({ fence })]) });
+      for (const threads of [0, null]) {
+        const { fact } = yield* measure({ reply: aspcStatus([job({ threads })]) });
         assert.strictEqual(fact.value?.jobs[0]?.use.cpus, 1.5);
         assert.isNull(fact.value?.jobs[0]?.shareUsed);
       }
     }),
   );
 
-  it.effect("never reads a path built from a unit name that is not a plain job unit", () =>
+  it.effect("never reads a path built from a job name that is not a plain job id", () =>
     Effect.gen(function* () {
-      const units = ["../../../../etc", "dp-job-a/../b.scope", "dp-job-.scope", "other.scope", ""];
+      const names = ["../../../../etc", "j-a/../b", "j-", "other"];
       const { fact, reads } = yield* measure({
-        reply: dpStatus(units.map((unit, index) => job({ id: `j${index}`, unit }))),
+        reply: aspcStatus(names.map((name) => job({ job: name }))),
       });
       assert.strictEqual(reads.filter((path) => path.includes("..")).length, 0);
-      assert.strictEqual(reads.filter((path) => path.includes("agents-jobs.slice")).length, 0);
+      assert.strictEqual(reads.filter((path) => path.includes("airspace.service")).length, 0);
       assert.isTrue(fact.value?.jobs.every((entry) => entry.use.cpus === null));
     }),
   );
@@ -853,7 +802,7 @@ describe("sampleMachine", () => {
   it.effect("reports the host source failed when /proc/stat cannot be read", () =>
     Effect.gen(function* () {
       const { fact } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: aspcStatus([job()]),
         world: defaultWorld({ files: { "/proc/stat": "missing" } }),
       });
       assert.deepStrictEqual(fact, {
@@ -874,121 +823,115 @@ describe("sampleMachine", () => {
     }),
   );
 
-  it.effect("skips the referee off Linux and reports only the host", () =>
+  it.effect("asks airspace off Linux too, so an unread list is never shown as empty", () =>
     Effect.gen(function* () {
       const { fact, calls } = yield* measure({
-        reply: dpStatus([job()]),
+        reply: { fail: new Error("ENOENT") },
         platform: "darwin",
         world: defaultWorld({ dirs: {} }),
       });
-      assert.strictEqual(calls.length, 0);
-      assert.strictEqual(fact.source, "host");
-      assert.strictEqual(fact.value?.platform, "darwin");
-      assert.deepStrictEqual(fact.value?.jobs, []);
-      assert.isNull(fact.value?.memory.agentsBytes);
-      assert.isNull(fact.value?.groups);
+      assert.strictEqual(calls.length, 1);
       assert.strictEqual(fact.value?.cores.total, NodeOS.cpus().length);
       assert.deepStrictEqual(
         fact.sources.map((entry) => [entry.source, entry.state]),
-        [["host", "live"]],
-      );
-    }),
-  );
-
-  it.effect("reports the host without a referee when dp has no referee command", () =>
-    Effect.gen(function* () {
-      const { fact } = yield* measure({
-        reply: runOutput({
-          code: 64,
-          stderr: 'dp: unknown command "referee"\nERROR_CODE=unknown_command\n',
-        }),
-      });
-      assert.strictEqual(fact.source, "host");
-      assert.strictEqual(fact.value?.cores.total, 2);
-      assert.deepStrictEqual(fact.value?.jobs, []);
-      assert.isNull(fact.value?.memory.agentsBytes);
-      assert.deepStrictEqual(
-        fact.sources.map((entry) => [entry.source, entry.state]),
-        [["host", "live"]],
+        [
+          ["host", "live"],
+          ["referee", "failed"],
+        ],
       );
     }),
   );
 
   const timeoutError = new ProcessTimeoutError({
-    command: "dp",
+    command: "aspc",
     argumentCount: 3,
     timeoutMs: 15_000,
   });
   const spawnError = new ProcessSpawnError({
-    command: "dp",
+    command: "aspc",
     argumentCount: 3,
     cause: new Error("ENOENT"),
   });
-  const refereeFailures = [
+  const unreachable = (message: string) =>
+    runOutput({ code: 69, stderr: `aspc: ${message}\nERROR_CODE=daemon_unreachable\n` });
+  const airspaceFailures = [
+    {
+      name: "finds no service",
+      reply: unreachable(
+        "no daemon at /run/user/1001/airspace/aspc.sock; --no-local refuses the in-process engine",
+      ),
+      detail: "no airspace service answers for this login",
+    },
+    {
+      name: "is kept out of another login's socket",
+      reply: unreachable(
+        "connect /run/user/1000/airspace/aspc.sock: Permission denied (os error 13)",
+      ),
+      detail: "Airspace serves another login",
+    },
     {
       name: "exits non-zero",
-      reply: runOutput({ code: 69, stderr: "referee not running\nsecond line" }),
-      detail: "dp referee status exited with code 69 referee not running",
+      reply: runOutput({ code: 70, stderr: "aspc: working directory: gone\nsecond line" }),
+      detail: "aspc status exited with code 70: aspc: working directory: gone",
     },
     {
       name: "times out in the runner",
       reply: { fail: timeoutError },
-      detail: timeoutError.message,
+      detail: "aspc status timed out",
     },
     {
       name: "reports a timeout",
       reply: runOutput({ timedOut: true, code: null }),
-      detail: "dp referee status timed out",
+      detail: "aspc status timed out",
     },
-    { name: "cannot be started", reply: { fail: spawnError }, detail: spawnError.message },
+    {
+      name: "cannot be started",
+      reply: { fail: spawnError },
+      detail: "aspc could not be started; it may not be installed for this login",
+    },
     {
       name: "prints invalid UTF-8",
       reply: runOutput({ stdoutInvalidUtf8: true }),
-      detail: "dp referee status exited with code 0",
+      detail: "aspc status printed invalid text",
     },
     {
       name: "prints invalid JSON",
       reply: runOutput({ stdout: "not json" }),
-      detail: "dp referee status printed invalid JSON",
+      detail: "aspc status printed invalid JSON",
     },
     {
-      name: "prints a document without a referee",
-      reply: runOutput({ stdout: '{"jobs":[]}' }),
-      detail: "dp referee status printed an unexpected document",
+      name: "prints another document",
+      reply: runOutput({ stdout: '{"running":[]}' }),
+      detail: "aspc status printed an unexpected document",
     },
-    {
-      name: "prints a list",
-      reply: runOutput({ stdout: "[]" }),
-      detail: "dp referee status printed an unexpected document",
-    },
-  ] satisfies ReadonlyArray<{ name: string; reply: DpReply; detail: string }>;
+  ] satisfies ReadonlyArray<{ name: string; reply: AspcReply; detail: string }>;
 
-  it.effect.each(refereeFailures)(
-    "reports the referee source failed, with no value, when dp $name",
+  it.effect.each(airspaceFailures)(
+    "keeps load and memory and fails only the job source when aspc $name",
     ({ reply, detail }) =>
       Effect.gen(function* () {
-        const { fact, reads, hostReads } = yield* measure({ reply, world: defaultWorld() });
-        assert.isTrue(detail.length > 0);
-        assert.deepStrictEqual(fact, {
-          value: null,
+        const { fact } = yield* measure({ reply });
+        assert.strictEqual(fact.source, "host");
+        assert.deepStrictEqual(fact.value?.cores, { total: 2, busy: 0.75, perCore: [0.75, 0] });
+        assert.strictEqual(fact.value?.memory.usedBytes, 12_000_000_000);
+        assert.isNull(fact.value?.memory.agentsBytes);
+        assert.deepStrictEqual(fact.value?.jobs, []);
+        assert.deepStrictEqual(fact.sources[1], {
           source: "referee",
-          observedAt: "1970-01-01T00:00:00.000Z",
+          state: "failed",
+          lastHeardAt: null,
           budgetSeconds: 30,
-          sources: [
-            { source: "referee", state: "failed", lastHeardAt: null, budgetSeconds: 30, detail },
-          ],
+          detail,
         });
-        assert.deepStrictEqual(reads, []);
-        assert.strictEqual(hostReads(), 0);
       }),
   );
 
   it.effect("cuts a long failure detail to 200 characters", () =>
     Effect.gen(function* () {
       const { fact } = yield* measure({
-        reply: { fail: new Error("boom ".repeat(200)) },
+        reply: runOutput({ code: 70, stderr: "boom ".repeat(200) }),
       });
-      assert.strictEqual(fact.sources[0]?.detail?.length, 200);
+      assert.strictEqual(fact.sources[1]?.detail?.length, 200);
     }),
   );
 });

@@ -170,13 +170,15 @@ export class WakeScheduler extends Context.Service<
   WakeScheduler,
   {
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
-    /** Adds one fire to the pending batch; an urgent fire starts a flush immediately. */
+    /** Adds one fire to the pending batch; an urgent fire flushes it after `URGENT_GROUPING`. */
     readonly enqueue: (item: WakeItem, urgent: boolean) => Effect.Effect<void, CoordinatorError>;
     readonly enqueueByRule: (
       item: WakeItem,
       recordFire: Effect.Effect<"batch" | "now" | "queued", CoordinatorError>,
     ) => Effect.Effect<void, CoordinatorError>;
     readonly replan: Effect.Effect<void>;
+    /** Forgets the pending batch, once a delivery already under way has ended. */
+    readonly dropPending: Effect.Effect<void, CoordinatorError>;
     readonly pending: Effect.Effect<ReadonlyArray<WakeItem>>;
     readonly nextBatchAt: Effect.Effect<IsoDateTime | null>;
     /** The window last read for planning, null until a batch was planned. */
@@ -191,6 +193,8 @@ export class WakeScheduler extends Context.Service<
 
 /** The batch survives a restart in one record under this id. */
 const PENDING_ID = WakeId.make("wake_pending");
+/** Each wake is a paid model turn, so urgent fires that arrive together share one. */
+const URGENT_GROUPING = Duration.seconds(5);
 /** Without it a failing delivery with an urgent item or a lapsed cache would retry in a hot loop. */
 const RETRY_AFTER_FAILURE = Duration.seconds(30);
 /** How often a batch held for want of a coordinator thread looks for one. */
@@ -231,6 +235,8 @@ const make = Effect.gen(function* () {
     onNone: () => false,
     onSome: (record) => record.body.reason === "urgent",
   });
+  /** Not stored: a restored urgent batch has waited through a restart and goes out at once. */
+  let urgentAt: number | null = null;
   let retryAt: number | null = null;
   let nextAt: number | null = null;
   let window: Fact<CacheWindow> | null = null;
@@ -281,7 +287,7 @@ const make = Effect.gen(function* () {
       nextAt = Math.max(yield* Clock.currentTimeMillis, retryAt ?? 0);
       return;
     }
-    nextAt = Math.max(at.getTime(), retryAt ?? 0);
+    nextAt = Math.max(at.getTime(), urgentAt ?? 0, retryAt ?? 0);
     // Snoozed or panel messages can ride along with another wake, but cannot trigger one themselves.
     if (!urgent && pending.every((item) => item.ruleId === "agent-message")) {
       const rule = Option.getOrNull(
@@ -326,6 +332,7 @@ const make = Effect.gen(function* () {
     pending = remaining;
     pendingSince = remaining[0]?.observedAt ?? null;
     urgent = false;
+    urgentAt = null;
     retryAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.
     yield* store
@@ -408,12 +415,30 @@ const make = Effect.gen(function* () {
         pending = next.items;
         pendingSince = next.since;
         urgent = next.immediate;
-        if (next.isUrgent) retryAt = null;
+        if (next.isUrgent) {
+          const now = yield* Clock.currentTimeMillis;
+          // Only a new group sets the time, or a steady stream of urgent fires would never go out.
+          if (urgentAt === null || urgentAt <= now)
+            urgentAt = now + Duration.toMillis(URGENT_GROUPING);
+          retryAt = null;
+        }
         yield* Queue.offer(signal, undefined);
         yield* plan;
       }).pipe(Effect.uninterruptible),
     );
   });
+
+  const dropPending = lock.withPermit(
+    Effect.gen(function* () {
+      yield* persistPending([], null, false).pipe(Effect.mapError(storeFailed));
+      pending = [];
+      pendingSince = null;
+      urgent = false;
+      urgentAt = null;
+      retryAt = null;
+      nextAt = null;
+    }).pipe(Effect.uninterruptible),
+  );
 
   return WakeScheduler.of({
     start: Effect.fn("WakeScheduler.start")(function* () {
@@ -424,6 +449,7 @@ const make = Effect.gen(function* () {
     ),
     enqueueByRule,
     replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
+    dropPending,
     pending: Effect.sync(() => pending),
     nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
     cacheWindow: Effect.sync(() => window),
