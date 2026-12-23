@@ -50,7 +50,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
-import { isIdleSettlement } from "./orchestration-v2/idleSettlement.ts";
+import { settlementKind } from "./orchestration-v2/idleSettlement.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
 import { providerThreadLogPath } from "./provider/EventNdjsonLogger.ts";
@@ -1543,12 +1543,12 @@ const make = Effect.gen(function* () {
         : worktreeSettlementChain(thread, threadsById, now, serverSettings);
       const settledThread = settlementChain.at(-1);
       // An idle settlement only tidies the sidebar, so it does not say the work is finished. One
-      // that cannot be read counts as idle, which keeps the worktree.
+      // whose kind is unknown or cannot be read keeps the worktree too.
       const finished =
         settledThread?.settledAt != null &&
-        !(yield* isIdleSettlement(engine, settledThread.id, settledThread.settledAt).pipe(
-          Effect.orElseSucceed(() => true),
-        ));
+        (yield* settlementKind(sql, settledThread.id).pipe(
+          Effect.orElseSucceed(() => "unknown" as const),
+        )) === "finished";
       const members = deleted ? [thread, ...group] : group;
       const project = deleted
         ? { workspaceRoot: thread.workspaceRoot }

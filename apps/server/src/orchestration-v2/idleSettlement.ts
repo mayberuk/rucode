@@ -1,14 +1,12 @@
 import { CommandId, type ThreadId } from "@t3tools/contracts";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
+import type * as SqlClient from "effect/sql/SqlClient";
 
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
 } from "../sourceControl/threadPullRequests.ts";
-import type * as Orchestrator from "./Orchestrator.ts";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 const IDLE_SETTLEMENT_COMMAND_PREFIX = "server:idle-settle:";
@@ -25,34 +23,35 @@ export function isIdleSettlementCommandId(commandId: CommandId | null): boolean 
 }
 
 /**
- * Whether the settlement stamped `settledAt` was an idle one. Read from the stored event: domain
- * events and the projection carry no command id, and a queued settle script outlives this process.
+ * Whether a settled thread's last settlement says its work is finished. Read from the command
+ * receipts: retention prunes the settled event, and an older server drops unknown thread fields.
  */
-export const isIdleSettlement = Effect.fn("ThreadSettlementServiceV2.isIdleSettlement")(function* (
-  orchestrator: Pick<
-    Orchestrator.OrchestratorV2["Service"],
-    "getThreadEventSequence" | "streamStoredEventsFrom"
-  >,
+export const settlementKind = Effect.fn("ThreadSettlementServiceV2.settlementKind")(function* (
+  sql: SqlClient.SqlClient,
   threadId: ThreadId,
-  settledAt: DateTime.Utc,
 ) {
-  // Without an upper bound the stream goes on to follow new events and never ends.
-  const throughSequence = yield* orchestrator.getThreadEventSequence(threadId);
-  const settledAtMs = DateTime.toEpochMillis(settledAt);
-  const commandId = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, eventType: "thread.settled", throughSequence })
-    .pipe(
-      Stream.runFold(
-        (): CommandId | null => null,
-        (found, stored) =>
-          stored.event.type === "thread.settled" &&
-          stored.event.payload.settledAt !== null &&
-          DateTime.toEpochMillis(stored.event.payload.settledAt) === settledAtMs
-            ? stored.commandId
-            : found,
-      ),
-    );
-  return isIdleSettlementCommandId(commandId);
+  const [receipt] = yield* sql<{ readonly commandId: string }>`
+    SELECT command_id AS "commandId"
+    FROM orchestration_command_receipts
+    WHERE aggregate_kind = 'thread'
+      AND aggregate_id = ${threadId}
+      AND command_type IN ('thread.settle', 'thread.auto-settle')
+      AND status = 'accepted'
+    ORDER BY result_sequence DESC
+    LIMIT 1
+  `;
+  if (receipt !== undefined) {
+    return isIdleSettlementCommandId(CommandId.make(receipt.commandId))
+      ? ("idle" as const)
+      : ("finished" as const);
+  }
+  // A thread can be imported already settled, which leaves no receipt here.
+  const imported = yield* sql`
+    SELECT 1
+    FROM orchestration_v2_projection_threads
+    WHERE thread_id = ${threadId} AND json_extract(payload_json, '$.historyOrigin') = 'v1_import'
+  `;
+  return imported.length > 0 ? ("finished" as const) : ("unknown" as const);
 });
 
 /**

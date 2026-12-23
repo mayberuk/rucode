@@ -367,7 +367,7 @@ const cleanupFixture = (
       remove: () => Effect.succeed({ removed: [], kept: [] }),
     };
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
-    let settleCommandPrefix = "server:auto-settle:";
+    let settleCommandId: string | null = "server:auto-settle:stored";
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
@@ -471,20 +471,6 @@ const cleanupFixture = (
       } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
       Effect.provideService(Orchestrator.OrchestratorV2, {
         streamDomainEvents: Stream.suspend(() => events),
-        getThreadEventSequence: () => Effect.succeed(1),
-        streamStoredEventsFrom: (input: { threadId: ThreadId }) =>
-          Stream.fromIterable(
-            threads.flatMap((thread) =>
-              thread.id === input.threadId && thread.settledAt !== null
-                ? [
-                    {
-                      commandId: `${settleCommandPrefix}${thread.id}:stored`,
-                      event: { type: "thread.settled", payload: thread },
-                    },
-                  ]
-                : [],
-            ),
-          ),
       } as unknown as Orchestrator.OrchestratorV2["Service"]),
       Effect.provideService(
         SqlClient.SqlClient,
@@ -526,7 +512,10 @@ const cleanupFixture = (
                           ].map((worktreePath) => ({ worktreePath }))
                         : strings.join("").includes("scheduled_tasks")
                           ? scheduledThreadIds.map((threadId) => ({ threadId }))
-                          : [],
+                          : strings.join("").includes("orchestration_command_receipts") &&
+                              settleCommandId !== null
+                            ? [{ commandId: settleCommandId }]
+                            : [],
             )) as unknown as SqlClient.SqlClient),
       ),
       Effect.provideService(GitManager.GitManager, {
@@ -561,8 +550,8 @@ const cleanupFixture = (
     return {
       service: Context.get(context, StorageCleanup.StorageCleanup),
       repo,
-      settleAsIdle: () => {
-        settleCommandPrefix = "server:idle-settle:";
+      setSettleCommandId: (commandId: string | null) => {
+        settleCommandId = commandId;
       },
       setTaskFolders: (service: typeof taskFolders) => {
         taskFolders = service;
@@ -3004,20 +2993,25 @@ describe("storage cleanup reports and local file policies", () => {
         }),
       ),
   );
+  const settledAge = { worktreeSettledAfterDays: 0, worktreeUnchanged: false };
+  const unchangedRule = { worktreeSettledAfterDays: null, worktreeUnchanged: true };
+  const idleCommandId = "server:idle-settle:thread-1:stored";
   it.live.each([
-    { name: "the settled age", worktreeSettledAfterDays: 0, worktreeUnchanged: false },
-    { name: "the unchanged rule", worktreeSettledAfterDays: null, worktreeUnchanged: true },
-  ])("keeps an idle-settled thread's worktree from $name", ({ name: _name, ...rule }) =>
+    ["an idle", "the settled age", idleCommandId, settledAge],
+    ["an idle", "the unchanged rule", idleCommandId, unchangedRule],
+    ["an unexplained", "the settled age", null, settledAge],
+    ["an unexplained", "the unchanged rule", null, unchangedRule],
+  ] as const)("keeps the worktree of %s settlement from %s", ([_kind, _rule, commandId, rule]) =>
     runCleanupTest(
       Effect.gen(function* () {
-        const { service, fs, worktree, setThreads, settleAsIdle } = yield* cleanupFixture({
+        const { service, fs, worktree, setThreads, setSettleCommandId } = yield* cleanupFixture({
           ...DEFAULT_SERVER_SETTINGS.storageCleanup,
           worktreeAfterDays: null,
           ...rule,
         });
         const now = yield* DateTime.now;
         const yesterday = DateTime.subtract(now, { days: 1 });
-        settleAsIdle();
+        setSettleCommandId(commandId);
         setThreads([
           shell({
             createdBy: "agent",

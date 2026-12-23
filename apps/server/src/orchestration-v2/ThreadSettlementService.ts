@@ -29,6 +29,7 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as GitManager from "../git/GitManager.ts";
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
@@ -50,9 +51,9 @@ import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import {
   AGENT_THREAD_QUIET_MS,
   idleSettlementCommandId,
-  isIdleSettlement,
   isIdleSettlementCommandId,
   landedWithinQuietPeriod,
+  settlementKind,
 } from "./idleSettlement.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
@@ -907,6 +908,7 @@ export const make = Effect.gen(function* () {
   const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
+  const sql = yield* SqlClient.SqlClient;
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
@@ -918,12 +920,7 @@ export const make = Effect.gen(function* () {
       // Read the thread once the slot is held: it may have re-engaged, moved or gone while queued.
       const queued = yield* projections.getThread(threadId);
       if (queued.deletedAt !== null || queued.settledOverride !== "settled") return yield* dequeue;
-      if (
-        queued.settledAt !== null &&
-        (yield* isIdleSettlement(orchestrator, threadId, queued.settledAt))
-      ) {
-        return yield* dequeue;
-      }
+      if ((yield* settlementKind(sql, threadId)) === "idle") return yield* dequeue;
       const worktreePath = queued.worktreePath;
       if (worktreePath === null) return yield* dequeue;
       if (!(yield* fileSystem.exists(worktreePath))) {
@@ -1022,10 +1019,7 @@ export const make = Effect.gen(function* () {
     function* (threadId: ThreadId) {
       const settled = yield* projections.getThread(threadId);
       if (settled.deletedAt !== null || settled.settledOverride !== "settled") return;
-      if (
-        settled.settledAt !== null &&
-        (yield* isIdleSettlement(orchestrator, threadId, settled.settledAt))
-      ) {
+      if (settled.settledAt !== null && (yield* settlementKind(sql, threadId)) === "idle") {
         // The projection write queued a settle script; an idle settlement only tidies the list.
         yield* pendingSettleScripts.settle(threadId, settled.settledAt);
         return;

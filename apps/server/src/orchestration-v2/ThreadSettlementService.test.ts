@@ -20,7 +20,6 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
   type PullRequestSummary,
   type ServerSettings as ContractServerSettings,
@@ -653,11 +652,24 @@ interface HarnessOptions {
   readonly hasActiveSubprocess?: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
   readonly currentThreads?: ReadonlyArray<OrchestrationV2AppThread>;
   readonly projections?: ProjectionStore.ProjectionStoreV2Shape;
-  /** Settlement commands stored before this harness started, as after a restart. */
-  readonly storedSettlements?: ReadonlyArray<
-    Pick<AutoSettleCommand, "threadId" | "commandId" | "settledAt">
-  >;
 }
+
+const acceptSettlement = Effect.fn("test.acceptSettlement")(function* (
+  threadId: ThreadId,
+  commandId: CommandId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO orchestration_command_receipts ${sql.insert({
+    command_id: commandId,
+    aggregate_kind: "thread",
+    aggregate_id: threadId,
+    command_type: "thread.auto-settle",
+    accepted_at: NOW,
+    result_sequence: 1,
+    status: "accepted",
+    error: null,
+  })}`;
+});
 
 const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options: HarnessOptions) {
   const activation = yield* Deferred.make<void>();
@@ -801,26 +813,6 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
       streamDomainEvents: Stream.fromPubSub(domainEvents).pipe(
         Stream.tap((event) => Queue.offer(observedEvents, event.id)),
       ),
-      getThreadEventSequence: () => Effect.succeed(1),
-      // Like the event sink, a read with no upper bound goes on to follow new events.
-      streamStoredEventsFrom: (input) =>
-        Stream.unwrap(
-          Ref.get(commands).pipe(
-            Effect.map((recorded) =>
-              Stream.fromIterable(
-                [...(options.storedSettlements ?? []), ...recorded]
-                  .filter((command) => command.threadId === input?.threadId)
-                  .map(
-                    ({ commandId, settledAt }) =>
-                      ({
-                        commandId,
-                        event: { type: "thread.settled", payload: { settledAt } },
-                      }) as OrchestrationV2StoredEvent,
-                  ),
-              ),
-            ),
-          ),
-        ).pipe(Stream.concat(input?.throughSequence === undefined ? Stream.never : Stream.empty)),
       dispatch,
     }),
     Layer.mock(TerminalManager.TerminalManager)({
@@ -2296,6 +2288,7 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         expect(command?.settledAt).toEqual(endedAt);
         // The settlement's projection write queues a settle script for every worktree thread.
         yield* pending.enqueue(idle.id, endedAt);
+        yield* acceptSettlement(idle.id, command!.commandId);
         yield* fixture.publishEvent(settledEvent(settledIdle!));
         yield* fixture.publishEvent(settledEvent(marker));
         assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: marker.id });
@@ -2320,17 +2313,11 @@ describe("ThreadSettlementServiceV2 terminals", () => {
         const beforeStop = yield* PendingSettleScripts.PendingSettleScripts;
         yield* beforeStop.enqueue(idle.id, settledAt);
         yield* beforeStop.enqueue(marker.id, settledAt);
+        yield* acceptSettlement(idle.id, CommandId.make(`server:idle-settle:${idle.id}:stored`));
         const fixture = yield* makeHarness({
           snapshot: makeSnapshot([]),
           currentThreads: [idle, marker],
           existingWorktreePaths: ["/worktrees/idle", "/worktrees/marker"],
-          storedSettlements: [
-            {
-              threadId: idle.id,
-              commandId: CommandId.make(`server:idle-settle:${idle.id}:stored`),
-              settledAt,
-            },
-          ],
         });
         yield* Effect.gen(function* () {
           const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;

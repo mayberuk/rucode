@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -26,6 +27,7 @@ import * as Statement from "effect/sql/Statement";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
+import { idleSettlementCommandId, settlementKind } from "./idleSettlement.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -303,6 +305,93 @@ it.effect("prunes events the projections cover once the retained day has passed"
       ),
       ["Review prompt A. ".repeat(40)],
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("still tells an idle settlement from a finished one after its event is pruned", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sink = yield* EventSink.EventSinkV2;
+    const eventStore = yield* EventStore.EventStoreV2;
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const now = yield* DateTime.now;
+    const idle = ThreadId.make("thread:idle");
+    const manual = ThreadId.make("thread:manual");
+    const imported = ThreadId.make("thread:imported");
+    const unexplained = ThreadId.make("thread:unexplained");
+    let events = 0;
+    const event = (
+      thread: OrchestrationV2AppThread,
+      type: "thread.created" | "thread.settled" | "thread.metadata-updated",
+    ): OrchestrationV2DomainEvent => ({
+      id: EventId.make(`event:settlement:${++events}`),
+      type,
+      threadId: thread.id,
+      providerInstanceId,
+      occurredAt: now,
+      payload: thread,
+    });
+    const settle = (threadId: ThreadId, commandId: CommandId, commandType: string) =>
+      sink.commitCommand({
+        commandId,
+        threadId,
+        commandType,
+        acceptedAt: now,
+        events: [
+          event(
+            { ...makeThread(threadId, now), settledOverride: "settled", settledAt: now },
+            "thread.settled",
+          ),
+        ],
+        effects: [],
+      });
+    for (const threadId of [idle, manual, unexplained])
+      yield* sink.write({ events: [event(makeThread(threadId, now), "thread.created")] });
+    yield* sink.write({
+      events: [
+        event(
+          {
+            ...makeThread(imported, now),
+            historyOrigin: "v1_import",
+            settledOverride: "settled",
+            settledAt: now,
+          },
+          "thread.created",
+        ),
+      ],
+    });
+    // An earlier idle settlement does not mark a later manual one.
+    yield* settle(manual, idleSettlementCommandId(manual, "1"), "thread.auto-settle");
+    yield* settle(manual, CommandId.make("command:settle"), "thread.settle");
+    yield* settle(idle, idleSettlementCommandId(idle, "1"), "thread.auto-settle");
+    for (const threadId of [idle, manual])
+      yield* sink.write({
+        events: [
+          event(
+            {
+              ...makeThread(threadId, now),
+              title: "Renamed",
+              settledOverride: "settled",
+              settledAt: now,
+            },
+            "thread.metadata-updated",
+          ),
+        ],
+      });
+    yield* maintenance.pruneEventStore();
+    yield* TestClock.adjust("24 hours");
+    yield* maintenance.pruneEventStore();
+
+    for (const threadId of [idle, manual]) {
+      const settled = yield* eventStore
+        .read({ threadId, eventType: "thread.settled" })
+        .pipe(Stream.runCollect);
+      assert.lengthOf(Array.from(settled), 0);
+    }
+    assert.equal(yield* settlementKind(sql, idle), "idle");
+    assert.equal(yield* settlementKind(sql, manual), "finished");
+    assert.equal(yield* settlementKind(sql, imported), "finished");
+    assert.equal(yield* settlementKind(sql, unexplained), "unknown");
   }).pipe(Effect.provide(layerTest)),
 );
 
