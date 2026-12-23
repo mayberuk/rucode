@@ -30,6 +30,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
 
@@ -178,12 +179,44 @@ const reading = (
   ...extra,
 });
 
+/** What the store holds of the thread, which is more than a caller's command read passes in. */
+interface StoredHistory {
+  readonly runs: ReadonlyArray<{ readonly userMessageId: MessageId }>;
+  readonly messages: ReadonlyArray<{ readonly id: MessageId }>;
+}
+
+const layerHistory = (
+  history: StoredHistory | ProjectionStore.ProjectionStoreV2Error = { runs: [], messages: [] },
+) =>
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({
+    getThreadRecords: ((
+      requested: ThreadId,
+      fields: ReadonlyArray<string>,
+      filter?: { readonly messageIds?: ReadonlyArray<MessageId> },
+    ) => {
+      if (requested !== threadId) return Effect.die(`Unexpected thread ${requested}`);
+      if ("_tag" in history) return Effect.fail(history);
+      if (fields.join() === "runs" && filter === undefined) {
+        return Effect.succeed({ runs: history.runs });
+      }
+      const ids = filter?.messageIds;
+      if (fields.join() === "messages" && ids !== undefined && Object.keys(filter!).length === 1) {
+        return Effect.succeed({
+          messages: history.messages.filter((message) => ids.includes(message.id)),
+        });
+      }
+      return Effect.die(`Unexpected read of ${fields.join()}`);
+    }) as never,
+  });
+
 const layerFor = (input: {
   readonly registry?: AccountRegistrySnapshot;
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly settings?: AccountSwitchingSettings;
+  readonly history?: StoredHistory | ProjectionStore.ProjectionStoreV2Error;
 }) =>
   AccountTurnPlanner.layer.pipe(
+    Layer.provide(layerHistory(input.history)),
     Layer.provide(
       Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
         snapshot: Effect.succeed({
@@ -434,7 +467,12 @@ const turnThread = (input: {
   readonly mode?: ThreadAccountMode;
   readonly runs?: ReadonlyArray<RunSpec>;
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem>;
-  readonly messages?: ReadonlyArray<{ readonly id: MessageId; readonly idleCompaction?: string }>;
+  readonly messages?: ReadonlyArray<{
+    readonly id: MessageId;
+    readonly role?: "user";
+    readonly text?: string;
+    readonly idleCompaction?: string;
+  }>;
 }) =>
   ({
     thread: {
@@ -1020,6 +1058,196 @@ it.effect.each([
       if (decision._tag === "move") assert.strictEqual(decision.record.reason, "limited");
     }),
   ),
+);
+
+// 12% left on Main's 5-hour window, burning 20 points an hour: it reaches the 5% move point
+// within any turn of 21 minutes or more.
+const mainBurning = [
+  reading(mainKey, 88, 30, {
+    windows: [window("session", 88, { pointsPerHour: 20 }), window("weekly", 30)],
+  }),
+  reading(spareKey, 10, 10),
+];
+
+// Turns end 70 minutes apart, the first entry longest ago.
+const turns = (
+  ...specs: ReadonlyArray<{
+    readonly minutes: number | null;
+    readonly status?: RunSpec["status"];
+    readonly compaction?: boolean;
+  }>
+) => {
+  const built = specs.map(({ minutes, status = "completed", compaction = false }, index) => {
+    const id = RunId.make(`run:turn:${index}`);
+    const endedMinutesAgo = (specs.length - index) * 70;
+    return {
+      run: {
+        id,
+        status,
+        completedAt: minutesFromNow(-endedMinutesAgo),
+        startedAt: minutes === null ? null : minutesFromNow(-endedMinutesAgo - minutes),
+      },
+      message: {
+        id: MessageId.make(`message:${id}`),
+        role: "user" as const,
+        text: compaction ? "/compact" : "Keep going",
+      },
+    };
+  });
+  return { runs: built.map(({ run }) => run), messages: built.map(({ message }) => message) };
+};
+
+type History = Pick<ReturnType<typeof turns>, "messages"> & {
+  readonly runs: ReadonlyArray<RunSpec>;
+};
+
+// A command read passes in no more than the latest run; the rest is only in the store.
+const planWithHistory = (input: {
+  readonly history: History;
+  readonly readings?: ReadonlyArray<UsageAccountReading>;
+  readonly settings?: AccountSwitchingSettings;
+  readonly storeError?: ProjectionStore.ProjectionStoreV2Error;
+}) => {
+  const { history, readings = mainBurning, settings } = input;
+  const stored = turnThread(history);
+  return withPlanner(
+    layerFor({
+      readings,
+      history: input.storeError ?? stored,
+      ...(settings === undefined ? {} : { settings }),
+    }),
+    (planner) =>
+      planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread({ runs: history.runs.slice(-1), messages: history.messages.slice(-1) }),
+        run: turnRun(),
+      }),
+  );
+};
+
+const typicalTurns = turns({ minutes: 20 }, { minutes: 30 }, { minutes: 25 });
+
+it.effect("turn start moves a thread early when its typical turn would run the account low", () =>
+  Effect.gen(function* () {
+    const decision = yield* planWithHistory({ history: typicalTurns });
+    if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+    assert.deepEqual(decision.modelSelection, selection(spareInstance));
+    assert.strictEqual(decision.record.reason, "forecastLow");
+    assert.deepEqual(decision.record.trigger, {
+      windowKind: "session",
+      leftPercent: 12,
+      resetsAt: sessionReset,
+    });
+  }),
+);
+
+it.effect.each([
+  {
+    name: "stays with forecast moves off",
+    history: typicalTurns,
+    settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, moveOnForecast: false },
+    expected: "stay",
+  },
+  { name: "stays on a first turn", history: turns(), expected: "stay" },
+  {
+    name: "does not count the run being started",
+    history: {
+      runs: [
+        {
+          id: runId,
+          status: "completed" as const,
+          startedAt: minutesFromNow(-40),
+          completedAt: minutesFromNow(-10),
+        },
+      ],
+      messages: [],
+    },
+    expected: "stay",
+  },
+  {
+    name: "leaves compaction runs out of the typical turn",
+    history: turns(
+      { minutes: 10 },
+      { minutes: 60, compaction: true },
+      { minutes: 60, compaction: true },
+    ),
+    expected: "stay",
+  },
+  {
+    // The last five have a median of 30 minutes; the two among the newest five runs, 10.
+    name: "looks past compaction runs for its five turns",
+    history: turns(
+      { minutes: 30 },
+      { minutes: 30 },
+      { minutes: 30 },
+      { minutes: 10 },
+      { minutes: 10 },
+      { minutes: 60, compaction: true },
+      { minutes: 60, compaction: true },
+      { minutes: 60, compaction: true },
+    ),
+    expected: "move",
+  },
+  {
+    name: "leaves failed and cancelled runs out of the typical turn",
+    history: turns(
+      { minutes: 10 },
+      { minutes: 60, status: "failed" },
+      { minutes: 60, status: "cancelled" },
+    ),
+    expected: "stay",
+  },
+  {
+    name: "leaves a completed run that never started out of the typical turn",
+    history: turns({ minutes: 30 }, { minutes: null }, { minutes: null }),
+    expected: "move",
+  },
+  {
+    // The last five have a median of 10 minutes; all six, or the first five, do not. Listed
+    // newest first because a reordered queue ends runs out of list order.
+    name: "takes the last five turns by the time they ended",
+    history: (() => {
+      const history = turns(
+        { minutes: 60 },
+        { minutes: 60 },
+        { minutes: 60 },
+        { minutes: 10 },
+        { minutes: 10 },
+        { minutes: 10 },
+      );
+      return { ...history, runs: history.runs.toReversed() };
+    })(),
+    expected: "stay",
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  history: History;
+  settings?: AccountSwitchingSettings;
+  expected: "stay" | "move";
+}>)("turn start $name", ({ history, settings, expected }) =>
+  Effect.gen(function* () {
+    const decision = yield* planWithHistory({
+      history,
+      ...(settings === undefined ? {} : { settings }),
+    });
+    assert.strictEqual(decision._tag, expected);
+  }),
+);
+
+it.effect.each([
+  new ProjectionStore.ProjectionStoreReadError({ threadId }),
+  new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
+])("turn start still decides, without a forecast, on $_tag", (storeError) =>
+  Effect.gen(function* () {
+    const forecast = yield* planWithHistory({ history: typicalTurns, storeError });
+    assert.strictEqual(forecast._tag, "stay");
+    const low = yield* planWithHistory({
+      history: typicalTurns,
+      storeError,
+      readings: mainAtMovePoint,
+    });
+    assert.strictEqual(low._tag === "move" ? low.record.reason : low._tag, "fiveHourLow");
+  }),
 );
 
 it.effect("turn start stays on an instance with no registered account", () =>

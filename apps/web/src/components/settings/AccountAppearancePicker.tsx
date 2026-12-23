@@ -1,6 +1,6 @@
 import { ACCOUNT_ICON_NAMES, type AccountColor, type AccountIconName } from "@t3tools/contracts";
 import { ACCOUNT_COLORS } from "@t3tools/shared/accountRegistry";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { createElement } from "react";
 
 import { lucideIconByName } from "../../lib/lucideIconByName";
@@ -12,7 +12,24 @@ function AccountIcon({ name }: { readonly name: AccountIconName }) {
   return icon ? createElement(icon, { className: "size-4" }) : null;
 }
 
-const iconLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+const iconLabels = {
+  house: msg({ context: "account icon name" })`House`,
+  leaf: msg({ context: "account icon name" })`Leaf`,
+  briefcase: msg({ context: "account icon name" })`Briefcase`,
+  zap: msg({ context: "account icon name" })`Zap`,
+  feather: msg({ context: "account icon name" })`Feather`,
+  star: msg({ context: "account icon name" })`Star`,
+  flame: msg({ context: "account icon name" })`Flame`,
+  sun: msg({ context: "account icon name" })`Sun`,
+  moon: msg({ context: "account icon name" })`Moon`,
+  cloud: msg({ context: "account icon name" })`Cloud`,
+  mountain: msg({ context: "account icon name" })`Mountain`,
+  anchor: msg({ context: "account icon name" })`Anchor`,
+  rocket: msg({ context: "account icon name" })`Rocket`,
+  gem: msg({ context: "account icon name" })`Gem`,
+  heart: msg({ context: "account icon name" })`Heart`,
+  shield: msg({ context: "account icon name" })`Shield`,
+} satisfies Record<AccountIconName, unknown>;
 
 export function AccountAppearancePicker({
   icon,
@@ -29,6 +46,7 @@ export function AccountAppearancePicker({
   readonly onColorChange: (color: AccountColor) => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   return (
     <>
       <span className="text-xs text-muted-foreground">{gt`Icon`}</span>
@@ -37,7 +55,7 @@ export function AccountAppearancePicker({
           <button
             key={name}
             type="button"
-            aria-label={iconLabel(name)}
+            aria-label={resolve(iconLabels[name])}
             aria-pressed={icon === name}
             className={cn(
               "flex size-7 items-center justify-center rounded-md border border-transparent text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",

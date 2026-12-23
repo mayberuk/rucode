@@ -11924,6 +11924,7 @@
   "bb3d45845cb2f870": "Personal",
   "88551498e6060c8b": ["Personal ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " had ", ["percent"], "% left"],
+  "3400d8cad7020420": [["account"], " would have run out mid-turn"],
   "09f121b07ae896a3": [["account"], " ran out mid-turn"],
   "de0ca7faf84faca9": [["account"], "'s sign-in ended"],
   "fdbec0a84631eb6f": "pinned",
@@ -12019,7 +12020,42 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " was on pace to run out."],
-  "c980e0221b93f433": [["account"], " was on pace to run out before its reset at ", ["time"], "."],
+  "b3cfd018b8fe7a9b": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left and was running out faster than this thread's turns take."
+  ],
+  "21329b38e9d88821": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left and was running out faster than this thread's turns take. It resets at ",
+    ["time"],
+    "."
+  ],
   "86b0ed0ccb7f2f28": [["account"], " ran out mid-turn."],
   "66ba2dbad7cb4409": [["account"], " ran out mid-turn. It resets at ", ["time"], "."],
   "ce0d871976f9527f": [["account"], "'s sign-in ended."],
@@ -12122,8 +12158,8 @@
   "b7f3c003eea8fe03": ["Account: ", ["account"]],
   "b8bfa97cca72befa": ["Account: ", ["account"], ", pinned"],
   "56aa532137c758b6": ["Account: ", ["account"], ", pinned to ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
   "9725bbb975462f34": ["Next turn moves to ", ["destination"]],
+  "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
   "d1e3873ebcc9b8ba": [
     "Next turn moves to ",
     ["destination"],
@@ -12138,6 +12174,7 @@
     ["percent"],
     "% left in 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " would run out during the next turn"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% left"],
   "20c30f642c1ab015": [["account"], " is not signed in on this machine"],
   "59443a48d8929f9b": "A new thread cannot start pinned to it",
@@ -17046,6 +17083,22 @@
   "e747678bca485d48": ["Copy version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copy version",
+  "90bff8818512f21f": "House",
+  "f32fe011fe2760b5": "Leaf",
+  "41dc33f876d7b99d": "Briefcase",
+  "fdbb151f67ce8d10": "Zap",
+  "162c72524cde0d96": "Feather",
+  "fd997d340f3bcf1f": "Star",
+  "64b418778f4eb45c": "Flame",
+  "a5a027cb28fe9186": "Sun",
+  "28fd5c8e59d7525c": "Moon",
+  "d2689d1be3344e99": "Cloud",
+  "53ae2a50944385bc": "Mountain",
+  "931ab17141883bb0": "Anchor",
+  "2a29c44d0518a694": "Rocket",
+  "17d90ffdba1b1369": "Gem",
+  "6e472b7fde74017e": "Heart",
+  "d70a12c41804e630": "Shield",
   "b647f53a6b1b9128": "Icon",
   "1c3c6cba83fa1fa9": "Icon for the account",
   "42c550438a206e01": "Color",
@@ -17370,7 +17423,9 @@
   ],
   "793ab4af60d82148": [["machine"], " holds work accounts only"],
   "726f02a495a57855": [["machine"], " holds personal accounts only"],
+  "705dde73a2560fad": "Its login would sit on work machines, where your employer may be able to read it.",
   "4d2a5aef3f647bd0": "Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.",
+  "25b0c8211364933c": "Its login would sit in your personal home folder.",
   "e2fdcab8d506a8de": "Its login would sit in your personal home folder. Personal threads still never use it.",
   "5b24e9f6f1efa5e8": "This personal account is not added there.",
   "e95fc060d8bb5f3a": "This work account is not added there.",
@@ -23443,6 +23498,8 @@
   "979c4605d6c968e9": ["Enter a number from ", ["min"], " to ", ["max"]],
   "6046241833ed4f9f": ["Idle over ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Idle over ", ["minutes"], " min"],
+  "f6579434df93940a": "Move early when a turn would run out",
+  "12eea495f22f3de1": "Moves before a turn starts if this account, at its current pace, would reach its move point during that turn",
   "9ca6dc8dd0127c29": "The update track did not change.",
   "62a91a077eb715c2": [
     "This app found ",

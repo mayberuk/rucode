@@ -12228,6 +12228,7 @@
   "bb3d45845cb2f870": "Persönlich",
   "88551498e6060c8b": ["Persönlich ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " hatte noch ", ["percent"], " % übrig"],
+  "3400d8cad7020420": [["account"], " wäre mitten in der Runde aufgebraucht gewesen"],
   "09f121b07ae896a3": [["account"], " war mitten in der Runde aufgebraucht"],
   "de0ca7faf84faca9": ["Anmeldung bei ", ["account"], " beendet"],
   "fdbec0a84631eb6f": "festgelegt",
@@ -12331,11 +12332,43 @@
     " zurückgesetzt."
   ],
   "9bd971ef353010a2": [["account"], " hätte beim aktuellen Tempo nicht gereicht."],
-  "c980e0221b93f433": [
+  "b3cfd018b8fe7a9b": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
     ["account"],
-    " hätte beim aktuellen Tempo nicht bis zum Zurücksetzen um ",
+    " hatte noch ",
+    ["percent"],
+    " % übrig und leerte sich schneller, als die Runden dieses Threads dauern."
+  ],
+  "21329b38e9d88821": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig und leerte sich schneller, als die Runden dieses Threads dauern. Es wird um ",
     ["time"],
-    " gereicht."
+    " zurückgesetzt."
   ],
   "86b0ed0ccb7f2f28": [["account"], " war mitten in der Runde aufgebraucht."],
   "66ba2dbad7cb4409": [
@@ -12457,8 +12490,8 @@
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
   "b8bfa97cca72befa": ["Konto: ", ["account"], ", festgelegt"],
   "56aa532137c758b6": ["Konto: ", ["account"], ", festgelegt auf ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
   "9725bbb975462f34": ["Nächste Runde wechselt zu ", ["destination"]],
+  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
   "d1e3873ebcc9b8ba": [
     "Nächste Runde wechselt zu ",
     ["destination"],
@@ -12473,6 +12506,7 @@
     ["percent"],
     " % übrig"
   ],
+  "916cd503a97ccf15": [["account"], " wäre während der nächsten Runde aufgebraucht"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % übrig"],
   "20c30f642c1ab015": [["account"], " ist auf diesem Rechner nicht angemeldet"],
   "59443a48d8929f9b": "Ein neuer Thread kann nicht darauf festgelegt starten",
@@ -17356,6 +17390,22 @@
   "e747678bca485d48": ["Version ", ["version"], " kopieren"],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Version kopieren",
+  "90bff8818512f21f": "Haus",
+  "f32fe011fe2760b5": "Blatt",
+  "41dc33f876d7b99d": "Aktentasche",
+  "fdbb151f67ce8d10": "Blitz",
+  "162c72524cde0d96": "Feder",
+  "fd997d340f3bcf1f": "Stern",
+  "64b418778f4eb45c": "Flamme",
+  "a5a027cb28fe9186": "Sonne",
+  "28fd5c8e59d7525c": "Mond",
+  "d2689d1be3344e99": "Wolke",
+  "53ae2a50944385bc": "Berg",
+  "931ab17141883bb0": "Anker",
+  "2a29c44d0518a694": "Rakete",
+  "17d90ffdba1b1369": "Edelstein",
+  "6e472b7fde74017e": "Herz",
+  "d70a12c41804e630": "Schild",
   "b647f53a6b1b9128": "Symbol",
   "1c3c6cba83fa1fa9": "Symbol für das Konto",
   "42c550438a206e01": "Farbe",
@@ -17687,7 +17737,9 @@
   ],
   "793ab4af60d82148": [["machine"], " nimmt nur Arbeitskonten auf"],
   "726f02a495a57855": [["machine"], " nimmt nur persönliche Konten auf"],
+  "705dde73a2560fad": "Die Anmeldung läge dann auf Arbeitsrechnern, wo dein Arbeitgeber sie möglicherweise lesen kann.",
   "4d2a5aef3f647bd0": "Die Anmeldung läge dann auf Arbeitsrechnern, wo dein Arbeitgeber sie möglicherweise lesen kann. Arbeits-Threads nutzen sie trotzdem nie.",
+  "25b0c8211364933c": "Die Anmeldung läge dann in deinem persönlichen Home-Ordner.",
   "e2fdcab8d506a8de": "Die Anmeldung läge dann in deinem persönlichen Home-Ordner. Persönliche Threads nutzen sie trotzdem nie.",
   "5b24e9f6f1efa5e8": "Dieses persönliche Konto wird dort nicht hinzugefügt.",
   "e95fc060d8bb5f3a": "Dieses Arbeitskonto wird dort nicht hinzugefügt.",
@@ -23856,6 +23908,8 @@
   "979c4605d6c968e9": ["Geben Sie eine Zahl von ", ["min"], " bis ", ["max"], " ein"],
   "6046241833ed4f9f": ["Inaktiv über ", ["hours"], " Std."],
   "bb5eb715f80e8c0f": ["Inaktiv über ", ["minutes"], " Min."],
+  "f6579434df93940a": "Früher wechseln, wenn eine Runde das Limit aufbrauchen würde",
+  "12eea495f22f3de1": "Wechselt vor Beginn einer Runde, wenn dieses Konto beim aktuellen Tempo während der Runde seinen Wechselpunkt erreichen würde",
   "9ca6dc8dd0127c29": "Der Update-Kanal hat sich nicht geändert.",
   "62a91a077eb715c2": [
     "Diese App hat ",

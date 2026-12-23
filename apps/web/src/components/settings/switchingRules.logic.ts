@@ -51,6 +51,19 @@ export function idleRuleLabel(minutes: number, resolve: MessageResolver = m): st
     : resolve(msg`Idle over ${{ minutes }} min`);
 }
 
+export const moveEarlyLabel = (resolve: MessageResolver = m) =>
+  resolve(msg("Move early when a turn would run out"));
+
+export const moveEarlyHint = (resolve: MessageResolver = m) =>
+  resolve(
+    msg(
+      "Moves before a turn starts if this account, at its current pace, would reach its move point during that turn",
+    ),
+  );
+
+/** Absent means on. */
+export const movesEarly = (rules: AccountSwitchingSettings) => rules.moveOnForecast !== false;
+
 /** Edits sent to the server that it has not reported back yet. */
 export type PendingRules = Partial<AccountSwitchingSettings>;
 
@@ -102,8 +115,7 @@ export function resendRules(
 
 // Sent even when this machine already holds the defaults: another machine's copy may differ.
 export function resetRules(stored: AccountSwitchingSettings) {
-  return {
-    send: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-    pending: unconfirmedRules(stored, DEFAULT_ACCOUNT_SWITCHING_SETTINGS),
-  };
+  // The server merges a save into its stored rules, so a key left out keeps its stored value.
+  const send = { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, moveOnForecast: true };
+  return { send, pending: unconfirmedRules(stored, send) };
 }

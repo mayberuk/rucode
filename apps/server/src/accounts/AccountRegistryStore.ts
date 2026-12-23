@@ -102,6 +102,13 @@ export const open = Effect.fn("AccountRegistryStore.open")(function* () {
     yield* writeFileStringAtomically({ filePath, contents }).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
+      // The rename can land before a later step, such as the directory sync, fails.
+      Effect.catch((error) =>
+        read.pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.flatMap((current) => (current === contents ? Effect.void : Effect.fail(error))),
+        ),
+      ),
       Effect.mapError(
         () =>
           new AccountRegistryError({
