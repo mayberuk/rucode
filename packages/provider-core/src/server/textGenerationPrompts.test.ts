@@ -150,5 +150,7 @@ describe("buildThreadTitlePrompt", () => {
     });
 
     expect(prompt).toContain("- 3-7 words, fewer than 40 characters.");
+    // One rule only: an upstream rewording leaves the rewrite matching nothing.
+    expect(prompt.match(/\d+-\d+ words/gu)).toEqual(["3-7 words"]);
   });
 });
