@@ -52,7 +52,7 @@ export interface ThreadRecapMemo {
 
 const CLOSED: ThreadRecapMemo = { open: false, status: "idle", result: null, error: null };
 
-// Kept across thread switches so the previous recap is available during an update.
+// Kept across thread switches so an up-to-date recap shows again without another model call.
 export const threadRecapAtom = Atom.family((_threadKey: string) =>
   Atom.make(CLOSED).pipe(Atom.keepAlive),
 );

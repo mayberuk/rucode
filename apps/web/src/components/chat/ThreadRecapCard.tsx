@@ -134,6 +134,7 @@ export const ThreadRecapCard = memo(function ThreadRecapCard({
   if (recap.open) {
     return (
       <RecapCard
+        key={scopedThreadKey(threadRef)}
         threadRef={threadRef}
         shell={shell}
         memo={recap}
@@ -276,9 +277,12 @@ function RecapCard({
   const loading = memo.status === "loading";
   const error = memo.status === "error" ? memo.error : null;
   const behind = count > 0;
+  const updating = loading && recap !== null;
+  const [hasUpdated, setHasUpdated] = useState(false);
+  if (updating && !hasUpdated) setHasUpdated(true);
   const age = recap === null ? "" : formatRelativeTimeLabel(recap.generatedAt, nowMs, messages);
   let status = age;
-  if (recap !== null && loading) {
+  if (updating) {
     status = behind
       ? gt`${plural(
           { count },
@@ -297,6 +301,9 @@ function RecapCard({
       },
     )}`;
   }
+  let announcement = "";
+  if (updating) announcement = status;
+  else if (hasUpdated && memo.status === "ready") announcement = gt`Recap updated`;
   const rewriteLabel = gt`Write it again`;
   const closeLabel = gt`Close the recap`;
 
@@ -314,22 +321,22 @@ function RecapCard({
             {recap !== null ? (
               <>
                 <ComposerBanner.Separator />
-                <span
-                  role={loading ? "status" : undefined}
-                  className="min-w-0 text-muted-foreground wrap-anywhere"
-                >
-                  {status}
-                </span>
+                <span className="min-w-0 text-muted-foreground wrap-anywhere">{status}</span>
               </>
             ) : null}
+            {/* Stays mounted: screen readers miss a live region added along with its text. */}
+            <span role="status" className="sr-only">
+              {announcement}
+            </span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
             {behind ? (
               <Button
                 size="xs"
                 variant="outline"
-                disabled={loading || !canGenerate}
-                onClick={onRewrite}
+                disabled={!canGenerate}
+                aria-disabled={loading || undefined}
+                onClick={loading ? undefined : onRewrite}
               >
                 {gt({ context: "verb, writes an updated thread recap" })`Update`}
               </Button>
@@ -338,8 +345,9 @@ function RecapCard({
                 size="icon-xs"
                 variant="ghost"
                 aria-label={rewriteLabel}
-                disabled={loading || !canGenerate}
-                onClick={onRewrite}
+                disabled={!canGenerate}
+                aria-disabled={loading || undefined}
+                onClick={loading ? undefined : onRewrite}
               >
                 <RefreshCwIcon className="size-3.5" />
               </Button>
@@ -348,6 +356,27 @@ function RecapCard({
           </ComposerBanner.Actions>
         </ComposerBanner.Row>
         <ComposerBanner.Body className="pe-3">
+          {recap !== null && error !== null ? (
+            <div className="mb-2 pt-0.5">
+              <p role="alert" className="flex items-start gap-1.5 text-destructive-foreground">
+                <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
+                <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
+              </p>
+              {error.reason === "failed" && error.detail.length > 0 ? (
+                <p className="mt-1 ps-5 text-muted-foreground wrap-anywhere">{error.detail}</p>
+              ) : null}
+              {error.reason === "no-model" ? (
+                <div className="mt-1 ps-5">
+                  <InlineButton
+                    className="[--inline-button-white-space:normal]"
+                    render={<Link to="/settings/providers" />}
+                  >
+                    {gt`Choose a model in Settings`}
+                  </InlineButton>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <ComposerBanner.Scroll className="max-h-[min(18.5rem,40dvh)]">
             <div className="pt-0.5 pb-1.5">
               {facts.length > 0 ? (
@@ -360,30 +389,7 @@ function RecapCard({
               <div role="separator" className="my-2.5 h-px bg-border" />
               <div aria-busy={loading && recap === null}>
                 {recap !== null ? (
-                  <>
-                    {error !== null ? (
-                      <div className="mb-2">
-                        <p
-                          role="alert"
-                          className="flex items-start gap-1.5 text-destructive-foreground"
-                        >
-                          <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
-                          <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
-                        </p>
-                        {error.reason === "no-model" ? (
-                          <div className="mt-1 ps-5">
-                            <InlineButton
-                              className="[--inline-button-white-space:normal]"
-                              render={<Link to="/settings/providers" />}
-                            >
-                              {gt`Choose a model in Settings`}
-                            </InlineButton>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <RecapSummary recap={recap} />
-                  </>
+                  <RecapSummary recap={recap} />
                 ) : loading ? (
                   <RecapLoading />
                 ) : error !== null ? (

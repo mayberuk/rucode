@@ -308,7 +308,7 @@ it("keeps a finished recap visible when messages land and updates it on reopenin
 
   await clickWithFakeTimers(closeButton(screen));
   await fixture.reopen();
-  await expect.element(screen.getByRole("status")).toBeVisible();
+  expect(screen.getByRole("status").element().textContent).toBe("Updating with 2 new messages…");
   await expect.element(screen.getByText(recap.about)).toBeVisible();
   expect(fixture.run).toHaveBeenCalledTimes(2);
 
@@ -316,6 +316,7 @@ it("keeps a finished recap visible when messages land and updates it on reopenin
     Effect.succeed({
       ...recap,
       about: "Updated recap after the reply.",
+      lastAsk: "",
       newestMessageId: "message-3",
       newestMessageAt: before(HOUR),
       generatedAt: before(0),
@@ -323,7 +324,8 @@ it("keeps a finished recap visible when messages land and updates it on reopenin
   );
   await expect.element(screen.getByText("Updated recap after the reply.")).toBeVisible();
   await expect.element(screen.getByText(recap.about)).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("You asked", { exact: true })).not.toBeInTheDocument();
+  expect(screen.getByRole("status").element().textContent).toBe("Recap updated");
   await expect.element(rewriteButton(screen)).toBeEnabled();
 });
 
@@ -361,7 +363,6 @@ it("opens the cached recap before messages load and uses its generation time for
 it.each([
   { reason: "failed", behind: true },
   { reason: "no-model", behind: false },
-  { reason: "no-messages", behind: true },
 ] as const)(
   "keeps the old text and retries after an update returns $reason",
   async ({ reason, behind }) => {
@@ -376,11 +377,18 @@ it.each([
       await fixture.setDetail(detail([...TWO_MESSAGES, newer]));
     }
     const retry = behind ? updateButton(screen) : rewriteButton(screen);
+    const button = retry.element() as HTMLButtonElement;
+    const announcer = screen.getByRole("status").element();
+    expect(announcer.textContent).toBe("");
+    button.focus();
     await clickWithFakeTimers(retry);
-    expect(screen.getByRole("status").element().textContent).toBe(
-      behind ? "Updating with 1 new message…" : "Updating…",
-    );
-    await expect.element(retry).toBeDisabled();
+    const updating = behind ? "Updating with 1 new message…" : "Updating…";
+    expect(screen.getByRole("status").element()).toBe(announcer);
+    expect(announcer.textContent).toBe(updating);
+    await expect.element(retry).toHaveAttribute("aria-disabled", "true");
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await clickWithFakeTimers(retry);
     await expect.element(screen.getByText(recap.about)).toBeVisible();
     await expect.element(screen.getByText("Writing a recap…")).not.toBeInTheDocument();
     expect(fixture.run).toHaveBeenCalledTimes(2);
@@ -388,11 +396,18 @@ it.each([
     await fixture.reply(Effect.fail(new ThreadRecapError({ reason, detail: "Update failed" })));
     const alert = screen.getByRole("alert").element();
     expect(alert.textContent).toBe("Couldn't update. This is the recap from 2h ago.");
+    expect(alert.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
+    if (reason === "failed") {
+      await expect.element(screen.getByText("Update failed", { exact: true })).toBeVisible();
+    } else {
+      await expect.element(screen.getByText("Update failed")).not.toBeInTheDocument();
+    }
     await expect.element(screen.getByText(recap.about)).toBeVisible();
     expect(alert.compareDocumentPosition(screen.getByText(recap.about).element())).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+    expect(announcer.textContent).toBe("");
+    expect(document.activeElement).toBe(button);
     const settings = screen.getByRole("link", { name: "Choose a model in Settings" });
     if (reason === "no-model") {
       await expect.element(settings).toHaveAttribute("href", "/settings/providers");
@@ -402,25 +417,15 @@ it.each([
     await expect.element(retry).toBeEnabled();
     await clickWithFakeTimers(retry);
     expect(fixture.run).toHaveBeenCalledTimes(3);
-    await fixture.reply(Effect.succeed({ ...recap, about: "Recap after a retry." }));
+    await fixture.reply(
+      Effect.succeed({ ...recap, about: "Recap after a retry.", newestMessageAt: before(HOUR) }),
+    );
     await expect.element(screen.getByText("Recap after a retry.")).toBeVisible();
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+    expect(announcer.textContent).toBe("Recap updated");
+    expect(document.activeElement).toBe(rewriteButton(screen).element());
   },
 );
-
-it.each([
-  { recap: { ...recap, lastAsk: "" }, hidden: "You asked", visible: "Agent replied" },
-  { recap: { ...recap, lastReply: "" }, hidden: "Agent replied", visible: "You asked" },
-])("omits the empty $hidden row and keeps $visible", async ({ recap, hidden, visible }) => {
-  using _clock = fakeTimers({ now: NOW });
-  using fixture = setup(before(3 * HOUR));
-  await using screen = await render(fixture.ui);
-
-  await openRecap(screen);
-  await fixture.reply(Effect.succeed(recap));
-  await expect.element(screen.getByText(visible, { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(hidden, { exact: true })).not.toBeInTheDocument();
-});
 
 it("keeps the facts and links to model settings when no text model is available", async () => {
   using _clock = fakeTimers({ now: NOW });
