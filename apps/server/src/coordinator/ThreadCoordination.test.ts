@@ -380,36 +380,40 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
 
     yield* turn("completed");
     const driverKind = ProviderDriverKind.make("claudeAgent");
-    yield* sink.write({
-      events: [
-        {
-          type: "provider-thread.updated",
-          id: EventId.make("event:provider-thread"),
-          threadId: driver,
-          driver: driverKind,
-          providerInstanceId: provider,
-          occurredAt: now,
-          payload: {
-            id: ProviderThreadId.make("provider-thread:gate"),
+    const command = (wait: { readonly awaited?: true }) =>
+      sink.write({
+        events: [
+          {
+            type: "provider-thread.updated",
+            id: EventId.make(`event:provider-thread:${wait.awaited}`),
+            threadId: driver,
             driver: driverKind,
             providerInstanceId: provider,
-            providerSessionId: null,
-            appThreadId: driver,
-            ownerNodeId: null,
-            nativeThreadRef: null,
-            nativeConversationHeadRef: null,
-            status: "idle",
-            firstRunOrdinal: null,
-            lastRunOrdinal: null,
-            handoffIds: [],
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-            pendingBackgroundTasks: [{ kind: "command", taskId: "task:gate" }],
+            occurredAt: now,
+            payload: {
+              id: ProviderThreadId.make("provider-thread:gate"),
+              driver: driverKind,
+              providerInstanceId: provider,
+              providerSessionId: null,
+              appThreadId: driver,
+              ownerNodeId: null,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: null,
+              status: "idle",
+              firstRunOrdinal: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              createdAt: now,
+              updatedAt: now,
+              pendingBackgroundTasks: [{ kind: "command", taskId: "task:gate", ...wait }],
+            },
           },
-        },
-      ],
-    });
+        ],
+      });
+    yield* command({});
+    assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
+    yield* command({ awaited: true });
     assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, backgroundTasks: true });
 
     const settled = { ...thread(driver, "agent"), settledOverride: "settled" as const };
