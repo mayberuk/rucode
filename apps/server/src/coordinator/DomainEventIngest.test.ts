@@ -577,8 +577,8 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
       completedAt: at(completedAt),
     });
     const first = ended("run:first", 1, "2026-12-13T10:01:00.000Z");
-    const lateUpdate = (name: string) => ({
-      ...runEvent("run.updated", { ...first, checkpointId: CheckpointId.make(name) }),
+    const lateUpdate = (name: string, late = first) => ({
+      ...runEvent("run.updated", { ...late, checkpointId: CheckpointId.make(name) }),
       id: EventId.make(`event:late:${name}`),
     });
     yield* write(
@@ -608,6 +608,29 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
     yield* TestClock.adjust("10 minutes");
     yield* write(userMessage(worker, "after", "2026-12-13T10:31:00.000Z"));
     assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+
+    const ahead = ended("run:ahead", 5, "2026-12-13T10:35:00.000Z");
+    const held = ended("run:held", 4, "2026-12-13T10:50:00.000Z");
+    for (const [name, since, ...events] of [
+      ["ahead", "2026-12-13T10:35:00.000Z", runEvent("run.updated", ahead)],
+      [
+        "held",
+        "2026-12-13T10:50:00.000Z",
+        runEvent("run.updated", held),
+        lateUpdate("checkpoint:three", ahead),
+      ],
+    ] as const) {
+      yield* write(...events, userMessage(worker, name, since));
+      assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+      yield* TestClock.adjust("10 minutes");
+      yield* write(userMessage(worker, `${name}-after`, since));
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-idle",
+        threadId: worker,
+        since,
+      });
+      assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    }
   }).pipe(Effect.provide(testLayer)),
 );
 

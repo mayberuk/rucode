@@ -223,6 +223,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const seenQuestions = new Set<string>();
   const idleGeneration = new Map<ThreadId, number>();
   const idleReported = new Map<ThreadId, IsoDateTime>();
+  const newestEnds = new Map<ThreadId, DateTime.Utc>();
 
   const reportFailure = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
     const shell = yield* projections
@@ -316,14 +317,20 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       const generation = (idleGeneration.get(run.threadId) ?? 0) + 1;
       idleGeneration.set(run.threadId, generation);
-      // An earlier run can still be updated after a newer one ended, which is not a new stop. The
-      // newest can be a queued message that was cancelled before it started.
-      const newestEnd =
+      // The shell shows the highest-numbered run, which may never have started, and held messages can
+      // end after it. A late update to a run that ended earlier is not a new stop.
+      const shownEnd =
         shell.latestRunStartedAt != null
           ? shell.latestRunCompletedAt
           : latestExecutedRun((yield* projections.getThreadRecords(run.threadId, ["runs"])).runs)
               ?.completedAt;
-      const since = DateTime.formatIso(newestEnd ?? run.completedAt ?? (yield* DateTime.now));
+      let newestEnd =
+        newestEnds.get(run.threadId) ?? run.completedAt ?? shownEnd ?? (yield* DateTime.now);
+      for (const end of [run.completedAt, shownEnd]) {
+        if (end != null) newestEnd = DateTime.max(newestEnd, end);
+      }
+      newestEnds.set(run.threadId, newestEnd);
+      const since = DateTime.formatIso(newestEnd);
       yield* later(
         IDLE_AFTER,
         Effect.suspend(() => {
