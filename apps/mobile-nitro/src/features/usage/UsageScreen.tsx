@@ -28,12 +28,9 @@ import { useUsage } from "../../state/usage.ts";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import {
-  ManageUsage,
-  selectPresentations,
-  UsageLimitsSection,
-  useRefreshLimits,
-} from "./UsageLimits.tsx";
+import { useRefreshAccounts } from "../../state/accounts.ts";
+import { UsageAccounts } from "./UsageAccounts.tsx";
+import { ManageUsage, selectPresentations, useRefreshLimits } from "./UsageLimits.tsx";
 import { buildChartDays, type UsageChartMetric } from "./usageChartData.ts";
 import { UsageDailyChart } from "./UsageDailyChart.tsx";
 import { useProviderColors, useUsageMixColors } from "./usageColors.ts";
@@ -41,11 +38,11 @@ import { toggleUsageEnvironment } from "./usageEnvironmentSelection.ts";
 import { PROVIDER_LABEL } from "./usageProviders.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type UsageView = UsageChartMetric | "limits";
+type UsageView = UsageChartMetric | "accounts";
 const VIEW_OPTIONS = [
+  { value: "accounts", label: msg({ context: "usage view tab, provider accounts" })`Accounts` },
   { value: "cost", label: msg({ context: "usage view tab" })`Cost` },
   { value: "tokens", label: msg({ context: "usage view tab" })`Tokens` },
-  { value: "limits", label: msg({ context: "usage view tab, subscription limits" })`Limits` },
 ] as const satisfies readonly { value: UsageView; label: string | Msg }[];
 
 const WINDOW_OPTIONS = [
@@ -82,7 +79,7 @@ export function UsageScreen() {
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const insets = useSafeArea("left", "right", "bottom");
-  const [view, setView] = useState<UsageView>("limits");
+  const [view, setView] = useState<UsageView>("accounts");
   const [windowSelection, setWindowSelection] = useState(() => ({
     days: 30,
     window: makeWindow(30),
@@ -96,8 +93,9 @@ export function UsageScreen() {
     selectedEnvironmentIds,
   );
   const isFocused = useIsFocused();
-  const showingLimits = view === "limits";
-  const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingLimits);
+  const showingAccounts = view === "accounts";
+  const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingAccounts);
+  const refreshAccounts = useRefreshAccounts();
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
     m,
@@ -197,10 +195,10 @@ export function UsageScreen() {
 
   add("view", <SegmentedControl options={viewOptions} selected={view} onSelect={setView} />);
 
-  if (showingLimits) {
+  if (showingAccounts) {
     add(
-      "limits",
-      <UsageLimitsSection
+      "accounts",
+      <UsageAccounts
         now={limits.now}
         failedLabels={limits.failedLabels}
         selectedEnvironmentIds={selectedEnvironmentIds}
@@ -319,11 +317,16 @@ export function UsageScreen() {
           bottom: Platform.OS === "android" ? insets.bottom + 88 : 18,
         }}
         layout={{ flex: 1 }}
-        {...(showingLimits || canReadDiagnostics
+        {...(showingAccounts || canReadDiagnostics
           ? {
               refreshControl: {
-                refreshing: showingLimits ? limits.refreshing : refreshingUsage,
-                onRefresh: showingLimits ? () => void limits.refresh() : refreshWindow,
+                refreshing: showingAccounts ? limits.refreshing : refreshingUsage,
+                onRefresh: showingAccounts
+                  ? () => {
+                      refreshAccounts();
+                      void limits.refresh();
+                    }
+                  : refreshWindow,
               },
             }
           : {})}
