@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as PluginThreadIndex from "../pluginCards/core/PluginThreadIndex.ts";
 import * as AgentMessageGate from "./AgentMessageGate.ts";
 import { layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as directoryLayer } from "./CoordinatorDirectory.ts";
@@ -30,9 +31,12 @@ const readings = CoordinatorService.readsLayer.pipe(
   Layer.provideMerge(CoordinatorService.inputsLayer),
 );
 
-const dependents = Layer.mergeAll(callsLayer, ordersLayer, ingestLayer, evidenceLayer).pipe(
-  Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer))),
-);
+const dependents = Layer.mergeAll(
+  callsLayer,
+  ordersLayer,
+  ingestLayer.pipe(Layer.provide(PluginThreadIndex.layer)),
+  evidenceLayer,
+).pipe(Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer))));
 
 const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer, personActivityLayer);
 

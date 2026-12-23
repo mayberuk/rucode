@@ -471,8 +471,8 @@ const isLooseThread = (consumer: UsageConsumer) =>
 /**
  * What's using the accounts, ranked by estimated window points. The points come from `windows`, the
  * same reads "What used this window" opens, so both state one number for a consumer. Threads outside
- * initiatives fold into one row that always sits among the rest, so the top rows name things one
- * can pause.
+ * initiatives fold into one row that sits among the rest unless nothing else ran, so the top rows
+ * name things one can pause.
  */
 export function activityRows(
   activity: UsageActivityResult,
@@ -537,6 +537,7 @@ export function activityRows(
     .toSorted(byRank);
   const loose = activity.rows.filter((row) => isLooseThread(row.consumer));
   const folded = loose.length === 0 ? [] : [view(FOLDED_THREADS_KEY, null, loose)];
+  if (ranked.length === 0) return { top: folded, rest: [] };
   return {
     top: ranked.slice(0, ACTIVITY_TOP_ROWS),
     rest: [...ranked.slice(ACTIVITY_TOP_ROWS), ...folded].toSorted(byRank),

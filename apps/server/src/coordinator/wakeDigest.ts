@@ -20,6 +20,15 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const keyOf = (item: WakeItem) => `${item.ruleId}\u0000${item.threadId ?? ""}`;
 
+export const PERSON_DECISION = "person-decision";
+
+/** Every fact of these kinds is about another decision or part, so none may stand in for the rest. */
+const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
+  "dispatch-decision",
+  PERSON_DECISION,
+  "gate-failing",
+]);
+
 export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<WakeItem> {
   const merged = new Map<string, WakeItem>();
   const messages: WakeItem[] = [];
@@ -28,7 +37,7 @@ export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<Wa
       messages.push(item);
       continue;
     }
-    const key = keyOf(item);
+    const key = OWN_LINE_KINDS.has(item.fact.kind) ? `${merged.size}` : keyOf(item);
     const existing = merged.get(key);
     if (existing === undefined) {
       merged.set(key, item);
@@ -54,11 +63,11 @@ export function renderDigest(
   const merged = mergeWakeItems(items);
   const rules = merged.filter((item) => item.message === undefined);
   const messages = merged.filter((item) => item.message !== undefined);
-  const lines = rules.map(lineOf);
   const header = (count: number) =>
     `RuCode coordinator wake: ${count} items since ${clock(since)} (${reason})`;
+  const { shown, later } = fitRules(rules, header(merged.length).length);
   const blocks: string[] = [];
-  let totalLength = lines.length === 0 ? header(merged.length).length : RULE_MAX_CHARS;
+  let totalLength = rules.length === 0 ? header(merged.length).length : RULE_MAX_CHARS;
   let bodyLength = 0;
   for (const { message } of messages) {
     if (message === undefined) break;
@@ -80,28 +89,26 @@ export function renderDigest(
     bodyLength += text.length;
     totalLength += block.length;
   }
-  const delivered = [...rules, ...messages.slice(0, blocks.length)];
+  const lines = [header(rules.length + blocks.length), ...shown.map(lineOf)];
+  if (later.length > 0) lines.push(laterLine(later.length));
   return {
-    text: renderRules(header(delivered.length), lines) + blocks.join(""),
-    delivered,
-    remaining: messages.slice(blocks.length),
+    text: lines.join("\n") + blocks.join(""),
+    delivered: [...shown, ...messages.slice(0, blocks.length)],
+    remaining: [...later, ...messages.slice(blocks.length)],
   };
 }
 
-function renderRules(header: string, lines: ReadonlyArray<string>) {
-  const full = [header, ...lines].join("\n");
-  if (full.length <= RULE_MAX_CHARS) return full;
+const laterLine = (count: number) => `- ${count} more items in the next wake`;
 
-  const kept: Array<string> = [header];
-  let length = header.length;
-  for (const [index, line] of lines.entries()) {
-    const overflow = `- ${lines.length - index - 1} more items not shown`;
-    if (length + 1 + line.length + 1 + overflow.length > RULE_MAX_CHARS) {
-      kept.push(`- ${lines.length - index} more items not shown`);
-      break;
-    }
-    kept.push(line);
-    length += 1 + line.length;
-  }
-  return kept.join("\n");
+/** The lines that do not fit wait for the next wake. One always goes out, so the waiting ends. */
+function fitRules(rules: ReadonlyArray<WakeItem>, headerLength: number) {
+  const lengthOf = (items: ReadonlyArray<WakeItem>) =>
+    items.reduce((length, item) => length + 1 + lineOf(item).length, headerLength);
+  if (lengthOf(rules) <= RULE_MAX_CHARS) return { shown: rules, later: [] };
+  const forPerson = (item: WakeItem) => item.fact.kind === PERSON_DECISION;
+  const ordered = [...rules.filter(forPerson), ...rules.filter((item) => !forPerson(item))];
+  const room = RULE_MAX_CHARS - 1 - laterLine(rules.length).length;
+  let count = 1;
+  while (lengthOf(ordered.slice(0, count + 1)) <= room) count += 1;
+  return { shown: ordered.slice(0, count), later: ordered.slice(count) };
 }

@@ -73,6 +73,19 @@ const DeadLetter = Schema.Struct({
   at: IsoDateTime,
 });
 
+const UnlinkedDecision = Schema.Struct({
+  ts: Schema.String,
+  id: Schema.String,
+  dir: Schema.String,
+  kind: Schema.String,
+  part: Schema.String,
+  wave: Schema.Number,
+  initiative: Schema.optionalKey(Schema.String),
+  needs_person: Schema.optionalKey(Schema.Boolean),
+  person_only: Schema.optionalKey(Schema.String),
+});
+export type UnlinkedDecision = typeof UnlinkedDecision.Type;
+
 const RecordKindSchema = Schema.Literals([
   "call",
   "standing-order",
@@ -137,6 +150,8 @@ const settingSchemas = {
   flagsFilePath: Schema.NullOr(Schema.String),
   /** The flags that were open at the first start; their presence also says that start has happened. */
   flagsSeeded: Schema.Array(Schema.String),
+  /** Open decisions, as dispatch's feed raised them, that no run relates to yet. */
+  unlinkedDecisions: Schema.Array(UnlinkedDecision),
 } as const;
 
 type CoordinatorSettingKey = keyof typeof settingSchemas;

@@ -82,15 +82,24 @@ const mix = (overrides: Partial<ModelMix> = {}): ModelMix => ({
   ...overrides,
 });
 
+const jobSource: CoordinatorSnapshot["sources"][number] = {
+  source: "referee",
+  state: "live",
+  lastHeardAt: local(13, 47),
+  budgetSeconds: 3600,
+};
+
 function feedOf(
   {
     host = fact(hostView(), "host"),
     coordinatorSpend = fact(spend(31, 50), "usage-pricing"),
     modelMix = fact(mix(), "rucode-events"),
+    sources = [jobSource],
   }: {
     host?: Fact<HostView>;
     coordinatorSpend?: Fact<CoordinatorSpend>;
     modelMix?: Fact<ModelMix>;
+    sources?: CoordinatorSnapshot["sources"];
   } = {},
   kind: SettledFeed["kind"] = "live",
 ): SettledFeed {
@@ -98,7 +107,7 @@ function feedOf(
   const snapshot: CoordinatorSnapshot = {
     generatedAt: local(13, 47),
     coordinatorThreadId: ThreadId.make("thread-coordinator"),
-    sources: [],
+    sources,
     threads: [],
     calls: {
       open: [],
@@ -296,6 +305,18 @@ describe("CoordinatorHostLine", () => {
     expect(requested?.querySelector('[aria-label="Requested by the coordinator"]')).not.toBeNull();
     const notRequested = screen.container.querySelector('[data-host-job="job-dispatch"]');
     expect(notRequested?.querySelector('[aria-label="Requested by the coordinator"]')).toBeNull();
+  });
+
+  it("does not say no jobs are running when the job list cannot be read", async () => {
+    const sources = [{ ...jobSource, state: "failed" as const, detail: "Airspace is not running" }];
+    await using screen = await render(<CoordinatorHostLine feed={feedOf({ sources })} now={NOW} />);
+
+    await page.getByRole("button", { name: /devbox/ }).click();
+
+    await expect
+      .element(page.getByText("Job list unavailable: Airspace is not running"))
+      .toBeVisible();
+    expect(screen.container).not.toMatchTextContent("No jobs running");
   });
 
   it("expands to the model mix with the Codex share and its routing target", async () => {

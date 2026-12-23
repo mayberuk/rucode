@@ -216,10 +216,10 @@ describe("stacking", () => {
       "color-mix(in oklab, var(--foreground) 100%, var(--background))",
     );
     expect(bandColor("initiative", "checkout-retries", 1, fleet)).toBe(
-      "color-mix(in oklab, var(--foreground) 78%, var(--background))",
+      "color-mix(in oklab, var(--foreground) 80%, var(--background))",
     );
     expect(bandColor("account", "other", 0, fleet)).toBe(
-      "color-mix(in oklab, var(--foreground) 22%, var(--background))",
+      "color-mix(in oklab, var(--foreground) 30%, var(--background))",
     );
   });
 });

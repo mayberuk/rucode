@@ -3,9 +3,10 @@ import type {
   NextExpectedEvent,
   ProgressMark,
   SourceHealth,
+  ThreadId,
   WaitingOn,
 } from "@t3tools/contracts";
-import { stageFromDispatch } from "@t3tools/shared/coordinator";
+import { ownOpenDecisions, stageFromDispatch } from "@t3tools/shared/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -22,7 +23,12 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { CoordinatorStore, type CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
+import {
+  CoordinatorStore,
+  type CoordinatorStoreError,
+  type UnlinkedDecision,
+} from "../persistence/CoordinatorStore.ts";
+import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
 import {
@@ -60,6 +66,10 @@ const DURATION_WINDOW = 50;
 const MIN_SAMPLES = 5;
 const RESOLVED_KEPT = 10;
 const LABEL_MAX = 120;
+/** Process ids are reused, so an older row's id may already belong to another thread's process. */
+const PROCESS_LOOKUP_MS = 120_000;
+/** No wake rule reports a decision older than this. */
+const UNLINKED_KEPT_MS = 24 * 60 * 60_000;
 
 interface Launch {
   readonly pid: number;
@@ -69,11 +79,10 @@ interface Launch {
   readonly phaseOutcomes: ReadonlyMap<string, boolean>;
   /** Not persisted: after a restart the next deadline waits for the next settled phase. */
   readonly lastSettleAt: string | null;
-  /** Not persisted: after a restart a wait that is still open keeps the previous fact's `since`. */
-  readonly raisedAt: ReadonlyMap<string, string>;
 }
 
 type Launches = ReadonlyMap<string, Launch>;
+type RowOf<Event extends RunFeedRow["event"]> = Extract<RunFeedRow, { readonly event: Event }>;
 
 interface PhaseDuration {
   readonly part: string;
@@ -89,6 +98,8 @@ interface Folded {
   readonly dirs: ReadonlyMap<string, string>;
   readonly durations: ReadonlyArray<PhaseDuration>;
   readonly changes: ReadonlyArray<DispatchFeedChange>;
+  /** Open decisions with no related run yet. */
+  readonly unlinked: ReadonlyArray<UnlinkedDecision>;
 }
 
 type Confirmation = NonNullable<DispatchRunView["silenceConfirmed"]>;
@@ -100,6 +111,8 @@ const oneLine = (text: string, max: number) => text.replace(/\s+/g, " ").trim().
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const livenessBudget = (view: DispatchRunView) =>
   view.state === "settled" ? null : view.everySeconds * SILENCE_FACTOR;
+const heardWithinBudget = (view: DispatchRunView, nowMs: number) =>
+  nowMs - Date.parse(view.lastRowAt) <= view.everySeconds * SILENCE_FACTOR * 1000;
 
 /** The most recent launch wins; a gate that opens at the instant its run settles wins the tie. */
 const latest = (left: Launch, right: Launch) => {
@@ -110,14 +123,22 @@ const latest = (left: Launch, right: Launch) => {
   return left.view.wave >= right.view.wave ? left : right;
 };
 
-const launchesOf = (launches: Launches, dir: string) =>
-  [...launches.values()].filter((launch) => launch.view.dir === dir);
-
-const currentLaunch = (launches: Launches, dir: string) =>
-  launchesOf(launches, dir).reduce<Launch | null>(
+const newestOf = (launches: ReadonlyArray<Launch>) =>
+  launches.reduce<Launch | null>(
     (best, launch) => (best === null ? launch : latest(best, launch)),
     null,
   );
+
+const launchesOf = (launches: Launches, dir: string) =>
+  [...launches.values()].filter((launch) => launch.view.dir === dir);
+
+const currentLaunch = (launches: Launches, dir: string) => newestOf(launchesOf(launches, dir));
+
+/** Matches one decision among those `view` carries; one stored with no folder is the run's own. */
+const isDecision =
+  (view: DispatchRunView, { id, dir }: { readonly id: string; readonly dir: string }) =>
+  (decision: { readonly id: string; readonly dir?: string }) =>
+    decision.id === id && (decision.dir ?? view.dir) === dir;
 
 const personOnlyOf = (value: string | undefined): "secret" | "outside-grant" | null =>
   value === undefined || value === "" ? null : value === "secret" ? "secret" : "outside-grant";
@@ -127,8 +148,17 @@ const resolutionState = (state: string): "answered" | "defaulted" | "superseded"
 
 const GATE_OUTCOMES = ["passed", "failed", "blocked", "cancelled"] as const;
 
-/** Applies feed rows to a copy of `launches`; nothing here touches the store. */
-function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
+/**
+ * Applies feed rows to a copy of `launches`; nothing here touches the store. `threads` holds the
+ * thread each launch's own process named, by launch key.
+ */
+function foldRows(
+  launches: Launches,
+  rows: ReadonlyArray<RunFeedRow>,
+  threads: ReadonlyMap<string, ThreadId>,
+  stillUnlinked: ReadonlyArray<UnlinkedDecision>,
+): Folded {
+  let unlinked = stillUnlinked;
   const next = new Map(launches);
   const touched = new Set<string>();
   const dirs = new Map<string, string>();
@@ -149,28 +179,94 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
       ([, launch]) =>
         launch.view.dir === dir && launch.view.part === part && launch.view.wave === wave,
     );
-  const sibling = (dir: string, part: string, wave: number) =>
-    group(dir, part, wave)
-      .map(([, launch]) => launch)
-      .reduce<Launch | null>(
-        (best, launch) => (best === null ? launch : latest(best, launch)),
-        null,
-      );
   const inheritedDecisions = (dir: string, part: string, wave: number) => {
-    const from = sibling(dir, part, wave)?.view;
+    const from = newestOf(group(dir, part, wave).map(([, launch]) => launch))?.view;
     return {
       openDecisions: from?.openDecisions ?? [],
       resolvedDecisions: from?.resolvedDecisions ?? [],
     };
   };
+  const threadOf = (
+    row: RowOf<"run-opened" | "gate-opened" | "gate-settled">,
+  ): { readonly threadId?: ThreadId } => {
+    const threadId =
+      threads.get(launchKey(row.run, count(row.wave), row.pid)) ??
+      newestOf(
+        launchesOf(next, row.dir).filter(
+          ({ view }) => view.threadId !== undefined && view.initiative === (row.initiative ?? null),
+        ),
+      )?.view.threadId;
+    return threadId === undefined ? {} : { threadId };
+  };
 
-  const inheritedRaisedAt = (dir: string, part: string, wave: number) =>
-    new Map(sibling(dir, part, wave)?.raisedAt);
+  const holding = (row: { readonly id: string; readonly dir: string }) =>
+    [...next].filter(([, { view }]) => view.openDecisions.some(isDecision(view, row)));
+  /**
+   * The newest run of the decision's initiative, or else of its folder, same part first. A folder
+   * can pass to other work while a decision waits, so then only its own part counts.
+   */
+  const relatedRun = (row: UnlinkedDecision, waited: boolean) => {
+    const { initiative } = row;
+    const sameInitiative = [...next].filter(
+      ([, { view }]) => initiative !== undefined && view.initiative === initiative,
+    );
+    const pool =
+      sameInitiative.length > 0
+        ? sameInitiative
+        : [...next].filter(
+            ([, { view }]) =>
+              view.dir === row.dir && (initiative === undefined || view.initiative === null),
+          );
+    const samePart = pool.filter(([, { view }]) => view.part === row.part);
+    const samePartOnly = samePart.length > 0 || (waited && initiative === undefined);
+    const from = samePartOnly ? samePart : pool;
+    const newest = newestOf(from.map(([, launch]) => launch));
+    return from.filter(([, launch]) => launch === newest);
+  };
+  const recentUnlinked = (nowMs: number) =>
+    unlinked.filter(({ ts }) => nowMs - Date.parse(ts) <= UNLINKED_KEPT_MS);
+
+  const raise = (row: UnlinkedDecision, waited = false) => {
+    const at = iso(Date.parse(row.ts));
+    const held = holding(row);
+    const own = group(row.dir, row.part, count(row.wave));
+    const members = held.length > 0 ? held : own.length > 0 ? own : relatedRun(row, waited);
+    if (members.length === 0) {
+      const kept = recentUnlinked(Date.parse(row.ts));
+      const known = kept.some(({ id, dir }) => id === row.id && dir === row.dir);
+      unlinked = known ? kept : [...kept, row];
+      return;
+    }
+    const updated = members.map(([key, launch]) => {
+      const isRaised = isDecision(launch.view, row);
+      const opened = {
+        id: row.id,
+        kind: row.kind,
+        personOnly: personOnlyOf(row.person_only),
+        needsPerson: row.needs_person ?? false,
+        dir: row.dir,
+        raisedAt: launch.view.openDecisions.find(isRaised)?.raisedAt ?? at,
+      };
+      const raised = withView(launch, {
+        openDecisions: [
+          ...launch.view.openDecisions.filter((decision) => !isRaised(decision)),
+          opened,
+        ],
+      });
+      save(key, raised, at);
+      return raised;
+    });
+    const newest = newestOf(updated);
+    if (newest !== null && held.length === 0) {
+      changes.push({ kind: "decision-opened", run: newest.view });
+    }
+  };
 
   for (const row of rows) {
     const parsed = Date.parse(row.ts);
     if (!Number.isFinite(parsed)) continue;
     const at = iso(parsed);
+    const launchesBefore = next.size;
 
     switch (row.event) {
       case "run-opened": {
@@ -190,6 +286,7 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
           gate: null,
           ...inheritedDecisions(row.dir, row.part, wave),
           silenceConfirmed: null,
+          ...threadOf(row),
         };
         save(
           launchKey(row.run, wave, row.pid),
@@ -199,7 +296,6 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
             view,
             phaseOutcomes: new Map(),
             lastSettleAt: null,
-            raisedAt: inheritedRaisedAt(row.dir, row.part, wave),
           },
           at,
         );
@@ -223,6 +319,7 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
           gate: null,
           ...inheritedDecisions(row.dir, row.part, wave),
           silenceConfirmed: null,
+          ...threadOf(row),
         };
         save(
           launchKey(row.run, wave, row.pid),
@@ -232,7 +329,6 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
             view,
             phaseOutcomes: new Map(),
             lastSettleAt: null,
-            raisedAt: inheritedRaisedAt(row.dir, row.part, wave),
           },
           at,
         );
@@ -331,7 +427,6 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
           openedAt: at,
           phaseOutcomes: new Map(),
           lastSettleAt: null,
-          raisedAt: inheritedRaisedAt(row.dir, row.part, wave),
           view: {
             run: row.run,
             part: row.part,
@@ -347,6 +442,7 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
             gate: null,
             ...inheritedDecisions(row.dir, row.part, wave),
             silenceConfirmed: null,
+            ...threadOf(row),
           },
         };
         const outcome = GATE_OUTCOMES.find((candidate) => candidate === row.outcome);
@@ -376,29 +472,7 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
         break;
       }
       case "decision-raised": {
-        const members = group(row.dir, row.part, count(row.wave));
-        if (members.length === 0) break;
-        const opened = {
-          id: row.id,
-          kind: row.kind,
-          personOnly: personOnlyOf(row.person_only),
-          needsPerson: row.needs_person ?? false,
-        };
-        let newest: Launch | null = null;
-        for (const [key, launch] of members) {
-          const updated: Launch = {
-            ...withView(launch, {
-              openDecisions: [
-                ...launch.view.openDecisions.filter((decision) => decision.id !== row.id),
-                opened,
-              ],
-            }),
-            raisedAt: new Map(launch.raisedAt).set(row.id, at),
-          };
-          save(key, updated, at);
-          newest = newest === null ? updated : latest(newest, updated);
-        }
-        if (newest !== null) changes.push({ kind: "decision-opened", run: newest.view });
+        raise(row);
         break;
       }
       case "decision-resolved": {
@@ -408,8 +482,8 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
           decisionId: row.id,
           choice: row.choice ?? null,
         });
-        const members = group(row.dir, row.part, count(row.wave));
-        if (members.length === 0) break;
+        unlinked = unlinked.filter(({ id, dir }) => id !== row.id || dir !== row.dir);
+        const members = new Map([...group(row.dir, row.part, count(row.wave)), ...holding(row)]);
         const resolved = {
           id: row.id,
           kind: row.kind,
@@ -417,22 +491,21 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
           chosenBy: row.chosen_by,
           chosenVia: row.chosen_via ?? null,
           at,
+          dir: row.dir,
         };
-        let newest: Launch | null = null;
-        for (const [key, launch] of members) {
-          const updated: Launch = {
-            ...withView(launch, {
-              openDecisions: launch.view.openDecisions.filter((decision) => decision.id !== row.id),
-              resolvedDecisions: [
-                resolved,
-                ...launch.view.resolvedDecisions.filter((decision) => decision.id !== row.id),
-              ].slice(0, RESOLVED_KEPT),
-            }),
-            raisedAt: new Map([...launch.raisedAt].filter(([id]) => id !== row.id)),
-          };
-          save(key, updated, at);
-          newest = newest === null ? updated : latest(newest, updated);
-        }
+        const updated = [...members].map(([key, launch]) => {
+          const isResolved = isDecision(launch.view, row);
+          const settled = withView(launch, {
+            openDecisions: launch.view.openDecisions.filter((decision) => !isResolved(decision)),
+            resolvedDecisions: [
+              resolved,
+              ...launch.view.resolvedDecisions.filter((decision) => !isResolved(decision)),
+            ].slice(0, RESOLVED_KEPT),
+          });
+          save(key, settled, at);
+          return settled;
+        });
+        const newest = newestOf(updated);
         if (newest !== null) changes.push({ kind: "run-changed", run: newest.view });
         break;
       }
@@ -466,9 +539,14 @@ function foldRows(launches: Launches, rows: ReadonlyArray<RunFeedRow>): Folded {
       case "decision-applied":
         break;
     }
+    if (next.size > launchesBefore && unlinked.length > 0) {
+      const waiting = recentUnlinked(parsed);
+      unlinked = [];
+      for (const decision of waiting) raise(decision, true);
+    }
   }
 
-  return { launches: next, touched, dirs, durations, changes };
+  return { launches: next, touched, dirs, durations, changes, unlinked };
 }
 
 /** Nearest-rank 80th percentile. */
@@ -543,6 +621,7 @@ export class DispatchFeedIngest extends Context.Service<
 const make = Effect.gen(function* () {
   const store = yield* CoordinatorStore;
   const runner = yield* ProcessRunner;
+  const threadIndex = yield* PluginThreadIndex;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const scope = yield* Scope.Scope;
@@ -568,6 +647,7 @@ const make = Effect.gen(function* () {
   });
 
   let committed: Launches | null = null;
+  let unlinked: ReadonlyArray<UnlinkedDecision> = [];
   let started = false;
   let health: SourceHealth = {
     source: "dispatch-feed",
@@ -588,6 +668,15 @@ const make = Effect.gen(function* () {
 
   const load = Effect.gen(function* () {
     const stored = yield* store.listDispatchRuns();
+    unlinked = yield* store.getSetting("unlinkedDecisions").pipe(
+      Effect.map(Option.getOrElse((): ReadonlyArray<UnlinkedDecision> => [])),
+      Effect.catchTags({
+        PersistenceDecodeError: ({ issue }) =>
+          Effect.logWarning("the stored unlinked decisions are unreadable", { issue }).pipe(
+            Effect.as([]),
+          ),
+      }),
+    );
     return new Map(
       stored.map((entry): [string, Launch] => [
         launchKey(entry.view.run, entry.view.wave, entry.pid),
@@ -597,7 +686,6 @@ const make = Effect.gen(function* () {
           view: entry.view,
           phaseOutcomes: new Map(),
           lastSettleAt: null,
-          raisedAt: new Map(),
         },
       ]),
     );
@@ -635,7 +723,8 @@ const make = Effect.gen(function* () {
       previous !== null && previous.kind === kind && previous.label === label
         ? previous.since
         : fallback;
-    const person = view.openDecisions.find(
+    const decisions = ownOpenDecisions(view);
+    const person = decisions.find(
       (decision) => decision.needsPerson || decision.personOnly !== null,
     );
     if (person !== undefined) {
@@ -643,16 +732,16 @@ const make = Effect.gen(function* () {
       return {
         kind: "person",
         label,
-        since: since("person", label, launch.raisedAt.get(person.id) ?? touchedAt),
+        since: since("person", label, person.raisedAt ?? touchedAt),
       };
     }
-    const open = view.openDecisions[0];
+    const open = decisions[0];
     if (open !== undefined) {
       const label = oneLine(`decision: ${open.kind}`, LABEL_MAX);
       return {
         kind: "dispatch-decision",
         label,
-        since: since("dispatch-decision", label, launch.raisedAt.get(open.id) ?? touchedAt),
+        since: since("dispatch-decision", label, open.raisedAt ?? touchedAt),
       };
     }
     const gating =
@@ -791,6 +880,20 @@ const make = Effect.gen(function* () {
     .getCursor("run-feed")
     .pipe(Effect.map((cursor) => Option.getOrNull(Option.map(cursor, fromCursor))));
 
+  const threadsOfFreshLaunches = Effect.fn("DispatchFeedIngest.threadsOfFreshLaunches")(function* (
+    rows: ReadonlyArray<RunFeedRow>,
+    nowMs: number,
+  ) {
+    const found = new Map<string, ThreadId>();
+    for (const row of rows) {
+      if (row.event !== "run-opened" && row.event !== "gate-opened") continue;
+      const fresh = nowMs - Date.parse(row.ts) < PROCESS_LOOKUP_MS;
+      const threadId = fresh ? yield* threadIndex.threadForPid(row.pid) : null;
+      if (threadId !== null) found.set(launchKey(row.run, count(row.wave), row.pid), threadId);
+    }
+    return found;
+  });
+
   const ingestRows = Effect.fnUntraced(function* (nowMs: number) {
     committed ??= yield* load;
     const bookmark = yield* readBookmark;
@@ -799,11 +902,42 @@ const make = Effect.gen(function* () {
     );
     const unchanged = read.rows.length === 0 && sameBookmark(read.bookmark, bookmark);
     if (!unchanged) {
-      const folded = foldRows(committed, read.rows);
+      const folded = foldRows(
+        committed,
+        read.rows,
+        yield* threadsOfFreshLaunches(read.rows, nowMs),
+        unlinked,
+      );
+      // With no saved position every row is history: keep what still runs and announce none of it.
+      const first = bookmark === null;
+      const launches = first
+        ? new Map(
+            [...folded.launches].filter(
+              ([, { view }]) => view.state === "open" && heardWithinBudget(view, nowMs),
+            ),
+          )
+        : folded.launches;
+      // A run that went quiet before this read is not stored, but its next row must find it. Its open
+      // decisions are history too, and the next run of its part would take them over.
+      const quiet = [...(first ? folded.launches : [])].flatMap(([key, launch]) =>
+        launches.has(key) || launch.view.state === "settled"
+          ? []
+          : [
+              [
+                key,
+                {
+                  ...launch,
+                  view: { ...launch.view, state: "silent" as const, openDecisions: [] },
+                },
+              ] as const,
+            ],
+      );
+      const waiting = first ? unlinked : folded.unlinked;
       yield* store.inTransaction(
         Effect.gen(function* () {
           for (const key of folded.touched) {
-            const launch = folded.launches.get(key)!;
+            const launch = launches.get(key);
+            if (launch === undefined) continue;
             yield* store.putDispatchRun({
               pid: launch.pid,
               openedAt: launch.openedAt,
@@ -811,14 +945,18 @@ const make = Effect.gen(function* () {
             });
           }
           for (const duration of folded.durations) yield* store.appendPhaseDuration(duration);
-          yield* writeThreadFacts(folded.dirs, folded.launches);
+          yield* writeThreadFacts(folded.dirs, launches);
+          if (waiting !== unlinked) {
+            yield* store.putSetting("unlinkedDecisions", waiting, iso(nowMs));
+          }
           if (read.bookmark !== null) {
             yield* store.putCursor("run-feed", toCursor(read.bookmark), iso(nowMs));
           }
         }),
       );
-      committed = folded.launches;
-      for (const change of folded.changes) yield* PubSub.publish(changes, change);
+      committed = first ? new Map([...launches, ...quiet]) : launches;
+      unlinked = waiting;
+      if (!first) for (const change of folded.changes) yield* PubSub.publish(changes, change);
     }
     if (read.gap === null) setHealth("live", iso(nowMs));
     else {
@@ -831,10 +969,7 @@ const make = Effect.gen(function* () {
     const launches = committed;
     if (launches === null) return;
     const silent = [...launches].filter(
-      ([, launch]) =>
-        launch.view.state === "open" &&
-        nowMs - Date.parse(launch.view.lastRowAt) >
-          launch.view.everySeconds * SILENCE_FACTOR * 1000,
+      ([, launch]) => launch.view.state === "open" && !heardWithinBudget(launch.view, nowMs),
     );
     if (silent.length === 0) return;
     const confirmed = yield* Effect.forEach(

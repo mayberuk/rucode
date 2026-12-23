@@ -106,7 +106,7 @@ describe("renderDigest", () => {
     );
   });
 
-  it("stays within 1500 characters and says how many items it left out", () => {
+  it("stays within 1500 characters and keeps the items that did not fit for the next wake", () => {
     const items = Array.from({ length: 20 }, (_, index) =>
       item({
         threadId: ThreadId.make(`thread:${index}`),
@@ -114,15 +114,21 @@ describe("renderDigest", () => {
         fact: { kind: "deadline", text: "x".repeat(150) },
       }),
     );
-    const { text } = renderDigest(items, "2026-12-13T10:00:00.000Z", "person");
+    const { text, delivered, remaining } = renderDigest(
+      items,
+      "2026-12-13T10:00:00.000Z",
+      "person",
+    );
     const lines = text.split("\n");
     assert.isAtMost(text.length, 1500);
     assert.strictEqual(lines[0], "RuCode coordinator wake: 20 items since 10:00Z (person)");
     const shown = lines.slice(1, -1);
-    const left = /^- (\d+) more items not shown$/.exec(lines.at(-1) ?? "");
+    const left = /^- (\d+) more items in the next wake$/.exec(lines.at(-1) ?? "");
     assert.isNotNull(left);
     assert.isAbove(shown.length, 0);
     assert.strictEqual(shown.length + Number(left![1]), 20);
+    assert.deepStrictEqual(delivered, items.slice(0, shown.length));
+    assert.deepStrictEqual(remaining, items.slice(shown.length));
   });
 });
 
