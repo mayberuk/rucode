@@ -44,6 +44,7 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  coordinatorRunMark,
   helpersText,
   resolvedDecisionChips,
   runMark,
@@ -802,11 +803,21 @@ function LocalRow(props: DeskRowProps & RowProps) {
   const m = useMessages();
   const detailsId = useId();
   const [expanded, setExpanded] = useState(false);
-  const [helpersChoice, setHelpersChoice] = useState<boolean | null>(null);
-  const helpersOpen =
-    helpersChoice ?? helpers.some((helper) => runMark(helper, feed, now) === "needs-you");
+  const [helpersChoice, setHelpersChoice] = useState<{
+    open: boolean;
+    waiting: boolean;
+  } | null>(null);
+  const helpersWaiting = helpers.some((helper) => runMark(helper, feed, now) === "needs-you");
+  let helpersOpen = helpersWaiting;
+  if (helpersChoice !== null) {
+    if (helpersChoice.waiting === helpersWaiting) {
+      helpersOpen = helpersChoice.open;
+    } else {
+      setHelpersChoice(null);
+    }
+  }
   const release = useRelease(record, feed, environmentId);
-  const dim = runMark(record, feed, now) === "stale";
+  const dim = coordinatorRunMark({ record, helpers }, feed, now) === "stale";
   const readOnly = useCoordinatorReadOnly();
   const coordinatorThreadId = feed.snapshot.coordinatorThreadId;
   const askAboutThis = () => {
@@ -825,14 +836,21 @@ function LocalRow(props: DeskRowProps & RowProps) {
         render={<Button size="micro" variant="ghost-muted" className="group" />}
         data-helpers-toggle=""
       >
-        <BotIcon aria-hidden />
+        {helpersWaiting && feed.kind === "live" ? (
+          <ClockIcon role="img" aria-label={gt`Needs you`} className="text-warning-foreground" />
+        ) : (
+          <BotIcon aria-hidden />
+        )}
         {helpersText(helpers.length, m)}
         <ChevronRightIcon aria-hidden className="group-data-panel-open:rotate-90" />
       </CollapsibleTrigger>
     ) : null;
 
   return (
-    <Collapsible open={helpersOpen} onOpenChange={setHelpersChoice}>
+    <Collapsible
+      open={helpersOpen}
+      onOpenChange={(open) => setHelpersChoice({ open, waiting: helpersWaiting })}
+    >
       <div
         data-thread-row={record.threadId}
         data-stale={dim ? "" : undefined}
