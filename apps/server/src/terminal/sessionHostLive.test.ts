@@ -296,10 +296,10 @@ describe("makeLiveTerminalSessionHost", () => {
       const opened = yield* serverA.manager.open({ ...terminal, cwd: root, cols: 80, rows: 24 });
       const pid = opened.pid;
       assert(pid !== null);
-      yield* serverA.manager.write({ ...terminal, data: "echo marker-one\r" });
-      // The echoed command has a space before the marker; only the command's output starts a line with it.
-      yield* serverA.output.until(/[\r\n]marker-one/);
-      // Arithmetic keeps the marker out of the echoed command line.
+      // Arithmetic keeps each marker out of the echoed command line. Its position proves nothing:
+      // a shell that starts after the command was typed prints its prompt on the output's line.
+      yield* serverA.manager.write({ ...terminal, data: 'echo "before-$((40+1))"\r' });
+      yield* serverA.output.until(/before-41/);
       yield* serverA.manager.write({
         ...terminal,
         data: 'while [ ! -e go ]; do sleep 0.01; done; echo "between-$((6*7))"; : > printed\r',
@@ -316,13 +316,13 @@ describe("makeLiveTerminalSessionHost", () => {
       const snapshot = yield* resumeSnapshot(serverB.manager, terminal);
       expect(snapshot.pid).toBe(pid);
       expect(snapshot.status).toBe("running");
-      expect(snapshot.history).toContain("marker-one");
+      expect(snapshot.history).toContain("before-41");
       // The host may hand the output over in its backlog or just after, as live output.
       serverB.output.seed(snapshot.history);
       yield* serverB.output.until(/between-42/);
 
-      yield* serverB.manager.write({ ...terminal, data: "echo marker-two\r" });
-      yield* serverB.output.until(/[\r\n]marker-two/);
+      yield* serverB.manager.write({ ...terminal, data: 'echo "after-$((42+1))"\r' });
+      yield* serverB.output.until(/after-43/);
       yield* stateWhere(stateDir, (entries) => entries.some((entry) => entry.key === sessionKey));
 
       yield* serverB.manager.close(terminal);

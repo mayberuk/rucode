@@ -339,6 +339,17 @@ const tab = (screen: Screen, label: string) =>
 const searchBox = (screen: Screen) => screen.getByRole("searchbox", { name: "Search Slack" });
 const skeletons = (screen: Screen) =>
   screen.container.querySelectorAll("[data-slot=skeleton]").length;
+type SlackPageScreen = Awaited<ReturnType<typeof renderPage>>;
+/** The page keeps its tab, search and open row in the URL, which the router applies after a click returns. */
+const navigateBy = (screen: SlackPageScreen, action: () => Promise<void>) =>
+  act(async () => {
+    await action();
+    await screen.router.latestLoadPromise;
+  });
+const pickTab = (screen: SlackPageScreen, label: string) =>
+  navigateBy(screen, () => userEvent.click(tab(screen, label)));
+const openRow = (screen: SlackPageScreen, author: string) =>
+  navigateBy(screen, () => userEvent.click(listItem(screen, author).querySelector("button")!));
 const listItem = (screen: Screen, author: string) => {
   const item = [...screen.container.querySelectorAll<HTMLElement>("[role=listitem]")].find(
     (element) => element.textContent?.includes(author),
@@ -549,7 +560,7 @@ it("shows skeleton rows while a list is pending, then its empty state", async ()
   state.lists.dms = AsyncResult.initial(true);
   await using screen = await renderPage(registry);
   using _timers = fakeTimers();
-  await userEvent.click(tab(screen, "DMs"));
+  await pickTab(screen, "DMs");
   expect(skeletons(screen)).toBe(12);
 
   await act(() => vi.advanceTimersByTime(29_999));
@@ -626,7 +637,7 @@ it("offers Try again at the 30-second deadline and gives the retry a fresh deadl
   const busyView = screen.getByText("Slack is busy. Try again in a moment.");
   const retry = screen.getByRole("button", { name: "Try again" });
 
-  await clickWithFakeTimers(tab(screen, "DMs"));
+  await navigateBy(screen, () => clickWithFakeTimers(tab(screen, "DMs")));
   expect(skeletons(screen)).toBe(12);
   await act(() => vi.advanceTimersByTime(29_999));
   expect(skeletons(screen)).toBe(12);
@@ -666,9 +677,9 @@ it("gives another pending tab its own deadline and surfaces a Slack error after 
   using _timers = fakeTimers();
   const busyView = screen.getByText("Slack is busy. Try again in a moment.");
 
-  await clickWithFakeTimers(tab(screen, "DMs"));
+  await navigateBy(screen, () => clickWithFakeTimers(tab(screen, "DMs")));
   await act(() => vi.advanceTimersByTime(29_999));
-  await clickWithFakeTimers(tab(screen, "Threads"));
+  await navigateBy(screen, () => clickWithFakeTimers(tab(screen, "Threads")));
   await act(() => vi.advanceTimersByTime(29_999));
   expect(skeletons(screen)).toBe(12);
   await expect.element(busyView).not.toBeInTheDocument();
@@ -698,7 +709,7 @@ it("gives each new search its own 30-second deadline", async () => {
   const busyView = screen.getByText("Slack is busy. Try again in a moment.");
   const searchFor = async (text: string) => {
     await userEvent.fill(searchBox(screen), text);
-    await userEvent.keyboard("{Enter}");
+    await navigateBy(screen, () => userEvent.keyboard("{Enter}"));
   };
 
   await searchFor("alpha");
@@ -823,7 +834,7 @@ it.each([
   await expect.element(searchBox(screen)).toHaveValue("deploys");
   await expect.element(screen.getByText("Dana: Dana Okafor wrote this")).toBeVisible();
 
-  await leave(screen);
+  await navigateBy(screen, () => leave(screen));
   await expect.element(searchBox(screen)).toHaveValue("");
   expect(screen.router.state.location.search).not.toHaveProperty("q");
   expect(pressedTabs(screen)).toHaveLength(1);
@@ -863,7 +874,7 @@ it("opens the reader for a channel and thread named in the URL", async () => {
 it("keeps the open Activity row under New until another row is opened", async () => {
   const { registry, setActivity } = setup();
   await using screen = await renderPage(registry);
-  await userEvent.click(listItem(screen, "Dana Okafor").querySelector("button")!);
+  await openRow(screen, "Dana Okafor");
   const readDana = { ...dana, unread: false };
   await setActivity(activity([readDana, marcus, priya]));
   const fresh = screen.getByRole("region", { name: "New" });
@@ -871,7 +882,7 @@ it("keeps the open Activity row under New until another row is opened", async ()
   expect(fresh.element().textContent).toContain("Dana Okafor");
   expect(earlier.element().textContent).not.toContain("Dana Okafor");
 
-  await userEvent.click(listItem(screen, "Marcus Lindqvist").querySelector("button")!);
+  await openRow(screen, "Marcus Lindqvist");
   await setActivity(activity([readDana, { ...marcus, unread: false }, priya]));
   expect(screen.getByRole("region", { name: "New" }).element().textContent).toContain(
     "Marcus Lindqvist",
@@ -887,7 +898,7 @@ it("keeps the open Activity row under New until another row is opened", async ()
 it("keeps a row that arrives in the open conversation under New once it is seen", async () => {
   const { registry, setActivity } = setup();
   await using screen = await renderPage(registry);
-  await userEvent.click(listItem(screen, "Marcus Lindqvist").querySelector("button")!);
+  await openRow(screen, "Marcus Lindqvist");
   const followUp = row("Marcus Lindqvist", dm("D0000000002"), 60, {
     reason: "dm",
     preview: "Marcus follow-up",
@@ -916,7 +927,7 @@ it("dismisses an Activity row with Undo, and offers no Dismiss on list rows", as
   await expect.element(page.getByText("Dismissed")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
 
-  await userEvent.click(tab(screen, "DMs"));
+  await pickTab(screen, "DMs");
   await userEvent.hover(listItem(screen, "Sam Whitaker"));
   expect(screen.container.querySelector("[aria-label='Dismiss']")).toBeNull();
 });
@@ -1259,8 +1270,8 @@ it("keeps a message that wasn't sent in the page reader and out of the conversat
   });
   state.send = vi.fn(async () => failure(new SlackError({ reason: "failed", message: "refused" })));
   await using screen = await renderPage(registry);
-  await userEvent.click(tab(screen, "DMs"));
-  await userEvent.click(listItem(screen, "Marcus Lindqvist").querySelector("button")!);
+  await pickTab(screen, "DMs");
+  await openRow(screen, "Marcus Lindqvist");
   const textbox = screen.getByRole("textbox", { name: "Message Marcus Lindqvist" });
   await expect.element(textbox).toBeVisible();
   const listReads = state.listReads.length;
