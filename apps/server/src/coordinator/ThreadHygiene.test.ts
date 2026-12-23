@@ -1,12 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import {
   CoordinatorError,
-  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
-  RuntimeRequestId,
   ThreadId,
-  type CoordinatorPullRequest,
   type Hold,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2AppThread,
@@ -22,8 +19,6 @@ import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
 import * as Hygiene from "./ThreadHygiene.ts";
 
@@ -58,58 +53,6 @@ const thread: OrchestrationV2AppThread = {
   lastVisitedAt: null,
   deletedAt: null,
 };
-const link = (state: "merged" | "closed" | "open" | null, number = 1) => ({
-  number,
-  host: "github.com",
-  repository: "a/b",
-  url: "https://github.com/a/b/pull/" + number,
-  source: "agent" as const,
-  linkedAt: until,
-  snapshot:
-    state === null
-      ? null
-      : {
-          state,
-          title: "Review",
-          headBranch: "feature",
-          baseBranch: "main",
-          isDraft: false,
-          updatedAt: until,
-          syncedAt: until,
-          ...(state === "merged" ? { mergedAt: later } : {}),
-          ...(state === "closed" ? { closedAt: until } : {}),
-        },
-  stack: null,
-});
-const candidate: ProjectionStore.ProjectionSettlementCandidate = {
-  pullRequests: [link("merged"), link("closed", 2)],
-  ...thread,
-  status: "idle",
-  latestRunId: null,
-  latestRunRequestedAt: null,
-  latestRunStartedAt: null,
-  latestRunCompletedAt: at(),
-  latestUserMessageAt: null,
-  latestResumingMessageAt: null,
-  activityRunStatus: null,
-  pendingRuntimeRequest: null,
-  linkedPullRequest: null,
-};
-const pr = (state: CoordinatorPullRequest["state"], number = 1): CoordinatorPullRequest => ({
-  number,
-  state,
-  repository: "github.com/a/b",
-  title: "Review",
-  checks: "passing",
-  url: "https://github.com/a/b/pull/" + number,
-});
-const settlement = {
-  type: "thread.auto-settle",
-  threadId: worker,
-  snapshotAt: at(),
-  settledAt: at(),
-  commandId: "server:auto-settle:worker:01010101-0101-4101-8101-010101010101",
-};
 const snooze = {
   type: "thread.snooze",
   threadId: worker,
@@ -123,28 +66,20 @@ const unsnooze = {
   commandId: expect.stringMatching(/.+/),
 };
 
-const makeHarness = (restored?: {
-  hold: Hold | null;
-  snoozedUntil: DateTime.Utc | null;
-  pullRequests: CoordinatorPullRequest[];
-}) =>
+const makeHarness = (restored?: { hold: Hold | null; snoozedUntil: DateTime.Utc | null }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(start);
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
     const commands: OrchestrationV2ServerCommand[] = [];
     let uuid = 0;
     const state = {
-      coordinator,
+      coordinator: coordinator as ThreadId | null,
       overseen: true,
       hold: null as Hold | null,
-      pullRequests: [] as CoordinatorPullRequest[],
       snoozedUntil: null as DateTime.Utc | null,
-      candidate: candidate as ProjectionStore.ProjectionSettlementCandidate | null,
-      subprocess: false,
       failDispatch: false,
       failRead: false,
       missing: false,
-      settings: DEFAULT_SERVER_SETTINGS,
       ...restored,
     };
     const deps = Layer.mergeAll(
@@ -156,9 +91,7 @@ const makeHarness = (restored?: {
           expect(id).toBe(worker);
           if (state.failRead)
             return Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "offline" }));
-          return Effect.succeed(
-            state.overseen ? { hold: state.hold, pullRequests: state.pullRequests } : null,
-          );
+          return Effect.succeed(state.overseen ? { hold: state.hold } : null);
         },
       }),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -168,19 +101,6 @@ const makeHarness = (restored?: {
             state.missing ? null : { ...thread, snoozedUntil: state.snoozedUntil },
           );
         },
-        getSettlementCandidates: (id) => {
-          expect(id).toBe(worker);
-          return Effect.succeed(state.candidate === null ? [] : [state.candidate]);
-        },
-      }),
-      Layer.mock(ServerSettings.ServerSettingsService)({
-        getSettings: Effect.sync(() => state.settings),
-      }),
-      Layer.mock(TerminalManager.TerminalManager)({
-        hasActiveSubprocess: (input) => {
-          expect(input).toEqual({ threadId: worker });
-          return Effect.succeed(state.subprocess);
-        },
       }),
       Layer.succeed(
         SecureRandom.SecureRandom,
@@ -189,15 +109,16 @@ const makeHarness = (restored?: {
       Layer.mock(ThreadManagement.ThreadManagementService)({
         dispatch: (command) =>
           Effect.gen(function* () {
-            expect(command).toMatchObject({ threadId: worker });
+            expect("threadId" in command ? command.threadId : undefined).toBe(worker);
             commands.push(command);
             if (state.failDispatch)
               return yield* new OrchestratorDispatchError({
                 commandId: command.commandId,
                 commandType: command.type,
               });
-            if (command.type === "thread.snooze")
+            if (command.type === "thread.snooze") {
               state.snoozedUntil = DateTime.makeUnsafe(command.snoozedUntil);
+            }
             if (command.type === "thread.unsnooze") state.snoozedUntil = null;
             return { sequence: commands.length, storedEvents: [] };
           }),
@@ -304,169 +225,25 @@ it.effect.each(["failDispatch", "failRead"] as const)(
     }),
 );
 
-it.effect("settles merged and closed work once at exactly ten idle minutes", () =>
+it.effect.each(["coordinator", "released"] as const)("does not snooze a %s thread", (kind) =>
   Effect.gen(function* () {
-    const { state, commands, merge, change } = yield* setup;
-    state.pullRequests = [pr("merged"), pr("closed", 2)];
-    yield* merge;
-    yield* TestClock.adjust(599999);
-    expect(commands).toEqual([]);
-    yield* TestClock.adjust(1);
-    expect(commands).toEqual([settlement]);
-    yield* merge;
+    const { state, commands, change } = yield* setup;
+    yield* TestClock.adjust(600000);
+    if (kind === "coordinator") state.coordinator = worker;
+    else state.overseen = false;
+    state.hold = { ...hold, until: DateTime.formatIso(at(660000)) };
     yield* change();
-    expect(commands).toEqual([settlement]);
-  }),
-);
-
-it.effect.each([
-  ["auto-settle on merge is off", { sidebarAutoSettleOnMerge: false }],
-  [
-    "auto-settle on merge is off and pull request threads are kept",
-    { sidebarAutoSettleOnMerge: false, sidebarAutoSettleKeepPullRequests: true },
-  ],
-] as const)("leaves merged work open when %s", ([_, settings]) =>
-  Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    state.settings = { ...DEFAULT_SERVER_SETTINGS, ...settings };
-    state.pullRequests = [pr("merged")];
-    state.candidate = { ...candidate, pullRequests: [link("merged")] };
-    yield* merge;
-    yield* TestClock.adjust(3600000);
     expect(commands).toEqual([]);
   }),
 );
 
-it.effect("settles immediately on merge after ten minutes with no newer activity", () =>
+it.effect("leaves settling a merged thread to the settlement service", () =>
   Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    yield* TestClock.adjust(600001);
-    state.pullRequests = [pr("merged")];
-    state.candidate = {
-      ...candidate,
-      pullRequests: [link("merged"), { ...link("open", 2), source: "stack-dismissed" }],
-    };
+    const { commands, change, merge } = yield* setup;
     yield* merge;
-    expect(commands).toEqual([settlement]);
-  }),
-);
-
-it.effect.each([
-  { name: "no pull requests", prs: [] },
-  { name: "only closed", prs: [pr("closed")] },
-  { name: "one open", prs: [pr("merged"), pr("open", 2)] },
-] as const)("skips $name", ({ prs }) =>
-  Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    yield* TestClock.adjust(600000);
-    state.pullRequests = [...prs];
-    yield* merge;
+    yield* TestClock.adjust("25 hours");
+    yield* change();
     expect(commands).toEqual([]);
-  }),
-);
-
-const exclusions: Array<[string, Partial<ProjectionStore.ProjectionSettlementCandidate>]> = [
-  ["active run", { activityRunStatus: "running" }],
-  ["a newly opened PR ahead of ingest", { pullRequests: [link("merged"), link("open", 2)] }],
-  ["an unknown PR ahead of ingest", { pullRequests: [link("merged"), link(null, 2)] }],
-  [
-    "the only merge dismissed",
-    { pullRequests: [{ ...link("merged"), source: "stack-dismissed" }, link("closed", 2)] },
-  ],
-  ["all links removed", { pullRequests: [] }],
-  [
-    "pending request",
-    {
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("ask"),
-        kind: "user_input",
-        createdAt: at(),
-      },
-    },
-  ],
-  ["user unsettled", { settledOverride: "active" }],
-  ["already settled", { settledOverride: "settled" }],
-  ["pinned", { pinnedAt: at() }],
-  ["archived", { archivedAt: at() }],
-  ["disabled", { autoSettleDisabledAt: at() }],
-  ["pending guest", { pendingGuestMessageCount: 1 }],
-];
-it.effect.each(exclusions.map(([name, fields]) => ({ name, fields })))(
-  "rechecks $name at the deadline",
-  ({ fields }) =>
-    Effect.gen(function* () {
-      const { state, commands, merge } = yield* setup;
-      state.pullRequests = [pr("merged")];
-      yield* merge;
-      state.candidate = { ...candidate, ...fields };
-      yield* TestClock.adjust(600000);
-      yield* merge;
-      expect(commands).toEqual([]);
-    }),
-);
-
-it.effect.each([
-  "latestUserMessageAt",
-  "latestRunStartedAt",
-  "latestRunRequestedAt",
-  "latestRunCompletedAt",
-] as const)("restarts ten minutes at %s", (field) =>
-  Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    state.pullRequests = [pr("merged")];
-    yield* merge;
-    state.candidate = { ...candidate, [field]: at(1) };
-    yield* TestClock.adjust(600000);
-    expect(commands).toEqual([]);
-    yield* TestClock.adjust(1);
-    expect(commands).toEqual([{ ...settlement, settledAt: at(1) }]);
-  }),
-);
-
-it.effect.each(["coordinator", "released"] as const)(
-  "neither snoozes nor settles a %s thread",
-  (kind) =>
-    Effect.gen(function* () {
-      const { state, commands, change, merge } = yield* setup;
-      yield* TestClock.adjust(600000);
-      if (kind === "coordinator") state.coordinator = worker;
-      else state.overseen = false;
-      state.hold = { ...hold, until: DateTime.formatIso(at(660000)) };
-      state.pullRequests = [pr("merged")];
-      yield* change();
-      yield* merge;
-      expect(commands).toEqual([]);
-    }),
-);
-
-it.effect.each(["subprocess", "no candidate", "reopened", "release", "coordinator"] as const)(
-  "checks %s again before settlement",
-  (kind) =>
-    Effect.gen(function* () {
-      const { state, commands, merge } = yield* setup;
-      state.pullRequests = [pr("merged")];
-      yield* merge;
-      if (kind === "subprocess") state.subprocess = true;
-      if (kind === "no candidate") state.candidate = null;
-      if (kind === "reopened") state.pullRequests = [pr("open")];
-      if (kind === "release") state.overseen = false;
-      if (kind === "coordinator") state.coordinator = worker;
-      yield* TestClock.adjust(600000);
-      expect(commands).toEqual([]);
-    }),
-);
-
-it.effect("reconsiders once the terminal subprocess finishes", () =>
-  Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    state.pullRequests = [pr("merged")];
-    state.subprocess = true;
-    yield* merge;
-    yield* TestClock.adjust(600000);
-    expect(commands).toEqual([]);
-    state.subprocess = false;
-    yield* TestClock.adjust(60000);
-    expect(commands).toEqual([settlement]);
   }),
 );
 
@@ -485,28 +262,6 @@ it.effect("retries a failed wake only while the hold's snooze is still stored", 
   }),
 );
 
-it.effect("retries a rejected settlement against the latest snapshot", () =>
-  Effect.gen(function* () {
-    const { state, commands, merge } = yield* setup;
-    state.pullRequests = [pr("merged")];
-    state.failDispatch = true;
-    yield* merge;
-    yield* TestClock.adjust(600000);
-    expect(commands).toEqual([settlement]);
-    state.failDispatch = false;
-    state.candidate = { ...candidate, updatedAt: at(600000) };
-    yield* TestClock.adjust(60000);
-    expect(commands).toEqual([
-      settlement,
-      {
-        ...settlement,
-        commandId: "server:auto-settle:worker:02020202-0202-4202-8202-020202020202",
-        snapshotAt: at(600000),
-      },
-    ]);
-  }),
-);
-
 it.effect("shares the live coordinator identity with both background workers", () =>
   Effect.gen(function* () {
     const { state, holder } = yield* setup;
@@ -516,23 +271,14 @@ it.effect("shares the live coordinator identity with both background workers", (
   }),
 );
 
-it.effect("resumes an existing hold and pending settlement on startup without another event", () =>
+it.effect("resumes an existing hold on startup without another event", () =>
   Effect.gen(function* () {
     const { commands } = yield* makeHarness({
       hold,
       snoozedUntil: at(60000),
-      pullRequests: [pr("merged")],
     });
     yield* TestClock.adjust(60000);
     expect(commands).toEqual([unsnooze]);
-    yield* TestClock.adjust(540000);
-    expect(commands).toEqual([
-      unsnooze,
-      {
-        ...settlement,
-        commandId: "server:auto-settle:worker:02020202-0202-4202-8202-020202020202",
-      },
-    ]);
   }),
 );
 
@@ -541,7 +287,6 @@ it.effect("keeps a person's changed snooze across a restart and through expiry",
     const { commands, change } = yield* makeHarness({
       hold,
       snoozedUntil: at(120000),
-      pullRequests: [],
     });
     yield* change();
     yield* TestClock.adjust(60000);

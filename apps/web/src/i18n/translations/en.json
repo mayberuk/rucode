@@ -5800,6 +5800,8 @@
   "c0ccdf04ac123a4d": "List issues",
   "7ecbb6ac7c1ff728": "Read an issue",
   "751a7c7e9d81ed38": "File an issue",
+  "31e980729c293e2c": "List notes",
+  "0588936a6d12708b": "Save a note",
   "73d61ab5913c6ed3": "Comment on an issue",
   "412acd7029956ab1": "Change an issue's state",
   "565e362437d7ca22": "Link an issue",
@@ -11404,9 +11406,9 @@
   "43f4c9d9aa5c8aa8": "Close the recap",
   "394cbd505b1672f6": "Recap",
   "0fbd56b30138556b": "Update",
-  "dec8ad2837e5eb99": ["Couldn't update. This is the recap from ", ["age"], "."],
   "cf7fc396a3345959": "Choose a model in Settings",
   "37c043761e678270": "Thread state now",
+  "dec8ad2837e5eb99": ["Couldn't update. This is the recap from ", ["age"], "."],
   "67d2a63f7e9cb961": "Running now",
   "88fce8f2c6539650": ["Running now · ", ["duration"]],
   "896813f56d959f03": ["Last run failed ", ["age"]],
@@ -21248,7 +21250,7 @@
   "c3f360650bc87130": "Auto-settle",
   "228fbe1ed8abbc08": "Settle a thread when its pull request merges. Closed pull requests still settle automatically.",
   "044afcb0ca6a65e0": "Reset auto-settle on merge to default",
-  "b15891e39aabdcdc": "Sidebar threads with no activity for this long settle automatically.",
+  "fc4b9fdb09a5ac22": "Sidebar threads with no activity for this long settle automatically. Threads that agents create settle after 24 idle hours, even when this is off, but not while their pull request is open.",
   "f04a742044ab187f": "Reset auto-settle to default",
   "35529621835469c0": "Any new activity un-settles a thread automatically.",
   "a615ef88ebb1a9d0": "Inactivity does not settle threads with a pull request. Merge and close still do.",
@@ -23726,6 +23728,9 @@
       }
     ]
   ],
+  "3c8e03511e44005f": "CI",
+  "926d438efd9ec75a": "shell",
+  "cb0f3af0eb1935ba": "watch",
   "915c92ecde05b381": "Pending",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [

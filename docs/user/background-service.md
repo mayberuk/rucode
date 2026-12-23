@@ -32,6 +32,8 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 New services bind to localhost only. Run `t3 up --lan` (sets `T3CODE_LAN=true` in `service.env`) to listen on LAN and Tailscale addresses for direct desktop/mobile connections, or `t3 up --no-lan` to disable it. Anyone on that network can reach the port (gated by pairing). `T3CODE_HOST` overrides `T3CODE_LAN`. Hosted `app.t3.codes` always uses T3 Connect.
 
+To have RuCode run a different program instead of `glab` for GitLab, such as a wrapper that runs `glab` as another account, set `T3CODE_GITLAB_COMMAND` in `service.env` to that program's absolute path. Restart the service to pick up the change.
+
 ## Configure the service environment
 
 Add `KEY=VALUE` entries to `service.env` in your RuCode home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.

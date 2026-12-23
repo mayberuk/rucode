@@ -52,6 +52,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { cleanAgentTitle } from "./agentTitle.ts";
+import { launcherFor, recordInitiativeLaunch } from "./initiativeLaunch.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
@@ -249,6 +251,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
+      const launcherThreadId = yield* launcherFor(context, input.initiative);
       // A retry with the same key replays the first launch: the ids derive
       // from the caller and the key, and the launch service replays a
       // command it already accepted.
@@ -259,6 +262,18 @@ const launchesThread = McpToolAccess.startsThreads(
       const threadId = ThreadId.make(commandId);
       const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
+      const untitled = input.title === undefined;
+      if (untitled && !input.message?.trim() && attachments.length === 0)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A title or a message is required.",
+        });
+      const generateTitle = untitled ? true : input.generateTitle;
+      // An untitled launch's title is only a seed, which the generated one replaces.
+      const title =
+        input.title === undefined
+          ? (firstLineTitle(input.message) ?? "New thread")
+          : cleanAgentTitle(firstLineTitle(input.title) ?? input.title);
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -501,9 +516,9 @@ const launchesThread = McpToolAccess.startsThreads(
         commandId,
         threadId,
         projectId,
-        title: firstLineTitle(input.title) ?? input.title,
-        ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
-        ...(input.generateTitle === true ? {} : { titleRenamed: true }),
+        title,
+        ...(generateTitle === undefined ? {} : { generateTitle }),
+        ...(generateTitle === true ? {} : { titleRenamed: true }),
         modelSelection,
         runtimeMode: startedRuntimeMode,
         interactionMode,
@@ -555,10 +570,23 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
+      const fresh = !replaying && !result.resumed;
+      // A grouped thread cannot be refiled, so an initiative's driver never joins its launcher's group.
+      if (caller !== undefined && fresh && input.initiative === undefined)
         yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
+      const launchRecord =
+        input.initiative === undefined
+          ? undefined
+          : yield* recordInitiativeLaunch({
+              scope,
+              threads: context.threads,
+              thread,
+              initiative: input.initiative,
+              launcherThreadId,
+              fresh,
+            });
       return {
         threadId: thread.id,
         link: McpInvocationContext.threadLinkFor(scope, thread.id, thread.title),
@@ -566,6 +594,7 @@ const launchesThread = McpToolAccess.startsThreads(
         modelSelection: thread.modelSelection,
         runId: run?.id ?? null,
         status: run?.status ?? null,
+        ...(launchRecord === undefined ? {} : { launchRecord }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.
@@ -579,12 +608,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-        // A task or a workflow step there belongs to its run here, not to a group.
+        // A task or a workflow step there belongs to its run here, not to a group. An initiative's
+        // driver is recorded and filed by the machine that runs it.
         if (
           caller === undefined ||
           Option.isNone(forwarding) ||
           input.delegatedFrom !== undefined ||
-          input.workflowRun !== undefined
+          input.workflowRun !== undefined ||
+          input.initiative !== undefined
         )
           return launched;
         // The machine there refuses while its Thread groups is off, and an older one has no such tool.

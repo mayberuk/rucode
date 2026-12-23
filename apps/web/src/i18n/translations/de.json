@@ -5960,6 +5960,8 @@
   "c0ccdf04ac123a4d": "Issues auflisten",
   "7ecbb6ac7c1ff728": "Ein Issue lesen",
   "751a7c7e9d81ed38": "Ein Issue erstellen",
+  "31e980729c293e2c": "Notizen auflisten",
+  "0588936a6d12708b": "Eine Notiz speichern",
   "73d61ab5913c6ed3": "Ein Issue kommentieren",
   "412acd7029956ab1": "Status eines Issues ändern",
   "565e362437d7ca22": "Ein Issue verknüpfen",
@@ -11704,9 +11706,9 @@
   "43f4c9d9aa5c8aa8": "Rückblick schließen",
   "394cbd505b1672f6": "Rückblick",
   "0fbd56b30138556b": "Aktualisieren",
-  "dec8ad2837e5eb99": ["Aktualisierung fehlgeschlagen. Dies ist der Rückblick von ", ["age"], "."],
   "cf7fc396a3345959": "Modell in den Einstellungen wählen",
   "37c043761e678270": "Aktueller Stand des Threads",
+  "dec8ad2837e5eb99": ["Aktualisierung fehlgeschlagen. Dies ist der Rückblick von ", ["age"], "."],
   "67d2a63f7e9cb961": "Läuft gerade",
   "88fce8f2c6539650": ["Läuft gerade · ", ["duration"]],
   "896813f56d959f03": ["Letzter Lauf fehlgeschlagen ", ["age"]],
@@ -21606,7 +21608,7 @@
   "c3f360650bc87130": "Automatisch erledigen",
   "228fbe1ed8abbc08": "Einen Thread erledigen, wenn sein Pull Request gemergt wird. Geschlossene Pull Requests werden weiterhin automatisch erledigt.",
   "044afcb0ca6a65e0": "Automatisch erledigen beim Mergen auf Standard zurücksetzen",
-  "b15891e39aabdcdc": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt.",
+  "fc4b9fdb09a5ac22": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt. Von Agenten erstellte Threads werden nach 24 Stunden Inaktivität erledigt, auch wenn diese Einstellung aus ist, aber nicht, solange ihr Pull Request offen ist.",
   "f04a742044ab187f": "Automatisch erledigen auf Standard zurücksetzen",
   "35529621835469c0": "Jede neue Aktivität hebt den Erledigt-Status eines Threads automatisch auf.",
   "a615ef88ebb1a9d0": "Inaktivität erledigt keine Threads mit Pull Request. Mergen und Schließen schon.",
@@ -24145,6 +24147,9 @@
       }
     ]
   ],
+  "3c8e03511e44005f": "CI",
+  "926d438efd9ec75a": "Shell",
+  "cb0f3af0eb1935ba": "Monitor",
   "915c92ecde05b381": "Ausstehend",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [

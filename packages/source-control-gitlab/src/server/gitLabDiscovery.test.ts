@@ -88,6 +88,47 @@ it.effect("sends the environment token only to glab's default host while probing
   ),
 );
 
+it.effect("runs every probe through the configured program", () =>
+  Effect.gen(function* () {
+    const asked = new Set<string>();
+    const process: Parameters<typeof probeSourceControlProvider>[0]["process"] = {
+      run: ({ command, args }) => {
+        asked.add(`${command} ${args.join(" ")}`);
+        return Effect.succeed(
+          processOutput("glab 1.124.0\n", { exitCode: ChildProcessSpawner.ExitCode(0) }),
+        );
+      },
+    };
+    const remoteUrl = "https://self-hosted.example.test/group/project.git";
+    const remote = parseGitRemoteHost(remoteUrl);
+    assert.ok(remote);
+    yield* probeSourceControlProvider({
+      spec: GitLabSourceControlProvider.discovery,
+      cwd: "/repo",
+      process,
+    });
+    yield* refineUnknownRemoteProvider({
+      specs: [GitLabSourceControlProvider.discovery],
+      cwd: "/repo",
+      context: { provider: unknownRemoteProvider(remote), remoteName: "origin", remoteUrl },
+      process,
+    });
+    assert.deepStrictEqual(
+      [...asked],
+      [
+        "/home/user/.local/bin/glab --version",
+        "/home/user/.local/bin/glab auth status",
+        "/home/user/.local/bin/glab auth status --hostname self-hosted.example.test",
+      ],
+    );
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {
+      T3CODE_GITLAB_COMMAND: "/home/user/.local/bin/glab",
+    }),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  ),
+);
+
 it.effect.each([
   {
     name: "without relying on host naming",

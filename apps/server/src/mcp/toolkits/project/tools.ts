@@ -26,6 +26,7 @@ import {
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
+import { InitiativeId } from "../../../coordinator/launchRecord.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -175,7 +176,33 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
-  }),
+    initiative: Schema.optional(
+      Schema.Struct({
+        initiativeId: InitiativeId.annotate({
+          description: "The initiative's slug.",
+        }),
+        launcherThreadId: Schema.optional(
+          ThreadId.annotate({
+            description: "Default: this thread.",
+          }),
+        ),
+        orchestratorSession: Schema.optional(
+          Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({
+            description: "Your id for this run.",
+          }),
+        ),
+      }).annotate({
+        description:
+          "For an initiative's driver: records its launcher and files it under the initiative, not with your threads. `launchRecord` reports both.",
+      }),
+    ),
+    // Made optional here: upstream edits the lines around `title` above, so changing it there conflicts.
+  }).mapFields((fields) => ({
+    ...fields,
+    title: Schema.optional(
+      TrimmedNonEmptyString.annotate({ description: "Omitted: written from `message`." }),
+    ),
+  })),
   success: Schema.Struct({
     threadId: ThreadId,
     link: Schema.optional(Schema.String),
@@ -183,6 +210,18 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    launchRecord: Schema.optional(
+      Schema.Struct({
+        initiativeId: Schema.String,
+        groupId: Schema.String,
+        launcherThreadId: Schema.NullOr(ThreadId),
+        orchestratorSession: Schema.NullOr(Schema.String),
+        providerInstance: Schema.NullOr(Schema.String),
+        recorded: Schema.Boolean,
+        filed: Schema.Boolean,
+        notDoneReason: Schema.NullOr(Schema.String),
+      }),
+    ),
   }),
   dependencies: [
     ...shared.dependencies,

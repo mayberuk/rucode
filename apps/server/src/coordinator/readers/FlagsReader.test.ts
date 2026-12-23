@@ -99,16 +99,78 @@ describe("readFlags", () => {
             flag("bad status", { status: "closed" }),
             flag("numeric by", { by: 7 }),
             flag("null detail", { detail: null }),
+            { ...withoutSummary, id: "f-1" },
             "",
             "   ",
             flag("valid"),
           ),
         );
         const { flags, malformed } = yield* readFlags(file, noOverlay);
-        assert.strictEqual(malformed, 10);
+        assert.strictEqual(malformed, 11);
         assert.deepStrictEqual(
           flags.map((entry) => entry.summary),
           ["valid"],
+        );
+      }),
+    );
+
+    it.effect("accepts id and fixedBy, and reports an open row with fixedBy as fixed", () =>
+      Effect.gen(function* () {
+        const commit = "0123abc";
+        const file = yield* writeFlags(
+          lines(
+            flag("closed", { id: "f-20261219T0738-3fa9", fixedBy: commit }),
+            flag("id only", { id: "f" }),
+            flag("longest", { id: "i".repeat(64), fixedBy: "a".repeat(40) }),
+            flag("fixed by only", { fixedBy: commit }),
+            flag("declined", { status: "wontfix", fixedBy: commit }),
+          ),
+        );
+        const { flags, malformed } = yield* readFlags(file, noOverlay);
+        assert.strictEqual(malformed, 0);
+        assert.deepStrictEqual(
+          flags.map((entry) => [entry.summary, entry.status, entry.statusSource]),
+          [
+            ["closed", "fixed", "file"],
+            ["id only", "open", "file"],
+            ["longest", "fixed", "file"],
+            ["fixed by only", "fixed", "file"],
+            ["declined", "wontfix", "file"],
+          ],
+        );
+        assert.deepStrictEqual(flags[0], {
+          at: "2026-12-10T09:00:00Z",
+          by: "smith",
+          area: "rucode",
+          summary: "closed",
+          detail: "closed in detail",
+          status: "fixed",
+          statusSource: "file",
+        });
+      }),
+    );
+
+    it.effect.each([
+      ["an empty id", { id: "" }],
+      ["a 65 character id", { id: "i".repeat(65) }],
+      ["a numeric id", { id: 7 }],
+      ["a null id", { id: null }],
+      ["a 6 character fixedBy", { fixedBy: "a".repeat(6) }],
+      ["a 41 character fixedBy", { fixedBy: "a".repeat(41) }],
+      ["an uppercase fixedBy", { fixedBy: "0123ABC" }],
+      ["a fixedBy that is not hex", { fixedBy: "012345g" }],
+      ["an empty fixedBy", { fixedBy: "" }],
+      ["a fixedBy that is not a string", { fixedBy: 1234567 }],
+      ["a fixedBy with a trailing newline", { fixedBy: "0123abc\n" }],
+      ["a key beside id and fixedBy", { id: "f", fixedBy: "0123abc", closedAt: "now" }],
+    ] as const)("counts a row with %s malformed", ([, extra]) =>
+      Effect.gen(function* () {
+        const file = yield* writeFlags(lines(flag("bad", extra), flag("good")));
+        const { flags, malformed } = yield* readFlags(file, noOverlay);
+        assert.strictEqual(malformed, 1);
+        assert.deepStrictEqual(
+          flags.map((entry) => entry.summary),
+          ["good"],
         );
       }),
     );
@@ -175,6 +237,18 @@ describe("readFlags", () => {
             ["2026-12-11T09:00:00Z", "fixed"],
           ],
         );
+      }),
+    );
+
+    it.effect("does not let an overlay restate a row closed by fixedBy", () =>
+      Effect.gen(function* () {
+        const file = yield* writeFlags(lines(flag("done", { fixedBy: "0123abc" })));
+        const overlay: FlagOverlay = new Map([
+          [flagOverlayKey("2026-12-10T09:00:00Z", "done"), "wontfix"],
+        ]);
+        const { flags } = yield* readFlags(file, overlay);
+        assert.strictEqual(flags[0]?.status, "fixed");
+        assert.strictEqual(flags[0]?.statusSource, "file");
       }),
     );
 

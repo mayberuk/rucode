@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   EnvironmentId,
   LaunchFenceHeldError,
   type LaunchFenceHold,
@@ -14,20 +15,34 @@ import {
   type ModelSelection,
   type ProjectScript,
   type RuntimeMode,
+  type OrchestrationV2LinkedSender,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
+import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import { type LaunchRecord, readLaunch } from "../../../coordinator/launchRecord.ts";
+import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../../../orchestration-v2/Orchestrator.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../../../persistence/Errors.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -43,6 +58,7 @@ import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
+import { recordInitiativeLaunch } from "./initiativeLaunch.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const clientLaunchHarness = (input: {
@@ -65,6 +81,25 @@ const clientLaunchHarness = (input: {
   readonly fenceHold?: LaunchFenceHold;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** The linked environment's thread a client call is made for. */
+  readonly senderThread?: OrchestrationV2LinkedSender;
+  readonly threadGroups?: boolean;
+  /** Every command the handler dispatches. Without it, a dispatch dies. */
+  readonly dispatched?: Array<OrchestrationV2ServerCommand>;
+  /** The orchestrator refuses every command with this cause. */
+  readonly dispatchRefusal?: string;
+  /** Runs a real coordinator store on an in-memory database, or one that refuses every write. */
+  readonly coordinatorStore?: true | "refusing";
+  /** Every launch the handler tells launcher tidying about. */
+  readonly tidied?: Array<{ readonly driverId: ThreadId; readonly record: LaunchRecord }>;
+  /** Threads already on this machine besides the caller. */
+  readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  /** Every call forwarded to a linked environment. Without it, forwarding dies. */
+  readonly peerCalls?: Array<{
+    readonly tool: string;
+    readonly environmentId: EnvironmentId;
+    readonly params: unknown;
+  }>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -124,15 +159,35 @@ const clientLaunchHarness = (input: {
               access: input.runtimeModeCeiling,
               ...(input.linked ? { linked: true } : {}),
               hostedAppUrl: input.hostedAppUrl,
+              ...(input.senderThread === undefined ? {} : { senderThread: input.senderThread }),
             }
           : undefined,
       issuedAt: 0,
       capabilities: new Set(["orchestration" as const]),
+      ...(input.threadGroups === undefined ? {} : { threadGroups: input.threadGroups }),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      ...(input.dispatched === undefined
+        ? {}
+        : {
+            dispatch: (command) => {
+              input.dispatched?.push(command);
+              return input.dispatchRefusal === undefined
+                ? Effect.succeed({ sequence: input.dispatched?.length ?? 0, storedEvents: [] })
+                : Effect.fail(
+                    new OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause: input.dispatchRefusal,
+                    }),
+                  );
+            },
+          }),
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
         if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
+        const other = input.otherThreads?.find((candidate) => candidate.id === threadId);
+        if (other !== undefined) return Effect.succeed(other);
         const launch = input.launched.find((candidate) => candidate.threadId === threadId);
         return Effect.succeed(
           launch === undefined
@@ -185,8 +240,10 @@ const clientLaunchHarness = (input: {
               projectId: launch.projectId,
               title: launch.title,
               modelSelection: launch.modelSelection,
+              createdAt: DateTime.makeUnsafe(0),
             },
             runs: [],
+            messages: [],
           },
           resumed: false,
         } as unknown as ThreadLaunch.ThreadLaunchResult);
@@ -205,12 +262,46 @@ const clientLaunchHarness = (input: {
         ),
       workspaceScanDirectory: Effect.succeed,
     }),
-    Layer.mock(PeerForwarding.PeerForwarding)({}),
+    Layer.mock(PeerForwarding.PeerForwarding)(
+      input.peerCalls === undefined
+        ? {}
+        : {
+            call: ((_scope, tool, environmentId, params) => {
+              input.peerCalls?.push({ tool: tool.name, environmentId, params });
+              return Effect.succeed(
+                tool.name === "t3_thread_launch"
+                  ? {
+                      threadId: ThreadId.make("thread:remote-driver"),
+                      projectId,
+                      modelSelection,
+                      runId: null,
+                      status: null,
+                    }
+                  : { sequence: 1 },
+              );
+            }) as PeerForwarding.PeerForwarding["Service"]["call"],
+          },
+    ),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
       isScratchProject: () => Effect.succeed(false),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+    Layer.mock(LauncherTidying.LauncherTidying)({
+      launched: (driverId, record) =>
+        Effect.sync(() => {
+          input.tidied?.push({ driverId, record });
+        }),
+    }),
+    input.coordinatorStore === undefined
+      ? Layer.empty
+      : input.coordinatorStore === "refusing"
+        ? Layer.mock(CoordinatorStore.CoordinatorStore)({
+            putFact: () =>
+              Effect.fail(new PersistenceSqlError({ operation: "putFact", detail: "disk full" })),
+            getFacts: () => Effect.succeed([]),
+          })
+        : CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
   ).pipe(
     Layer.provideMerge(GitVcsDriver.layer),
     Layer.provideMerge(VcsProcess.layer),
@@ -360,6 +451,107 @@ it.effect(
         message: "Example Corp limits threads to Supervised.",
       });
     }),
+);
+
+const callLaunch = Effect.fn("test.callLaunch")(function* (params: {
+  readonly title?: string;
+  readonly generateTitle?: boolean;
+  readonly message?: string;
+  readonly withUpload?: true;
+}) {
+  const { withUpload, ...input } = params;
+  const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+  const { projectId, dependencies } = clientLaunchHarness({
+    runtimeModeCeiling: "full-access",
+    launched,
+  });
+  const toolkit = yield* ProjectToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+    ),
+  );
+  const result = yield* Effect.gen(function* () {
+    const attachments =
+      withUpload === undefined
+        ? undefined
+        : [
+            {
+              type: "file" as const,
+              id: ChatAttachmentId.make(createPendingAttachmentId(".txt")),
+              name: "crash.txt",
+              mimeType: "text/plain",
+              sizeBytes: 4,
+            },
+          ];
+    if (attachments !== undefined) {
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      const path = resolveAttachmentPath({ attachmentsDir, attachment: attachments[0]! });
+      yield* fs.writeFileString(path!, "boom");
+    }
+    return yield* toolkit
+      .handle("t3_thread_launch", {
+        projectId,
+        ...input,
+        ...(attachments === undefined ? {} : { attachments }),
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+  }).pipe(Effect.provide(dependencies));
+  return { result: result.at(-1)?.result, launched };
+});
+
+it.effect("a launch without a title turns title generation on, seeded from the message", () =>
+  Effect.gen(function* () {
+    for (const generateTitle of [undefined, false] as const) {
+      const { launched } = yield* callLaunch({
+        message: "\n  Fix the login bug  \nIt loops after sign-in.",
+        ...(generateTitle === undefined ? {} : { generateTitle }),
+      });
+      expect(launched).toHaveLength(1);
+      expect(launched[0]).toMatchObject({ title: "Fix the login bug", generateTitle: true });
+      expect(launched[0]?.titleRenamed).toBeUndefined();
+      expect(launched[0]?.initialMessage?.text).toBe(
+        "\n  Fix the login bug  \nIt loops after sign-in.",
+      );
+    }
+
+    const attachmentOnly = yield* callLaunch({ withUpload: true });
+    expect(attachmentOnly.launched).toHaveLength(1);
+    expect(attachmentOnly.launched[0]).toMatchObject({ title: "New thread", generateTitle: true });
+    expect(attachmentOnly.launched[0]?.titleRenamed).toBeUndefined();
+    expect(attachmentOnly.launched[0]?.initialMessage?.attachments).toHaveLength(1);
+  }),
+);
+
+it.effect.each([
+  { name: "nothing else", params: {} },
+  { name: "a blank message", params: { message: " \n " } },
+  { name: "generateTitle", params: { generateTitle: true } },
+])("a launch with no title and $name is refused before anything launches", ({ params }) =>
+  Effect.gen(function* () {
+    const { result, launched } = yield* callLaunch(params);
+    expect(result).toMatchObject({
+      code: "invalid_request",
+      message: "A title or a message is required.",
+    });
+    expect(launched).toHaveLength(0);
+  }),
+);
+
+it.effect.each([
+  {
+    title: "(Merged #69, probes wait on Biruk) Surface touch panel — driver (Sonnet)",
+    stored: "Surface touch panel",
+  },
+  { title: "(Blocked) Surface touch panel\nmore detail", stored: "Surface touch panel" },
+  { title: "(Sonnet)", stored: "(Sonnet)" },
+])("a launch stores the title $title as $stored", ({ title, stored }) =>
+  Effect.gen(function* () {
+    const { launched } = yield* callLaunch({ title, message: "Do it" });
+    expect(launched[0]).toMatchObject({ title: stored, titleRenamed: true });
+    expect(launched[0]?.generateTitle).toBeUndefined();
+  }),
 );
 
 it.effect.each([
@@ -526,6 +718,617 @@ it.effect("a worker launched by a thread starts with that thread's tool override
 
     expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
   }),
+);
+
+const launcherGroup = { id: "launcher-group", name: "Launcher" };
+const launcherThread = {
+  id: ThreadId.make("thread:launcher"),
+  projectId: ProjectId.make("project:client-target"),
+  modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" },
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+  activeRunId: "run:launcher",
+  archivedAt: null,
+  deletedAt: null,
+  group: launcherGroup,
+} as unknown as OrchestrationV2ThreadShell;
+
+const initiativeGroup = { id: "init-rucode-small-fixes", name: "rucode-small-fixes" };
+
+/** One launch through the tool, and the launch fact the coordinator store holds afterwards. */
+const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
+  harness: Omit<Parameters<typeof clientLaunchHarness>[0], "launched" | "runtimeModeCeiling"> & {
+    readonly runtimeModeCeiling?: RuntimeMode;
+  },
+  params: Record<string, unknown>,
+) {
+  const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const { projectId, dependencies } = clientLaunchHarness({
+    runtimeModeCeiling: "full-access",
+    launched,
+    dispatched,
+    ...harness,
+  });
+  const toolkit = yield* ProjectToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+    ),
+  );
+  // One provide, so the handler and the read below share the in-memory store.
+  return yield* Effect.gen(function* () {
+    const output = yield* toolkit
+      .handle("t3_thread_launch", {
+        title: "Driver",
+        message: "Run the part",
+        projectId,
+        ...params,
+      } as Parameters<typeof toolkit.handle<"t3_thread_launch">>[1])
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
+    const result =
+      output._tag === "Success" ? (output.value.at(-1)?.result as Record<string, unknown>) : null;
+    const threadId = launched[0]?.threadId;
+    const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
+    const fact =
+      threadId === undefined || Option.isNone(store)
+        ? null
+        : yield* readLaunch(store.value, threadId);
+    return { output, result, launched, dispatched, threadId, fact };
+  }).pipe(Effect.provide(dependencies));
+});
+
+it.effect(
+  "a driver launched for an initiative is recorded and filed in the initiative's group, not its launcher's",
+  () =>
+    Effect.gen(function* () {
+      const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+      const defaulted = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: true, coordinatorStore: true, tidied },
+        { initiative: { initiativeId: "rucode-small-fixes", orchestratorSession: "dp-run-7" } },
+      );
+      expect(defaulted.result?.launchRecord).toEqual({
+        initiativeId: "rucode-small-fixes",
+        groupId: "init-rucode-small-fixes",
+        launcherThreadId: "thread:launcher",
+        orchestratorSession: "dp-run-7",
+        providerInstance: "claudeAgent",
+        recorded: true,
+        filed: true,
+        notDoneReason: null,
+      });
+      // Exactly one command: the launcher's spawn group is never joined or claimed.
+      expect(defaulted.dispatched).toEqual([
+        {
+          type: "thread.group.set",
+          commandId: `initiative-group:${defaulted.threadId}`,
+          threadId: defaulted.threadId,
+          group: initiativeGroup,
+          expectedGroup: null,
+        },
+      ]);
+      expect(defaulted.fact).toEqual({
+        initiativeId: "rucode-small-fixes",
+        launcherThreadId: "thread:launcher",
+        orchestratorSession: "dp-run-7",
+        providerInstance: "claudeAgent",
+        // it.effect's test clock starts at the epoch.
+        recordedAt: "1970-01-01T00:00:00.000Z",
+      });
+      expect(tidied).toEqual([{ driverId: defaulted.threadId, record: defaulted.fact }]);
+
+      const named = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+        {
+          initiative: {
+            initiativeId: "rucode-small-fixes",
+            launcherThreadId: ThreadId.make("thread:planner"),
+          },
+        },
+      );
+      expect(named.result?.launchRecord).toMatchObject({
+        launcherThreadId: "thread:planner",
+        orchestratorSession: null,
+      });
+      expect(named.fact).toMatchObject({
+        launcherThreadId: "thread:planner",
+        orchestratorSession: null,
+      });
+    }),
+);
+
+it.effect("a retried initiative launch leaves the thread's group alone and says so", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const dispatched: Array<OrchestrationV2ServerCommand> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      dispatched,
+      callerThread: launcherThread,
+      threadGroups: true,
+      coordinatorStore: true,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = toolkit
+      .handle("t3_thread_launch", {
+        title: "Driver",
+        message: "Run the part",
+        projectId,
+        clientRequestId: "driver-1",
+        initiative: { initiativeId: "rucode-small-fixes" },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const [first, retried] = yield* Effect.all([launch, launch]).pipe(Effect.provide(dependencies));
+    expect(first.at(-1)?.result).toMatchObject({
+      launchRecord: { filed: true, recorded: true, notDoneReason: null },
+    });
+    expect(retried.at(-1)?.result).toMatchObject({
+      launchRecord: {
+        filed: false,
+        recorded: true,
+        notDoneReason:
+          "This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group init-rucode-small-fixes.",
+      },
+    });
+    expect(dispatched.map((command) => command.commandId)).toEqual([
+      `initiative-group:${launched[0]?.threadId}`,
+    ]);
+  }),
+);
+
+it.effect("a repeated initiative launch keeps the time of the first", () =>
+  Effect.gen(function* () {
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      dispatched: [],
+      callerThread: launcherThread,
+      threadGroups: true,
+      coordinatorStore: true,
+      tidied,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = toolkit
+      .handle("t3_thread_launch", {
+        title: "Driver",
+        message: "Run the part",
+        projectId,
+        clientRequestId: "driver-1",
+        initiative: { initiativeId: "rucode-small-fixes" },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    yield* Effect.gen(function* () {
+      yield* launch;
+      yield* TestClock.adjust("1 hour");
+      yield* launch;
+      const driverId = tidied[0]!.driverId;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect((yield* readLaunch(store, driverId))?.recordedAt).toBe("1970-01-01T00:00:00.000Z");
+      expect(tidied.map(({ record }) => record.recordedAt)).toEqual([
+        "1970-01-01T00:00:00.000Z",
+        "1970-01-01T00:00:00.000Z",
+      ]);
+    }).pipe(Effect.provide(dependencies));
+  }),
+);
+
+// A repeat overlapping the first call can write before it, so both have to agree on the time.
+it.effect.each([
+  { call: "the launching call", fresh: true },
+  { call: "a repeat backfilling a missing record", fresh: false },
+])("$call dates the launch record from the thread's start", ({ fresh }) =>
+  Effect.gen(function* () {
+    const driverId = ThreadId.make("driver-unrecorded");
+    yield* recordInitiativeLaunch({
+      scope: { threadGroups: false } as McpInvocationContext.McpInvocationScope,
+      threads: {} as ThreadManagement.ThreadManagementService["Service"],
+      thread: {
+        id: driverId,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        group: null,
+        createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      },
+      initiative: { initiativeId: "rucode-small-fixes" },
+      launcherThreadId: null,
+      fresh,
+    });
+    const store = yield* CoordinatorStore.CoordinatorStore;
+    expect((yield* readLaunch(store, driverId))?.recordedAt).toBe("2026-01-01T00:00:00.000Z");
+  }).pipe(
+    Effect.provide(CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory))),
+  ),
+);
+
+it.effect("a repeated initiative launch keeps the first launcher and initiative", () =>
+  Effect.gen(function* () {
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      dispatched: [],
+      callerThread: launcherThread,
+      threadGroups: true,
+      coordinatorStore: true,
+      tidied,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (initiative: { initiativeId: string; launcherThreadId?: ThreadId }) =>
+      toolkit
+        .handle("t3_thread_launch", {
+          title: "Driver",
+          message: "Run the part",
+          projectId,
+          clientRequestId: "driver-1",
+          initiative,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    yield* Effect.gen(function* () {
+      yield* launch({ initiativeId: "rucode-small-fixes" });
+      const repeated = yield* launch({
+        initiativeId: "other-initiative",
+        launcherThreadId: ThreadId.make("thread:planner"),
+      });
+      expect(repeated.at(-1)?.result).toMatchObject({
+        launchRecord: {
+          initiativeId: "rucode-small-fixes",
+          groupId: "init-rucode-small-fixes",
+          launcherThreadId: "thread:launcher",
+          recorded: true,
+          notDoneReason: expect.stringContaining("whose record stays as it was"),
+        },
+      });
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      expect(yield* readLaunch(store, tidied[0]!.driverId)).toMatchObject({
+        initiativeId: "rucode-small-fixes",
+        launcherThreadId: "thread:launcher",
+      });
+      expect(tidied.map(({ record }) => record.launcherThreadId)).toEqual([
+        "thread:launcher",
+        "thread:launcher",
+      ]);
+    }).pipe(Effect.provide(dependencies));
+  }),
+);
+
+it.effect(
+  "a launch without an initiative returns no launch record, joins its launcher's group, and records nothing",
+  () =>
+    Effect.gen(function* () {
+      const plain = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+        {},
+      );
+      expect(plain.result).not.toHaveProperty("launchRecord");
+      expect(plain.dispatched).toEqual([
+        {
+          type: "thread.group.set",
+          commandId: `spawn-group:child:${plain.threadId}`,
+          threadId: plain.threadId,
+          group: launcherGroup,
+          expectedGroup: null,
+        },
+      ]);
+      expect(plain.fact).toBeNull();
+    }),
+);
+
+it.effect(
+  "a driver still launches and says it was not filed when thread groups are off or the group is refused",
+  () =>
+    Effect.gen(function* () {
+      const groupsOff = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: false, coordinatorStore: true },
+        { initiative: { initiativeId: "rucode-small-fixes" } },
+      );
+      expect(groupsOff.launched).toHaveLength(1);
+      expect(groupsOff.dispatched).toEqual([]);
+      expect(groupsOff.result).toMatchObject({ threadId: groupsOff.threadId });
+      expect(groupsOff.result?.launchRecord).toMatchObject({
+        recorded: true,
+        filed: false,
+        notDoneReason:
+          "Thread groups is off on this machine, so the thread was not put in group init-rucode-small-fixes.",
+      });
+      expect(groupsOff.fact).toMatchObject({ initiativeId: "rucode-small-fixes" });
+
+      const refused = yield* launchForInitiative(
+        {
+          callerThread: launcherThread,
+          threadGroups: true,
+          coordinatorStore: true,
+          dispatchRefusal: "The thread group changed. Review its membership and try again.",
+        },
+        { initiative: { initiativeId: "rucode-small-fixes" } },
+      );
+      expect(refused.launched).toHaveLength(1);
+      expect(refused.dispatched.map((command) => command.commandId)).toEqual([
+        `initiative-group:${refused.threadId}`,
+      ]);
+      expect(refused.result?.launchRecord).toMatchObject({
+        recorded: true,
+        filed: false,
+        notDoneReason:
+          "The thread was not put in group init-rucode-small-fixes: The thread group changed. Review its membership and try again.",
+      });
+    }),
+);
+
+it.effect(
+  "a driver still launches and says it was not recorded when the coordinator store is absent",
+  () =>
+    Effect.gen(function* () {
+      const unrecorded = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: true },
+        { initiative: { initiativeId: "rucode-small-fixes" } },
+      );
+      expect(unrecorded.launched).toHaveLength(1);
+      expect(unrecorded.result?.launchRecord).toEqual({
+        initiativeId: "rucode-small-fixes",
+        groupId: "init-rucode-small-fixes",
+        launcherThreadId: "thread:launcher",
+        orchestratorSession: null,
+        providerInstance: "claudeAgent",
+        recorded: false,
+        filed: true,
+        notDoneReason:
+          "The coordinator store is not running on this machine, so the launch was not recorded.",
+      });
+
+      const neither = yield* launchForInitiative(
+        { callerThread: launcherThread },
+        { initiative: { initiativeId: "rucode-small-fixes" } },
+      );
+      expect(neither.result?.launchRecord).toMatchObject({
+        recorded: false,
+        filed: false,
+        notDoneReason:
+          "Thread groups is off on this machine, so the thread was not put in group init-rucode-small-fixes. The coordinator store is not running on this machine, so the launch was not recorded.",
+      });
+    }),
+);
+
+it.effect.each([
+  { caller: "client", senderThread: undefined, launcherThreadId: null },
+  {
+    caller: "linked client sending for a thread",
+    senderThread: {
+      environmentId: EnvironmentId.make("environment:origin"),
+      threadId: ThreadId.make("thread:origin-planner"),
+      title: "Plan",
+    },
+    launcherThreadId: "thread:origin-planner",
+  },
+])(
+  "a $caller's initiative launch with no launcher names $launcherThreadId",
+  ({ senderThread, launcherThreadId }) =>
+    Effect.gen(function* () {
+      const launch = yield* launchForInitiative(
+        {
+          coordinatorStore: true,
+          threadGroups: true,
+          ...(senderThread === undefined ? {} : { linked: true, senderThread }),
+        },
+        { initiative: { initiativeId: "rucode-small-fixes" } },
+      );
+      expect(launch.result?.launchRecord).toMatchObject({ launcherThreadId, recorded: true });
+      expect(launch.fact).toMatchObject({ launcherThreadId });
+    }),
+);
+
+const unrelatedThread = {
+  ...launcherThread,
+  id: ThreadId.make("thread:unrelated"),
+  activeRunId: null,
+} as OrchestrationV2ThreadShell;
+const restrictedLink = {
+  linked: true,
+  runtimeModeCeiling: "auto-accept-edits",
+  threadGroups: true,
+  coordinatorStore: true,
+} as const;
+
+it.effect.each([
+  {
+    case: "a linked client below the thread's mode",
+    harness: { ...restrictedLink, otherThreads: [unrelatedThread] },
+  },
+  {
+    case: "a linked client that did not start the thread",
+    harness: {
+      ...restrictedLink,
+      otherThreads: [{ ...unrelatedThread, runtimeMode: "auto-accept-edits" as const }],
+    },
+  },
+  {
+    case: "a thread in a lower mode",
+    harness: {
+      callerThread: { ...launcherThread, runtimeMode: "auto-accept-edits" as const },
+      threadGroups: true,
+      coordinatorStore: true as const,
+      otherThreads: [unrelatedThread],
+    },
+  },
+])("refuses a launcher $case may not change, and launches nothing", ({ harness }) =>
+  Effect.gen(function* () {
+    const refused = yield* launchForInitiative(harness, {
+      initiative: { initiativeId: "rucode", launcherThreadId: unrelatedThread.id },
+    });
+    expect(refused.launched).toEqual([]);
+    expect(refused.dispatched).toEqual([]);
+    expect(refused.result).toMatchObject({
+      code: expect.stringMatching(/^(capability_denied|runtime_mode_escalation_denied)$/),
+    });
+  }),
+);
+
+it.effect("records a launcher the caller may change", () =>
+  Effect.gen(function* () {
+    const allowed = yield* launchForInitiative(
+      {
+        callerThread: launcherThread,
+        threadGroups: true,
+        coordinatorStore: true,
+        otherThreads: [unrelatedThread],
+      },
+      { initiative: { initiativeId: "rucode", launcherThreadId: unrelatedThread.id } },
+    );
+    expect(allowed.fact).toMatchObject({ launcherThreadId: unrelatedThread.id });
+  }),
+);
+
+it.effect("drops a linked sender's id that names a thread here it may not change", () =>
+  Effect.gen(function* () {
+    const launch = yield* launchForInitiative(
+      {
+        ...restrictedLink,
+        otherThreads: [unrelatedThread],
+        senderThread: {
+          environmentId: EnvironmentId.make("environment:origin"),
+          threadId: unrelatedThread.id,
+          title: "Plan",
+        },
+      },
+      { initiative: { initiativeId: "rucode" } },
+    );
+    expect(launch.launched).toHaveLength(1);
+    expect(launch.fact).toMatchObject({ launcherThreadId: null });
+  }),
+);
+
+it.effect("logs why a launch was neither filed nor recorded", () =>
+  Effect.gen(function* () {
+    const warnings: Array<string> = [];
+    const tidied: NonNullable<Parameters<typeof clientLaunchHarness>[0]["tidied"]> = [];
+    const launch = yield* launchForInitiative(
+      {
+        tidied,
+        callerThread: launcherThread,
+        threadGroups: true,
+        coordinatorStore: "refusing",
+        dispatchRefusal: "The thread group changed.",
+      },
+      { initiative: { initiativeId: "rucode" } },
+    ).pipe(
+      Effect.provide(
+        Logger.layer(
+          [
+            Logger.make((entry) => {
+              if (entry.logLevel === "Warn") warnings.push(Logger.formatLogFmt.log(entry));
+            }),
+          ],
+          { mergeWithExisting: false },
+        ),
+      ),
+    );
+    expect(launch.result?.launchRecord).toMatchObject({ recorded: false, filed: false });
+    expect(tidied).toEqual([]);
+    expect(warnings).toEqual([
+      expect.stringContaining("The thread group changed."),
+      expect.stringContaining("disk full"),
+    ]);
+    for (const warning of warnings) {
+      expect(warning).toContain(String(launch.threadId));
+      expect(warning).toContain("rucode");
+    }
+  }),
+);
+
+it.effect.each([
+  { name: "an uppercase initiative id", initiative: { initiativeId: "RuCode" } },
+  { name: "an initiative id with a leading dash", initiative: { initiativeId: "-rucode" } },
+  { name: "an initiative id with an underscore", initiative: { initiativeId: "ru_code" } },
+  { name: "an empty initiative id", initiative: { initiativeId: "" } },
+  { name: "a 60-character initiative id", initiative: { initiativeId: "a".repeat(60) } },
+  {
+    name: "an empty orchestrator session",
+    initiative: { initiativeId: "rucode", orchestratorSession: "" },
+  },
+  {
+    name: "a 201-character orchestrator session",
+    initiative: { initiativeId: "rucode", orchestratorSession: "s".repeat(201) },
+  },
+])("refuses $name and launches nothing", ({ initiative }) =>
+  Effect.gen(function* () {
+    const refused = yield* launchForInitiative(
+      { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+      { initiative },
+    );
+    expect(refused.result).toMatchObject({
+      _tag: "AiError",
+      reason: {
+        _tag: "ToolParameterValidationError",
+        toolName: "t3_thread_launch",
+        description: expect.stringContaining('["initiative"]'),
+      },
+    });
+    expect(refused.launched).toEqual([]);
+    expect(refused.dispatched).toEqual([]);
+  }),
+);
+
+it.effect("accepts the longest initiative id and session the contract allows", () =>
+  Effect.gen(function* () {
+    const longest = yield* launchForInitiative(
+      { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+      { initiative: { initiativeId: `a${"-".repeat(58)}`, orchestratorSession: "s".repeat(200) } },
+    );
+    expect(longest.launched).toHaveLength(1);
+    expect(longest.result?.launchRecord).toMatchObject({
+      groupId: `init-a${"-".repeat(58)}`,
+      recorded: true,
+      filed: true,
+    });
+  }),
+);
+
+it.effect.each([
+  { case: "with an initiative", initiative: { initiativeId: "rucode-small-fixes" }, joins: false },
+  { case: "without an initiative", initiative: undefined, joins: true },
+])(
+  "a launch forwarded to a linked environment $case carries it there and joins the launcher's group only without one",
+  ({ initiative, joins }) =>
+    Effect.gen(function* () {
+      const peerCalls: Array<{ tool: string; environmentId: EnvironmentId; params: unknown }> = [];
+      const remote = EnvironmentId.make("environment:remote");
+      const forwarded = yield* launchForInitiative(
+        { callerThread: launcherThread, threadGroups: true, peerCalls },
+        { environmentId: remote, ...(initiative === undefined ? {} : { initiative }) },
+      );
+      expect(forwarded.result).toMatchObject({ threadId: "thread:remote-driver" });
+      expect(peerCalls[0]).toMatchObject({ tool: "t3_thread_launch", environmentId: remote });
+      if (initiative === undefined) expect(peerCalls[0]?.params).not.toHaveProperty("initiative");
+      else expect(peerCalls[0]?.params).toMatchObject({ initiative });
+      expect(peerCalls.slice(1)).toEqual(
+        joins
+          ? [
+              {
+                tool: "t3_thread_group",
+                environmentId: remote,
+                params: {
+                  threadId: "thread:remote-driver",
+                  action: "group",
+                  group: launcherGroup,
+                },
+              },
+            ]
+          : [],
+      );
+      expect(forwarded.launched).toEqual([]);
+    }),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>

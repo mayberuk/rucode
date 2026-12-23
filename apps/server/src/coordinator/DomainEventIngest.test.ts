@@ -1828,7 +1828,7 @@ it.effect.each(["merged", "closed"] as const)(
         checks,
         personMessage(worker, START),
       ]);
-      assert.deepStrictEqual((yield* registry.hygieneFor(worker))?.pullRequests, [
+      assert.deepStrictEqual((yield* registry.record(worker)).pullRequests.value, [
         {
           number: 12,
           repository: "github.com/mayberuk/rucode",

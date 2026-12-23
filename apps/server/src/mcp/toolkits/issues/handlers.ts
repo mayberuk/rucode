@@ -1,5 +1,6 @@
 import {
   IssueOperationError,
+  IssueTrackerKind,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
@@ -7,9 +8,15 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  NOTES_HOST,
+  NOTES_SCOPE,
+  NOTES_TRACKER_KIND,
+} from "@t3tools/issue-tracker-notes/server/driver";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as Tool from "effect/ai/Tool";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -27,6 +34,8 @@ import {
   IssueThreadRequiredError,
   type ListThreadIssuesResult,
 } from "./tools.ts";
+
+const NOTES_KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
 
 /** A resolved reference, with the host the link stores and whether it may be written. */
 interface ResolvedTarget extends IssueRef {
@@ -160,42 +169,72 @@ const make = Effect.gen(function* () {
     handle: (params: P) => Effect.Effect<A, E, R>,
   ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+  /** `host` narrows the listing to one tracker; without it every tracker of the project is read. */
+  const listEntries = Effect.fn("IssuesToolkit.listEntries")(function* (
+    input: Tool.Parameters<typeof IssuesToolkit.tools.list_issues>,
+    host?: string,
+  ) {
+    const { projectId } = yield* requireProjectScope(input.projectId);
+    const result = yield* issues.list({
+      projectId,
+      ...(host === undefined ? {} : { host }),
+      state: input.state ?? "open",
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.limit === undefined ? {} : { limit: input.limit }),
+      ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
+    });
+    return {
+      issues: result.entries.map((entry) => ({
+        projectId: entry.projectId,
+        tracker: entry.tracker,
+        host: entry.host,
+        scope: entry.scope,
+        key: entry.key,
+        url: entry.url,
+        displayKey: entry.displayKey,
+        title: entry.title,
+        state: entry.state,
+        author: entry.author?.login ?? null,
+        assignees: entry.assignees.map((actor) => actor.login),
+        labels: entry.labels.map((label) => label.name),
+        updatedAt: entry.updatedAt,
+        commentCount: entry.commentCount,
+      })),
+      nextCursors: result.nextCursors,
+      errors: result.errors.map((error) => ({
+        projectId: error.projectId,
+        message: error.message,
+      })),
+    };
+  });
+
+  /** `notes` pins the entry to RuCode Notes, which a bound tracker scoped "notes" would outrank. */
+  const createEntry = Effect.fn("IssuesToolkit.createEntry")(function* (
+    input: Tool.Parameters<typeof IssuesToolkit.tools.create_issue>,
+    notes = false,
+  ) {
+    const named = yield* requireProjectScope(input.projectId, { scope: input.scope });
+    const scope = notes
+      ? { ...named, tracker: NOTES_KIND, host: NOTES_HOST, scope: NOTES_SCOPE }
+      : named;
+    const created = yield* issues.create({
+      ...scope,
+      title: input.title,
+      body: input.body ?? "",
+      labels: input.labels ?? [],
+      assignees: input.assignees ?? [],
+    });
+    return {
+      ...scope,
+      key: created.key,
+      url: created.url,
+      displayKey: created.displayKey,
+    };
+  });
+
   return {
-    list_issues: McpToolAccess.reads((input) =>
-      Effect.gen(function* () {
-        const { projectId } = yield* requireProjectScope(input.projectId);
-        const result = yield* issues.list({
-          projectId,
-          state: input.state ?? "open",
-          ...(input.query === undefined ? {} : { query: input.query }),
-          ...(input.limit === undefined ? {} : { limit: input.limit }),
-          ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
-        });
-        return {
-          issues: result.entries.map((entry) => ({
-            projectId: entry.projectId,
-            tracker: entry.tracker,
-            host: entry.host,
-            scope: entry.scope,
-            key: entry.key,
-            url: entry.url,
-            displayKey: entry.displayKey,
-            title: entry.title,
-            state: entry.state,
-            author: entry.author?.login ?? null,
-            assignees: entry.assignees.map((actor) => actor.login),
-            labels: entry.labels.map((label) => label.name),
-            updatedAt: entry.updatedAt,
-            commentCount: entry.commentCount,
-          })),
-          nextCursors: result.nextCursors,
-          errors: result.errors.map((error) => ({
-            projectId: error.projectId,
-            message: error.message,
-          })),
-        };
-      }),
-    ),
+    list_issues: McpToolAccess.reads((input) => listEntries(input)),
+    list_notes: McpToolAccess.reads((input) => listEntries(input, NOTES_HOST)),
     read_issue: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
@@ -233,23 +272,9 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    create_issue: McpToolAccess.writesWithCapability((input) =>
-      Effect.gen(function* () {
-        const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
-        const created = yield* issues.create({
-          ...scope,
-          title: input.title,
-          body: input.body ?? "",
-          labels: input.labels ?? [],
-          assignees: input.assignees ?? [],
-        });
-        return {
-          ...scope,
-          key: created.key,
-          url: created.url,
-          displayKey: created.displayKey,
-        };
-      }),
+    create_issue: McpToolAccess.writesWithCapability((input) => createEntry(input)),
+    create_note: McpToolAccess.writesWithCapability((input) =>
+      createEntry({ ...input, scope: NOTES_SCOPE }, true),
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {

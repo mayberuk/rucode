@@ -5,6 +5,7 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
+import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -141,6 +142,7 @@ import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useThreadCliSession } from "../../pluginCards/live/liveAtoms";
+import { Badge } from "../ui/badge";
 import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -238,6 +240,37 @@ function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: 
   const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
   const messages = useMessages();
   return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs, messages)}</span>;
+}
+
+// One clock subscription for the whole label, so only labelled rows listen.
+function SidebarWatcherLabel(props: {
+  environmentId: EnvironmentId;
+  startedAtMs: number | null;
+  kindLabel: string;
+}) {
+  const { environmentId, startedAtMs } = props;
+  // Null hides a start time the thread's server clock has not reached.
+  const readShownMs = () => {
+    if (startedAtMs === null) return null;
+    const elapsedMs = toServerClock(environmentId, secondTick.getSnapshot()) - startedAtMs;
+    return elapsedMs < 0 ? null : workingDurationShownMs(elapsedMs);
+  };
+  const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
+  const messages = useMessages();
+  return (
+    <span
+      data-watcher-label=""
+      className="mr-1 whitespace-nowrap font-normal text-secondary-label text-xs"
+    >
+      {props.kindLabel}
+      {shownMs === null ? null : (
+        <span className="tabular-nums">
+          {" · "}
+          {formatWorkingDurationLabel(shownMs, messages)}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function terminalProcessLabel(count: number, resolve: MessageResolver): string {
@@ -1180,6 +1213,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     jarvisWaitingCount !== null && jarvisWaitingCount > 0
       ? gt`${plural({ count: jarvisWaitingCount }, { one: part`${{ count: jarvisWaitingCount }} waiting on you`, other: part`${{ count: jarvisWaitingCount }} waiting on you` })}`
       : null;
+  const watcher = watcherLabel(thread);
+  const watcherKindLabel =
+    watcher === null
+      ? null
+      : watcher.kind === "ci"
+        ? gt({ context: "sidebar label for a running CI watch" })`CI`
+        : watcher.kind === "shell"
+          ? gt({ context: "sidebar label for an awaited background shell" })`shell`
+          : gt({ context: "sidebar label for a running monitor" })`watch`;
   const accessibility = resolveSidebarRowAccessibility({
     title: displayTitle,
     statusLabel:
@@ -1187,6 +1229,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         pendingSync ? gt`Pending` : topStatus?.label,
         pendingSync || cliSession === null ? null : inTerminalLabel,
         jarvisWaitingLabel,
+        watcherKindLabel,
       ]
         .filter(Boolean)
         .join(", ") || null,
@@ -1208,6 +1251,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const titleParts = splitTitleStatus(displayTitle);
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1246,14 +1290,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(displayTitle)}
+      dir={textDirection(titleParts.title)}
     >
-      {displayTitle}
+      {titleParts.title}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{displayTitle}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{titleParts.title}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
+  const titleStatusTag =
+    isRenaming || titleParts.status === null ? null : (
+      // Capped, so a long status leaves the title room; the hover card has the full text.
+      <span className="flex h-5 max-w-[40%] min-w-0 shrink-0 items-center">
+        <Badge data-title-status="" size="sm" variant="outline" className="max-w-full">
+          <span className="truncate" dir={textDirection(titleParts.status)}>
+            {titleParts.status}
+          </span>
+        </Badge>
+      </span>
+    );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1532,6 +1587,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <SquareTerminalIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
       </SharedTooltipTrigger>
     );
+  const watcherTag =
+    watcher === null || watcherKindLabel === null ? null : (
+      <SidebarWatcherLabel
+        environmentId={thread.environmentId}
+        startedAtMs={watcher.startedAtMs}
+        kindLabel={watcherKindLabel}
+      />
+    );
+  // A waiting row names what it waits on in place of the word, so the title keeps its room.
+  const watcherReplacesWaiting =
+    status === "waiting" && watcherTag !== null && !pendingSync && !isWokeStatus;
+  const looseWatcherTag = watcherReplacesWaiting ? null : watcherTag;
+  // Built beside `statusNode`, not inside it, so upstream's status markup stays unedited.
+  const watcherStatusNode =
+    watcherReplacesWaiting && topStatus ? (
+      <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
+        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        <span className="sr-only">{topStatus.label}</span>
+        {watcherTag}
+      </span>
+    ) : null;
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
@@ -1659,12 +1735,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
             {inTerminalTag}
-            {statusNode ?? timeOrSilence(activityTime)}
+            {looseWatcherTag}
+            {watcherStatusNode ?? statusNode ?? timeOrSilence(activityTime)}
           </span>
         );
       case "title":
         return (
           <>
+            {titleStatusTag}
             {title}
             {coordinatedMark}
             {isRegeneratingTitle ? (
@@ -1778,6 +1856,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
+    // Only a folder row shows the waiting word in this slot; an outline row shows its icon alone.
+    const folderCarriesWatcher =
+      watcherReplacesWaiting &&
+      variant !== "outline" &&
+      inFolder &&
+      !(variantAction === "unsnooze" && props.snoozeWakeLabelText !== null);
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -1887,6 +1971,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
+            {titleStatusTag}
             {title}
             {coordinatedMark}
             {outline ? (
@@ -1933,6 +2018,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 >
                   {inTerminalTag}
+                  {folderCarriesWatcher ? null : watcherTag}
                   {pendingSync ? (
                     <span className="text-xs">
                       <PendingSyncLabel />
@@ -1973,7 +2059,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       )}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {!outline || sidebarStatusCountsAsWaiting(status) ? topStatus.label : null}
+                      {folderCarriesWatcher ? (
+                        <>
+                          <span className="sr-only">{topStatus.label}</span>
+                          {watcherTag}
+                        </>
+                      ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
+                        topStatus.label
+                      ) : null}
                     </span>
                   ) : (
                     timeOrSilence(
@@ -2184,8 +2277,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )}
                 >
                   {statusInSlot ? inTerminalTag : null}
+                  {statusInSlot ? looseWatcherTag : null}
                   {statusInSlot && statusNode !== null
-                    ? statusNode
+                    ? (watcherStatusNode ?? statusNode)
                     : statusInSlot
                       ? timeOrSilence(timeInStatusSlot ? activityTime : null)
                       : null}

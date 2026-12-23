@@ -120,6 +120,7 @@ function isCodeOwner(rule: typeof ApprovalRule.Type) {
 const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
   const home = yield* HostProcess.HomeDirectory;
+  const environment = yield* HostProcess.Environment;
   const path = yield* Path.Path;
 
   const collect = Effect.fn("ReviewerSource.collect")(function* ({
@@ -162,9 +163,13 @@ const make = Effect.gen(function* () {
       }
     }
 
+    // Loaded on use, as the server loads each source control driver.
+    const { gitLabCommand } = yield* Effect.promise(
+      () => import("@t3tools/source-control-gitlab/server/driver"),
+    );
     const gitlab = yield* runner
       .run({
-        command: "glab",
+        command: gitLabCommand(environment),
         args: [
           "api",
           `projects/${mr.project}/merge_requests/${mr.iid}/approval_state`,

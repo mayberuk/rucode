@@ -63,7 +63,7 @@ export function restartContinuationBlocked(
     thread.settledOverride === "settled" ||
     // dp's reconcile restarts a pair seat with its context; a generic continue prompt races it.
     isDispatchPairSeatThreadId(thread.id) ||
-    (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
+    snoozeHoldsRun(thread, source, now)
   )
     return true;
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);
@@ -94,6 +94,22 @@ export function restartContinuationBlocked(
           item.completedAt !== null &&
           source.completedAt !== null &&
           DateTime.Equivalence(item.completedAt, source.completedAt))),
+  );
+}
+
+/** A server rule's snooze lets a run that began under it go on; a person's snooze holds every run. */
+function snoozeHoldsRun(
+  thread: ProjectionRuntimeRecoveryState["thread"],
+  run: OrchestrationV2Run,
+  now: DateTime.Utc,
+): boolean {
+  if (thread.snoozedUntil == null || !DateTime.isGreaterThan(thread.snoozedUntil, now))
+    return false;
+  return (
+    thread.ruleSnoozedUntil == null ||
+    !DateTime.Equivalence(thread.ruleSnoozedUntil, thread.snoozedUntil) ||
+    thread.snoozedAt == null ||
+    !DateTime.isGreaterThan(run.startedAt ?? run.requestedAt, thread.snoozedAt)
   );
 }
 

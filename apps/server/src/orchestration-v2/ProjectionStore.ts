@@ -275,6 +275,8 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
+  | "createdBy"
+  | "possibleQuestionAt"
 > &
   Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
@@ -11161,7 +11163,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               r.status AS latest_run_status,
               r.requested_at AS latest_run_requested_at,
               json_extract(r.payload_json, '$.startedAt') AS latest_run_started_at,
-              r.completed_at AS latest_run_completed_at,
+              -- A provider-native child has no run; its task's end stands in for one.
+              COALESCE(r.completed_at, CASE WHEN r.run_id IS NULL THEN (
+                SELECT MAX(json_extract(task.payload_json, '$.completedAt'))
+                FROM orchestration_v2_projection_subagents task
+                WHERE task.child_thread_id = t.thread_id
+              ) END) AS latest_run_completed_at,
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message

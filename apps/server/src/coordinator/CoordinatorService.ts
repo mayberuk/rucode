@@ -151,12 +151,15 @@ export class CoordinatorInputs extends Context.Service<
     readonly pendingInputRequest: WakeInputs["Service"]["pendingInputRequest"];
     readonly threadState: WakeInputs["Service"]["threadState"];
     readonly machine: Effect.Effect<Measured<HostView>>;
-    /** Null while no flags file can be found or read. */
+    /** `path` is the file tried, null when none was found; `flags` is null when it is unreadable. */
     readonly flags: (input: {
       readonly explicitPath: string | null;
       readonly roots: ReadonlyArray<string>;
       readonly overlay: FlagOverlay;
-    }) => Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
+    }) => Effect.Effect<{
+      readonly path: string | null;
+      readonly flags: ReadonlyArray<FrictionFlag> | null;
+    }>;
     readonly modelMix: (target: RoutingTarget | null) => Effect.Effect<Fact<ModelMix>>;
     readonly spend: (input: {
       readonly threadId: ThreadId | null;
@@ -178,6 +181,8 @@ class CoordinatorReads extends Context.Service<
     readonly modelMix: Effect.Effect<Fact<ModelMix>>;
     readonly spend: Effect.Effect<Fact<CoordinatorSpend>>;
     readonly flags: Effect.Effect<ReadonlyArray<FrictionFlag> | null>;
+    /** The path the last flags read tried, or why there was none. */
+    readonly flagsTried: Effect.Effect<string>;
     readonly delegate: Effect.Effect<Fact<DelegateRegistration>>;
     readonly refreshDelegate: Effect.Effect<void>;
     readonly refreshSlow: Effect.Effect<void>;
@@ -593,6 +598,13 @@ const sourceHealth = (
   ...(detail === undefined ? {} : { detail }),
 });
 
+const unreadableFlagsDetail = (tried: string) => {
+  const prefix = "flags file not readable: ";
+  // `SourceHealth.detail` holds 200 characters; a longer path keeps its end, which names the file.
+  const room = 200 - prefix.length;
+  return prefix + (tried.length > room ? `…${tried.slice(1 - room)}` : tried);
+};
+
 const makeReads = Effect.gen(function* () {
   const inputs = yield* CoordinatorInputs;
   const store = yield* CoordinatorStore.CoordinatorStore;
@@ -610,8 +622,10 @@ const makeReads = Effect.gen(function* () {
   const flags = yield* Ref.make<{
     readonly flags: ReadonlyArray<FrictionFlag> | null;
     readonly health: SourceHealth;
+    readonly tried: string;
   }>({
     flags: null,
+    tried: "not read yet",
     health: sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, null, "not read yet"),
   });
   const delegate = yield* Ref.make<Measured<DelegateRegistration>>({
@@ -685,17 +699,19 @@ const makeReads = Effect.gen(function* () {
       const info = yield* inputs.thread(id);
       if (info?.worktreePath) roots.push(info.worktreePath);
     }
-    const read = yield* inputs.flags({
+    const { path: flagsPath, flags: read } = yield* inputs.flags({
       explicitPath: yield* setting("flagsFilePath"),
       roots,
       overlay: yield* overlay,
     });
     const now = isoOf(yield* DateTime.nowAsDate.pipe(Effect.map((date) => date.getTime())));
+    const tried = flagsPath ?? "no flags file was found under the project roots";
     yield* Ref.set(flags, {
       flags: read,
+      tried,
       health:
         read === null
-          ? sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, null, "flags file not readable")
+          ? sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, null, unreadableFlagsDetail(tried))
           : sourceHealth("flags-file", FLAGS_BUDGET_SECONDS, now),
     });
   });
@@ -765,6 +781,7 @@ const makeReads = Effect.gen(function* () {
     modelMix: Ref.get(modelMix),
     spend: Ref.get(spend),
     flags: Ref.get(flags).pipe(Effect.map((read) => read.flags)),
+    flagsTried: Ref.get(flags).pipe(Effect.map((read) => read.tried)),
     delegate: Ref.get(delegate),
     refreshDelegate,
     refreshSlow,
@@ -1625,7 +1642,7 @@ const make = Effect.gen(function* () {
     if (all === null) {
       return yield* new CoordinatorError({
         reason: "source_unreadable",
-        detail: "The friction flags file cannot be read right now.",
+        detail: `The friction flags file cannot be read right now: ${yield* reads.flagsTried}`,
       });
     }
     return input.status === undefined ? all : all.filter((flag) => flag.status === input.status);
@@ -2134,10 +2151,14 @@ export const inputsLayer = Layer.effect(
         return yield* provide(
           Effect.gen(function* () {
             const found = explicitPath ?? (yield* findFlagsFile(roots));
-            if (found === null) return null;
-            return (yield* readFlags(found, overlay)).flags;
+            if (found === null) return { path: null, flags: null };
+            const flags = yield* readFlags(found, overlay).pipe(
+              Effect.map((read) => read.flags),
+              Effect.orElseSucceed(() => null),
+            );
+            return { path: found, flags };
           }),
-        ).pipe(Effect.orElseSucceed(() => null));
+        );
       }),
       modelMix: Effect.fn("CoordinatorInputs.modelMix")(function* (target: RoutingTarget | null) {
         return yield* Effect.gen(function* () {

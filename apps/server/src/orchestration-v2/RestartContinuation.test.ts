@@ -22,7 +22,11 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ServerSettings from "../serverSettings.ts";
-import { restartContinuationRun, continueRestartedRun } from "./RestartContinuation.ts";
+import {
+  continueRestartedRun,
+  restartContinuationBlocked,
+  restartContinuationRun,
+} from "./RestartContinuation.ts";
 import { continuationStartRetryDelayMs } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { ExternalSessionHolds } from "./ExternalSessionHolds.ts";
@@ -135,6 +139,58 @@ it("requires matching saved native state for an unfinished root run", () => {
     ].map((status) => ({ ...projection, runs: [{ ...projection.runs[0]!, status }] })),
   ])
     assert.isUndefined(restartContinuationRun(invalid as OrchestrationV2ThreadProjection, now));
+});
+
+it("lets a server rule's snooze hold back only a run that began before it", () => {
+  const minutes = (offset: number) => DateTime.add(now, { minutes: offset });
+  const blocked = (
+    run: { requestedAt: DateTime.Utc; startedAt: DateTime.Utc | null },
+    snooze: {
+      snoozedAt: DateTime.Utc | null;
+      snoozedUntil: DateTime.Utc;
+      ruleSnoozedUntil?: DateTime.Utc | null;
+    },
+  ) => {
+    const base = makeProjection();
+    const thread = { ...base.thread, ...snooze };
+    const live = { ...base, thread, runs: [{ ...base.runs[0]!, ...run }] };
+    const cutOff = { ...live.runs[0]!, status: "cancelled" as const };
+    const after = {
+      ...live,
+      providerTurns: [{ ...base.providerTurns[0]!, status: "cancelled" as const }],
+    };
+    const result = restartContinuationBlocked(after, cutOff, now, false);
+    if (run.startedAt !== null)
+      assert.equal(restartContinuationRun(live, now) === undefined, result);
+    return result;
+  };
+  const standing = {
+    snoozedAt: minutes(-30),
+    snoozedUntil: minutes(60),
+    ruleSnoozedUntil: minutes(60),
+  };
+  const later = { requestedAt: minutes(-20), startedAt: minutes(-20) };
+  for (const ruleSnoozedUntil of [undefined, null, minutes(30)])
+    assert.isTrue(
+      blocked(later, { ...standing, ruleSnoozedUntil } as typeof standing),
+      "a person's snooze holds every run",
+    );
+  assert.isFalse(blocked({ requestedAt: minutes(-20), startedAt: minutes(-20) }, standing));
+  assert.isFalse(blocked({ requestedAt: minutes(-40), startedAt: minutes(-20) }, standing));
+  assert.isFalse(blocked({ requestedAt: minutes(-20), startedAt: null }, standing));
+  assert.isTrue(blocked({ requestedAt: minutes(-40), startedAt: minutes(-40) }, standing));
+  assert.isTrue(
+    blocked(
+      { requestedAt: minutes(-20), startedAt: minutes(-20) },
+      { ...standing, snoozedAt: null },
+    ),
+  );
+  assert.isFalse(
+    blocked(
+      { requestedAt: minutes(-40), startedAt: minutes(-40) },
+      { snoozedAt: minutes(-30), snoozedUntil: minutes(-1) },
+    ),
+  );
 });
 
 it("continues a live turn whose session the adapter never marked running", () => {

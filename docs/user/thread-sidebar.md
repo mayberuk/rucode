@@ -41,7 +41,7 @@ If a turn fails because its workspace folder is missing, RuCode pauses sending a
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+Off by default on web and desktop, on by default on mobile (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
@@ -99,6 +99,7 @@ On web and desktop, select **Board** in the sidebar to see open dispatch initiat
 Settling a thread marks its [linked notes](./notes.md#finish-linked-notes-when-you-settle-a-thread) done, except during automatic settlement.
 
 - **Automatic settlement**: By default, environments settle threads after 7 days of inactivity or when their linked PR merges/closes (even while your apps are closed). Active work, pending questions/approvals, and waited-on background work block auto-settlement. In **Settings → Threads → Auto-settle** (per environment or **All environments**), turn **Auto-settle inactive threads** on or off and set the days of inactivity (1–90) in one place; **Auto-settle merged threads** controls settling on merge, and **Keep threads with a PR** exempts threads that have a pull request from inactivity settling.
+- **Threads that agents create**: These settle after 24 idle hours, whatever the inactivity setting says and even when it is off, and wait for 10 quiet minutes before settling on a merged or closed pull request. An open pull request holds off the idle settle. An idle settle of this kind leaves terminals open and runs no settle script. Pin the thread or choose **Never** (below) to keep it.
 - **Per-thread override**: Open a thread's menu → **Auto-settle behavior → Never** to exempt a single thread.
 - **Drag-to-settle** (web/desktop): Press and drag down/up from a thread's **Settle**, **Un-settle**, or **Wake** button to act on a contiguous range (`Esc` cancels).
 - **Offline settle/snooze**: Queues locally (**Pending** / **Waiting to sync**) and syncs on reconnect; remote changes take precedence if the thread changed in the meantime.

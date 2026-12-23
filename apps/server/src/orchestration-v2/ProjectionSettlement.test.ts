@@ -167,10 +167,15 @@ it.effect(
         openQuestions: [],
         possibleQuestionAt: old,
       });
+      const cleared = yield* createThread("cleared-question", {
+        openQuestions: [],
+        possibleQuestionAt: null,
+      });
       for (const [threadId, expected] of [
         [question, false],
         [completed, true],
-        [possible, true],
+        [possible, false],
+        [cleared, true],
       ] as const) {
         const projection = yield* store.getThreadProjection(threadId);
         const shell = ProjectionStore.threadShellFromProjection(projection);
@@ -288,7 +293,7 @@ it.effect(
         new Set([
           idle,
           completed,
-          possible,
+          cleared,
           queued,
           snoozed,
           woke,
@@ -506,6 +511,49 @@ it.effect("sql: a subagent thread becomes a candidate once its parent is done", 
       },
     });
     assert.deepEqual(new Set(yield* ids()), new Set([child, orphan]));
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sql: a provider-native child is quiet from its task's end, not its launch", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const parent = yield* createThread("native-parent");
+    const child = yield* createThread("native-child", {
+      lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: parent },
+    });
+    const taskId = NodeId.make("node:native-task");
+    yield* store.apply({
+      id: EventId.make("event:settlement:native-task"),
+      type: "subagent.updated",
+      threadId: parent,
+      nodeId: taskId,
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId,
+      occurredAt: now,
+      payload: {
+        id: taskId,
+        threadId: parent,
+        runId: null,
+        parentNodeId: NodeId.make("node:native-parent"),
+        origin: "provider_native",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId,
+        providerThreadId: null,
+        childThreadId: child,
+        nativeTaskRef: null,
+        prompt: "Look",
+        title: null,
+        model: null,
+        status: "completed",
+        result: "Done",
+        startedAt: old,
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+    const [candidate] = yield* store.getSettlementCandidates(child);
+    assert.deepEqual(candidate?.latestRunCompletedAt, now);
   }).pipe(Effect.provide(layerSql)),
 );
 

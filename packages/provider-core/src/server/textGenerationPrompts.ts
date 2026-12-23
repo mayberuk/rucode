@@ -580,7 +580,12 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
     needsRefinement: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   });
 
-  return { prompt, outputSchema };
+  // Rewritten here: upstream replaces `lengthRule`, so changing the word count there conflicts.
+  return {
+    // The newline keeps the match off the previous title, which is quoted above the rule.
+    prompt: hasInstructions ? prompt : prompt.replace("\n- 3-8 words,", "\n- 3-7 words,"),
+    outputSchema,
+  };
 }
 
 function delimiterAbsentFrom(label: string, content: string): string {

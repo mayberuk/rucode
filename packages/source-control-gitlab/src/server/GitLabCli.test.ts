@@ -4,8 +4,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
 
+import { VcsProcessSpawnError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
@@ -359,5 +361,61 @@ layer("GitLabCli.layer", (it) => {
 
         assert.deepStrictEqual(environments, [withheld]);
       }),
+  );
+
+  const makeWithEnvironment = (environment: NodeJS.ProcessEnv) =>
+    GitLabCli.make.pipe(
+      Effect.provide(TestSourceControlHost.layer({ process: { run: mockedRun } })),
+      Effect.provideService(HostProcess.Environment, environment),
+    );
+
+  it.effect.each([
+    {
+      name: "a path",
+      environment: { T3CODE_GITLAB_COMMAND: "/home/user/.local/bin/glab" },
+      command: "/home/user/.local/bin/glab",
+    },
+    {
+      name: "a padded path",
+      environment: { T3CODE_GITLAB_COMMAND: " /home/user/.local/bin/glab\n" },
+      command: "/home/user/.local/bin/glab",
+    },
+    { name: "nothing", environment: {}, command: "glab" },
+    { name: "blank", environment: { T3CODE_GITLAB_COMMAND: "   " }, command: "glab" },
+  ])("spawns $command when T3CODE_GITLAB_COMMAND is $name", ({ environment, command }) =>
+    Effect.gen(function* () {
+      mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
+
+      const glab = yield* makeWithEnvironment(environment);
+      yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
+
+      assert.deepStrictEqual(
+        mockedRun.mock.calls.map(([input]) => input.command),
+        [command],
+      );
+    }),
+  );
+
+  it.effect("reports a configured program that cannot start as the GitLab CLI being missing", () =>
+    Effect.gen(function* () {
+      const command = "/home/user/.local/bin/glab";
+      const cause = new VcsProcessSpawnError({
+        operation: "GitLabCli.execute",
+        command,
+        cwd: "/repo",
+        cause: PlatformError.systemError({
+          _tag: "NotFound",
+          module: "ChildProcess",
+          method: "spawn",
+        }),
+      });
+      mockedRun.mockReturnValueOnce(Effect.fail(cause));
+
+      const glab = yield* makeWithEnvironment({ T3CODE_GITLAB_COMMAND: command });
+      const error = yield* glab.execute({ cwd: "/repo", args: ["api", "user"] }).pipe(Effect.flip);
+
+      assert.strictEqual(error._tag, "GitLabCliUnavailableError");
+      assert.deepInclude(error, { command: "glab", cause });
+    }),
   );
 });

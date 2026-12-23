@@ -367,6 +367,7 @@ const cleanupFixture = (
       remove: () => Effect.succeed({ removed: [], kept: [] }),
     };
     let events: Stream.Stream<OrchestrationV2DomainEvent> = Stream.empty;
+    let settleCommandId: string | null = "server:auto-settle:stored";
     const activated = yield* Deferred.make<void>();
     const context = yield* Layer.build(StorageCleanup.layer).pipe(
       Effect.provideService(GitVcsDriver.GitVcsDriver, {
@@ -511,7 +512,10 @@ const cleanupFixture = (
                           ].map((worktreePath) => ({ worktreePath }))
                         : strings.join("").includes("scheduled_tasks")
                           ? scheduledThreadIds.map((threadId) => ({ threadId }))
-                          : [],
+                          : strings.join("").includes("orchestration_command_receipts") &&
+                              settleCommandId !== null
+                            ? [{ commandId: settleCommandId }]
+                            : [],
             )) as unknown as SqlClient.SqlClient),
       ),
       Effect.provideService(GitManager.GitManager, {
@@ -546,6 +550,9 @@ const cleanupFixture = (
     return {
       service: Context.get(context, StorageCleanup.StorageCleanup),
       repo,
+      setSettleCommandId: (commandId: string | null) => {
+        settleCommandId = commandId;
+      },
       setTaskFolders: (service: typeof taskFolders) => {
         taskFolders = service;
       },
@@ -2985,6 +2992,44 @@ describe("storage cleanup reports and local file policies", () => {
           expect(yield* fs.exists(worktree)).toBe(false);
         }),
       ),
+  );
+  const settledAge = { worktreeSettledAfterDays: 0, worktreeUnchanged: false };
+  const unchangedRule = { worktreeSettledAfterDays: null, worktreeUnchanged: true };
+  const idleCommandId = "server:idle-settle:thread-1:stored";
+  it.live.each([
+    ["an idle", "the settled age", idleCommandId, settledAge],
+    ["an idle", "the unchanged rule", idleCommandId, unchangedRule],
+    ["an unexplained", "the settled age", null, settledAge],
+    ["an unexplained", "the unchanged rule", null, unchangedRule],
+  ] as const)("keeps the worktree of %s settlement from %s", ([_kind, _rule, commandId, rule]) =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, worktree, setThreads, setSettleCommandId } = yield* cleanupFixture({
+          ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+          worktreeAfterDays: null,
+          ...rule,
+        });
+        const now = yield* DateTime.now;
+        const yesterday = DateTime.subtract(now, { days: 1 });
+        setSettleCommandId(commandId);
+        setThreads([
+          shell({
+            createdBy: "agent",
+            branch: "feature",
+            worktreePath: worktree,
+            status: "completed",
+            latestRunCompletedAt: yesterday,
+            settledOverride: "settled",
+            settledAt: yesterday,
+            updatedAt: yesterday,
+          }),
+        ]);
+        expect((yield* service.runNow).entries.map((entry) => entry.outcome)).not.toContain(
+          "removed",
+        );
+        expect(yield* fs.exists(worktree)).toBe(true);
+      }),
+    ),
   );
   it.live("keeps an unsettled new thread's unchanged worktree after its first turn", () =>
     runCleanupTest(
