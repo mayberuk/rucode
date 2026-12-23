@@ -1294,7 +1294,7 @@ describe("dispatch runs", () => {
 
   it.effect("a decision that needs a person wakes its driver's coordinator within a minute", () =>
     Effect.gen(function* () {
-      const { rig } = yield* begin;
+      const { rig, scheduler } = yield* begin;
       const elsewhere = decision({ dir: "/work/elsewhere" });
       yield* put(
         run({ run: "r-named", dir: "/work/main", threadId: parent, openDecisions: [elsewhere] }),
@@ -1332,6 +1332,10 @@ describe("dispatch runs", () => {
       ]);
       yield* ticks(30);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      assert.deepStrictEqual(
+        (yield* scheduler.lastWake)?.items.map(({ fact }) => fact.kind),
+        ["person-decision", "person-decision"],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

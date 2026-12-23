@@ -47,6 +47,7 @@ import {
 import { CoordinatorRegistry, type RegistryChange } from "./CoordinatorRegistry.ts";
 import { DispatchFeedIngest, type DispatchFeedChange } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
+import { PERSON_DECISION } from "./wakeDigest.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
@@ -895,7 +896,7 @@ const make = Effect.gen(function* () {
           ruleId: "decision-opened",
           threadId: driver.threadId,
           threadTitle: driver.title,
-          kind: "dispatch-decision",
+          kind: forPerson ? PERSON_DECISION : "dispatch-decision",
           text: `${lead}${folder}${rest}`,
           source: "dispatch-feed",
           observedAt: raisedAt,

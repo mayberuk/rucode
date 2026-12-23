@@ -388,6 +388,40 @@ describe("holding wakes while the person is chatting with the coordinator", () =
 });
 
 describe("delivering a digest", () => {
+  it.effect("names every item over as many wakes as it takes, a person's decisions first", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const decisions = Array.from({ length: 12 }, (_, index) =>
+        item({
+          ruleId: "decision-opened",
+          fact: { kind: "person-decision", text: `pick-${index}: ${"scope ".repeat(20)}` },
+          source: "dispatch-feed",
+        }),
+      );
+      for (const next of [question, ...decisions]) yield* scheduler.enqueue(next, true);
+      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("2 hours");
+      const sent = yield* Queue.clear(rig.sent);
+      const recorded = yield* scheduler.listWakes(20);
+      const wakes = sent.map(({ messageId }) =>
+        recorded.find((wake) => wake.messageId === messageId)!,
+      );
+      assert.strictEqual(yield* Queue.size(rig.attempts), sent.length);
+      assert.isAtMost(sent.length, 3);
+      assert.deepStrictEqual(
+        sent.map(({ text }) => text.match(/pick-\d+|is waiting for an answer/g)?.length),
+        wakes.map(({ items }) => items.length),
+      );
+      assert.deepStrictEqual(
+        wakes.flatMap(({ items }) => items),
+        [...decisions, question],
+      );
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(wakes.at(-1)!.createdAt, at(5));
+      assert.strictEqual(wakes.at(-1)!.since, at(0));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("persists short messages left over by sender headers and delivers them next", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
