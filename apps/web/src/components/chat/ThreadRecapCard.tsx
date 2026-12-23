@@ -361,7 +361,7 @@ function RecapCard({
               <div role="alert">
                 <p className="flex items-start gap-1.5 text-destructive-foreground">
                   <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
-                  <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
+                  <UpdateFailedSentence generatedAt={recap.generatedAt} nowMs={nowMs} />
                 </p>
                 {error.reason === "failed" && error.detail.length > 0 ? (
                   // The detail can be a CLI's whole stderr, which would push the header off screen.
@@ -412,6 +412,15 @@ function RecapCard({
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>
   );
+}
+
+function UpdateFailedSentence({ generatedAt, nowMs }: { generatedAt: string; nowMs: number }) {
+  const gt = useGT();
+  const messages = useMessages();
+  // Held at the failure: a screen reader re-reads the whole alert whenever its text changes.
+  const [failedAtMs] = useState(nowMs);
+  const age = formatRelativeTimeLabel(generatedAt, failedAtMs, messages);
+  return <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>;
 }
 
 const FACT_CLASS =

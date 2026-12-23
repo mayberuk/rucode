@@ -399,6 +399,12 @@ it.each([
       "Couldn't update. This is the recap from 2h ago." +
         (reason === "failed" ? "Update failed" : ""),
     );
+    const announced = alert.textContent;
+    await act(() => vi.advanceTimersByTimeAsync(HOUR));
+    await expect
+      .element(screen.getByText(behind ? "3h ago, 1 new message since" : "3h ago", { exact: true }))
+      .toBeVisible();
+    expect(alert.textContent).toBe(announced);
     expect(alert.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
     if (reason === "failed") {
       await expect.element(screen.getByText("Update failed", { exact: true })).toBeVisible();

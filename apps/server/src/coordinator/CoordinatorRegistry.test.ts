@@ -4,6 +4,7 @@ import {
   EventId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type DispatchRunView,
   MessageId,
@@ -650,6 +651,69 @@ describe("a reopened run", () => {
           segments.filter((segment) => segment.endedAt === null).map((segment) => segment.stage),
           finished ? ["done"] : [],
         );
+
+        yield* TestClock.adjust("1 minute");
+        yield* registry.reportStatus(worker, report("done"));
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  const runEvent = (type: "run.created" | "run.updated", queuedAt: string, at: string) => {
+    const runId = RunId.make("run:queued");
+    return {
+      type,
+      id: EventId.make(`event:${type}:${at}`),
+      threadId: worker,
+      runId,
+      occurredAt: DateTime.makeUnsafe(at),
+      payload: {
+        id: runId,
+        threadId: worker,
+        ordinal: 1,
+        providerInstanceId: provider,
+        modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
+        providerThreadId: null,
+        userMessageId: MessageId.make(`message:${queuedAt}`),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: type === "run.created" ? "queued" : "running",
+        queuePosition: type === "run.created" ? 1 : null,
+        requestedAt: DateTime.makeUnsafe(queuedAt),
+        startedAt: type === "run.created" ? null : DateTime.makeUnsafe(at),
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    } satisfies OrchestrationV2DomainEvent;
+  };
+
+  it.effect.each([
+    { createdBy: "user", queuedAt: "2026-12-13T10:01:00.000Z", finished: false },
+    { createdBy: "agent", queuedAt: "2026-12-13T10:00:30.000Z", finished: true },
+  ] as const)(
+    "leaves a done run finished when a run queued by $createdBy starts after it: $finished",
+    ({ createdBy, queuedAt, finished }) =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const sink = yield* EventSink.EventSinkV2;
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({
+          events: [
+            message(createdBy, queuedAt),
+            runEvent("run.created", queuedAt, queuedAt),
+            // The person writes after the agent's run is already queued.
+            ...(createdBy === "agent" ? [message("user", "2026-12-13T10:01:00.000Z")] : []),
+          ],
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* reportMergedDone(registry);
+        assert.isTrue(isRunFinished(yield* registry.record(worker)));
+
+        yield* TestClock.adjust("1 minute");
+        yield* sink.write({
+          events: [runEvent("run.updated", queuedAt, "2026-12-13T10:03:00.000Z")],
+        });
+        assert.strictEqual(isRunFinished(yield* registry.record(worker)), finished);
 
         yield* TestClock.adjust("1 minute");
         yield* registry.reportStatus(worker, report("done"));

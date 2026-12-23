@@ -340,14 +340,20 @@ export const reopenedAt = Effect.fnUntraced(function* (
 ) {
   if (thread === null) return null;
   // The shell is a costly read and this runs for every linked thread, so read it only for an open done one.
-  const written =
+  const shell =
     thread.settledOverride !== "settled" &&
     thread.archivedAt === null &&
     thread.deletedAt === null &&
     REPORTED_STAGE_KEYS.some((key) => decodeFact(key, facts.get(key))?.value?.stage === "done")
-      ? (yield* projections.getThreadShell(thread.id))?.latestUserAuthoredMessageAt
+      ? yield* projections.getThreadShell(thread.id)
       : null;
-  const times = [thread.unsettledAt, written].flatMap((at) =>
+  const written = shell?.latestUserAuthoredMessageAt;
+  // A queued run shares its message's timestamp; agent and wake runs are requested at another time.
+  const answered =
+    written != null && shell?.latestRunRequestedAt?.epochMilliseconds === written.epochMilliseconds
+      ? shell.latestRunStartedAt
+      : null;
+  const times = [thread.unsettledAt, written, answered].flatMap((at) =>
     at == null ? [] : [at.epochMilliseconds],
   );
   return times.length === 0 ? null : Math.max(...times);
