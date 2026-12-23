@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
 import {
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadFreshHandoffInput,
@@ -12,6 +13,10 @@ const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegate
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
 const decodeFreshHandoffInput = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffInput);
 const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitResult);
+// A linked machine's answer is decoded from its JSON text with the plain schema, as PeerMcpClient does.
+const decodePeerCapabilities = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestratorMcpCapabilitiesResult),
+);
 
 const linkedTaskResult = {
   taskId: "node-task-remote",
@@ -155,6 +160,50 @@ describe("orchestrator MCP contracts", () => {
         next,
       }).next,
     ).toBe(next);
+  });
+
+  it.each([
+    { name: "from a peer without the key", wire: {}, expected: undefined },
+    { name: "not limited", wire: { limitedUntil: null }, expected: null },
+    {
+      name: "limited",
+      wire: { limitedUntil: "2026-10-03T15:30:00.000Z" },
+      expected: "2026-10-03T15:30:00.000Z",
+    },
+  ])("decodes a linked machine's capabilities $name", ({ wire, expected }) => {
+    const answer = JSON.stringify({
+      parentThreadId: null,
+      inheritedProviderInstanceId: null,
+      inheritedModel: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      providers: [
+        {
+          providerInstanceId: "claudeAgent",
+          driverKind: "claudeAgent",
+          displayName: null,
+          models: [],
+          orchestrationRuntimeAvailable: true,
+          providerAvailable: true,
+          canRunChildTask: true,
+          canRunCrossProviderChildTask: true,
+          constraints: [],
+          ...wire,
+        },
+      ],
+      features: {
+        appOwnedSubagents: true,
+        asyncPolling: true,
+        cancellation: true,
+        batchThreadCreation: true,
+        threadManagement: true,
+        incrementalThreadRead: true,
+        scheduledTasks: true,
+        maxBatchThreads: 20,
+      },
+    });
+
+    expect(decodePeerCapabilities(answer).providers[0]?.limitedUntil).toBe(expected);
   });
 
   it.each([

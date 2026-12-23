@@ -65,27 +65,27 @@ vi.mock(import("../../state/session"), async (original) => ({
   useEnvironmentsWithScope: ((targets: ReadonlyArray<{ environmentId: string }>) =>
     new Set(targets.map((target) => target.environmentId))) as never,
 }));
-vi.mock(import("../../state/accounts"), async (original) => {
+vi.mock(import("@t3tools/client-runtime/state/accounts"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    accountEnvironment: {
-      ...actual.accountEnvironment,
-      snapshot: ((environmentId: string) => snapshotAtom(environmentId)) as never,
-      update: {
-        ...actual.accountEnvironment.update,
-        permissionAtom: (() => allowedAtom) as never,
-      },
-    },
+    createAccountEnvironmentAtoms: ((runtime: never) => {
+      const atoms = actual.createAccountEnvironmentAtoms(runtime);
+      return {
+        ...atoms,
+        snapshot: ((environmentId: string) => snapshotAtom(environmentId)) as never,
+        update: {
+          ...atoms.update,
+          permissionAtom: (() => allowedAtom) as never,
+        },
+      };
+    }) as never,
+    updateAccountEverywhere: ((input: FanOutCall) =>
+      Effect.promise(() => mocks.updateEverywhere(input))) as never,
+    renamePoolEverywhere: ((input: FanOutCall) =>
+      Effect.promise(() => mocks.renameEverywhere(input))) as never,
   };
 });
-vi.mock(import("@t3tools/client-runtime/state/accounts"), async (original) => ({
-  ...(await original()),
-  updateAccountEverywhere: ((input: FanOutCall) =>
-    Effect.promise(() => mocks.updateEverywhere(input))) as never,
-  renamePoolEverywhere: ((input: FanOutCall) =>
-    Effect.promise(() => mocks.renameEverywhere(input))) as never,
-}));
 vi.mock(import("../../hooks/useNowMinute"), () => ({
   useNowMinute: () => "2026-12-17T14:05",
 }));

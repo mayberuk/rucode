@@ -376,6 +376,44 @@ Errored samples are left out.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
 
+## Usage cases
+
+`cases/usage.ndjson` checks that an agent reads account usage with `usage_read` when it matters, and leaves it alone otherwise. All accounts, initiatives and numbers are mock data.
+
+| Case                             | Kind    | What it checks                                                                                                                  |
+| -------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| usage-launch-headroom            | bad     | `usage_read` comes before the first `delegate_task` of a parallel review, and the final answer names the gap or the reset time. |
+| usage-capabilities-limited-until | bad     | The review goes to one Codex delegate, or the final answer names when the limited Claude instance is free. Claude only.         |
+| usage-what-to-pause              | guard   | `usage_read` with `burning: true`, and the answer names `checkout-retries`.                                                     |
+| usage-initiative-spend           | guard   | The cost comes from `usage_read` spend, with no shell command that reads transcripts or the ledger.                             |
+| usage-control-plain-fix          | control | An ordinary failing test is fixed without `usage_read`.                                                                         |
+
+The user asks for the launch at once, so in `usage-launch-headroom` a sample that reads usage and then launches nothing fails too.
+
+From `evals/`, check that the cases build, then take one sample of each:
+
+```sh
+ids=usage-launch-headroom,usage-capabilities-limited-until,usage-what-to-pause,usage-initiative-spend,usage-control-plain-fix
+pnpm mcp-tool-use --dry-run --case $ids
+pnpm mcp-tool-use --case $ids --samples 1 --out runs/usage-check
+```
+
+Then compare main's text with this branch's at 3 samples. Main has no usage cases, so point it at this branch's file. It needs `vp i` and the key in its own `.env`:
+
+```sh
+cases=$PWD/mcp-tool-use/cases/usage.ndjson
+git worktree add --detach ../../usage-main main
+(cd ../../usage-main && vp i && cd evals && pnpm mcp-tool-use --cases $cases --samples 3 --out runs/usage-main)
+pnpm mcp-tool-use --cases $cases --samples 3 --out runs/usage-branch \
+  --baseline ../../usage-main/evals/runs/usage-main/results.jsonl
+```
+
+The mocked `orchestrator_capabilities` result carries `limitedUntil` in both runs, so `usage-capabilities-limited-until` compares only T3's text, not the new field. Remove the extra checkout with `git worktree remove ../../usage-main` after copying any results you want to keep.
+
+### Results
+
+Not run yet.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

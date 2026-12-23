@@ -87,6 +87,14 @@ and permission claims match what the protocol can enforce.
   upstream's behaviour for default instances, kept on purpose; each added account adds one more.
   A pasted sign-in callback is forwarded only to the flow's own loopback redirect, so the paste
   field cannot reach other local ports.
+- **Usage ledger.** Each environment keeps a per-request ledger in its own SQLite file, outside
+  upstream's migrations, so the fork never adds a migration to the shared database. Requests are
+  keyed by provider and provider request id, so a transcript record, a session-file entry and an
+  OpenTelemetry event for the same request are one row and never count twice. A row stored without an
+  account can get one later, when its account hash is first matched and at each ingest pass; an
+  account key already set is never relabelled. The hashed account id read from a
+  transcript only matches a request to an account already registered; it never registers one.
+  Prompts, tool output and raw provider account ids are never stored.
 
 ## Model manifest
 

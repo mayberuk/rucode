@@ -31,6 +31,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -222,6 +223,59 @@ describe("RPC scope middleware", () => {
         requiredPermission: missing,
       });
       expect(handled).toEqual([]);
+    }),
+  );
+});
+
+describe("usage.read scope", () => {
+  const tested = [WS_METHODS.usageRead] as const;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+        !(tested as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+  const answer = {
+    asOf: DateTime.makeUnsafe("2026-12-22T10:00:00.000Z"),
+    partial: false,
+    machines: [],
+    answers: [],
+  };
+
+  it.effect.each([
+    { scopes: [AuthOrchestrationReadScope], allowed: false },
+    { scopes: [AuthOrchestrationReadScope, AuthDiagnosticsReadScope], allowed: true },
+  ])("answers a usage read only with the diagnostics read scope", ({ scopes, allowed }) =>
+    Effect.gen(function* () {
+      expect(RPC_REQUIRED_SCOPES[WS_METHODS.usageRead]).toBe(AuthDiagnosticsReadScope);
+      const handled: Array<string> = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.usageRead, () =>
+              Effect.sync(() => handled.push("read")).pipe(Effect.as(answer)),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+      const result = yield* client[WS_METHODS.usageRead]({
+        request: { _tag: "accounts" },
+        reach: "machine",
+      }).pipe(Effect.result);
+      if (allowed) {
+        expect(result).toMatchObject({ _tag: "Success", success: answer });
+        expect(handled).toEqual(["read"]);
+      } else {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: {
+            _tag: "EnvironmentAuthorizationError",
+            requiredPermission: AuthDiagnosticsReadScope,
+          },
+        });
+        expect(handled).toEqual([]);
+      }
     }),
   );
 });

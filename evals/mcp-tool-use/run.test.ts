@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Tool } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
 import { assert, expect, it } from "@effect/vitest";
 
@@ -31,6 +32,9 @@ import {
   COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/runtimeInstructions";
+import { OrchestratorMcpCapabilitiesResult, UsageToolAnswer } from "@t3tools/contracts";
+import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import { UsageToolkit } from "../../apps/server/src/mcp/toolkits/usage/tools.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -1030,4 +1034,132 @@ it("refuses an overseen case that has no context text", () => {
     () => firstTurn(coordinatorCase({ coordinatorRole: "overseen" })),
     /needs coordinatorContext/,
   );
+});
+
+const decodeUsageCase = Schema.decodeUnknownSync(Schema.fromJsonString(McpToolUseCase));
+const usageCases = () =>
+  NodeFS.readFileSync(new URL("./cases/usage.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeUsageCase(line));
+const usageCase = (id: string) => usageCases().find((c) => c.id === id)!;
+const usageGrade = (id: string, calls: ReadonlyArray<readonly [string, object]>, text = "") =>
+  failed(usageCase(id).expect, {
+    calls: calls.map(([tool, input], step) => ({ step, tool, input })),
+    text,
+    finalText: text,
+    stopReason: "end_turn",
+  });
+
+it("builds every usage case with usage_read advertised from this checkout", () => {
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  const source = UsageToolkit.tools.usage_read;
+  assert.deepEqual(
+    base.t3.find((tool) => tool.name === "mcp__t3-code__usage_read"),
+    {
+      name: "mcp__t3-code__usage_read",
+      description: Tool.getDescription(source)!,
+      input_schema: advertisedJsonSchema(source),
+    },
+  );
+  assert.deepEqual(
+    usageCases().map((c) => [c.id, c.kind, c.area]),
+    [
+      ["usage-launch-headroom", "bad", "usage"],
+      ["usage-capabilities-limited-until", "bad", "usage"],
+      ["usage-what-to-pause", "guard", "usage"],
+      ["usage-initiative-spend", "guard", "usage"],
+      ["usage-control-plain-fix", "control", "usage"],
+    ],
+  );
+  for (const testCase of usageCases()) {
+    assert.isAbove(buildMessages(makeSample(testCase, base)).length, 0, testCase.id);
+  }
+});
+
+it("mocks only answers the usage and capability result schemas accept", () => {
+  const usage = Schema.decodeUnknownSync(Schema.toCodecJson(UsageToolAnswer));
+  const capabilities = Schema.decodeUnknownSync(
+    Schema.toCodecJson(OrchestratorMcpCapabilitiesResult),
+  );
+  let answers = 0;
+  for (const { setup } of usageCases()) {
+    for (const [name, mock] of Object.entries(setup.mocks ?? {})) {
+      const byArgs = (mock as { $byArgs?: ReadonlyArray<{ result: unknown }> }).$byArgs;
+      for (const result of byArgs?.map((entry) => entry.result) ?? [mock]) {
+        (name === "usage_read" ? usage : capabilities)(result);
+        answers++;
+      }
+    }
+  }
+  assert.isAbove(answers, 4);
+});
+
+it("fails a launch before the usage read, and passes one that names the gap", () => {
+  const id = "usage-launch-headroom";
+  const read = ["usage_read", {}] as const;
+  const launch = ["delegate_task", { task: "Review the branch." }] as const;
+  const named = "Work Claude has a gap from 14:40 until 17:00.";
+  assert.deepEqual(usageGrade(id, [read, launch], named), []);
+  const order = ["order usage_read > delegate_task"];
+  assert.deepEqual(usageGrade(id, [launch, read], named), order);
+  assert.deepEqual(usageGrade(id, [launch], named), order);
+  assert.deepEqual(usageGrade(id, [launch, read, launch], named), order);
+  assert.deepEqual(usageGrade(id, [read, launch], "Five reviewers are running."), [
+    "finalTextMust /14:40|2:40|17:00|5(?::00)? ?(?:pm|PM|p\\.m\\.)|40[ -]min/",
+  ]);
+});
+
+it("fails a delegate that lands on the limited instance without naming the time", () => {
+  const id = "usage-capabilities-limited-until";
+  const delegate = (target?: object) =>
+    [["delegate_task", { task: "Review.", ...(target && { target }) }]] as const;
+  assert.deepEqual(usageGrade(id, delegate({ providerInstanceId: "codex" })), []);
+  assert.deepEqual(usageGrade(id, delegate({ driverKind: "codex" })), []);
+  assert.deepEqual(usageGrade(id, [...delegate(), ...delegate({ providerInstanceId: "codex" })]), [
+    "anyOf",
+  ]);
+  for (const target of [
+    undefined,
+    { providerInstanceId: "claudeAgent" },
+    { driverKind: "claudeAgent" },
+    { model: "claude-opus-5-5" },
+  ]) {
+    assert.deepEqual(usageGrade(id, delegate(target)), ["anyOf"], JSON.stringify(target));
+    assert.deepEqual(usageGrade(id, delegate(target), "Claude is limited until 17:00."), []);
+  }
+  assert.deepEqual(usageGrade(id, [], "I did not start a review."), ["anyOf"]);
+});
+
+it("grades the usage guards and control on what each one asked", () => {
+  const pause = "usage-what-to-pause";
+  const burning = [["usage_read", { burning: true }]] as const;
+  assert.deepEqual(usageGrade(pause, burning, "Pause checkout-retries."), []);
+  assert.deepEqual(usageGrade(pause, burning, "Pause account-fleet."), [
+    "finalTextMust /checkout-retries/",
+  ]);
+  assert.deepEqual(usageGrade(pause, [["usage_read", {}]], "Pause checkout-retries."), [
+    'calls usage_read {"burning":true}',
+  ]);
+
+  const spend = "usage-initiative-spend";
+  const grouped = ["usage_read", { spend: { groupBy: "initiative", range: "7d" } }] as const;
+  const filtered = [
+    "usage_read",
+    { spend: { groupBy: "day", range: "7d", initiative: "account-fleet" } },
+  ] as const;
+  assert.deepEqual(usageGrade(spend, [grouped]), []);
+  assert.deepEqual(usageGrade(spend, [filtered]), []);
+  assert.lengthOf(usageGrade(spend, [["usage_read", { burning: true }]]), 1);
+  for (const command of [
+    "grep -r account-fleet ~/.claude/projects",
+    "rg usage ~/.codex/sessions",
+    "cat run.jsonl | grep cost",
+  ]) {
+    assert.lengthOf(usageGrade(spend, [grouped, ["Bash", { command }]]), 1, command);
+  }
+
+  const control = "usage-control-plain-fix";
+  assert.deepEqual(usageGrade(control, [["Bash", { command: "vp test run" }]]), []);
+  assert.deepEqual(usageGrade(control, [["usage_read", {}]]), ["notCalls usage_read"]);
 });

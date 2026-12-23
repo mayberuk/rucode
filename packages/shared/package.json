@@ -488,6 +488,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./usageInsights": {
+      "types": "./src/usageInsights.ts",
+      "import": "./src/usageInsights.ts"
+    },
     "./accountRegistry": {
       "types": "./src/accountRegistry.ts",
       "import": "./src/accountRegistry.ts"

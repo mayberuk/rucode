@@ -40,6 +40,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { redactAddresses } from "./usageAccounts.logic";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -661,7 +662,7 @@ function PoolWindowCard({
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
         <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
+          <span className="text-lg font-semibold text-foreground tabular-nums">
             {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
           </span>
           <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
@@ -741,10 +742,22 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const pools = collectLimitPools(
+    collectLimitAccounts(presentations).map((account) =>
+      account.displayName
+        ? { ...account, displayName: redactAddresses(account.displayName, m) }
+        : account,
+    ),
+    now,
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
-  const externalLinks = collectExternalUsageLinks(presentations, m);
+  const notices = [
+    ...new Set(collectLimitNotices(presentations, m).map((notice) => redactAddresses(notice, m))),
+  ];
+  const externalLinks = collectExternalUsageLinks(presentations, m).map((link) => ({
+    ...link,
+    accounts: link.accounts.map((name) => redactAddresses(name, m)),
+  }));
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&
@@ -803,7 +816,21 @@ export function UsageLimitsPooled({
           ))}
         </section>
       ))}
-      {externalLinks.map((link) => (
+      <ExternalUsageLinks links={externalLinks} />
+      <LimitNotices notices={notices} />
+    </div>
+  );
+}
+
+export function ExternalUsageLinks({
+  links,
+}: {
+  readonly links: ReturnType<typeof collectExternalUsageLinks>;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {links.map((link) => (
         <section
           key={link.url}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
@@ -836,12 +863,11 @@ export function UsageLimitsPooled({
           </Button>
         </section>
       ))}
-      <LimitNotices notices={notices} />
-    </div>
+    </>
   );
 }
 
-function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
+export function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
   if (notices.length === 0) return null;
   return (
     <Alert variant="warning" controlAlignment="first-line">

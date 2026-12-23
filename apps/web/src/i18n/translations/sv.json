@@ -19127,7 +19127,7 @@
   "e1fd2948276c18e3": "Tråd: ångra",
   "a3bcedcc70a86ee9": "Användning: kostnad",
   "b8816b28178657f0": "Användning: token",
-  "933f40af3b5876b3": "Användning: gränser",
+  "158052e781273e26": "Användning: Konton",
   "2d83bb4eaf928741": "Användning: period: senaste 24 h",
   "186789c94ac9930b": "Användning: period: 7 dagar",
   "c84b603e23d52495": "Användning: period: 30 dagar",
@@ -24114,6 +24114,119 @@
   "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
   "84500f0d96f5abbf": "Frågar Grok Build om kontots användning med API-nyckeln du gav RuCode.",
   "dd05e52097323d6a": "Läser sessionshistoriken.",
+  "86372d2b1a20636b": ["Logga in igen på ", ["account"]],
+  "542d2f130ef0b100": ["Vad använde ", ["account"], "s ", ["window"], "-fönster? ", ["percent"]],
+  "86df1eb66c363a5b": "Ingen avläsning än",
+  "9575aa48b3b1fdd7": ["Granska ", ["account"], " i inställningarna"],
+  "fb13d9427d966327": [["machine"], " · ", ["state"]],
+  "747ab9682f93749d": [["machine"], " · ", ["state"], " · har inte rapporterat"],
+  "8dab054734ead079": [["machine"], " · ", ["state"], " · senast rapporterad ", ["when"]],
+  "502d166c3148e283": ["Senaste avläsning ", ["when"]],
+  "ab687170ab48fb01": ["Vad använde det här ", ["window"], "-fönstret?"],
+  "9fa4d4e73399946c": ["Nu på ", ["account"]],
+  "04e0f78093faf310": "Okänt just nu.",
+  "49f0610b6d26a5db": "Inget körs.",
+  "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
+  "d1a51b55866968e2": "Prognos saknas: ingen användningshistorik att läsa.",
+  "a0716f722a35f4e1": "Prognos saknas",
+  "627e4c11b918fbb4": "Kandidat för paus",
+  "ce8542c45e9755ed": "Ingen dator svarade inom 30 sekunder.",
+  "f4f14ed7a12059bd": "Dina konton kunde inte läsas.",
+  "06a908c5a35c6f84": "Användningen kunde inte läsas.",
+  "8f096e5f87d59e9e": "Okänt konto",
+  "f6765fba335da2f8": ["Inte uppdaterad · avläsningar från ", ["time"]],
+  "6cc72c6d77565861": "Öppna i tavlan",
+  "b71eaf03454f3176": "Leverantörsfiltret döljer alla registrerade konton.",
+  "f4bea0ec5b3f7c68": [
+    "Inget konto är registrerat på de valda datorerna. Lägg till ett under",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Inställningar → Konton"
+    },
+    " ",
+    "för att se hur länge vart och ett räcker."
+  ],
+  "3be556dbb0e6ede5": "Prognoser saknas: ingen dator kunde läsa sin användningshistorik. Mätarna visar aktuella avläsningar.",
+  "c0945ec94282e4ce": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd utanför initiativ"],
+        "other": [["count"], " trådar utanför initiativ"]
+      }
+    ]
+  ],
+  "e8f78885260d4f8b": [["percent"], " av ", ["account"], "s 5-timmarsfönster"],
+  "09eec9bdf93ac569": [["percent"], " av ", ["account"]],
+  "dfa032cf1f5103d1": [["cost"], "/tim"],
+  "de91cbff0ef2cded": "Användningshistoriken saknas, så det är okänt vad som körs på varje konto.",
+  "7398f04b3f0ee708": "Det gick inte att läsa vad som körs på dina konton.",
+  "557302853a6fc25b": ["Visa alla ", ["count"]],
+  "bde86e12e7cfb9cd": "Inget har använt dina konton i deras nuvarande 5-timmarsfönster.",
+  "774e0586c1933cd6": "Andelar av varje kontos nuvarande 5-timmarsfönster, uppskattade från tokenposter.",
+  "ace3070cbeb32e31": "Visa färre",
+  "e5a2341cb56f1a91": "Vad som använder dina konton",
+  "01926c284fbfd67f": "Tillbaka",
+  "40093c0b46900f0d": "Sökväg i användning",
+  "13cceec45f38b4d3": "Öppna detaljer",
+  "c3129ceee4e244df": "Per tokentyp",
+  "0ced91dfd709cc60": "Typ",
+  "33335d9ade3c34ca": "Tråd",
+  "41d6ba98e374227d": "Session",
+  "578f96f446baef12": "Kostnad / timme",
+  "63a36c8063d4ce8e": "Alla andra trådar, terminaler och agenter",
+  "219336a7c04a927b": "Alla andra agenter",
+  "94718ace8a5662ee": "Alla andra sessioner",
+  "c987c151c1a0a7bf": "Inga agenter körs",
+  "a1e948a89c5e0013": [["cost"], " per timme totalt"],
+  "7ef1e4ec46327381": "Kostnad per agenttimme",
+  "50afe6811d267db9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent körs"],
+        "other": [["count"], " agenter körs"]
+      }
+    ]
+  ],
+  "726fc3fb3089667a": "Den här perioden",
+  "20b3394058e5af92": "Inte uppmätt",
+  "2067839fcf39d25a": ["över ", ["hours"], " agenttimmar"],
+  "c403e9f762b2ea60": "Just nu",
+  "06b710b053a79779": [["pool"], " tar slut ", ["time"]],
+  "9e16691e3270dcf5": [["share"], " av all kostnad · ", ["tokens"], " tokens"],
+  "4d397519c80c9de6": [["share"], " av alla tokens · ", ["cost"]],
+  "6c9aa89730dc32f3": "Per modell",
+  "c9fcca1df675cabf": "Toppagenter",
+  "a89d7e8f81b14d7f": "Topptrådar",
+  "515350473037823f": ["Kostnad på ", ["account"]],
+  "d57eef71f53204b9": "Kostnad",
+  "68fe54fc4a6d82fb": "Bearbetade token per timme",
+  "f1c45cccbcfd7a51": "Kostnad per timme",
+  "0c581a229e4b9f18": "Bearbetade token per dag",
+  "49d64133cd934a93": "Kostnad per dag",
+  "19ace67a44293eba": "Användning",
+  "185e18dd54cdc168": "Listan kunde inte läsas.",
+  "f144193ca84271f5": "Kostnad",
+  "fc41173bcd7495a4": "Andel",
+  "b4ae29a86f8a6ade": "Token",
+  "082025ddcf1bb456": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "cacheträffar"
+  ],
+  "735bd915686ee27a": "Agenter som körs kunde inte läsas.",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
   "5c8b7faca2aff2b3": "I takt med fönstret",
   "3ea87db0d6b77043": "Under takten: utrymme kvar för resten av fönstret",
@@ -24160,7 +24273,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], " % använt · ", ["timeLeft"], " % av fönstret kvar"],
   "6977df3fb154ad9c": [["remaining"], " % kvar · ", ["timeLeft"], " % av fönstret kvar"],
-  "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
   "8916271b7399914a": ["Återställs ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Återställs ", ["resetsAt"]],
   "c517732cc9303a51": "Använder…",
@@ -24208,69 +24320,15 @@
   ],
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",
-  "d57eef71f53204b9": "Kostnad",
-  "794c799ae95f95cd": "Utan pris",
-  "f22f04439026c7a9": "Token",
-  "ccc3d1ee721610e0": "Per 1 M token",
-  "d2ab31a194e6bdba": "Cacheträff",
-  "b8edb943bfbbf168": [["share"], " av kostnaden"],
-  "3a736de489f995bd": "Kostnad per typ",
-  "9be2f7b6831b596e": "Token per typ",
-  "c29302a15d3678f6": "Kostnad per hastighet",
-  "aba7794d3615402e": [["tokens"], " token har inget känt pris"],
-  "bdd13272e8285146": "Ange pris",
-  "0d636809b805bdd5": [
-    "Premium",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
   "982fab1ffc4881b4": [["label"], " (", ["shortcut"], ")"],
-  "8b0f4fd2fc72dc41": [["start"], " till ", ["end"]],
-  "40093c0b46900f0d": "Sökväg i användning",
-  "5adbe01453656c71": "Användningsperiod",
-  "8751a5e7387b6e20": "Användningsmått",
   "5261e23d30fab800": "Uppdatera gränser",
   "956bbf714c7aa12a": "Uppdatera användning",
+  "5adbe01453656c71": "Användningsperiod",
+  "6bc28f9ff6f27e42": "Användningsvy",
   "d2da9b34a4ad54f6": "Anslut en miljö för att se gränser.",
   "7c77c69eb7aa0d05": "Anslut en miljö för att se användning.",
   "748868c96e771b99": "Välj en miljö för att se gränser.",
   "9f69134e21a5865e": "Välj en miljö för att se användning.",
-  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
-  "fb8d1b27c581abb5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["formatted"], " session"],
-        "other": [["formatted"], " sessioner"]
-      }
-    ]
-  ],
-  "d818fe0e2e529c56": "API-uppskattning",
-  "5966626a3cd05f14": "Detaljer om användning utan pris",
-  "a9f93d88f46da966": [["share"], " av kostnaden · ", ["tokens"], " token"],
-  "537e46319d96bb6d": [["share"], " av token · ", ["cost"]],
-  "68fe54fc4a6d82fb": "Bearbetade token per timme",
-  "f1c45cccbcfd7a51": "Kostnad per timme",
-  "0c581a229e4b9f18": "Bearbetade token per dag",
-  "49d64133cd934a93": "Kostnad per dag",
-  "1970dd579f8318a4": "Bearbetade token",
-  "30337227be32fc13": "Cachad indata",
-  "75c9bfc379dc7215": "Ej cachad indata",
-  "4d2f2a8680252882": "Utdata",
-  "3871b65032981a52": "Cachebesparingar",
-  "d31a081b889a9bd7": "Användningsfördelning",
-  "867635f7b1a0258b": "Timme",
-  "1a0bf0162853daed": "Dag",
-  "0aa37dcd9bafb7d8": "Användningsfördelning över tid",
-  "59e2cb8caa77614c": ["Räknas en gång för miljöer som delar en transkriptkatalog: ", ["sources"]],
   "5758f87ffa26c1a3": [
     [
       "count",
@@ -24282,8 +24340,7 @@
     ]
   ],
   "05df841368f3c7ec": "Vissa miljöer kunde inte rapportera användning",
-  "d66fb5526257009b": "Genomsöker…",
-  "9e0cde6ba449c59f": "Klar",
+  "451292eabe8e5d5a": [["environment"], ": ", ["error"]],
   "cd31d4062208981f": "Alla leverantörer",
   "8a34e6f68c332c58": "Inga leverantörer",
   "ad11c55af6f82c01": [
@@ -24296,30 +24353,18 @@
       }
     ]
   ],
-  "19ace67a44293eba": "Användning",
-  "735721dc1728e03f": [
-    "API-uppskattningen utesluter ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " poster utan pris."
-  ],
+  "8b0f4fd2fc72dc41": [["start"], " till ", ["end"]],
   "6753deea17e91bf5": "Delad användning i ChatGPT",
-  "b3481abb98960bd9": "Totalt",
-  "8a86175b5560c0b4": "Fördelning",
-  "8257030da7a4ad4e": "Modell",
-  "f144193ca84271f5": "Kostnad",
-  "fc41173bcd7495a4": "Andel",
-  "b4ae29a86f8a6ade": "Token",
-  "49c4cd88ca4d260a": "Ingen aktivitet i det här fönstret.",
-  "0a492183a4c7bb3d": "Utan pris",
-  "7853bd9e23f25bb6": "Totalt",
   "873ae13250e5bc5c": "Alla miljöer",
   "e051bdc6c63a0b4b": "Inga miljöer anslutna.",
-  "b11af3f3da3d494e": "Summorna är ofullständiga medan valda miljöer genomsöks.",
   "8062808b87ce6032": "Modellpriser",
   "cf5409d12fc3f53b": "Alla leverantörer",
+  "bf376908f3dcc007": [["account"], " väntar ", ["start"], "–", ["end"]],
+  "12b436d6066e7103": ["kör ", ["start"], "–", ["end"]],
+  "8f2373858ce2dc8b": ["väntar ", ["start"], "–", ["end"]],
+  "ef91a7f8b7226a7e": ["återställs ", ["time"]],
+  "3d43ddf37e4387ed": [["account"], ": ", ["summary"]],
+  "e2f14cc60d65d266": "Kommande 6 timmar",
   "624edfb10567d447": "Priserna har inte lästs in",
   "2ffd304d8c1d42b1": "Ange ett modell-id.",
   "851047236f2ca6d3": "Modellen har redan en rad. Redigera dess priser där.",
@@ -24363,17 +24408,119 @@
       "v": "v"
     }
   ],
-  "5ea59c69eab27009": "Bearbetade token per timme per leverantör",
-  "c11edf3b18611877": "Kostnad per timme per leverantör",
-  "b29c533ced7a7884": "Bearbetade token per dag per leverantör",
-  "5785fd3d7b2b3e8d": "Kostnad per dag per leverantör",
-  "5012753505e77a68": "Indata",
-  "28b61d66af6934a2": "Cacheläsning",
+  "bd59fd32435b3b09": [["answered"], " av ", ["total"], " datorer rapporterar"],
+  "10f8c0146d6b1962": "Läser din historik…",
+  "1970dd579f8318a4": "Bearbetade token",
+  "30337227be32fc13": "Cachad indata",
+  "75c9bfc379dc7215": "Ej cachad indata",
+  "4d2f2a8680252882": "Utdata",
   "8a51da6d48b38844": "Cacheskrivning",
+  "87cd8b04b053d365": [["change"], " jämfört med föregående dag"],
+  "df44ccc0eab406f1": [["change"], " jämfört med föregående 24 timmar"],
+  "3e8d149e4083b4dd": [["change"], " jämfört med föregående ", ["days"], " dagar"],
+  "fb8d1b27c581abb5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " session"],
+        "other": [["formatted"], " sessioner"]
+      }
+    ]
+  ],
+  "d818fe0e2e529c56": "API-uppskattning",
+  "5966626a3cd05f14": "Detaljer om användning utan pris",
+  "e581ae2152e9fd48": [["kind"], ": ", ["name"]],
+  "c298f16f40f8eff0": ["Ta bort filtret ", ["filter"]],
+  "7bc860e0e3025f5d": "Gruppera efter",
+  "5358338967bf07b2": "Kontext",
+  "d2ab31a194e6bdba": "Cacheträff",
+  "32bf681a6f915d10": "Komprimeringar",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " till"],
+        "other": [["count"], " till"]
+      }
+    ]
+  ],
+  "f616f2d3f50fa9ab": "Ingen användning den här dagen.",
+  "5c7b778c245f9341": "Ingen användning de senaste 24 timmarna.",
+  "d800db6a1b94f80c": ["Ingen användning de senaste ", ["days"], " dagarna."],
+  "3a736de489f995bd": "Kostnad per typ",
+  "9be2f7b6831b596e": "Token per typ",
+  "8c8b3648070b396f": [["machine"], " har inte rapporterat"],
+  "c46166fe801e3dcc": [["machine"], " rapporterade senast ", ["when"]],
+  "40fcad354e697e74": [["machine"], " kunde inte rapportera användning"],
+  "b1dc40d5344e99db": [["machine"], " har inte svarat än"],
+  "429f69b80b9c87dc": ["Inte uppdaterat · siffror från ", ["time"]],
+  "84e5416e08ab865c": ["Inte uppdaterat · siffror från ", ["time"], " för de senaste 24 timmarna"],
+  "dd3958ed1b3d3db8": [
+    "Inte uppdaterat · siffror från ",
+    ["time"],
+    " för de senaste ",
+    ["days"],
+    " dagarna"
+  ],
+  "1c39b37998e033ca": [
+    "Användningshistoriken är inte tillgänglig på ",
+    ["machine"],
+    ". En nyare version av RuCode skrev den."
+  ],
+  "81dc28008f4f8d18": [
+    "Användningshistoriken är inte tillgänglig på ",
+    ["machine"],
+    ". Den kunde inte öppnas."
+  ],
+  "52bc382df35ad808": ["Användningshistoriken är inte tillgänglig på ", ["machine"], "."],
+  "b3481abb98960bd9": "Totalt",
+  "8a86175b5560c0b4": "Fördelning",
+  "735721dc1728e03f": [
+    "API-uppskattningen utesluter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " poster utan pris."
+  ],
+  "867635f7b1a0258b": "Timme",
+  "1a0bf0162853daed": "Dag",
+  "7853bd9e23f25bb6": "Totalt",
+  "cd9b269b7e24f20f": "Användningshistoriken saknas, så det här fönstret kan inte delas upp.",
+  "f8f525453ef406d0": "Användningen av det här fönstret kunde inte läsas.",
+  "a413c16929af4af6": "Ingen dator som svarade har registrerat vad som använde det här fönstret.",
+  "60b69a914cb9a653": "Inget har använt det här fönstret än.",
+  "36d77afb9bd70aa2": "Bidragsgivare",
+  "89c6fe70237d358c": ["Vad som använde ", ["account"], "s ", ["window"], "-fönster"],
+  "59fb4b80280004b8": "Andelarna är uppskattade från tokenposter.",
+  "94462360aca2f916": "i går",
+  "b1dc51ef478a9d0a": ["Senast ", ["percent"], " % använt, ", ["when"]],
+  "de0a3df138d30ec6": ["Senast ", ["percent"], " % kvar, ", ["when"]],
+  "ba5cfa458fc09957": ["Används · ", ["count"]],
+  "fcb74b28dc0b123d": ["Tar slut ~", ["time"]],
+  "717d88e22d7c1404": ["≈", ["percent"], " % oanvänt vid återställning"],
+  "1ef7e3b4aa5c43b9": "Räcker förbi återställningen",
+  "b2dda1d775455894": ["Lucka ", ["start"], "–", ["end"], " · ", ["duration"]],
+  "d056a5f0f1c93b5d": ["Täckt till veckoåterställningen · ", ["when"]],
+  "67fac554d2c6d42e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent på ", ["accounts"], " väntar till ", ["time"]],
+        "other": [["count"], " agenter på ", ["accounts"], " väntar till ", ["time"]]
+      }
+    ]
+  ],
+  "e7329861ab70dcc1": [["from"], " % → ", ["to"], " % använt sedan ", ["since"]],
+  "9cd72d4e94b4381b": [["from"], " % → ", ["to"], " % kvar sedan ", ["since"]],
+  "8c02acd118f24427": "Titlar och commits",
+  "ca87b66085cdf2af": "Ej tillskrivet",
+  "5012753505e77a68": "Indata",
   "0d0ebe731397aaf5": "Utdata",
-  "d1d1a52cef61e4ec": "Standard",
-  "713e62905a105d79": "Snabb",
-  "b451c62a2d45932a": "Ultrasnabb",
+  "28b61d66af6934a2": "Cacheläsning",
   "f8bfe6b9e3a7d662": [
     ["target"],
     " mappar den här modellen. Ta bort den från ”Tillämpa på” eller rensa dess mappning först."
@@ -24384,11 +24531,33 @@
   "ffcc98184d347eb2": ["Modellmappningar får inte bilda en cykel på ", ["target"], "."],
   "bb73dd0d9c91a45a": "Uppdatera servern för att mappa modeller",
   "00933e00ea3ba26b": "Kunde inte spara. Försök igen.",
-  "99a4c3e88fad5453": "Gränser",
+  "f22f04439026c7a9": "Token",
   "d62deebbf56a21aa": "Senaste 24 h",
   "31d67745f32ff01e": "7 dagar",
   "034099202926ab1d": "30 dagar",
   "c641e18bae73f231": "90 dagar",
+  "faeb6fec38bc847b": "Konto",
+  "5ae647c01382388c": "Modell",
+  "a4d63d9c0f8c239e": "Dator",
+  "fbeb89a1d6d7bbdb": "Projekt",
+  "3d40c53b9505a9fa": "Initiativ",
+  "f6ad763eb94237cb": "Källa",
+  "768ec4a2031cebfa": "Dag",
+  "c4826a22984a4302": "RuCode-tråd",
+  "c732793d55fdf03d": "Dispatch-körning",
+  "e049e6afe911bcdd": "Terminal",
+  "e6f5f945ba2b7020": "Okänd",
+  "24bc2b1fa9986d48": "Läser in konto…",
+  "2201790694d70f1d": "Borttaget konto",
+  "f47327bc18c1d326": ["Borttaget konto ", ["ordinal"]],
+  "8fc5787879373948": "Inget konto",
+  "afdab414c3ed9b8a": "Inte i en tråd",
+  "6774a9e8b69adf12": "Inte i ett initiativ",
+  "1b146900e62c4b61": "Ingen",
+  "868ae64de04a02d0": "Okänd dator",
+  "e13121c85b52f04a": "Okänt projekt",
+  "015b46f93bba0611": ["Öppna detaljer för ", ["name"]],
+  "1c4f3c2e7bda2d12": ["Öppna detaljer för ", ["name"]],
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",
