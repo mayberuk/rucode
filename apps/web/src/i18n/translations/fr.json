@@ -11624,11 +11624,34 @@
   "9145a516edab8a43": "Pas maintenant",
   "8d5ef40f11556e4c": "Récapitulatif du fil",
   "4063f6adcbf2dd66": "une exécution s’est terminée depuis",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mise à jour avec ", ["count"], " nouveau message…"],
+        "other": ["Mise à jour avec ", ["count"], " nouveaux messages…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nouveau message depuis"],
+        "other": [["age"], ", ", ["count"], " nouveaux messages depuis"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Récapitulatif mis à jour",
   "634eb93a5118e176": "Le réécrire",
   "43f4c9d9aa5c8aa8": "Fermer le récapitulatif",
   "394cbd505b1672f6": "Récapitulatif",
+  "0fbd56b30138556b": "Mettre à jour",
+  "dec8ad2837e5eb99": ["Mise à jour impossible. Voici le récapitulatif rédigé ", ["age"], "."],
+  "cf7fc396a3345959": "Choisir un modèle dans les réglages",
   "37c043761e678270": "État actuel du fil",
-  "a9f8856a80cad2be": "Le fil contient de nouveaux messages depuis ce récapitulatif.",
   "67d2a63f7e9cb961": "En cours",
   "88fce8f2c6539650": ["En cours · ", ["duration"]],
   "896813f56d959f03": ["Dernière exécution échouée ", ["age"]],
@@ -11665,7 +11688,6 @@
   "01179d2aa5c52a02": "Il n’y a encore rien à récapituler.",
   "de3ee7c848cfbe16": "Impossible de rédiger un récapitulatif : aucun modèle de texte n’est disponible.",
   "c8346b2f2a799251": "Impossible de rédiger un récapitulatif.",
-  "cf7fc396a3345959": "Choisir un modèle dans les réglages",
   "850caedf0da1b88a": "Décidé",
   "6211d05a4af6b790": "En suspens",
   "daae57d051e8c38a": "Vous avez demandé",
@@ -13232,6 +13254,8 @@
   "8d600704222f3812": "Sans demander",
   "fb18e92310c91f3c": "utilisé aujourd’hui",
   "945ec3df2517ea06": "Reste à vous",
+  "ee6f67f95be3d867": "En cours",
+  "36743842218d51e1": "Inactif",
   "6c92c8fe776322a2": [
     "Le coordinateur a dépensé ",
     ["used"],
@@ -13336,7 +13360,7 @@
   "bb1f098a74d6e250": [["used"], " sur ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Pilote ", ["driver"], " · assistants ", ["helpers"]],
   "2a5a8df8e48a6371": "Progression",
-  "adb51f596c450a88": "Assistants",
+  "5792d3ede96e577b": "Assistants en cours",
   "76761b7ac7ebd970": "Décisions",
   "2ae162803828606a": "Statut",
   "e4ac64819a613085": "Dernier signal",
@@ -13384,6 +13408,16 @@
   "cb782f162c9ae22f": [["stage"], ", étape ", ["position"], " sur ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", étape ", ["position"], " sur ", ["of"]],
   "d2ff8cad7bd144d8": ["Aucune nouvelle de ", ["source"], " depuis ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " assistant"],
+        "other": [["count"], " assistants"]
+      }
+    ]
+  ],
   "96317644be335581": "Exploration",
   "1044822d22f38efa": "Planification",
   "6020967ae69ea237": "Construction",
@@ -13395,6 +13429,7 @@
   "7304df3e4e579ead": "Bloqué",
   "1b0a8853ca4e72b2": "En pause",
   "b2cf43fa5aa33b0f": "Terminée",
+  "86ddfbb652b53b54": "Partie fusionnée",
   "987fce259a969f97": "Attend votre action",
   "9fd5b4a6d5e7f6c0": "Surveillé",
   "443ca7f4c1a24183": "Dans les temps",

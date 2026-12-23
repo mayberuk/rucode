@@ -437,6 +437,8 @@ describe("SidebarCoordinatorRow", () => {
       "Nothing to oversee yet. Threads you hand to the coordinator are listed here.",
     );
     expect(card()?.querySelector("[data-card-row]")).toBeNull();
+    expect(card()?.querySelector("[data-calls-badge]")?.textContent).toBe("1");
+    await expect.element(page.getByRole("button", { name: "Review", exact: true })).toBeVisible();
   });
 
   it("shows the glyph and name with no marks while loading, then the marks once a snapshot arrives", async () => {
@@ -583,7 +585,27 @@ describe("SidebarCoordinatorCard", () => {
   });
 
   it("shows one datum per run under its title", async () => {
-    arrange(live(snapshot(NINE)));
+    const helper = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+      thread(id, {
+        helper: { parentThreadId: ThreadId.make(parent), running: true },
+        stage: fact(null),
+        health: "stale",
+        ...over,
+      });
+    const asking = (label: string): Partial<CoordinatorThreadRecord> => ({
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label, since: local(13, 30) }),
+    });
+    arrange(
+      live(
+        snapshot([
+          ...NINE,
+          helper("fixer", "audit"),
+          helper("asker", "ssh", asking("Pick a schema")),
+          helper("orphan", "gone", asking("question")),
+        ]),
+      ),
+    );
     await using screen = await render(<SidebarCoordinatorRow />);
     await openCard(screen);
 
@@ -605,6 +627,12 @@ describe("SidebarCoordinatorCard", () => {
     expect(datum("recall")?.dataset.datum).toBe("due");
     expect(datum("recall")?.textContent).toBe("~14:45");
     expect(datum("audit")).toBeNull();
+    expect(cardRow("audit")?.querySelector("[data-card-helpers]")?.textContent).toBe("1 helper");
+    expect(datum("ssh")?.textContent).toBe("Pick a schema18m");
+    expect(datum("orphan")?.textContent).toBe("Needs you18m");
+    const orphan = cardRow("orphan")!;
+    expect(orphan.querySelector("[data-helper-state]")?.textContent).toBe("Working");
+    expect(orphan.querySelector("[data-stage-track]")).toBeNull();
     for (const id of ["duet", "gateway"]) {
       expect(datum(id)?.classList.contains("text-warning-foreground")).toBe(true);
     }

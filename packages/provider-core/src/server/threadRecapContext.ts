@@ -1,7 +1,13 @@
+import type { OrchestrationV2Actor } from "@t3tools/contracts";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 
 import { limitTitleMessage, type ThreadTitleMessage } from "./threadTitleContext.ts";
+
+type ThreadRecapMessage = ThreadTitleMessage & {
+  readonly id: string;
+  readonly createdBy?: OrchestrationV2Actor;
+};
 
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE = 2_000;
@@ -22,9 +28,7 @@ function messageBudget(sections: ReadonlyArray<{ prefix: string; text: string }>
   return MAX_MESSAGE;
 }
 
-export function formatThreadRecapContext(
-  messages: ReadonlyArray<ThreadTitleMessage & { readonly id: string }>,
-) {
+export function formatThreadRecapContext(messages: ReadonlyArray<ThreadRecapMessage>) {
   const eligible = [];
   for (const message of messages) {
     if (message.role !== "user" && message.role !== "assistant") continue;
@@ -34,7 +38,10 @@ export function formatThreadRecapContext(
     const names = message.attachments?.map((attachment) => attachment.name).join(", ");
     const contents = [text, names ? `[Attachments: ${names}]` : ""].filter(Boolean).join("\n");
     if (contents) {
-      eligible.push({ index: eligible.length, id: message.id, role: message.role, text: contents });
+      const isAutomatedUserMessage =
+        message.role === "user" && message.createdBy !== undefined && message.createdBy !== "user";
+      const label = isAutomatedUserMessage ? "ANOTHER AGENT" : message.role.toUpperCase();
+      eligible.push({ index: eligible.length, id: message.id, label, text: contents });
     }
   }
 
@@ -43,19 +50,25 @@ export function formatThreadRecapContext(
     return { context: "", includedMessageCount: 0, totalMessageCount: 0, newestMessageId: null };
   }
 
-  const firstUser = eligible.find(({ role }) => role === "user");
-  const recentStart = Math.max(0, eligible.length - MAX_MESSAGES);
-  const selected =
-    firstUser && firstUser.index < recentStart
-      ? [firstUser, ...eligible.slice(recentStart + 1)]
-      : eligible.slice(recentStart);
+  const latestReply = eligible.findLast(({ label }) => label === "ASSISTANT");
+  const firstUser =
+    eligible.find(({ label }) => label === "USER") ??
+    eligible.find(({ label }) => label === "ANOTHER AGENT");
+  const latestUser = eligible.findLast(({ label }) => label === "USER");
+  const pinned = new Set([firstUser, latestUser].filter((message) => message !== undefined));
+  const recent = eligible
+    .slice(-MAX_MESSAGES)
+    .filter((message) => !pinned.has(message))
+    .slice(-(MAX_MESSAGES - pinned.size));
+  const selected = [...pinned, ...recent].sort((a, b) => a.index - b.index);
 
   let previousIndex = -1;
-  const sections = selected.map(({ index, role, text }) => {
+  const sections = selected.map(({ index, label, text }) => {
     const skipped = index - previousIndex - 1;
     previousIndex = index;
     const gap = skipped > 0 ? `[${skipped} earlier messages skipped]${SECTION_SEPARATOR}` : "";
-    return { prefix: `${gap}${role.toUpperCase()}:\n`, text };
+    const heading = index === latestReply?.index ? "ASSISTANT (LATEST REPLY)" : label;
+    return { prefix: `${gap}${heading}:\n`, text };
   });
   const budget = messageBudget(sections);
 

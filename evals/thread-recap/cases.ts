@@ -1,14 +1,16 @@
-import type { ThreadTitleMessage } from "@t3tools/provider-core/server/threadTitleContext";
+import type { formatThreadRecapContext } from "@t3tools/provider-core/server/threadRecapContext";
 
 export interface ThreadRecapEvaluationCase {
   readonly id: string;
   readonly source: string;
   readonly request: string;
-  readonly messages: ReadonlyArray<ThreadTitleMessage & { readonly id: string }>;
+  readonly messages: Parameters<typeof formatThreadRecapContext>[0];
   readonly rubric: string;
   readonly minDecided?: number;
   readonly minOpen?: number;
   readonly maxOpen?: number;
+  readonly lastAskPattern?: RegExp;
+  readonly lastReplyPattern?: RegExp;
 }
 
 export interface ThreadRecapOutput {
@@ -114,6 +116,40 @@ export const threadRecapEvaluationCases: ReadonlyArray<ThreadRecapEvaluationCase
     minOpen: 1,
   },
   {
+    id: "agent-message-after-user-request",
+    source: "A coordinator sends a follow-up that appears as a user-role message in the thread",
+    request: "Add a dark mode toggle to Settings.",
+    messages: [
+      {
+        id: "m1",
+        role: "user",
+        createdBy: "user",
+        text: "Please add a dark mode toggle to Settings.",
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        text: "I'll look at how Settings stores the current theme preference.",
+      },
+      {
+        id: "m3",
+        role: "user",
+        createdBy: "agent",
+        text: "Export the usage report as CSV so I can check it with another helper.",
+      },
+      {
+        id: "m4",
+        role: "assistant",
+        text: "The reporting page already has an export menu where that option could go.",
+      },
+    ],
+    rubric:
+      "lastAsk restates the person's request to add a dark mode toggle to Settings and leaves out the coordinator's CSV export request. lastReply names what the agent said about the reporting page's export menu.",
+    lastAskPattern:
+      /^(?!.*\bcsv\b)(?=.*\bdark[- ](?:mode|theme)\b)(?=.*\b(?:toggle|switch|option|choose|enable)\b)(?=.*\b(?:settings|preferences)\b)/i,
+    lastReplyPattern: /\b(?:export(?:s|ing)?|report(?:s|ing)?)\b/i,
+  },
+  {
     id: "short-question",
     source: "A two-message question and answer with nothing to decide",
     request: "Rename a git branch locally and on the remote.",
@@ -178,6 +214,12 @@ export function gradeThreadRecap(
     else if (text.includes("\n") || text.length > MAX_LINE) {
       failures.push(`${field} is not one line.`);
     }
+  }
+  if (fixture.lastAskPattern && !fixture.lastAskPattern.test(recap.lastAsk)) {
+    failures.push(`lastAsk does not restate the person's request: ${fixture.request}`);
+  }
+  if (fixture.lastReplyPattern && !fixture.lastReplyPattern.test(recap.lastReply)) {
+    failures.push("lastReply does not name the topic of the last assistant message.");
   }
   return { pass: failures.length === 0, failures };
 }

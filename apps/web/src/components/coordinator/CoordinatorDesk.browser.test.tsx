@@ -11,6 +11,7 @@ import {
   type RemoteThread,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { AsyncResult } from "effect/reactivity";
 import { render } from "../../../test/render";
@@ -242,6 +243,150 @@ it("renders all six counts and expands the three folded groups", async () => {
   await expect.element(screen.getByText("Held")).toBeVisible();
   await expect.element(screen.getByText("Question review?")).toBeVisible();
   expect(screen.getByText("Remote job").all()).toHaveLength(2);
+});
+it("folds helpers under their run, opens them on demand, and opens a waiting helper's list", async () => {
+  const today = (hours: number, minutes: number) =>
+    new Date(2026, 11, 14, hours, minutes).toISOString();
+  const named = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+    record({
+      threadId: ThreadId.make(id),
+      title: `Title ${id}`,
+      link: { ...record().link, threadId: ThreadId.make(id), createdAt: today(13, 2) },
+      ...over,
+    });
+  const helperOf = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+    named(id, {
+      helper: { parentThreadId: ThreadId.make(parent), running: true },
+      stage: noFact,
+      health: "stale",
+      ...over,
+    });
+  const fixerThread = helperOf("fixer", "quiet");
+  const threads = [
+    named("quiet"),
+    fixerThread,
+    named("asking", {
+      waitingOn: fact({ kind: "person", label: "question", since: today(13, 40) }),
+    }),
+    helperOf("asker", "asking", {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "Pick a schema", since: today(13, 30) }),
+    }),
+    helperOf("orphan", "gone", {
+      helper: { parentThreadId: ThreadId.make("gone"), running: false },
+      lastHeardAt: today(8, 48),
+    }),
+    named("closed", { settledAt: today(9, 0) }),
+    helperOf("solo", "gone", {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "question", since: today(13, 40) }),
+    }),
+  ];
+  await using screen = await render(desk({ threads }));
+  expect(headers(screen.container)).toEqual(["Building4", "Done today1"]);
+  const row = (id: string) =>
+    screen.container.querySelector<HTMLElement>(`[data-thread-row="${id}"]`)!;
+  const toggle = (id: string) => row(id).querySelector<HTMLElement>("[data-helpers-toggle]");
+  const helperRow = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-helper-row="${id}"]`);
+
+  const orphan = row("orphan");
+  expect(toggle("orphan")).toBeNull();
+  expect(orphan.querySelector("[data-helper-state]")?.textContent).toBe("Idle");
+  expect(orphan.textContent).toContain("5h 0m");
+  expect(orphan.querySelector("[data-unknown-since]")).toBeNull();
+  expect(orphan.querySelector("[data-row-value]")?.textContent).toBe("");
+
+  const solo = row("solo");
+  const soloWait = solo.querySelector<HTMLElement>("[data-helper-state='waiting']")!;
+  expect(soloWait.textContent).toBe("Needs you8m");
+  expect(soloWait.className).toContain("text-warning-foreground");
+  expect(soloWait.querySelector("svg")).not.toBeNull();
+  expect(solo.querySelector("[data-row-value]")?.textContent).toBe("");
+
+  const waiting = toggle("asking")!;
+  expect(waiting.textContent).toBe("1 helper");
+  expect(waiting.getAttribute("aria-expanded")).toBe("true");
+  const asker = helperRow("asker")!;
+  expect(document.getElementById(waiting.getAttribute("aria-controls")!)?.contains(asker)).toBe(
+    true,
+  );
+  const wait = asker.querySelector<HTMLElement>("[data-helper-state='waiting']")!;
+  expect(wait.textContent).toBe("Pick a schema18m");
+  expect(wait.className).toContain("text-warning-foreground");
+
+  const quiet = toggle("quiet")!;
+  expect(quiet.tagName).toBe("BUTTON");
+  expect(quiet.textContent).toBe("1 helper");
+  expect(quiet.getAttribute("aria-expanded")).toBe("false");
+  expect(helperRow("fixer")).toBeNull();
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  const fixer = helperRow("fixer")!;
+  expect(document.getElementById(quiet.getAttribute("aria-controls")!)?.contains(fixer)).toBe(true);
+  expect(fixer.textContent).toContain("Title fixer");
+  expect(fixer.querySelector("[data-helper-state]")?.textContent).toBe("Working");
+  expect(fixer.textContent).toContain("46m");
+  const fixerTitle = screen.getByText("Title fixer", { exact: true });
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "false");
+  await expect.element(fixerTitle).not.toBeInTheDocument();
+
+  await screen.rerender(
+    desk({
+      threads: threads.map((thread) =>
+        thread === fixerThread
+          ? {
+              ...thread,
+              group: "needs-you",
+              waitingOn: fact({ kind: "person", label: "Pick an approach", since: today(13, 40) }),
+            }
+          : thread,
+      ),
+    }),
+  );
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  await expect.element(quiet).toHaveAccessibleName("Needs you 1 helper");
+  await expect.element(fixerTitle).toBeVisible();
+
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "false");
+  await expect.element(quiet).toHaveAccessibleName("Needs you 1 helper");
+  await expect.element(fixerTitle).not.toBeInTheDocument();
+
+  await quiet.click();
+  await screen.rerender(desk({ threads }));
+  await expect.element(quiet).toHaveAccessibleName("1 helper");
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  await expect.element(waiting).toHaveAttribute("aria-expanded", "true");
+
+  await screen.rerender(
+    desk({
+      threads: threads.map((thread) =>
+        thread.threadId === "asker" ? helperOf("asker", "asking") : thread,
+      ),
+    }),
+  );
+  await expect.element(waiting).toHaveAccessibleName("1 helper");
+  await expect.element(waiting).toHaveAttribute("aria-expanded", "true");
+
+  expect(row("asking").querySelector("[data-row-value]")?.textContent).toBe("Needs you · 8m");
+  await screen.getByRole("button", { name: "Title asking", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(
+      Array.from(row("asking").querySelectorAll("dt")).find((dt) => dt.textContent === "Why yours")
+        ?.nextElementSibling?.textContent,
+    ).toBe("Needs you"),
+  );
+
+  await userEvent.keyboard("{Shift}");
+  (fixerTitle.element() as HTMLElement).focus();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe("Title fixer"),
+  );
+  await fixerTitle.hover();
+  await screen.getByRole("button", { name: "Open Title fixer", exact: true }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${env}/fixer`));
 });
 it("hides empty groups and clears the last call when a new snapshot settles it", async () => {
   await using screen = await render(

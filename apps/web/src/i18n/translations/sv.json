@@ -11503,11 +11503,38 @@
   "9145a516edab8a43": "Inte nu",
   "8d5ef40f11556e4c": "Trådsammanfattning",
   "4063f6adcbf2dd66": "en körning har avslutats sedan dess",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uppdaterar med ", ["count"], " nytt meddelande…"],
+        "other": ["Uppdaterar med ", ["count"], " nya meddelanden…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nytt meddelande sedan dess"],
+        "other": [["age"], ", ", ["count"], " nya meddelanden sedan dess"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Sammanfattningen har uppdaterats",
   "634eb93a5118e176": "Skriv om",
   "43f4c9d9aa5c8aa8": "Stäng sammanfattningen",
   "394cbd505b1672f6": "Sammanfattning",
+  "0fbd56b30138556b": "Uppdatera",
+  "dec8ad2837e5eb99": [
+    "Det gick inte att uppdatera. Det här är sammanfattningen från ",
+    ["age"],
+    "."
+  ],
+  "cf7fc396a3345959": "Välj en modell i Inställningar",
   "37c043761e678270": "Trådens nuvarande läge",
-  "a9f8856a80cad2be": "Tråden har nya meddelanden sedan den här sammanfattningen.",
   "67d2a63f7e9cb961": "Körs just nu",
   "88fce8f2c6539650": ["Körs nu · ", ["duration"]],
   "896813f56d959f03": ["Senaste körningen misslyckades ", ["age"]],
@@ -11544,7 +11571,6 @@
   "01179d2aa5c52a02": "Det finns inget att sammanfatta än.",
   "de3ee7c848cfbe16": "Kunde inte skriva en sammanfattning: ingen textmodell är tillgänglig.",
   "c8346b2f2a799251": "Kunde inte skriva en sammanfattning.",
-  "cf7fc396a3345959": "Välj en modell i Inställningar",
   "850caedf0da1b88a": "Beslutat",
   "6211d05a4af6b790": "Öppet",
   "daae57d051e8c38a": "Du frågade",
@@ -13065,6 +13091,8 @@
   "8d600704222f3812": "Utan att fråga",
   "fb18e92310c91f3c": "använd idag",
   "945ec3df2517ea06": "Fortfarande ditt",
+  "ee6f67f95be3d867": "Arbetar",
+  "36743842218d51e1": "Inaktiv",
   "6c92c8fe776322a2": [
     "Koordinatorn har använt ",
     ["used"],
@@ -13169,7 +13197,7 @@
   "bb1f098a74d6e250": [["used"], " av ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Drivrutin ", ["driver"], " · hjälpare ", ["helpers"]],
   "2a5a8df8e48a6371": "Framsteg",
-  "adb51f596c450a88": "Hjälpare",
+  "5792d3ede96e577b": "Körande hjälpare",
   "76761b7ac7ebd970": "Beslut",
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Senast hörd",
@@ -13217,6 +13245,16 @@
   "cb782f162c9ae22f": [["stage"], ", steg ", ["position"], " av ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", steg ", ["position"], " av ", ["of"]],
   "d2ff8cad7bd144d8": ["Inget från ", ["source"], " sedan ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hjälpare"],
+        "other": [["count"], " hjälpare"]
+      }
+    ]
+  ],
   "96317644be335581": "Utforskning",
   "1044822d22f38efa": "Planering",
   "6020967ae69ea237": "Bygger",
@@ -13228,6 +13266,7 @@
   "7304df3e4e579ead": "Blockerad",
   "1b0a8853ca4e72b2": "Pausad",
   "b2cf43fa5aa33b0f": "Klar",
+  "86ddfbb652b53b54": "Del sammanslagen",
   "987fce259a969f97": "Behöver dig",
   "9fd5b4a6d5e7f6c0": "Bevakas",
   "443ca7f4c1a24183": "I fas",

@@ -12589,11 +12589,38 @@
   "9145a516edab8a43": "Nie teraz",
   "8d5ef40f11556e4c": "Podsumowanie wątku",
   "4063f6adcbf2dd66": "od tego czasu zakończył się przebieg",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Aktualizowanie o ", ["count"], " nową wiadomość…"],
+        "few": ["Aktualizowanie o ", ["count"], " nowe wiadomości…"],
+        "many": ["Aktualizowanie o ", ["count"], " nowych wiadomości…"],
+        "other": ["Aktualizowanie o ", ["count"], " nowej wiadomości…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", od tego czasu ", ["count"], " nowa wiadomość"],
+        "few": [["age"], ", od tego czasu ", ["count"], " nowe wiadomości"],
+        "many": [["age"], ", od tego czasu ", ["count"], " nowych wiadomości"],
+        "other": [["age"], ", od tego czasu ", ["count"], " nowej wiadomości"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Podsumowanie zaktualizowane",
   "634eb93a5118e176": "Napisz ponownie",
   "43f4c9d9aa5c8aa8": "Zamknij podsumowanie",
   "394cbd505b1672f6": "Podsumowanie",
+  "0fbd56b30138556b": "Zaktualizuj",
+  "dec8ad2837e5eb99": ["Nie udało się zaktualizować. To podsumowanie powstało ", ["age"], "."],
+  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
   "37c043761e678270": "Aktualny stan wątku",
-  "a9f8856a80cad2be": "W wątku są nowe wiadomości od tego podsumowania.",
   "67d2a63f7e9cb961": "Działa teraz",
   "88fce8f2c6539650": ["Trwa teraz · ", ["duration"]],
   "896813f56d959f03": ["Ostatni przebieg zakończył się błędem ", ["age"]],
@@ -12634,7 +12661,6 @@
   "01179d2aa5c52a02": "Nie ma jeszcze czego podsumowywać.",
   "de3ee7c848cfbe16": "Nie udało się napisać podsumowania: brak dostępnego modelu tekstowego.",
   "c8346b2f2a799251": "Nie udało się napisać podsumowania.",
-  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
   "850caedf0da1b88a": "Ustalone",
   "6211d05a4af6b790": "Otwarte",
   "daae57d051e8c38a": "Twoja prośba",
@@ -14255,6 +14281,8 @@
   "8d600704222f3812": "Bez pytania",
   "fb18e92310c91f3c": "użyte dziś",
   "945ec3df2517ea06": "Nadal twoje",
+  "ee6f67f95be3d867": "Pracuje",
+  "36743842218d51e1": "Bezczynny",
   "6c92c8fe776322a2": ["Koordynator wydał ", ["used"], " z dziennego budżetu ", ["budget"]],
   "162bfddbfab84465": ["Workery: ", ["count"]],
   "42b4fdba7b68d2d6": ["Rdzenie: ", ["count"]],
@@ -14358,7 +14386,7 @@
   "bb1f098a74d6e250": [["used"], " z ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Sterownik ", ["driver"], " · pomocnicy ", ["helpers"]],
   "2a5a8df8e48a6371": "Postęp",
-  "adb51f596c450a88": "Pomocnicy",
+  "5792d3ede96e577b": "Działający pomocnicy",
   "76761b7ac7ebd970": "Decyzje",
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Ostatni sygnał",
@@ -14406,6 +14434,18 @@
   "cb782f162c9ae22f": [["stage"], ", etap ", ["position"], " z ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", etap ", ["position"], " z ", ["of"]],
   "d2ff8cad7bd144d8": ["Brak wiadomości od ", ["source"], " od ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pomocnik"],
+        "few": [["count"], " pomocników"],
+        "many": [["count"], " pomocników"],
+        "other": [["count"], " pomocnika"]
+      }
+    ]
+  ],
   "96317644be335581": "Eksploracja",
   "1044822d22f38efa": "Planowanie",
   "6020967ae69ea237": "Budowanie",
@@ -14417,6 +14457,7 @@
   "7304df3e4e579ead": "Zablokowane",
   "1b0a8853ca4e72b2": "Wstrzymane",
   "b2cf43fa5aa33b0f": "Gotowe",
+  "86ddfbb652b53b54": "Część scalona",
   "987fce259a969f97": "Wymaga ciebie",
   "9fd5b4a6d5e7f6c0": "Obserwowane",
   "443ca7f4c1a24183": "Zgodnie z planem",

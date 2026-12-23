@@ -11379,11 +11379,34 @@
   "9145a516edab8a43": "Not now",
   "8d5ef40f11556e4c": "Thread recap",
   "4063f6adcbf2dd66": "a run finished since",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updating with ", ["count"], " new message…"],
+        "other": ["Updating with ", ["count"], " new messages…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " new message since"],
+        "other": [["age"], ", ", ["count"], " new messages since"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Recap updated",
   "634eb93a5118e176": "Write it again",
   "43f4c9d9aa5c8aa8": "Close the recap",
   "394cbd505b1672f6": "Recap",
+  "0fbd56b30138556b": "Update",
+  "dec8ad2837e5eb99": ["Couldn't update. This is the recap from ", ["age"], "."],
+  "cf7fc396a3345959": "Choose a model in Settings",
   "37c043761e678270": "Thread state now",
-  "a9f8856a80cad2be": "The thread has new messages since this recap.",
   "67d2a63f7e9cb961": "Running now",
   "88fce8f2c6539650": ["Running now · ", ["duration"]],
   "896813f56d959f03": ["Last run failed ", ["age"]],
@@ -11420,7 +11443,6 @@
   "01179d2aa5c52a02": "There's nothing to recap yet.",
   "de3ee7c848cfbe16": "Couldn't write a recap: no text model is available.",
   "c8346b2f2a799251": "Couldn't write a recap.",
-  "cf7fc396a3345959": "Choose a model in Settings",
   "850caedf0da1b88a": "Decided",
   "6211d05a4af6b790": "Open",
   "daae57d051e8c38a": "You asked",
@@ -12916,6 +12938,8 @@
   "8d600704222f3812": "Without asking",
   "fb18e92310c91f3c": "used today",
   "945ec3df2517ea06": "Still yours",
+  "ee6f67f95be3d867": "Working",
+  "36743842218d51e1": "Idle",
   "6c92c8fe776322a2": ["The coordinator spent ", ["used"], " of its ", ["budget"], " daily budget"],
   "162bfddbfab84465": [["count"], " workers"],
   "42b4fdba7b68d2d6": [["count"], " cores"],
@@ -13015,7 +13039,7 @@
   "bb1f098a74d6e250": [["used"], " of ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Driver ", ["driver"], " · helpers ", ["helpers"]],
   "2a5a8df8e48a6371": "Progress",
-  "adb51f596c450a88": "Helpers",
+  "5792d3ede96e577b": "Helpers running",
   "76761b7ac7ebd970": "Decisions",
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Last heard",
@@ -13063,6 +13087,16 @@
   "cb782f162c9ae22f": [["stage"], ", stage ", ["position"], " of ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", stage ", ["position"], " of ", ["of"]],
   "d2ff8cad7bd144d8": ["No word from ", ["source"], " since ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " helper"],
+        "other": [["count"], " helpers"]
+      }
+    ]
+  ],
   "96317644be335581": "Exploring",
   "1044822d22f38efa": "Planning",
   "6020967ae69ea237": "Building",
@@ -13074,6 +13108,7 @@
   "7304df3e4e579ead": "Blocked",
   "1b0a8853ca4e72b2": "Paused",
   "b2cf43fa5aa33b0f": "Done",
+  "86ddfbb652b53b54": "Part merged",
   "987fce259a969f97": "Needs you",
   "9fd5b4a6d5e7f6c0": "Watching",
   "443ca7f4c1a24183": "On track",
