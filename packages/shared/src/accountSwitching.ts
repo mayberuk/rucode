@@ -77,7 +77,7 @@ export function expectedTurnMinutes(completedTurnMinutes: ReadonlyArray<number>)
   return (sample[sample.length - 1 - upper]! + sample[upper]!) / 2;
 }
 
-export function forecastMovesEnabled(settings: AccountSwitchingSettings): boolean {
+function forecastMovesEnabled(settings: AccountSwitchingSettings): boolean {
   return settings.moveOnForecast !== false;
 }
 
