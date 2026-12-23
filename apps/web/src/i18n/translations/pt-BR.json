@@ -17473,8 +17473,8 @@
   "69edf46f7754d190": ["Ações de ", ["account"]],
   "c70047f777e18919": ["Entrar novamente em ", ["machine"]],
   "a8afc13575606610": ["Sair em ", ["machine"]],
-  "2f256507b47f3a54": "Threads de trabalho poderiam então passar para esta conta pessoal, levando o histórico junto.",
-  "1da983651778a4f3": "Threads pessoais poderiam então passar para esta conta de trabalho, levando o histórico junto.",
+  "840b492eb56ca48e": "Threads de trabalho poderiam então passar para esta conta pessoal, levando um resumo da conversa junto.",
+  "3e79d965f570bb13": "Threads pessoais poderiam então passar para esta conta de trabalho, levando um resumo da conversa junto.",
   "8dfca7a51581ee93": ["Mover para ", ["pool"], " mesmo assim"],
   "4fcd2d2de45a10e9": "Regras de troca",
   "03fddeaabe389f94": "Tela",
@@ -17584,6 +17584,8 @@
   "a3481fb647e81589": ["Entrar em outra máquina · ", ["account"]],
   "cab8c3b895a146f4": "Cada máquina faz login por conta própria, na sua própria pasta.",
   "783bc75769839629": "Adicionar conta",
+  "2f256507b47f3a54": "Threads de trabalho poderiam então passar para esta conta pessoal, levando o histórico junto.",
+  "1da983651778a4f3": "Threads pessoais poderiam então passar para esta conta de trabalho, levando o histórico junto.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " só contém contas de trabalho, para que as threads nunca passem entre logins de trabalho e pessoais."
@@ -23249,8 +23251,12 @@
   "0170ef76bdec88bb": "Conectado · entrar novamente",
   "3eb81024eedea605": "Máquina de trabalho · Entrar mesmo assim…",
   "5e794ed1f23b42cc": "Máquina pessoal · Entrar mesmo assim…",
-  "7aa4a9842d0cee53": ["Remover ", ["account"], " do RuCode? Ela sai de todas as máquinas."],
-  "9591fc64b77c6c24": [
+  "de8d7ea2b5903242": [
+    "Remover ",
+    ["account"],
+    " do RuCode? Ela sai de todas as máquinas conectadas."
+  ],
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -23258,14 +23264,14 @@
         "one": [
           "Remover ",
           ["account"],
-          " do RuCode? Ela sai de todas as máquinas e seu ",
+          " do RuCode? Ela sai de todas as máquinas conectadas e seu ",
           ["count"],
           " agente em execução para."
         ],
         "other": [
           "Remover ",
           ["account"],
-          " do RuCode? Ela sai de todas as máquinas e seus ",
+          " do RuCode? Ela sai de todas as máquinas conectadas e seus ",
           ["count"],
           " agentes em execução param."
         ]
@@ -23273,6 +23279,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " não saiu. Tente novamente."],
+  "624de479ecb3ad79": [
+    "Não foi possível acessar ",
+    ["machines"],
+    ". Um login ali continua ativo até você sair nessa máquina."
+  ],
   "9052ec822facbcc8": "Login expirado",
   "c0805785fc913f83": "Sem login em nenhuma máquina",
   "cf69e6aa254d5e70": [

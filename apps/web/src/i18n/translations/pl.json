@@ -18874,8 +18874,8 @@
   "69edf46f7754d190": ["Działania dla ", ["account"]],
   "c70047f777e18919": ["Zaloguj się ponownie na ", ["machine"]],
   "a8afc13575606610": ["Wyloguj się na ", ["machine"]],
-  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
-  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
+  "840b492eb56ca48e": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem z podsumowaniem swojej rozmowy.",
+  "3e79d965f570bb13": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem z podsumowaniem swojej rozmowy.",
   "8dfca7a51581ee93": ["Mimo to przenieś do ", ["pool"]],
   "4fcd2d2de45a10e9": "Reguły przełączania",
   "03fddeaabe389f94": "Kanwa",
@@ -18987,6 +18987,8 @@
   "a3481fb647e81589": ["Zaloguj się na innym komputerze · ", ["account"]],
   "cab8c3b895a146f4": "Każdy komputer loguje się osobno, we własnym folderze.",
   "783bc75769839629": "Dodaj konto",
+  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
+  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " zawiera tylko konta służbowe, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
@@ -24851,12 +24853,12 @@
   "0170ef76bdec88bb": "Zalogowano · zaloguj się ponownie",
   "3eb81024eedea605": "Maszyna służbowa · Mimo to zaloguj się…",
   "5e794ed1f23b42cc": "Maszyna prywatna · Mimo to zaloguj się…",
-  "7aa4a9842d0cee53": [
+  "de8d7ea2b5903242": [
     "Usunąć ",
     ["account"],
-    " z RuCode? Zostanie wylogowane na każdej maszynie."
+    " z RuCode? Zostanie wylogowane na każdej połączonej maszynie."
   ],
-  "9591fc64b77c6c24": [
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -24864,28 +24866,28 @@
         "one": [
           "Usunąć ",
           ["account"],
-          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
           ["count"],
           " działający agent się zatrzyma."
         ],
         "other": [
           "Usunąć ",
           ["account"],
-          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
           ["count"],
           " działającego agenta się zatrzyma."
         ],
         "few": [
           "Usunąć ",
           ["account"],
-          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
           ["count"],
           " działające agenty się zatrzymają."
         ],
         "many": [
           "Usunąć ",
           ["account"],
-          " z RuCode? Zostanie wylogowane na każdej maszynie, a jego ",
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
           ["count"],
           " działających agentów się zatrzyma."
         ]
@@ -24893,6 +24895,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " nie wylogowało się. Spróbuj ponownie."],
+  "624de479ecb3ad79": [
+    "Nie można połączyć się z: ",
+    ["machines"],
+    ". Logowanie na tej maszynie pozostaje, dopóki nie wylogujesz się na niej."
+  ],
   "9052ec822facbcc8": "Logowanie wygasło",
   "c0805785fc913f83": "Niezalogowane na żadnym komputerze",
   "cf69e6aa254d5e70": [

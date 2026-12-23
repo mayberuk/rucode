@@ -17217,8 +17217,8 @@
   "69edf46f7754d190": ["Actions for ", ["account"]],
   "c70047f777e18919": ["Sign in again on ", ["machine"]],
   "a8afc13575606610": ["Sign out on ", ["machine"]],
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "840b492eb56ca48e": "Work threads could then move onto this personal account, bringing a summary of the conversation with them.",
+  "3e79d965f570bb13": "Personal threads could then move onto this work account, bringing a summary of the conversation with them.",
   "8dfca7a51581ee93": ["Move to ", ["pool"], " anyway"],
   "4fcd2d2de45a10e9": "Switching rules",
   "03fddeaabe389f94": "Canvas",
@@ -17328,6 +17328,8 @@
   "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
   "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
   "783bc75769839629": "Add account",
+  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
+  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " only holds work accounts, so threads never move between work and personal sign-ins."
@@ -22937,8 +22939,12 @@
   "0170ef76bdec88bb": "Signed in · sign in again",
   "3eb81024eedea605": "Work machine · Sign in anyway…",
   "5e794ed1f23b42cc": "Personal machine · Sign in anyway…",
-  "7aa4a9842d0cee53": ["Remove ", ["account"], " from RuCode? It signs out on every machine."],
-  "9591fc64b77c6c24": [
+  "de8d7ea2b5903242": [
+    "Remove ",
+    ["account"],
+    " from RuCode? It signs out on every connected machine."
+  ],
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -22946,14 +22952,14 @@
         "one": [
           "Remove ",
           ["account"],
-          " from RuCode? It signs out on every machine and its ",
+          " from RuCode? It signs out on every connected machine and its ",
           ["count"],
           " running agent stops."
         ],
         "other": [
           "Remove ",
           ["account"],
-          " from RuCode? It signs out on every machine and its ",
+          " from RuCode? It signs out on every connected machine and its ",
           ["count"],
           " running agents stop."
         ]
@@ -22961,6 +22967,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " did not sign out. Try again."],
+  "624de479ecb3ad79": [
+    "Couldn't reach ",
+    ["machines"],
+    ". A sign-in there stays until you sign out on that machine."
+  ],
   "9052ec822facbcc8": "Sign-in expired",
   "c0805785fc913f83": "Not signed in on any machine",
   "cf69e6aa254d5e70": [

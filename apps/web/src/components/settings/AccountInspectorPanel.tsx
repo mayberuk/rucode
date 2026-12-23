@@ -62,6 +62,7 @@ import {
   accountStatusSentence,
   accountWindowMeters,
   linkTargets,
+  notConnectedText,
   notSignedOutText,
   pinnedThreadIds,
   removeAccountConfirmText,
@@ -112,6 +113,7 @@ export function AccountInspectorPanel({
   coverage,
   machines,
   holders,
+  unreachable,
   manageable,
   readingEnvironmentIds,
   now,
@@ -132,6 +134,8 @@ export function AccountInspectorPanel({
   }>;
   /** The connected machines whose registry holds this account, which an edit reaches. */
   readonly holders: ReadonlyArray<EnvironmentId>;
+  /** Labels of the machines this session has no registry from. */
+  readonly unreachable: ReadonlyArray<string>;
   readonly manageable: ReadonlySet<EnvironmentId>;
   readonly readingEnvironmentIds: ReadonlyArray<EnvironmentId>;
   readonly now: DateTime.Utc;
@@ -211,6 +215,7 @@ export function AccountInspectorPanel({
           account={account}
           label={label}
           agents={reading?.activeSessions ?? 0}
+          unreachable={unreachable}
           labelOf={labelOf}
           onRemoved={() => onSelect(null)}
         />
@@ -634,7 +639,7 @@ function Appearance({
     const trimmed = draft.trim();
     const next = trimmed === "" ? null : trimmed;
     if (next !== account.label) await save({ label: next });
-    setDraft(null);
+    setDraft((current) => (current === draft ? null : current));
   };
   const pick = async (next: { icon: AccountIconName; color: AccountColor }) => {
     setChosen(next);
@@ -689,12 +694,14 @@ function RemoveAccount({
   account,
   label,
   agents,
+  unreachable,
   labelOf,
   onRemoved,
 }: {
   readonly account: AccountFleetAccount;
   readonly label: string;
   readonly agents: number;
+  readonly unreachable: ReadonlyArray<string>;
   readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly onRemoved: () => void;
 }) {
@@ -739,6 +746,11 @@ function RemoveAccount({
           <p className="text-pretty text-foreground">
             {removeAccountConfirmText(label, agents, resolve)}
           </p>
+          {unreachable.length === 0 ? null : (
+            <p className="text-pretty text-foreground">
+              {notConnectedText(unreachable, locale, resolve)}
+            </p>
+          )}
           {failed.length === 0 ? null : (
             <p role="alert" className="text-destructive">
               {notSignedOutText(failed.map(labelOf), locale, resolve)}

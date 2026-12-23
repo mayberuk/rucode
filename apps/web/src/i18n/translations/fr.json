@@ -17555,8 +17555,8 @@
   "69edf46f7754d190": ["Actions pour ", ["account"]],
   "c70047f777e18919": ["Se reconnecter sur ", ["machine"]],
   "a8afc13575606610": ["Se déconnecter sur ", ["machine"]],
-  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
-  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
+  "840b492eb56ca48e": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec un résumé de leur conversation.",
+  "3e79d965f570bb13": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec un résumé de leur conversation.",
   "8dfca7a51581ee93": ["Déplacer vers ", ["pool"], " quand même"],
   "4fcd2d2de45a10e9": "Règles de bascule",
   "03fddeaabe389f94": "Canevas",
@@ -17666,6 +17666,8 @@
   "a3481fb647e81589": ["Se connecter sur une autre machine · ", ["account"]],
   "cab8c3b895a146f4": "Chaque machine se connecte de son côté, dans son propre dossier.",
   "783bc75769839629": "Ajouter un compte",
+  "2f256507b47f3a54": "Des fils professionnels pourraient alors passer sur ce compte personnel, avec leur historique.",
+  "1da983651778a4f3": "Des fils personnels pourraient alors passer sur ce compte professionnel, avec leur historique.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " ne contient que des comptes professionnels, pour que les fils ne passent jamais d’une connexion professionnelle à une connexion personnelle."
@@ -23389,12 +23391,12 @@
   "0170ef76bdec88bb": "Connecté · se reconnecter",
   "3eb81024eedea605": "Machine professionnelle · Se connecter quand même…",
   "5e794ed1f23b42cc": "Machine personnelle · Se connecter quand même…",
-  "7aa4a9842d0cee53": [
+  "de8d7ea2b5903242": [
     "Supprimer ",
     ["account"],
-    " de RuCode ? Il est déconnecté sur toutes les machines."
+    " de RuCode ? Il est déconnecté sur toutes les machines connectées."
   ],
-  "9591fc64b77c6c24": [
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -23402,14 +23404,14 @@
         "one": [
           "Supprimer ",
           ["account"],
-          " de RuCode ? Il est déconnecté sur toutes les machines et son ",
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et son ",
           ["count"],
           " agent en cours s’arrête."
         ],
         "other": [
           "Supprimer ",
           ["account"],
-          " de RuCode ? Il est déconnecté sur toutes les machines et ses ",
+          " de RuCode ? Il est déconnecté sur toutes les machines connectées et ses ",
           ["count"],
           " agents en cours s’arrêtent."
         ]
@@ -23417,6 +23419,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " n’a pas été déconnecté. Réessayez."],
+  "624de479ecb3ad79": [
+    "Impossible de joindre ",
+    ["machines"],
+    ". Une connexion y reste active tant que vous ne vous déconnectez pas sur cette machine."
+  ],
   "9052ec822facbcc8": "Connexion expirée",
   "c0805785fc913f83": "Connecté sur aucune machine",
   "cf69e6aa254d5e70": [

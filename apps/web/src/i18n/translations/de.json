@@ -17534,8 +17534,8 @@
   "69edf46f7754d190": ["Aktionen für ", ["account"]],
   "c70047f777e18919": ["Auf ", ["machine"], " erneut anmelden"],
   "a8afc13575606610": ["Auf ", ["machine"], " abmelden"],
-  "2f256507b47f3a54": "Arbeits-Threads könnten dann samt ihrem Verlauf auf dieses persönliche Konto wechseln.",
-  "1da983651778a4f3": "Persönliche Threads könnten dann samt ihrem Verlauf auf dieses Arbeitskonto wechseln.",
+  "840b492eb56ca48e": "Arbeits-Threads könnten dann mit einer Zusammenfassung ihrer Unterhaltung auf dieses persönliche Konto wechseln.",
+  "3e79d965f570bb13": "Persönliche Threads könnten dann mit einer Zusammenfassung ihrer Unterhaltung auf dieses Arbeitskonto wechseln.",
   "8dfca7a51581ee93": ["Trotzdem nach ", ["pool"], " verschieben"],
   "4fcd2d2de45a10e9": "Wechselregeln",
   "03fddeaabe389f94": "Arbeitsfläche",
@@ -17645,6 +17645,8 @@
   "a3481fb647e81589": ["Auf einem anderen Rechner anmelden · ", ["account"]],
   "cab8c3b895a146f4": "Jeder Rechner meldet sich selbst an, in seinem eigenen Ordner.",
   "783bc75769839629": "Konto hinzufügen",
+  "2f256507b47f3a54": "Arbeits-Threads könnten dann samt ihrem Verlauf auf dieses persönliche Konto wechseln.",
+  "1da983651778a4f3": "Persönliche Threads könnten dann samt ihrem Verlauf auf dieses Arbeitskonto wechseln.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " enthält nur Arbeitskonten, damit Threads nie zwischen Arbeits- und persönlichen Anmeldungen wechseln."
@@ -23341,24 +23343,24 @@
   "0170ef76bdec88bb": "Angemeldet · erneut anmelden",
   "3eb81024eedea605": "Arbeitsmaschine · Trotzdem anmelden…",
   "5e794ed1f23b42cc": "Persönliche Maschine · Trotzdem anmelden…",
-  "7aa4a9842d0cee53": [
+  "de8d7ea2b5903242": [
     ["account"],
-    " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet."
+    " aus RuCode entfernen? Es wird auf jeder verbundenen Maschine abgemeldet."
   ],
-  "9591fc64b77c6c24": [
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
       {
         "one": [
           ["account"],
-          " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet und sein ",
+          " aus RuCode entfernen? Es wird auf jeder verbundenen Maschine abgemeldet und sein ",
           ["count"],
           " laufender Agent stoppt."
         ],
         "other": [
           ["account"],
-          " aus RuCode entfernen? Es wird auf jeder Maschine abgemeldet und seine ",
+          " aus RuCode entfernen? Es wird auf jeder verbundenen Maschine abgemeldet und seine ",
           ["count"],
           " laufenden Agenten stoppen."
         ]
@@ -23366,6 +23368,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " wurde nicht abgemeldet. Versuche es erneut."],
+  "624de479ecb3ad79": [
+    "Keine Verbindung zu ",
+    ["machines"],
+    ". Eine Anmeldung dort bleibt bestehen, bis du dich auf dieser Maschine abmeldest."
+  ],
   "9052ec822facbcc8": "Anmeldung abgelaufen",
   "c0805785fc913f83": "Auf keinem Rechner angemeldet",
   "cf69e6aa254d5e70": [

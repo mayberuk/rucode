@@ -18,7 +18,11 @@ import { AccountSwatch } from "./AccountAppearancePicker";
 import type { CanvasMachine } from "./AccountsCanvas";
 import type { AddAccountMode } from "./AddAccountDialog";
 import { accountDisplayLabel, planDisplayName } from "./addAccountDialog.logic";
-import { attentionTarget, type InspectorSelection } from "./accountsInspector.logic";
+import {
+  attentionTarget,
+  unreachableMachines,
+  type InspectorSelection,
+} from "./accountsInspector.logic";
 import { attentionCopy, environmentsHolding, type PoolGroup } from "./accountsSettings.logic";
 import { MachineInspectorPanel } from "./MachineInspectorPanel";
 import { PoolInspectorPanel, SwitchingRulesRow } from "./PoolInspectorPanel";
@@ -132,6 +136,7 @@ export function AccountsInspector({
               label: machine,
             }))}
             holders={environmentsHolding(snapshots, { accountKey: account.key })}
+            unreachable={unreachableMachines(machines)}
             manageable={manageable}
             readingEnvironmentIds={readingEnvironmentIds}
             now={now}

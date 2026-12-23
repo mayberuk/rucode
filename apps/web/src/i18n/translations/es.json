@@ -17463,8 +17463,8 @@
   "69edf46f7754d190": ["Acciones de ", ["account"]],
   "c70047f777e18919": ["Volver a iniciar sesión en ", ["machine"]],
   "a8afc13575606610": ["Cerrar sesión en ", ["machine"]],
-  "2f256507b47f3a54": "Los hilos de trabajo podrían pasar a esta cuenta personal y llevarse su historial.",
-  "1da983651778a4f3": "Los hilos personales podrían pasar a esta cuenta de trabajo y llevarse su historial.",
+  "840b492eb56ca48e": "Los hilos de trabajo podrían pasar a esta cuenta personal con un resumen de su conversación.",
+  "3e79d965f570bb13": "Los hilos personales podrían pasar a esta cuenta de trabajo con un resumen de su conversación.",
   "8dfca7a51581ee93": ["Mover a ", ["pool"], " de todos modos"],
   "4fcd2d2de45a10e9": "Reglas de cambio",
   "03fddeaabe389f94": "Lienzo",
@@ -17574,6 +17574,8 @@
   "a3481fb647e81589": ["Iniciar sesión en otra máquina · ", ["account"]],
   "cab8c3b895a146f4": "Cada máquina inicia sesión por su cuenta, en su propia carpeta.",
   "783bc75769839629": "Añadir cuenta",
+  "2f256507b47f3a54": "Los hilos de trabajo podrían pasar a esta cuenta personal y llevarse su historial.",
+  "1da983651778a4f3": "Los hilos personales podrían pasar a esta cuenta de trabajo y llevarse su historial.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " solo contiene cuentas de trabajo, así que los hilos nunca pasan entre sesiones de trabajo y personales."
@@ -23245,12 +23247,12 @@
   "0170ef76bdec88bb": "Sesión iniciada · volver a iniciar sesión",
   "3eb81024eedea605": "Máquina de trabajo · Iniciar sesión de todos modos…",
   "5e794ed1f23b42cc": "Máquina personal · Iniciar sesión de todos modos…",
-  "7aa4a9842d0cee53": [
+  "de8d7ea2b5903242": [
     "¿Eliminar ",
     ["account"],
-    " de RuCode? Se cerrará su sesión en todas las máquinas."
+    " de RuCode? Se cerrará su sesión en todas las máquinas conectadas."
   ],
-  "9591fc64b77c6c24": [
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -23258,14 +23260,14 @@
         "one": [
           "¿Eliminar ",
           ["account"],
-          " de RuCode? Se cerrará su sesión en todas las máquinas y se detendrá su ",
+          " de RuCode? Se cerrará su sesión en todas las máquinas conectadas y se detendrá su ",
           ["count"],
           " agente en ejecución."
         ],
         "other": [
           "¿Eliminar ",
           ["account"],
-          " de RuCode? Se cerrará su sesión en todas las máquinas y se detendrán sus ",
+          " de RuCode? Se cerrará su sesión en todas las máquinas conectadas y se detendrán sus ",
           ["count"],
           " agentes en ejecución."
         ]
@@ -23273,6 +23275,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " no cerró sesión. Inténtalo de nuevo."],
+  "624de479ecb3ad79": [
+    "No se pudo conectar con ",
+    ["machines"],
+    ". Una sesión iniciada allí sigue activa hasta que la cierres en esa máquina."
+  ],
   "9052ec822facbcc8": "Sesión caducada",
   "c0805785fc913f83": "Sin sesión en ninguna máquina",
   "cf69e6aa254d5e70": [

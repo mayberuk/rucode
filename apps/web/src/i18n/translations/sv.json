@@ -17352,8 +17352,8 @@
   "69edf46f7754d190": ["Åtgärder för ", ["account"]],
   "c70047f777e18919": ["Logga in igen på ", ["machine"]],
   "a8afc13575606610": ["Logga ut på ", ["machine"]],
-  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
-  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
+  "840b492eb56ca48e": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig en sammanfattning av konversationen.",
+  "3e79d965f570bb13": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig en sammanfattning av konversationen.",
   "8dfca7a51581ee93": ["Flytta till ", ["pool"], " ändå"],
   "4fcd2d2de45a10e9": "Regler för byte",
   "03fddeaabe389f94": "Arbetsyta",
@@ -17463,6 +17463,8 @@
   "a3481fb647e81589": ["Logga in på en annan dator · ", ["account"]],
   "cab8c3b895a146f4": "Varje dator loggar in på egen hand, i sin egen mapp.",
   "783bc75769839629": "Lägg till konto",
+  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
+  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " innehåller bara jobbkonton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
@@ -23100,8 +23102,12 @@
   "0170ef76bdec88bb": "Inloggad · logga in igen",
   "3eb81024eedea605": "Jobbmaskin · Logga in ändå…",
   "5e794ed1f23b42cc": "Personlig maskin · Logga in ändå…",
-  "7aa4a9842d0cee53": ["Ta bort ", ["account"], " från RuCode? Det loggas ut på alla maskiner."],
-  "9591fc64b77c6c24": [
+  "de8d7ea2b5903242": [
+    "Ta bort ",
+    ["account"],
+    " från RuCode? Det loggas ut på alla anslutna maskiner."
+  ],
+  "ee207dc239b3ee42": [
     [
       "count",
       "plural",
@@ -23109,14 +23115,14 @@
         "one": [
           "Ta bort ",
           ["account"],
-          " från RuCode? Det loggas ut på alla maskiner och dess ",
+          " från RuCode? Det loggas ut på alla anslutna maskiner och dess ",
           ["count"],
           " körande agent stoppas."
         ],
         "other": [
           "Ta bort ",
           ["account"],
-          " från RuCode? Det loggas ut på alla maskiner och dess ",
+          " från RuCode? Det loggas ut på alla anslutna maskiner och dess ",
           ["count"],
           " körande agenter stoppas."
         ]
@@ -23124,6 +23130,11 @@
     ]
   ],
   "d4751a8fefc04078": [["machines"], " loggades inte ut. Försök igen."],
+  "624de479ecb3ad79": [
+    "Kunde inte nå ",
+    ["machines"],
+    ". En inloggning där finns kvar tills du loggar ut på den maskinen."
+  ],
   "9052ec822facbcc8": "Inloggningen har gått ut",
   "c0805785fc913f83": "Inte inloggad på någon dator",
   "cf69e6aa254d5e70": [
