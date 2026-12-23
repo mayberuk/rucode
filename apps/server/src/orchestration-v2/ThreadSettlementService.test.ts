@@ -52,6 +52,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { isIdleSettlementCommandId } from "./idleSettlement.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -2038,15 +2039,13 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
               settledAt: minutesAgo(24 * 60),
             },
           ]);
-          expect(ThreadSettlementService.isIdleSettlementCommandId(commands[0]!.commandId)).toBe(
-            true,
-          );
+          expect(isIdleSettlementCommandId(commands[0]!.commandId)).toBe(true);
           // Linked notes stay open, as for every other automatic settlement.
           expect(
             ThreadSettlementService.isAutomaticSettlementCommandId(commands[0]!.commandId),
           ).toBe(true);
           expect(
-            ThreadSettlementService.isIdleSettlementCommandId(
+            isIdleSettlementCommandId(
               ThreadSettlementService.automaticSettlementCommandId(agent.id, testUuid),
             ),
           ).toBe(false);
@@ -2124,6 +2123,104 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
         expect(settled).toContainEqual(
           expect.stringMatching(`^server:idle-settle:${unopened.id}:`),
         );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  const storedReference = {
+    projectId: PROJECT_ID,
+    repository: "owner/repository",
+    number: 42,
+    url: "https://example.test/owner/repository/pull/42",
+  };
+
+  it.effect.each([
+    { found: "on its branch", state: "merged", overrides: { branch: "feature" } },
+    { found: "on its branch", state: "closed", overrides: { branch: "feature" } },
+    {
+      found: "from its stored reference",
+      state: "merged",
+      overrides: { branch: "feature", branchPullRequest: storedReference },
+    },
+    {
+      found: "from a stored reference with no branch",
+      state: "merged",
+      overrides: { branchPullRequest: storedReference },
+    },
+  ] as const)(
+    "settles an idle agent thread with cleanup 10 minutes after the pull request $found is $state",
+    ({ state, overrides }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const agent = idleAgent("agent-landed", overrides);
+        const landedAt = DateTime.formatIso(minutesAgo(0));
+        const landed = {
+          state,
+          mergedAt: state === "merged" ? landedAt : null,
+          closedAt: state === "closed" ? landedAt : null,
+        };
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([agent]),
+          branchPullRequest: () => Effect.succeed({ ...makeBranchPullRequest(state), ...landed }),
+          pullRequestSummary: (input) =>
+            Effect.succeed({ ...makePullRequestSummary({ ...input, state }), ...landed }),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          expect(yield* Ref.get(fixture.commands)).toEqual([]);
+          for (let minute = 1; minute <= 9; minute++) {
+            yield* nextMinute(service, fixture.snapshotReads);
+          }
+          expect(yield* Ref.get(fixture.commands)).toEqual([]);
+          yield* nextMinute(service, fixture.snapshotReads);
+          expect((yield* Ref.get(fixture.commands)).map((command) => command.commandId)).toEqual([
+            `server:auto-settle:${agent.id}:${testUuid}`,
+          ]);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("leaves an idle agent thread alone until its pull request can be read", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const agent = idleAgent("agent-unread", { branch: "feature" });
+      const orphan = idleAgent("agent-without-project", {
+        branch: "feature",
+        projectId: ProjectId.make("project-gone"),
+      });
+      const readable = yield* Ref.make(false);
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([agent, orphan]),
+        branchPullRequest: ({ cwd }) =>
+          Ref.get(readable).pipe(
+            Effect.flatMap((ready) =>
+              ready
+                ? Effect.succeed({
+                    ...makeBranchPullRequest("merged"),
+                    mergedAt: DateTime.formatIso(minutesAgo(60)),
+                  })
+                : Effect.fail(
+                    new GitManagerError({ operation: "branchPullRequest", cwd, detail: "offline" }),
+                  ),
+            ),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        const orphanSettled = expect.stringMatching(`^server:idle-settle:${orphan.id}:`);
+        const settled = Ref.get(fixture.commands).pipe(
+          Effect.map((commands) => commands.map((command) => command.commandId)),
+        );
+        expect(yield* settled).toEqual([orphanSettled]);
+        yield* Ref.set(fixture.snapshots, makeSnapshot([agent]));
+        yield* Ref.set(readable, true);
+        yield* nextMinute(service, fixture.snapshotReads);
+        expect(yield* settled).toEqual([
+          orphanSettled,
+          expect.stringMatching(`^server:auto-settle:${agent.id}:`),
+        ]);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

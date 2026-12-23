@@ -19,18 +19,20 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import {
+  idleSettlementCommandId,
+  mayHaveOpenPullRequest,
+} from "../orchestration-v2/idleSettlement.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
-  hasOpenPullRequestLink,
-  idleSettlementCommandId,
   isAutoSettlementCandidate,
   threadActivityAtMs,
 } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
-import { listLaunchesByLauncher, type LaunchRecord } from "./launchRecord.ts";
+import { listLaunches, type LaunchRecord } from "./launchRecord.ts";
 
 const RECHECK_MS = 60_000;
 const SETTLE_QUIET_MS = 10 * 60_000;
@@ -96,6 +98,9 @@ const snoozeWouldHide = (shell: OrchestrationV2ThreadShell) =>
   shell.activityRunStatus != null ||
   shell.status === "failed" ||
   shell.status === "queued" ||
+  // A server restart leaves the run it cut off cancelled until it continues the thread.
+  shell.status === "cancelled" ||
+  shell.status === "interrupted" ||
   shell.pendingRuntimeRequest !== null ||
   (shell.pendingGuestMessageCount ?? 0) > 0 ||
   (shell.openQuestions?.length ?? 0) > 0 ||
@@ -257,7 +262,7 @@ const make = Effect.gen(function* () {
     }
     // Asked to do something else since; only a new set of drivers makes it a finished launcher again.
     if (msOf(candidate.latestResumingMessageAt) > driversEndedAt) return Infinity;
-    if (!isAutoSettlementCandidate(candidate, now) || hasOpenPullRequestLink(candidate))
+    if (!isAutoSettlementCandidate(candidate, now) || mayHaveOpenPullRequest(candidate))
       return retryAt;
     // Settling clears the stored snooze, so a snooze that is still running has to run out first.
     if (msOf(candidate.snoozedUntil) > now) return retryAt;
@@ -391,16 +396,12 @@ const make = Effect.gen(function* () {
     Effect.forkScoped({ startImmediately: true }),
   );
 
-  const recorded = yield* listLaunchesByLauncher(store).pipe(
+  const recorded = yield* listLaunches(store).pipe(
     Effect.catch((error) =>
-      Effect.logWarning("Reading launch records failed", { error }).pipe(
-        Effect.as(new Map() as Effect.Success<ReturnType<typeof listLaunchesByLauncher>>),
-      ),
+      Effect.logWarning("Reading launch records failed", { error }).pipe(Effect.as([])),
     ),
   );
-  for (const drivers of recorded.values()) {
-    for (const { threadId, record } of drivers) remember(threadId, record);
-  }
+  for (const { threadId, record } of recorded) remember(threadId, record);
   yield* recheckAll;
 
   return LauncherTidying.of({

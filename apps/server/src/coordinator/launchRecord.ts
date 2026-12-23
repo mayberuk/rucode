@@ -55,24 +55,19 @@ export const readLaunch = (
     }),
   );
 
-/** Every driver launched for a launcher thread, with its record. Undecodable facts are skipped. */
-export const listLaunchesByLauncher = (
+/** Every launched driver with its record. Undecodable facts are skipped. */
+export const listLaunches = (
   store: CoordinatorStore["Service"],
 ): Effect.Effect<
-  ReadonlyMap<ThreadId, ReadonlyArray<{ threadId: ThreadId; record: LaunchRecord }>>,
+  ReadonlyArray<{ threadId: ThreadId; record: LaunchRecord }>,
   CoordinatorStoreError
 > =>
   store.listFacts().pipe(
-    Effect.map((facts) => {
-      const byLauncher = new Map<ThreadId, Array<{ threadId: ThreadId; record: LaunchRecord }>>();
-      for (const fact of facts) {
-        if (fact.factKey !== LAUNCH_FACT_KEY) continue;
+    Effect.map((facts) =>
+      facts.flatMap((fact) => {
+        if (fact.factKey !== LAUNCH_FACT_KEY) return [];
         const record = Option.getOrUndefined(decodeLaunch(fact.value));
-        if (record === undefined || record.launcherThreadId === null) continue;
-        const launches = byLauncher.get(record.launcherThreadId) ?? [];
-        launches.push({ threadId: fact.threadId, record });
-        byLauncher.set(record.launcherThreadId, launches);
-      }
-      return byLauncher;
-    }),
+        return record === undefined ? [] : [{ threadId: fact.threadId, record }];
+      }),
+    ),
   );

@@ -47,6 +47,13 @@ import {
   threadPullRequestKeyOf,
 } from "../sourceControl/threadPullRequests.ts";
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
+import {
+  AGENT_THREAD_QUIET_MS,
+  idleSettlementCommandId,
+  isIdleSettlement,
+  isIdleSettlementCommandId,
+  landedWithinQuietPeriod,
+} from "./idleSettlement.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -59,33 +66,21 @@ export interface SettlementPullRequest {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const AGENT_THREAD_QUIET_MS = 10 * 60 * 1_000;
 const AGENT_THREAD_IDLE_MS = DAY_MS;
 const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
 const FENCE_RECHECK = "5 seconds";
 const AUTOMATIC_SETTLEMENT_COMMAND_PREFIX = "server:auto-settle:";
-const IDLE_SETTLEMENT_COMMAND_PREFIX = "server:idle-settle:";
 
 export function automaticSettlementCommandId(threadId: ThreadId, uuid: string): CommandId {
   return CommandId.make(`${AUTOMATIC_SETTLEMENT_COMMAND_PREFIX}${threadId}:${uuid}`);
-}
-
-/** Settles for display only; see `isIdleSettlementCommandId`. */
-export function idleSettlementCommandId(threadId: ThreadId, uuid: string): CommandId {
-  return CommandId.make(`${IDLE_SETTLEMENT_COMMAND_PREFIX}${threadId}:${uuid}`);
 }
 
 export function isAutomaticSettlementCommandId(commandId: CommandId | null): boolean {
   return (
     commandId !== null &&
     (commandId.startsWith(AUTOMATIC_SETTLEMENT_COMMAND_PREFIX) ||
-      commandId.startsWith(IDLE_SETTLEMENT_COMMAND_PREFIX))
+      isIdleSettlementCommandId(commandId))
   );
-}
-
-/** A thread settled without proof that its work landed; it keeps its terminals and runs no settle script. */
-export function isIdleSettlementCommandId(commandId: CommandId | null): boolean {
-  return commandId !== null && commandId.startsWith(IDLE_SETTLEMENT_COMMAND_PREFIX);
 }
 
 function isTopLevelAgentThread(
@@ -167,15 +162,6 @@ function settlementPullRequestLinks(
     const linkedAtMs = Date.parse(link.linkedAt);
     return Number.isNaN(linkedAtMs) || linkTerminalAtMs(link) >= linkedAtMs;
   });
-}
-
-/** The thread's own work has not landed yet, so its cleanup still has to follow that pull request. */
-export function hasOpenPullRequestLink(
-  thread: Pick<ProjectionStore.ProjectionSettlementCandidate, "pullRequests">,
-): boolean {
-  return visibleThreadPullRequests(thread.pullRequests ?? []).some(
-    (link) => link.snapshot === null || link.snapshot.state === "open",
-  );
 }
 
 /** Absolute age bounds clock skew in both directions and expires stale pre-adoption data. */
@@ -356,35 +342,6 @@ function resolveAutoSettlement(
     : inactivityAtMs < input.nowMs - idleAfterMs;
   return elapsed ? { settledAt: DateTime.makeUnsafe(inactivityAtMs), idle: agentThread } : null;
 }
-
-/**
- * Whether the settlement stamped `settledAt` was an idle one. Read from the stored event: domain
- * events and the projection carry no command id, and a queued settle script outlives this process.
- */
-export const isIdleSettlement = Effect.fn("ThreadSettlementServiceV2.isIdleSettlement")(function* (
-  orchestrator: Pick<
-    Orchestrator.OrchestratorV2["Service"],
-    "getThreadEventSequence" | "streamStoredEventsFrom"
-  >,
-  threadId: ThreadId,
-  settledAt: DateTime.Utc,
-) {
-  // Without an upper bound the stream goes on to follow new events and never ends.
-  const throughSequence = yield* orchestrator.getThreadEventSequence(threadId);
-  const commandId = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, eventType: "thread.settled", throughSequence })
-    .pipe(
-      Stream.runFold(
-        (): CommandId | null => null,
-        (found, stored) =>
-          stored.event.type === "thread.settled" &&
-          toMillis(stored.event.payload.settledAt) === toMillis(settledAt)
-            ? stored.commandId
-            : found,
-      ),
-    );
-  return isIdleSettlementCommandId(commandId);
-});
 
 export class ThreadSettlementServiceV2 extends Context.Service<
   ThreadSettlementServiceV2,
@@ -749,7 +706,7 @@ export const make = Effect.gen(function* () {
         } satisfies SettlementPullRequest;
         const cwd = lookupCwdByThreadId.get(thread.id);
         if (summary.state !== "open" && thread.branch !== null && cwd !== undefined) {
-          if (!(yield* wouldSettle(group, terminal))) return undefined;
+          if (!(yield* wouldSettle(group, terminal))) return terminal;
           const current = yield* git.branchPullRequest(
             { cwd, branch: thread.branch },
             { refresh: true },
@@ -819,9 +776,24 @@ export const make = Effect.gen(function* () {
               })),
           );
 
-    const settleDeferred = (group: ReadonlyArray<(typeof lookupCandidates)[number]>) =>
+    const settleDeferred = (
+      group: ReadonlyArray<(typeof lookupCandidates)[number]>,
+      lookupFailed: boolean,
+    ) =>
       Effect.forEach(
-        group.filter((thread) => deferred.has(thread.id)),
+        group.filter(
+          (thread) =>
+            deferred.has(thread.id) &&
+            // The unread pull request may be open, and an idle settlement would skip the cleanup
+            // after it lands. A project that is gone can never be read, so it holds nothing.
+            !(
+              lookupFailed &&
+              isTopLevelAgentThread(thread) &&
+              projects.has(
+                (thread.linkedPullRequest ?? thread.branchPullRequest ?? thread).projectId,
+              )
+            ),
+        ),
         (thread) => settleThread(thread, null),
         { discard: true },
       );
@@ -837,11 +809,18 @@ export const make = Effect.gen(function* () {
               () => Effect.void,
             ),
           );
-          if (pullRequest === undefined) return yield* settleDeferred(group);
+          if (pullRequest === undefined) return yield* settleDeferred(group, false);
           yield* Effect.forEach(
             group,
             (thread) =>
               Effect.gen(function* () {
+                if (
+                  pullRequest !== null &&
+                  isTopLevelAgentThread(thread) &&
+                  landedWithinQuietPeriod(pullRequest, nowMs)
+                ) {
+                  return;
+                }
                 const waited = deferred.has(thread.id) && pullRequest?.state !== "open";
                 // An agent thread's finished pull request settles it with cleanup; only without
                 // one is it merely idle.
@@ -860,7 +839,7 @@ export const make = Effect.gen(function* () {
               Effect.logWarning("automatic thread settlement skipped", {
                 threadIds: group.map((thread) => thread.id),
                 cause: Cause.pretty(cause),
-              }).pipe(Effect.andThen(settleDeferred(group))),
+              }).pipe(Effect.andThen(settleDeferred(group, true))),
           ),
         ),
       { concurrency: 8, discard: true },

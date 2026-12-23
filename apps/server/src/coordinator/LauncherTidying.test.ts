@@ -617,6 +617,8 @@ it.effect.each<{ name: string; launcherShell: Partial<OrchestrationV2ThreadShell
   { name: "waits in a run", launcherShell: { activityRunStatus: "waiting" } },
   { name: "has a queued run", launcherShell: { status: "queued" } },
   { name: "failed", launcherShell: { status: "failed" } },
+  { name: "a server restart cut off", launcherShell: { status: "cancelled" } },
+  { name: "was interrupted", launcherShell: { status: "interrupted" } },
   { name: "asks a question", launcherShell: { pendingRuntimeRequest: userQuestion } },
   {
     name: "needs an approval",
@@ -636,6 +638,19 @@ it.effect.each<{ name: string; launcherShell: Partial<OrchestrationV2ThreadShell
     snoozed.state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
     yield* snoozed.publish(runUpdated(driverA, HOUR));
     expect(snoozed.commands).toEqual([firstSnooze]);
+  }),
+);
+
+it.effect("snoozes a launcher a restart cut off once its continued run ends", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* makeHarness(working);
+    state.launcherShell = { status: "cancelled" };
+    yield* TestClock.adjust(0);
+    yield* publish(runUpdated(launcher, 0));
+    expect(commands).toEqual([]);
+    state.launcherShell = {};
+    yield* publish(runUpdated(launcher, HOUR));
+    expect(commands).toEqual([firstSnooze]);
   }),
 );
 
@@ -786,6 +801,56 @@ it.effect("leaves a launcher with an open pull request unsettled", () =>
     };
     yield* TestClock.adjust(HOUR);
     expect(commands).toEqual([]);
+  }),
+);
+
+const pullRequestReference = {
+  projectId: ProjectId.make("project"),
+  repository: "a/b",
+  number: 1,
+  url: "https://github.com/a/b/pull/1",
+};
+it.effect.each(["linkedPullRequest", "branchPullRequest"] as const)(
+  "leaves a launcher whose pull request is known only from its %s unsettled",
+  (field) =>
+    Effect.gen(function* () {
+      const { state, commands } = yield* makeHarness(settledDriver);
+      state.launcherCandidate = { ...launcherCandidate, [field]: pullRequestReference };
+      yield* TestClock.adjust(HOUR);
+      expect(commands).toEqual([]);
+    }),
+);
+
+it.effect("settles a launcher whose stored pull request is linked and merged", () =>
+  Effect.gen(function* () {
+    const { state, commands } = yield* makeHarness(settledDriver);
+    state.launcherCandidate = {
+      ...launcherCandidate,
+      branchPullRequest: pullRequestReference,
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "a/b",
+          number: 1,
+          url: pullRequestReference.url,
+          source: "agent",
+          linkedAt: "2026-12-13T08:00:00.000Z",
+          snapshot: {
+            state: "merged",
+            title: "Launcher work",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: "2026-12-13T08:30:00.000Z",
+            syncedAt: "2026-12-13T08:30:00.000Z",
+            mergedAt: "2026-12-13T08:30:00.000Z",
+          },
+          stack: null,
+        },
+      ],
+    };
+    yield* TestClock.adjust(0);
+    expect(commands).toEqual([launcherSettlement]);
   }),
 );
 

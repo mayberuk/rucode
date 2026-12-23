@@ -8,7 +8,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   initiativeGroupId,
   LAUNCH_FACT_KEY,
-  listLaunchesByLauncher,
+  listLaunches,
   readLaunch,
   recordLaunch,
   type LaunchRecord,
@@ -73,15 +73,16 @@ it.effect("a second record for the same driver replaces the first", () =>
   }).pipe(Effect.provide(storeLayer)),
 );
 
-it.effect("groups drivers by launcher, leaving out launches with no launcher and other facts", () =>
+it.effect("lists every launch with its record, leaving out other facts", () =>
   Effect.gen(function* () {
     const store = yield* CoordinatorStore.CoordinatorStore;
     const first = launch();
     const second = launch({ initiativeId: "other-initiative", providerInstance: null });
     const elsewhere = launch({ launcherThreadId: otherPlanner, orchestratorSession: null });
+    const orphan = launch({ launcherThreadId: null });
     yield* recordLaunch(store, driver, first);
     yield* recordLaunch(store, secondDriver, second);
-    yield* recordLaunch(store, orphanDriver, launch({ launcherThreadId: null }));
+    yield* recordLaunch(store, orphanDriver, orphan);
     yield* recordLaunch(store, brokenDriver, elsewhere);
     yield* store.putFact({
       threadId: driver,
@@ -92,18 +93,15 @@ it.effect("groups drivers by launcher, leaving out launches with no launcher and
       budgetSeconds: null,
     });
 
-    const byLauncher = yield* listLaunchesByLauncher(store);
-    assert.deepStrictEqual([...byLauncher.keys()].toSorted(), [otherPlanner, planner].toSorted());
     assert.sameDeepMembers(
-      [...(byLauncher.get(planner) ?? [])],
+      [...(yield* listLaunches(store))],
       [
         { threadId: driver, record: first },
         { threadId: secondDriver, record: second },
+        { threadId: orphanDriver, record: orphan },
+        { threadId: brokenDriver, record: elsewhere },
       ],
     );
-    assert.deepStrictEqual(byLauncher.get(otherPlanner), [
-      { threadId: brokenDriver, record: elsewhere },
-    ]);
   }).pipe(Effect.provide(storeLayer)),
 );
 
@@ -130,10 +128,6 @@ it.effect("skips a launch fact that does not decode", () =>
       assert.strictEqual(yield* readLaunch(store, threadId), null);
     }
 
-    const byLauncher = yield* listLaunchesByLauncher(store);
-    assert.deepStrictEqual(
-      [...byLauncher.entries()],
-      [[planner, [{ threadId: driver, record: good }]]],
-    );
+    assert.deepStrictEqual(yield* listLaunches(store), [{ threadId: driver, record: good }]);
   }).pipe(Effect.provide(storeLayer)),
 );
