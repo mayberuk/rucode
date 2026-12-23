@@ -2053,6 +2053,80 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
         }).pipe(Effect.provide(fixture.layer));
       }),
   );
+
+  const idleAgent = (id: string, overrides: Partial<SettlementShell>) =>
+    makeThread(id, {
+      createdBy: "agent",
+      latestUserMessageAt: minutesAgo(25 * 60),
+      latestRunId: RunId.make(`run-${id}`),
+      latestRunRequestedAt: minutesAgo(25 * 60),
+      latestRunStartedAt: minutesAgo(25 * 60),
+      latestRunCompletedAt: minutesAgo(24 * 60),
+      ...overrides,
+    });
+
+  it.effect(
+    "waits for an idle agent thread's open pull request, then settles it with cleanup",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const open = persistedLink("open", minutesAgo(26 * 60));
+        const agent = idleAgent("agent-in-review", { pullRequests: [open] });
+        const fixture = yield* makeHarness({ snapshot: makeSnapshot([agent]) });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          expect(yield* Ref.get(fixture.commands)).toEqual([]);
+          const merged = {
+            ...open,
+            snapshot: {
+              ...open.snapshot!,
+              state: "merged" as const,
+              mergedAt: DateTime.formatIso(minutesAgo(10)),
+            },
+          };
+          yield* Ref.set(fixture.snapshots, makeSnapshot([{ ...agent, pullRequests: [merged] }]));
+          yield* nextMinute(service, fixture.snapshotReads);
+          expect((yield* Ref.get(fixture.commands)).map((command) => command.commandId)).toEqual([
+            `server:auto-settle:${agent.id}:${testUuid}`,
+          ]);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect("looks up an idle agent thread's branch before choosing how to settle it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const inReview = idleAgent("branch-in-review", { branch: "open" });
+      const landed = idleAgent("branch-landed", { branch: "merged" });
+      const unopened = idleAgent("branch-unopened", { branch: "none" });
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([inReview, landed, unopened]),
+        branchPullRequest: ({ branch }) =>
+          Effect.succeed(
+            branch === "open"
+              ? makeBranchPullRequest("open")
+              : branch === "merged"
+                ? {
+                    ...makeBranchPullRequest("merged"),
+                    number: 43,
+                    mergedAt: DateTime.formatIso(minutesAgo(60)),
+                  }
+                : null,
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        const settled = (yield* Ref.get(fixture.commands)).map((command) => command.commandId);
+        expect(settled).toHaveLength(2);
+        expect(settled).toContainEqual(expect.stringMatching(`^server:auto-settle:${landed.id}:`));
+        expect(settled).toContainEqual(
+          expect.stringMatching(`^server:idle-settle:${unopened.id}:`),
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
 });
 
 describe("ThreadSettlementServiceV2 terminals", () => {

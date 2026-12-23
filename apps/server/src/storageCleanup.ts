@@ -50,6 +50,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import { scratchFolderRoot } from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import { isIdleSettlement } from "./orchestration-v2/ThreadSettlementService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
 import { providerThreadLogPath } from "./provider/EventNdjsonLogger.ts";
@@ -1541,6 +1542,13 @@ const make = Effect.gen(function* () {
         ? []
         : worktreeSettlementChain(thread, threadsById, now, serverSettings);
       const settledThread = settlementChain.at(-1);
+      // An idle settlement only tidies the sidebar, so it does not say the work is finished. One
+      // that cannot be read counts as idle, which keeps the worktree.
+      const finished =
+        settledThread?.settledAt != null &&
+        !(yield* isIdleSettlement(engine, settledThread.id, settledThread.settledAt).pipe(
+          Effect.orElseSucceed(() => true),
+        ));
       const members = deleted ? [thread, ...group] : group;
       const project = deleted
         ? { workspaceRoot: thread.workspaceRoot }
@@ -1614,7 +1622,7 @@ const make = Effect.gen(function* () {
           settings.worktreeAfterDays !== null &&
           activityAt < now - settings.worktreeAfterDays * DAY_MS;
         const settledFor =
-          settledThread?.settledAt == null
+          !finished || settledThread?.settledAt == null
             ? null
             : now - Math.max(DateTime.toEpochMillis(settledThread.settledAt), activityAt);
         const settledDays = settledFor === null ? null : Math.floor(settledFor / DAY_MS);
@@ -1624,7 +1632,7 @@ const make = Effect.gen(function* () {
           settledFor >= settings.worktreeSettledAfterDays * DAY_MS;
         // A worktree is unchanged before its first commit, so only finished threads qualify.
         const unchangedApplies =
-          settings.worktreeUnchanged && (settledThread !== undefined || thread.archivedAt !== null);
+          settings.worktreeUnchanged && (finished || thread.archivedAt !== null);
         let eligible = deleted || old || settled;
         let removalReason = deleted
           ? "thread was deleted"
@@ -2020,7 +2028,7 @@ const make = Effect.gen(function* () {
           const subagentFinished =
             settings.worktreeOnMerge &&
             thread.lineage.relationshipToParent === "subagent" &&
-            settledThread !== undefined;
+            finished;
           if (!eligible && !detached && integrated && remote !== null && subagentFinished) {
             eligible = true;
             removalReason = "work is on the default branch";
