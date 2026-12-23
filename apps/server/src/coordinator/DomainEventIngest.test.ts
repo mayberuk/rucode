@@ -427,11 +427,28 @@ describe("thread records", () => {
       const thread = threadCreated(worker).payload;
       const settled = { ...thread, settledOverride: "settled", settledAt: at(settledAt) } as const;
       const cases = [
+        ["thread.archived", { ...thread, archivedAt: at(archivedAt) }, archivedAt],
         ["thread.settled", settled, settledAt],
+        [
+          "thread.pinned",
+          {
+            ...settled,
+            pinnedAt: at(updatedAt),
+            settledOverride: "active",
+            settledAt: null,
+            unsettledAt: at(updatedAt),
+          },
+          null,
+        ],
         ["thread.archived", { ...settled, archivedAt: at(archivedAt) }, archivedAt],
         ["thread.unarchived", settled, settledAt],
         ["thread.unsettled", { ...thread, settledOverride: "active" }, null],
         ["thread.settled", { ...settled, settledAt: null }, updatedAt],
+        [
+          "thread.unsettled",
+          { ...settled, settledOverride: null, settledAt: null, unsettledAt: at(updatedAt) },
+          null,
+        ],
       ] as const;
 
       for (const [index, [type, payload, expected]] of cases.entries()) {
