@@ -2549,7 +2549,7 @@ it.each([
     using _timers = fakeTimers();
     const group = screen.getByRole("region", { name: "Needs you" });
 
-    await screen.getByRole("button", { name: "Keep checkout" }).click();
+    await clickWithFakeTimers(screen.getByRole("button", { name: "Keep checkout" }));
     await act(() => vi.advanceTimersByTime(6000));
     await expect.element(group).not.toBeInTheDocument();
 
@@ -2576,7 +2576,7 @@ it("settles two answers independently when their results arrive in reverse order
   using _timers = fakeTimers();
   const group = screen.getByRole("region", { name: "Needs you" });
 
-  await group.getByRole("button", { name: "Keep checkout" }).click();
+  await clickWithFakeTimers(group.getByRole("button", { name: "Keep checkout" }));
   await clickWithFakeTimers(group.getByRole("button", { name: "Keep receipts" }));
   await act(() => vi.advanceTimersByTime(6000));
   expect(env.answer).toHaveBeenCalledTimes(2);
