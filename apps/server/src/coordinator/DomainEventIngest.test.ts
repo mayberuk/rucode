@@ -583,6 +583,11 @@ it.effect("a thread is reported idle once, since its newest run ended", () =>
     yield* write(
       runEvent("run.updated", first),
       runEvent("run.updated", ended("run:second", 2, "2026-12-13T10:05:00.000Z")),
+      runEvent("run.updated", {
+        ...run(worker, "run:queued", 3, "cancelled"),
+        startedAt: null,
+        completedAt: at("2026-12-13T10:08:00.000Z"),
+      }),
       lateUpdate("checkpoint:one"),
       userMessage(worker, "handled", "2026-12-13T10:05:01.000Z"),
     );

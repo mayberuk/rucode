@@ -16,6 +16,7 @@ import type {
   ThreadPullRequestLink,
   MessageId,
 } from "@t3tools/contracts";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -314,9 +315,14 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       const generation = (idleGeneration.get(run.threadId) ?? 0) + 1;
       idleGeneration.set(run.threadId, generation);
-      // An earlier run can still be updated after a newer one ended, which is not a new stop.
-      const stoppedAt = shell.latestRunCompletedAt ?? run.completedAt ?? (yield* DateTime.now);
-      const since = DateTime.formatIso(stoppedAt);
+      // An earlier run can still be updated after a newer one ended, which is not a new stop. The
+      // newest can be a queued message that was cancelled before it started.
+      const newestEnd =
+        shell.latestRunStartedAt != null
+          ? shell.latestRunCompletedAt
+          : latestExecutedRun((yield* projections.getThreadRecords(run.threadId, ["runs"])).runs)
+              ?.completedAt;
+      const since = DateTime.formatIso(newestEnd ?? run.completedAt ?? (yield* DateTime.now));
       yield* later(
         IDLE_AFTER,
         Effect.suspend(() => {
