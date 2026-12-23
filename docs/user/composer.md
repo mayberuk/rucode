@@ -120,9 +120,11 @@ On web and desktop, a recap card above the composer catches you up on a thread. 
 
 RuCode offers a recap when you open a thread that has finished a run and that you haven't visited for an hour (change this in **Settings → Appearance → Offer a recap when you return after**, or turn it off). You can also ask for one at any time with **Recap** in the thread's menu or the command palette. To bind a key, assign one to `thread.recap` in **Settings → Keybindings**.
 
-The summary is written only when you click **Recap**, with one small model call. The thread's agent is not involved and the thread is not changed. The default model is Haiku 5.5 when Claude is set up, otherwise your text generation model. Pick another in **Settings → Providers → Text generators → Recap model**. Long threads are summarized from the first message and the most recent ones, and the card says so.
+The summary is written only when you ask for it, with one small model call. The thread's agent is not involved and the thread is not changed. The default model is Haiku 5.5 when Claude is set up, otherwise your text generation model. Pick another in **Settings → Providers → Text generators → Recap model**. Long threads are summarized from the first message and the most recent ones, and the card says so.
 
 The summary is a short note, not a record of what happened. Check the live state or the thread itself before relying on it. Choose **Write it again** to regenerate it; until the thread gets new messages, reopening it in the same session shows the same recap without another call.
+
+When new messages arrive, the summary stays and the card says how many there are since it was written. Choose **Update** to rewrite it. If you choose **Recap** on a summary that is behind, the old one shows while RuCode updates it.
 
 ## Edit an earlier prompt
 
