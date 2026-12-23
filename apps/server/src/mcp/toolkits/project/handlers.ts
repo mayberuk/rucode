@@ -6,7 +6,6 @@ import {
   type ModelSelection,
   ThreadId,
   OrchestratorMcpFailure,
-  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   type TaskFolderError,
@@ -21,13 +20,6 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  initiativeGroupId,
-  type LaunchRecord,
-  recordLaunch,
-} from "../../../coordinator/launchRecord.ts";
-import type { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -61,6 +53,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { cleanAgentTitle } from "./agentTitle.ts";
+import { launcherFor, recordInitiativeLaunch } from "./initiativeLaunch.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
@@ -251,81 +244,6 @@ const withSavedProjectSettingsAfterCreate = withSavedProjectSettings.pipe(
   Effect.orElseSucceed(() => (project: ProjectRecord) => project),
 );
 
-type LaunchParameters = Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>;
-
-// Never fails: the thread has already launched, so the result reports what was not done instead.
-const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(function* (input: {
-  readonly scope: McpInvocationContext.McpInvocationScope;
-  readonly threads: ThreadManagementService["Service"];
-  readonly thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection" | "group">;
-  readonly initiative: NonNullable<LaunchParameters["initiative"]>;
-  readonly launcherThreadId: ThreadId | null;
-  readonly fresh: boolean;
-}) {
-  const { scope, threads, thread, initiative } = input;
-  const groupId = initiativeGroupId(initiative.initiativeId);
-  const notDone: Array<string> = [];
-  let filed = false;
-  if (!input.fresh) {
-    filed = thread.group?.id === groupId;
-    if (!filed)
-      notDone.push(
-        `This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group ${groupId}.`,
-      );
-  } else if (scope.threadGroups !== true) {
-    notDone.push(
-      `Thread groups is off on this machine, so the thread was not put in group ${groupId}.`,
-    );
-  } else {
-    const refused = yield* threads
-      .dispatch({
-        type: "thread.group.set",
-        // The thread's own id, so the group is set once and never again after the user moves it.
-        commandId: CommandId.make(`initiative-group:${thread.id}`),
-        threadId: thread.id,
-        group: { id: groupId, name: initiative.initiativeId },
-        expectedGroup: null,
-      })
-      .pipe(
-        Effect.as(null),
-        Effect.catch((error) => Effect.succeed(dispatchFailure(error).message)),
-        Effect.catchDefect(() => Effect.succeed(unavailable().message)),
-      );
-    filed = refused === null;
-    if (refused !== null) notDone.push(`The thread was not put in group ${groupId}: ${refused}`);
-  }
-  const record: LaunchRecord = {
-    initiativeId: initiative.initiativeId,
-    launcherThreadId: input.launcherThreadId,
-    orchestratorSession: initiative.orchestratorSession ?? null,
-    providerInstance: thread.modelSelection.instanceId,
-    recordedAt: DateTime.formatIso(yield* DateTime.now),
-  };
-  const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
-  let recorded = false;
-  if (Option.isNone(store)) {
-    notDone.push(
-      "The coordinator store is not running on this machine, so the launch was not recorded.",
-    );
-  } else {
-    const failed = yield* recordLaunch(store.value, thread.id, record).pipe(
-      Effect.as(null),
-      Effect.catch((error) => Effect.succeed(error.message)),
-      Effect.catchDefect(() => Effect.succeed("the coordinator store failed")),
-    );
-    recorded = failed === null;
-    if (failed !== null) notDone.push(`The launch was not recorded: ${failed}`);
-  }
-  const { recordedAt: _recordedAt, ...reported } = record;
-  return {
-    ...reported,
-    groupId,
-    recorded,
-    filed,
-    notDoneReason: notDone.length === 0 ? null : notDone.join(" "),
-  };
-});
-
 const launchesThread = McpToolAccess.startsThreads(
   (input: Tool.Parameters<typeof ProjectToolkit.tools.t3_thread_launch>) => input,
   (input, { runtimeMode, interactionMode, linkOrigin }) =>
@@ -333,6 +251,7 @@ const launchesThread = McpToolAccess.startsThreads(
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const context = yield* readCaller();
       const { caller } = context;
+      const launcherThreadId = yield* launcherFor(context, input.initiative);
       // A retry with the same key replays the first launch: the ids derive
       // from the caller and the key, and the launch service replays a
       // command it already accepted.
@@ -665,11 +584,7 @@ const launchesThread = McpToolAccess.startsThreads(
               threads: context.threads,
               thread,
               initiative: input.initiative,
-              launcherThreadId:
-                input.initiative.launcherThreadId ??
-                caller?.id ??
-                scope.client?.senderThread?.threadId ??
-                null,
+              launcherThreadId,
               fresh,
             });
       return {

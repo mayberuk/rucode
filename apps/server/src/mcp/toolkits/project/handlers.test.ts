@@ -26,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
@@ -37,6 +38,7 @@ import {
   OrchestratorRuntimeModeAboveCeilingError,
 } from "../../../orchestration-v2/Orchestrator.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../../../persistence/Errors.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
@@ -82,8 +84,10 @@ const clientLaunchHarness = (input: {
   readonly dispatched?: Array<OrchestrationV2ServerCommand>;
   /** The orchestrator refuses every command with this cause. */
   readonly dispatchRefusal?: string;
-  /** Runs a real coordinator store on an in-memory database. */
-  readonly coordinatorStore?: true;
+  /** Runs a real coordinator store on an in-memory database, or one that refuses every write. */
+  readonly coordinatorStore?: true | "refusing";
+  /** Threads already on this machine besides the caller. */
+  readonly otherThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   /** Every call forwarded to a linked environment. Without it, forwarding dies. */
   readonly peerCalls?: Array<{
     readonly tool: string;
@@ -176,6 +180,8 @@ const clientLaunchHarness = (input: {
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
         if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
+        const other = input.otherThreads?.find((candidate) => candidate.id === threadId);
+        if (other !== undefined) return Effect.succeed(other);
         const launch = input.launched.find((candidate) => candidate.threadId === threadId);
         return Effect.succeed(
           launch === undefined
@@ -276,7 +282,13 @@ const clientLaunchHarness = (input: {
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
     input.coordinatorStore === undefined
       ? Layer.empty
-      : CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+      : input.coordinatorStore === "refusing"
+        ? Layer.mock(CoordinatorStore.CoordinatorStore)({
+            putFact: () =>
+              Effect.fail(new PersistenceSqlError({ operation: "putFact", detail: "disk full" })),
+            getFacts: () => Effect.succeed([]),
+          })
+        : CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
   ).pipe(
     Layer.provideMerge(GitVcsDriver.layer),
     Layer.provideMerge(VcsProcess.layer),
@@ -713,7 +725,9 @@ const initiativeGroup = { id: "init-rucode-small-fixes", name: "rucode-small-fix
 
 /** One launch through the tool, and the launch fact the coordinator store holds afterwards. */
 const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
-  harness: Omit<Parameters<typeof clientLaunchHarness>[0], "launched" | "runtimeModeCeiling">,
+  harness: Omit<Parameters<typeof clientLaunchHarness>[0], "launched" | "runtimeModeCeiling"> & {
+    readonly runtimeModeCeiling?: RuntimeMode;
+  },
   params: Record<string, unknown>,
 ) {
   const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -975,6 +989,121 @@ it.effect.each([
       expect(launch.result?.launchRecord).toMatchObject({ launcherThreadId, recorded: true });
       expect(launch.fact).toMatchObject({ launcherThreadId });
     }),
+);
+
+const unrelatedThread = {
+  ...launcherThread,
+  id: ThreadId.make("thread:unrelated"),
+  activeRunId: null,
+} as OrchestrationV2ThreadShell;
+const restrictedLink = {
+  linked: true,
+  runtimeModeCeiling: "auto-accept-edits",
+  threadGroups: true,
+  coordinatorStore: true,
+} as const;
+
+it.effect.each([
+  {
+    case: "a linked client below the thread's mode",
+    harness: { ...restrictedLink, otherThreads: [unrelatedThread] },
+  },
+  {
+    case: "a linked client that did not start the thread",
+    harness: {
+      ...restrictedLink,
+      otherThreads: [{ ...unrelatedThread, runtimeMode: "auto-accept-edits" as const }],
+    },
+  },
+  {
+    case: "a thread in a lower mode",
+    harness: {
+      callerThread: { ...launcherThread, runtimeMode: "auto-accept-edits" as const },
+      threadGroups: true,
+      coordinatorStore: true as const,
+      otherThreads: [unrelatedThread],
+    },
+  },
+])("refuses a launcher $case may not change, and launches nothing", ({ harness }) =>
+  Effect.gen(function* () {
+    const refused = yield* launchForInitiative(harness, {
+      initiative: { initiativeId: "rucode", launcherThreadId: unrelatedThread.id },
+    });
+    expect(refused.launched).toEqual([]);
+    expect(refused.dispatched).toEqual([]);
+    expect(refused.result).toMatchObject({
+      code: expect.stringMatching(/^(capability_denied|runtime_mode_escalation_denied)$/),
+    });
+  }),
+);
+
+it.effect("records a launcher the caller may change", () =>
+  Effect.gen(function* () {
+    const allowed = yield* launchForInitiative(
+      {
+        callerThread: launcherThread,
+        threadGroups: true,
+        coordinatorStore: true,
+        otherThreads: [unrelatedThread],
+      },
+      { initiative: { initiativeId: "rucode", launcherThreadId: unrelatedThread.id } },
+    );
+    expect(allowed.fact).toMatchObject({ launcherThreadId: unrelatedThread.id });
+  }),
+);
+
+it.effect("drops a linked sender's id that names a thread here it may not change", () =>
+  Effect.gen(function* () {
+    const launch = yield* launchForInitiative(
+      {
+        ...restrictedLink,
+        otherThreads: [unrelatedThread],
+        senderThread: {
+          environmentId: EnvironmentId.make("environment:origin"),
+          threadId: unrelatedThread.id,
+          title: "Plan",
+        },
+      },
+      { initiative: { initiativeId: "rucode" } },
+    );
+    expect(launch.launched).toHaveLength(1);
+    expect(launch.fact).toMatchObject({ launcherThreadId: null });
+  }),
+);
+
+it.effect("logs why a launch was neither filed nor recorded", () =>
+  Effect.gen(function* () {
+    const warnings: Array<string> = [];
+    const launch = yield* launchForInitiative(
+      {
+        callerThread: launcherThread,
+        threadGroups: true,
+        coordinatorStore: "refusing",
+        dispatchRefusal: "The thread group changed.",
+      },
+      { initiative: { initiativeId: "rucode" } },
+    ).pipe(
+      Effect.provide(
+        Logger.layer(
+          [
+            Logger.make((entry) => {
+              if (entry.logLevel === "Warn") warnings.push(Logger.formatLogFmt.log(entry));
+            }),
+          ],
+          { mergeWithExisting: false },
+        ),
+      ),
+    );
+    expect(launch.result?.launchRecord).toMatchObject({ recorded: false, filed: false });
+    expect(warnings).toEqual([
+      expect.stringContaining("The thread group changed."),
+      expect.stringContaining("disk full"),
+    ]);
+    for (const warning of warnings) {
+      expect(warning).toContain(String(launch.threadId));
+      expect(warning).toContain("rucode");
+    }
+  }),
 );
 
 it.effect.each([
