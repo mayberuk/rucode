@@ -1105,6 +1105,24 @@ describe("DispatchFeedIngest first read", () => {
       }),
     ),
   );
+
+  it.effect("the next run of a part does not take over a dead run's old decision", () =>
+    withNewServer((h) =>
+      Effect.gen(function* () {
+        yield* h.link(DRIVER, DIR);
+        yield* h.append(opened(0, { run: "r-dead", pid: 30 }), raised(1, "old"));
+        yield* h.refreshAt(10_800);
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        yield* h.append(opened(10_810), raised(10_811, "new"));
+        yield* h.refreshAt(10_812);
+        assert.deepStrictEqual(
+          (yield* h.current).openDecisions.map((decision) => decision.id),
+          ["new"],
+        );
+      }),
+    ),
+  );
 });
 
 describe("DispatchFeedIngest decisions", () => {
