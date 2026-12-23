@@ -927,27 +927,23 @@ it("dismisses an Activity row with Undo, and offers no Dismiss on list rows", as
   await expect.element(page.getByText("Dismissed")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
 
-  const events: string[] = [];
-  const t0 = performance.now();
-  const log = (m: string) => events.push(`${Math.round(performance.now() - t0)} ${m}`);
-  const name = (e: Element | null) => e && `${e.tagName}.${e.getAttribute("data-slot")}:${e.textContent?.slice(0, 24)}`;
-  const types = ["pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "click", "blur", "focus"];
-  const seen = (e: Event) => log(`${e.type} ${e.target instanceof Element ? name(e.target) : "window"} ${e instanceof MouseEvent ? `${Math.round(e.clientX)},${Math.round(e.clientY)} under=${name(document.elementFromPoint(e.clientX, e.clientY))}` : ""} prevented=${e.defaultPrevented}`);
-  for (const type of types) window.addEventListener(type, seen, true);
-  for (const ev of ["onBeforeNavigate", "onBeforeLoad", "onLoad", "onResolved"] as const) screen.router.subscribe(ev, () => log(ev));
-  const snap = (l: string) => log(`${l}: search=${JSON.stringify(screen.router.state.location.search)} latest=${JSON.stringify(screen.router.latestLocation.search)} status=${screen.router.state.status} loading=${screen.router.latestLoadPromise !== undefined} pressed=${pressedTabs(screen)} reads=${state.listReads} text=${screen.container.textContent?.slice(0, 160)}`);
-  const dms = tab(screen, "DMs").element().getBoundingClientRect();
-  log(`DMs at ${Math.round(dms.left)},${Math.round(dms.top)} ${Math.round(dms.width)}x${Math.round(dms.height)} hasFocus=${document.hasFocus()} visible=${document.visibilityState}`);
   await pickTab(screen, "DMs");
-  if (!screen.container.textContent?.includes("Sam Whitaker")) {
+  try {
+    listItem(screen, "Sam Whitaker");
+  } catch (error) {
+    const out: string[] = [];
+    const t0 = performance.now();
+    const snap = (l: string) => {
+      const active = document.activeElement;
+      const box = tab(screen, "DMs").element().getBoundingClientRect();
+      out.push(`${Math.round(performance.now() - t0)} ${l}: search=${JSON.stringify(screen.router.state.location.search)} latest=${JSON.stringify(screen.router.latestLocation.search)} status=${screen.router.state.status} loading=${screen.router.latestLoadPromise !== undefined} pressed=${pressedTabs(screen)} reads=${state.listReads} calls=${state.conversations.mock.calls} dismissCalls=${state.dismiss.mock.calls.length} active=${active?.tagName}.${active?.getAttribute("data-slot")}:${active?.textContent?.slice(0, 20)} hover=${[...document.querySelectorAll(":hover")].at(-1)?.outerHTML.slice(0, 160)} dms=${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)}x${Math.round(box.height)} atDms=${document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.outerHTML.slice(0, 160)} focus=${document.hasFocus()} body=${document.body.textContent?.slice(0, 700)}`);
+    };
     snap("miss");
     await new Promise((r) => setTimeout(r, 0)); snap("+0");
     await new Promise((r) => setTimeout(r, 50)); snap("+50");
     await new Promise((r) => setTimeout(r, 1000)); snap("+1050");
-    throw new Error("PROBE-MISS\n" + events.join("\n") + "\nPROBE-END");
+    throw new Error("PROBE-MISS\n" + out.join("\n") + "\nPROBE-END", { cause: error });
   }
-  for (const type of types) window.removeEventListener(type, seen, true);
-  console.warn("PROBE-HIT\n" + events.join("\n") + "\nPROBE-END");
   await userEvent.hover(listItem(screen, "Sam Whitaker"));
   expect(screen.container.querySelector("[aria-label='Dismiss']")).toBeNull();
 });
