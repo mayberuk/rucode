@@ -12202,7 +12202,9 @@
   "9cdd66bcf2496b9b": [["percent"], " % Zoom"],
   "e805e889a6f54e2c": "Hinweis zum Kontowechsel ausblenden",
   "53f9c8e2d790a3a5": "Arbeit",
+  "cab65567f044fa62": ["Arbeit ", ["ordinal"]],
   "bb3d45845cb2f870": "Persönlich",
+  "88551498e6060c8b": ["Persönlich ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " hatte noch ", ["percent"], " % übrig"],
   "3400d8cad7020420": [["account"], " wäre mitten in der Runde aufgebraucht gewesen"],
   "09f121b07ae896a3": [["account"], " war mitten in der Runde aufgebraucht"],
@@ -12381,13 +12383,6 @@
     " Tokens, weil eine native Fortsetzung nicht möglich war."
   ],
   "374b9bae9f85fb34": "Unverändert übertragen.",
-  "22b59ae889e3e545": [
-    "Unverändert übertragen, ",
-    ["tokens"],
-    " Tokens. Unter der Grenze von ",
-    ["limit"],
-    ", daher wurde nichts komprimiert."
-  ],
   "b0188faaed578c92": ["Unverändert übertragen, ", ["tokens"], " Tokens."],
   "f0462004befbf6e0": [["tokens"], " in den Cache von ", ["account"], " geschrieben"],
   "4c311ff8875a448a": "Noch nicht bekannt",
@@ -23459,8 +23454,6 @@
   "d66086d9134cb0be": "Arbeitsorganisation",
   "36fc86777e2b1d76": ["Zu ", ["account"], " · bei ", ["percent"], "% übrig"],
   "9ae92489357f619a": ["Zu ", ["account"], " · bei ", ["percent"], "% übrig · etwa ", ["time"]],
-  "cab65567f044fa62": ["Arbeit ", ["ordinal"]],
-  "88551498e6060c8b": ["Persönlich ", ["ordinal"]],
   "40a189972b572d80": "Codex persönlich",
   "f3ae68a986ee77fa": "Claude persönlich",
   "dbb737765d017d77": "Codex Arbeit",

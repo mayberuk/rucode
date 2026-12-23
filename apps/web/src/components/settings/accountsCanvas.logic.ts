@@ -373,8 +373,8 @@ const STATUS_SEVERITY: Record<AccountSignInStatus, number> = {
   mismatch: 5,
   expired: 4,
   signedOut: 3,
-  unknown: 2,
-  expiring: 1,
+  expiring: 2,
+  unknown: 1,
   signedIn: 0,
 };
 

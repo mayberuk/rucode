@@ -13,6 +13,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,6 +21,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { SWITCH_LOG_RETENTION_DAYS } from "@t3tools/shared/accountSwitching";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -41,6 +43,8 @@ const DEVBOX = EnvironmentId.make("devbox-biruk");
 const MACBOOK = EnvironmentId.make("macbook");
 const WORK = EnvironmentId.make("devbox-work");
 const at = (iso: string) => DateTime.makeUnsafe(iso);
+const NOW_MS = Date.parse("2026-12-22T12:00:30.000Z");
+const DAY_MS = 86_400_000;
 const main = AccountKey.make("codex:main:none");
 const spare = AccountKey.make("codex:spare:none");
 
@@ -166,6 +170,7 @@ const listThrough = Effect.fn("AccountSwitchingTest.listThrough")(function* (
     AccountSwitchingError | EnvironmentAuthorizationError
   > = Effect.succeed({ switches: [] }),
 ) {
+  const clock = { ...(yield* Clock.Clock), currentTimeMillis: Effect.succeed(NOW_MS) };
   const calls: Array<unknown> = [];
   const client = {
     [WS_METHODS.switchingListSwitches]: (sent: unknown) =>
@@ -205,7 +210,12 @@ const listThrough = Effect.fn("AccountSwitchingTest.listThrough")(function* (
       Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
   } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const atoms = createAccountSwitchingAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments)),
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+        Layer.succeed(Clock.Clock, clock),
+      ),
+    ),
   );
   const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (registry) =>
     Effect.sync(() => registry.dispose()),
@@ -254,6 +264,19 @@ describe("createAccountSwitchingAtoms", () => {
       });
       expect(Option.getOrThrow(AsyncResult.value(result))).toStrictEqual({ switches: [] });
       expect(calls).toStrictEqual([INPUT]);
+    }),
+  );
+
+  it.effect("keeps a range that rounds past the retention limit inside it", () =>
+    Effect.gen(function* () {
+      const insideBySeconds = DateTime.makeUnsafe(
+        NOW_MS - SWITCH_LOG_RETENTION_DAYS * DAY_MS + 5_000,
+      );
+      const { calls } = yield* listThrough({ ...INPUT, since: insideBySeconds });
+      const [sent] = calls as ReadonlyArray<AccountSwitchListInput>;
+      expect(DateTime.toEpochMillis(sent!.since)).toBeGreaterThanOrEqual(
+        NOW_MS - SWITCH_LOG_RETENTION_DAYS * DAY_MS,
+      );
     }),
   );
 });

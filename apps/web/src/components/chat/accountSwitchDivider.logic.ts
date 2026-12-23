@@ -18,18 +18,62 @@ export type FormatSwitchTokens = (tokens: number) => string;
 export type AccountLabelOf = (accountKey: AccountKey) => string;
 
 /**
+ * "yesterday at" and "tomorrow at" cannot follow the "at" these phrases already carry, so a time
+ * on another day than `now` is written with its date.
+ */
+export function switchTimeFormatter(input: {
+  readonly now: DateTime.Utc;
+  readonly clock: FormatSwitchTime;
+  readonly dated: FormatSwitchTime;
+}): FormatSwitchTime {
+  const today = new Date(DateTime.toEpochMillis(input.now)).toDateString();
+  return (at) =>
+    new Date(DateTime.toEpochMillis(at)).toDateString() === today
+      ? input.clock(at)
+      : input.dated(at);
+}
+
+/**
  * Display labels from the merged fleet. An account no longer registered gets the default label of
- * its pool's scope, which never carries an email address or an organization name.
+ * its pool's scope, which never carries an email address or an organization name. `keys` are the
+ * accounts one switch names: those without an entry get distinct defaults, because a viewer that
+ * cannot read the fleet would otherwise see both ends of the move under one name.
  */
 export function accountSwitchLabeler(
   fleet: AccountFleet,
   poolKey: AccountPoolKey,
   resolve: MessageResolver = m,
+  keys: ReadonlyArray<AccountKey> = [],
 ): AccountLabelOf {
+  const registered = (accountKey: AccountKey) =>
+    fleet.accounts.find((entry) => entry.key === accountKey);
+  const work = poolScopeOf(poolKey) === "work";
+  const defaultLabel = (ordinal: number) =>
+    work
+      ? ordinal <= 1
+        ? resolve(msg("Work"))
+        : resolve(msg`Work ${{ ordinal }}`)
+      : ordinal <= 1
+        ? resolve(msg("Personal"))
+        : resolve(msg`Personal ${{ ordinal }}`);
+  const taken = new Set(
+    keys.flatMap((key) => {
+      const account = registered(key);
+      return account === undefined ? [] : [accountDisplayLabel(account, fleet, resolve)];
+    }),
+  );
+  const fallbacks = new Map<AccountKey, string>();
+  let ordinal = 1;
+  for (const key of keys) {
+    if (registered(key) !== undefined || fallbacks.has(key)) continue;
+    while (taken.has(defaultLabel(ordinal))) ordinal += 1;
+    fallbacks.set(key, defaultLabel(ordinal));
+    ordinal += 1;
+  }
   return (accountKey) => {
-    const account = fleet.accounts.find((entry) => entry.key === accountKey);
+    const account = registered(accountKey);
     if (account !== undefined) return accountDisplayLabel(account, fleet, resolve);
-    return poolScopeOf(poolKey) === "work" ? resolve(msg("Work")) : resolve(msg("Personal"));
+    return fallbacks.get(accountKey) ?? defaultLabel(1);
   };
 }
 
@@ -216,7 +260,6 @@ function whyValue(
 
 function contextValue(
   record: AccountSwitchRecord,
-  compactOverTokens: number | null,
   formatTokens: FormatSwitchTokens,
   resolve: MessageResolver,
 ): string {
@@ -246,11 +289,6 @@ function contextValue(
         );
   }
   if (tokens === null) return resolve(msg`Moved as is.`);
-  if (compactOverTokens !== null && tokens < compactOverTokens) {
-    return resolve(
-      msg`Moved as is, ${{ tokens: formatTokens(tokens) }} tokens. Under the ${{ limit: formatTokens(compactOverTokens) }} line, so nothing was compacted.`,
-    );
-  }
   return resolve(msg`Moved as is, ${{ tokens: formatTokens(tokens) }} tokens.`);
 }
 
@@ -310,8 +348,6 @@ export function accountSwitchRows(
     readonly thread: AccountSwitchThreadState | null;
     /** A fork's inherited switch happened on another thread, so it has no next step here. */
     readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
-    /** The machine's compaction line, or null when its settings are not known. */
-    readonly compactOverTokens: number | null;
     readonly labelOf: AccountLabelOf;
     readonly formatReset: FormatSwitchTime;
     readonly formatTokens: FormatSwitchTokens;
@@ -330,7 +366,7 @@ export function accountSwitchRows(
       label: resolve(
         msg({ context: "a row in the popover that explains an account switch" })`Context`,
       ),
-      value: contextValue(record, input.compactOverTokens, formatTokens, resolve),
+      value: contextValue(record, formatTokens, resolve),
     },
     {
       key: "firstTurn",

@@ -1,4 +1,7 @@
-import type { AccountSwitchingSettings } from "@t3tools/contracts";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountSwitchingSettings,
+} from "@t3tools/contracts";
 import { AUTOMATIC_SWITCHING_PROVIDERS } from "@t3tools/shared/accountSwitching";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, TriangleAlertIcon, XIcon } from "lucide-react";
@@ -20,6 +23,7 @@ import {
   moveEarlyLabel,
   movesEarly,
   parseRuleValue,
+  resendRules,
   resetRules,
   ruleRangeError,
   shownRuleValue,
@@ -31,7 +35,7 @@ import {
 /** The last save that some machine did not take, kept to send again. */
 interface FailedSave {
   readonly session: number;
-  readonly rules: AccountSwitchingSettings;
+  readonly edit: PendingRules;
 }
 
 /** A field the owner has typed in and not yet saved. */
@@ -73,7 +77,7 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
   const current: AccountSwitchingSettings | null =
     stored === null ? null : { ...stored, ...pending };
 
-  const submit = (rules: AccountSwitchingSettings) => {
+  const submit = (rules: AccountSwitchingSettings, edit: PendingRules) => {
     latestSave.current += 1;
     const mine = latestSave.current;
     const sentIn = session.id;
@@ -82,7 +86,7 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
       { accountSwitching: rules },
       {
         onFailed: () => {
-          if (latestSave.current === mine) setFailed({ session: sentIn, rules });
+          if (latestSave.current === mine) setFailed({ session: sentIn, edit });
         },
         onSaved: () => {
           if (latestSave.current === mine) setFailed(null);
@@ -90,9 +94,9 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
       },
     );
   };
-  const send = (next: ReturnType<typeof editRules>) => {
+  const send = (next: ReturnType<typeof editRules>, edit: PendingRules) => {
     setPending(next.pending);
-    if (next.send !== null) submit(next.send);
+    if (next.send !== null) submit(next.send, edit);
   };
   const forget = (field: RuleField) =>
     setDrafts((all) => {
@@ -126,7 +130,8 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
             return;
           }
           forget(field);
-          send(editRules(stored, pending, { [field]: parsed }));
+          const edit = { [field]: parsed };
+          send(editRules(stored, pending, edit), edit);
         }}
       />
     );
@@ -209,7 +214,8 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
             disabled={disabled}
             checked={current?.automatic ?? false}
             onCheckedChange={(automatic) => {
-              if (stored !== null) send(editRules(stored, pending, { automatic }));
+              if (stored === null) return;
+              send(editRules(stored, pending, { automatic }), { automatic });
             }}
           />
         </div>
@@ -283,7 +289,7 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
             onClick={() => {
               if (stored === null) return;
               setDrafts({});
-              send(resetRules(stored));
+              send(resetRules(stored), DEFAULT_ACCOUNT_SWITCHING_SETTINGS);
             }}
           >
             <T>Reset to defaults</T>
@@ -293,7 +299,14 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
               <span role="status">
                 <T>Not saved yet</T>
               </span>
-              <Button size="xs" variant="ghost" onClick={() => submit(failed.rules)}>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={stored === null}
+                onClick={() => {
+                  if (stored !== null) send(resendRules(stored, pending, failed.edit), failed.edit);
+                }}
+              >
                 <T>Try again</T>
               </Button>
             </span>
@@ -369,7 +382,18 @@ function RuleRow({
           format={NUMBER_FORMAT}
           disabled={disabled}
           value={value}
-          onValueChange={onChange}
+          onValueChange={(next, details) => {
+            // Base UI commits typed text right after this field's blur handler, so a step typed
+            // over must not be committed first.
+            if (
+              details.reason === "input-change" ||
+              details.reason === "input-clear" ||
+              details.reason === "input-paste"
+            ) {
+              stepped.current = null;
+            }
+            onChange(next);
+          }}
           onValueCommitted={(next, details) => {
             if (details.reason === "input-blur" || details.reason === "input-clear") {
               stepped.current = null;
@@ -379,6 +403,9 @@ function RuleRow({
         >
           <NumberFieldGroup>
             <NumberFieldInput
+              onChange={() => {
+                stepped.current = null;
+              }}
               onBlur={() => {
                 const step = stepped.current;
                 stepped.current = null;

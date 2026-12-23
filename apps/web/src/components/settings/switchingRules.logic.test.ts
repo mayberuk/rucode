@@ -6,6 +6,7 @@ import {
   idleRuleLabel,
   movesEarly,
   parseRuleValue,
+  resendRules,
   resetRules,
   ruleRangeError,
   shownRuleValue,
@@ -99,6 +100,15 @@ describe("saving rules", () => {
         { automatic: false, extraRoomPercent: 9 },
       ),
     ).toEqual({ extraRoomPercent: 9 });
+  });
+
+  it("sends a refused edit again over the rules as they are now", () => {
+    const stored = { ...defaults, extraRoomPercent: 40 };
+    expect(resendRules(stored, { automatic: false }, { moveAtFiveHourLeftPercent: 8 })).toEqual({
+      send: { ...stored, automatic: false, moveAtFiveHourLeftPercent: 8 },
+      pending: { automatic: false, moveAtFiveHourLeftPercent: 8 },
+    });
+    expect(resendRules(stored, {}, { extraRoomPercent: 40 }).send).toEqual(stored);
   });
 
   // The server merges a save into its stored rules, so only an explicit value turns it back on.

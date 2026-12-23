@@ -1071,7 +1071,11 @@ describe("expectedTurnMinutes", () => {
 describe("announceSwitch", () => {
   const announce = (
     sessionLeft: number,
-    input: { mode?: ThreadAccountMode; settings?: AccountSwitchingSettings } = {},
+    input: {
+      mode?: ThreadAccountMode;
+      settings?: AccountSwitchingSettings;
+      spare?: UsageAccountReading;
+    } = {},
   ) =>
     announceSwitch({
       provider: "codex",
@@ -1087,7 +1091,7 @@ describe("announceSwitch", () => {
             window("session", sessionLeft, "Thu 15:40"),
             window("weekly", 29, "Fri 09:00"),
           ]),
-          spareReading,
+          input.spare ?? spareReading,
         ],
         devbox,
       ),
@@ -1168,6 +1172,15 @@ describe("announceSwitch", () => {
       moveAtLeftPercent: 2,
       windowKind: "weekly",
     });
+  });
+
+  it("announces early when Spare's weekly is above its move point but inside the margin", () => {
+    const spareWeekly4 = reading(spare, [
+      window("session", 88, "Thu 18:10"),
+      window("weekly", 4, "Mon 11:00"),
+    ]);
+    expect(announce(7, { spare: spareWeekly4 })).toEqual(announcement(false, 7));
+    expect(announce(5, { spare: spareWeekly4 })).toEqual(announcement(true, 5));
   });
 
   it("says nothing for a pinned thread", () => {
@@ -1315,6 +1328,28 @@ describe("forecastSwitchingCoverage", () => {
     expect(cover(personalPool, readings, rules)).toEqual({
       coveredUntil: null,
       gap: [iso("Thu 15:30"), iso("Thu 15:40")],
+      waiting: [main],
+    });
+  });
+
+  it("keeps a gap when the only other account's weekly window has no reset time and is spent", () => {
+    const readings = [
+      reading(
+        main,
+        [
+          window("session", 12, "Thu 15:40", { pointsPerHour: 12 }),
+          window("weekly", 60, "Fri 09:00"),
+        ],
+        { activeSessions: 4 },
+      ),
+      reading(spare, [
+        window("session", 88, "Thu 18:10"),
+        { ...window("weekly", 1, "Mon 11:00"), resetsAt: null },
+      ]),
+    ];
+    expect(cover(personalPool, readings, rules)).toEqual({
+      coveredUntil: null,
+      gap: [iso("Thu 15:05"), iso("Thu 15:40")],
       waiting: [main],
     });
   });

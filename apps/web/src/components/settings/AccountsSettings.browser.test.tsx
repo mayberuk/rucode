@@ -1181,6 +1181,31 @@ describe("AccountsSettings", () => {
       await expect.element(settings).toBeVisible();
     });
 
+    it("leaves the full window when the canvas goes away behind it", async () => {
+      await using _wide = await wideWindow();
+      setup();
+      await using _screen = await render(expandableSettings(), { router: "/settings/accounts" });
+      await expect.element(machineNode("MacBook")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Expand canvas" }));
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .not.toBeInTheDocument();
+
+      await act(() => {
+        for (const environmentId of [devboxBiruk, devboxWork, macBook]) {
+          setSnapshot(
+            environmentId,
+            AsyncResult.success(snapshot(environmentId, "any", emptyParts)),
+          );
+        }
+      });
+
+      await expect.element(page.getByText("No accounts yet")).toBeVisible();
+      await expect
+        .element(page.getByRole("navigation", { name: "Settings sections" }))
+        .toBeVisible();
+    });
+
     it("leaves the full window when the view switches to List", async () => {
       await using _wide = await wideWindow();
       setup();

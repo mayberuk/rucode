@@ -1,10 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  AccountSwitchRecord,
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2TurnItem,
+import {
+  AuthOrchestrationOperateScope,
+  type AccountSwitchRecord,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useMessages } from "gt-react";
@@ -15,11 +15,11 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { useAccountFleet } from "../../state/accounts";
-import { useAccountSwitchingSettings, useThreadAccountChip } from "../../state/accountSwitching";
-import { serverEnvironment } from "../../state/server";
+import { useThreadAccountChip } from "../../state/accountSwitching";
+import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { formatDayAwareTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
+import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { PopoverClose, PopoverTitle } from "../ui/popover";
 import {
@@ -28,8 +28,8 @@ import {
   accountSwitchPill,
   accountSwitchRows,
   accountSwitchThreadState,
+  switchTimeFormatter,
   type AccountLabelOf,
-  type FormatSwitchTime,
 } from "./accountSwitchDivider.logic";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
@@ -39,12 +39,20 @@ function useSwitchTimes() {
   const messages = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const minute = useNowMinute();
-  const nowMs = Date.parse(`${minute}:00.000Z`);
-  const formatAt: FormatSwitchTime = (at) =>
-    formatDayAwareTimestamp(DateTime.formatIso(at), timestampFormat, nowMs, undefined, messages);
-  const formatReset: FormatSwitchTime = (at) =>
-    formatUpcomingTimestamp(DateTime.formatIso(at), timestampFormat, nowMs, undefined, messages);
-  return { formatAt, formatReset, now: DateTime.makeUnsafe(nowMs) };
+  const now = DateTime.makeUnsafe(Date.parse(`${minute}:00.000Z`));
+  const formatTime = switchTimeFormatter({
+    now,
+    clock: (at) =>
+      formatDayAwareTimestamp(
+        DateTime.formatIso(at),
+        timestampFormat,
+        DateTime.toEpochMillis(at),
+        undefined,
+        messages,
+      ),
+    dated: (at) => formatDateTimeTimestamp(DateTime.formatIso(at), timestampFormat),
+  });
+  return { formatAt: formatTime, formatReset: formatTime, now };
 }
 
 /** The durable record of a move between accounts; its popover says why and what happens next. */
@@ -56,7 +64,10 @@ export function AccountSwitchDivider(props: {
   const messages = useMessages();
   const { fleet } = useAccountFleet();
   const record = props.item.switch;
-  const labelOf = accountSwitchLabeler(fleet, record.poolKey, messages);
+  const labelOf = accountSwitchLabeler(fleet, record.poolKey, messages, [
+    record.fromAccountKey,
+    record.toAccountKey,
+  ]);
   const { formatAt } = useSwitchTimes();
   const pill = accountSwitchPill(record, labelOf, formatAt, messages);
   return (
@@ -100,11 +111,7 @@ function AccountSwitchDetails(props: {
       ? { kind: "thread", threadRef: scopeThreadRef(environmentId, item.threadId) }
       : null,
   );
-  // Each machine applies its own copy of the shared rules, so its compaction line is its own.
-  const environmentSettings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
-  const primarySettings = useAccountSwitchingSettings();
-  const compactOverTokens = (environmentSettings?.accountSwitching ?? primarySettings)
-    .compactOverTokens;
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const { formatReset, now } = useSwitchTimes();
   const setAccountMode = useOrchestrationCommand(
     threadEnvironment.setAccountMode,
@@ -116,14 +123,15 @@ function AccountSwitchDetails(props: {
       record,
       thread,
       visibility,
-      compactOverTokens,
       labelOf,
       formatReset,
       formatTokens: (tokens) => formatContextWindowTokens(tokens, locale),
     },
     messages,
   );
-  const actions = accountSwitchActions({ record, thread, now, labelOf, formatReset }, messages);
+  const actions = canOperate
+    ? accountSwitchActions({ record, thread, now, labelOf, formatReset }, messages)
+    : [];
   return (
     <div className="py-1 text-xs">
       <div className="flex items-center gap-2">

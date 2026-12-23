@@ -433,6 +433,7 @@ function automaticPlan(
   current: PoolCandidate,
   others: ReadonlyArray<PoolCandidate>,
   settings: AccountSwitchingSettings,
+  triggerSettings: AccountSwitchingSettings,
   now: number,
 ): TurnAccountPlan {
   // A failed or pending check is not a lost sign-in; every sign-in is unchecked after a restart.
@@ -443,7 +444,7 @@ function automaticPlan(
   if (limitedUntilOf(current.reading, now) !== null || input.midTurnLimit) {
     return limitedPlan(current, others, settings, now);
   }
-  for (const { reason, window, room } of lowTriggers(input, current, settings, now)) {
+  for (const { reason, window, room } of lowTriggers(input, current, triggerSettings, now)) {
     if (resetsWithinWait(window.resetsAt, now, settings)) continue;
     const to = lowAllowanceDestination(others, room, leftOf(window), settings, now);
     if (to !== null) return move(to, reason, triggerOf(window));
@@ -462,7 +463,13 @@ function endingReturn(plan: TurnAccountPlan, input: TurnAccountInput): TurnAccou
   return arrives || leavesAfterDue ? { ...plan, clearsMode: true } : plan;
 }
 
-function planWith(input: TurnAccountInput, settings: AccountSwitchingSettings): TurnAccountPlan {
+// `triggerSettings` decides when the current account is low; `settings` still decides which
+// accounts have room, so an early look never rules out a destination the real move would take.
+function planWith(
+  input: TurnAccountInput,
+  settings: AccountSwitchingSettings,
+  triggerSettings: AccountSwitchingSettings = settings,
+): TurnAccountPlan {
   const automatic = settings.automatic && isSwitchingProvider(input.provider);
   const now = millis(input.now);
   const current = input.candidates.find(
@@ -483,7 +490,7 @@ function planWith(input: TurnAccountInput, settings: AccountSwitchingSettings): 
   }
   if (chosen !== null) return chosen;
   if (!automatic) return STAY;
-  return endingReturn(automaticPlan(input, current, others, settings, now), input);
+  return endingReturn(automaticPlan(input, current, others, settings, triggerSettings, now), input);
 }
 
 export function planTurnAccount(input: TurnAccountInput): TurnAccountPlan {
@@ -538,7 +545,7 @@ export function announceSwitch(input: TurnAccountInput): SwitchAnnouncement | nu
   return (
     announce(planWith(input, settings), true) ??
     announce(
-      planWith(input, {
+      planWith(input, settings, {
         ...settings,
         moveAtFiveHourLeftPercent:
           settings.moveAtFiveHourLeftPercent + SWITCH_ANNOUNCE_MARGIN_PERCENT,
@@ -645,9 +652,8 @@ function simWindows(
   now: number,
 ): ReadonlyArray<SimWindow> {
   return blockingWindows(reading.windows).flatMap((source) => {
-    if (source.resetsAt === null) return [];
     const durationMs = source.windowDurationMins ? source.windowDurationMins * MINUTE : null;
-    let resetsAt = millis(source.resetsAt);
+    let resetsAt = source.resetsAt === null ? Infinity : millis(source.resetsAt);
     let left = leftOf(source);
     if (resetsAt <= now) {
       if (durationMs === null) return [];
@@ -693,7 +699,9 @@ export function forecastSwitchingCoverage(
       on: account,
     }));
   const weeklyResets = accounts.flatMap((account) =>
-    account.windows.filter((window) => window.source.kind === "weekly").map((w) => w.resetsAt),
+    account.windows
+      .filter((window) => window.source.kind === "weekly" && Number.isFinite(window.resetsAt))
+      .map((w) => w.resetsAt),
   );
   const coveredUntil = weeklyResets.length === 0 ? null : Math.min(...weeklyResets);
   const cap = nowMs + FORECAST_HORIZON;
@@ -721,7 +729,7 @@ export function forecastSwitchingCoverage(
           windows: account.windows.map((window) => ({
             ...window.source,
             usedPercent: 100 - window.left,
-            resetsAt: utc(window.resetsAt),
+            resetsAt: Number.isFinite(window.resetsAt) ? utc(window.resetsAt) : null,
           })),
         },
       })),

@@ -19,6 +19,7 @@ import {
   accountSwitchPill,
   accountSwitchRows,
   accountSwitchThreadState,
+  switchTimeFormatter,
   type AccountSwitchThreadState,
 } from "./accountSwitchDivider.logic";
 import type { AccountChip } from "./composerAccountChip.logic";
@@ -204,6 +205,38 @@ describe("accountSwitchPill", () => {
     });
   });
 
+  it("tells two accounts apart when neither is registered, as on a timeline whose fleet is unreadable", () => {
+    const first = AccountKey.make("codex:first@analytical.example");
+    const second = AccountKey.make("codex:second@analytical.example");
+    const unreadable = mergeAccountFleet([]);
+    const names = accountSwitchLabeler(unreadable, PERSONAL_POOL, undefined, [first, second]);
+    expect([names(first), names(second)]).toEqual(["Personal", "Personal 2"]);
+    const workNames = accountSwitchLabeler(
+      unreadable,
+      AccountPoolKey.make("codex:org:org-7f3a9c2e"),
+      undefined,
+      [first, second],
+    );
+    expect([workNames(first), workNames(second)]).toEqual(["Work", "Work 2"]);
+    const record = { ...RECORD, fromAccountKey: first, toAccountKey: second };
+    expect(accountSwitchPill(record, names, hhmm).label).toBe("Moved from Personal to Personal 2");
+  });
+
+  it("gives an unregistered account a default its registered counterpart does not already hold", () => {
+    const gone = AccountKey.make("codex:former@analytical.example");
+    const plain = mergeAccountFleet([
+      {
+        environmentId: DEVBOX,
+        machineScope: "any",
+        accounts: [{ ...account(MAIN, "Main"), label: null }],
+        pools: [],
+        signIns: [],
+      },
+    ]);
+    const names = accountSwitchLabeler(plain, PERSONAL_POOL, undefined, [MAIN, gone]);
+    expect([names(MAIN), names(gone)]).toEqual(["Personal", "Personal 2"]);
+  });
+
   it("labels an account no longer registered with its pool's translated default, never its key", () => {
     const gone = AccountKey.make("codex:former@analytical.example");
     const personal = { ...RECORD, fromAccountKey: gone };
@@ -216,17 +249,34 @@ describe("accountSwitchPill", () => {
   });
 });
 
+describe("switchTimeFormatter", () => {
+  const clock = (at: DateTime.Utc) => `clock ${hhmm(at)}`;
+  const dated = (at: DateTime.Utc) => `dated ${DateTime.formatIso(at).slice(0, 16)}`;
+  const at = (day: number, hour: number) => DateTime.makeUnsafe(new Date(2026, 11, day, hour, 0));
+  const formatter = switchTimeFormatter({ now: at(17, 15), clock, dated });
+
+  it("writes a time on the same day as its clock time", () => {
+    expect(formatter(at(17, 9))).toMatch(/^clock /);
+  });
+
+  it.each([
+    { name: "yesterday", day: 16 },
+    { name: "tomorrow", day: 18 },
+    { name: "a week ago", day: 10 },
+  ])("writes a time $name with its date, never as a relative day", ({ day }) => {
+    expect(formatter(at(day, 14))).toMatch(/^dated /);
+  });
+});
+
 const rowsFor = (
   record: AccountSwitchRecord,
   thread: AccountSwitchThreadState | null = ON_SPARE,
-  compactOverTokens: number | null = 200_000,
   visibility: "local" | "inherited" | "synthetic" = "local",
 ) =>
   accountSwitchRows({
     record,
     thread,
     visibility,
-    compactOverTokens,
     labelOf,
     formatReset: hhmm,
     formatTokens: tokens,
@@ -241,7 +291,7 @@ describe("accountSwitchRows", () => {
       {
         key: "context",
         label: "Context",
-        value: "Moved as is, 84k tokens. Under the 200k line, so nothing was compacted.",
+        value: "Moved as is, 84k tokens.",
       },
       { key: "firstTurn", label: "First turn", value: "96k written to Spare's cache" },
       { key: "saved", label: "Saved", value: "55 min of waiting for Main" },
@@ -407,10 +457,6 @@ describe("accountSwitchRows", () => {
     },
   );
 
-  it("leaves out the compaction line when the machine's settings are not known", () => {
-    expect(valueOf(rowsFor(RECORD, ON_SPARE, null), "context")).toBe("Moved as is, 84k tokens.");
-  });
-
   it("says the first-turn cost is not known yet until the turn ends, and not known after", () => {
     const unsettled = { ...RECORD, firstTurnCacheWriteTokens: null, settledAt: null };
     expect(valueOf(rowsFor(unsettled), "firstTurn")).toBe("Not known yet");
@@ -476,7 +522,7 @@ describe("accountSwitchRows of a switch a fork inherited", () => {
   it.each(["inherited", "synthetic"] as const)(
     "keeps the recorded facts and leaves out Next when the row is %s",
     (visibility) => {
-      const rows = rowsFor(RECORD, ON_SPARE, 200_000, visibility);
+      const rows = rowsFor(RECORD, ON_SPARE, visibility);
       expect(rows.map((row) => row.key)).toEqual(["why", "context", "firstTurn", "saved"]);
       expect(rows).toEqual(rowsFor(RECORD).filter((row) => row.key !== "next"));
     },
