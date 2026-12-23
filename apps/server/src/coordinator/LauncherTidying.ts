@@ -10,6 +10,7 @@ import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -17,17 +18,22 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as GitManager from "../git/GitManager.ts";
 import {
   idleSettlementCommandId,
   mayHaveOpenPullRequest,
 } from "../orchestration-v2/idleSettlement.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
   isAutoSettlementCandidate,
@@ -61,6 +67,7 @@ const LAUNCHER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set
   "thread.unsettled",
   "thread.unarchived",
   "thread.unpinned",
+  "thread.auto-settle-set",
 ]);
 
 const TIDYING_FACT_KEY = "launcher-tidying";
@@ -69,6 +76,8 @@ const TidyingState = Schema.Struct({
   deadlines: Schema.Array(IsoDateTime),
   /** When this rule last woke the launcher; a later wake is a person's. */
   releasedAt: Schema.NullOr(IsoDateTime),
+  /** Stored before this rule wakes the launcher, so a stop in between leaves that wake its own. */
+  releasing: Schema.optionalKey(Schema.Boolean),
   /** When the last open driver ended; null while one is open. */
   driversEndedAt: Schema.NullOr(IsoDateTime),
 });
@@ -132,6 +141,10 @@ const make = Effect.gen(function* () {
   const registry = yield* Registry.CoordinatorRegistry;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const git = yield* GitManager.GitManager;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const terminals = yield* TerminalManager.TerminalManager;
   const random = yield* SecureRandom.SecureRandom;
   const store = yield* CoordinatorStore.CoordinatorStore;
@@ -232,6 +245,7 @@ const make = Effect.gen(function* () {
       commandId: yield* commandId,
       threadId: launcher.id,
       snoozedUntil: until,
+      snapshotAt: launcher.updatedAt,
     });
   });
 
@@ -241,18 +255,57 @@ const make = Effect.gen(function* () {
   ) {
     const stored = msOf(launcher.snoozedUntil);
     if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) return;
-    yield* threads.dispatch({
-      type: "thread.unsnooze",
-      commandId: yield* commandId,
-      threadId: launcher.id,
-      reason: "user",
-    });
+    yield* save(launcher.id, { ...state, releasing: true });
+    yield* (
+      threads
+        .dispatch({
+          type: "thread.unsnooze",
+          commandId: yield* commandId,
+          threadId: launcher.id,
+          reason: "user",
+          snapshotAt: launcher.updatedAt,
+        })
+        // Refused, so a wake that follows is not this rule's.
+        .pipe(Effect.tapError(() => save(launcher.id, state)))
+    );
     yield* save(launcher.id, {
       ...state,
       deadlines: [],
       releasedAt: isoOf(yield* Clock.currentTimeMillis),
     });
   });
+
+  /** Finishes a release that woke the launcher but stopped before saying so. */
+  const finishRelease = (launcher: OrchestrationV2AppThread, state: TidyingState) => {
+    const { releasing, ...rest } = state;
+    if (releasing !== true) return Effect.succeed(state);
+    return save(
+      launcher.id,
+      launcher.snoozedUntil == null && launcher.lastSnoozeWakeAt != null
+        ? { ...rest, deadlines: [], releasedAt: DateTime.formatIso(launcher.lastSnoozeWakeAt) }
+        : rest,
+    );
+  };
+
+  /** Looks up a pull request no link records yet. One that cannot be read counts as open. */
+  const branchMayHaveOpenPullRequest = Effect.fn("LauncherTidying.branchMayHaveOpenPullRequest")(
+    function* (thread: ProjectionStore.ProjectionSettlementCandidate) {
+      const { branch, worktreePath } = thread;
+      if (branch === null || visibleThreadPullRequests(thread.pullRequests ?? []).length > 0)
+        return false;
+      const project = yield* projects.getShell(thread.projectId);
+      if (Option.isNone(project)) return false;
+      // A worktree folder can outlive its .git, and git fails there.
+      const inWorktree =
+        worktreePath !== null && (yield* fileSystem.exists(path.join(worktreePath, ".git")));
+      const pullRequest = yield* git.branchPullRequest(
+        { cwd: inWorktree ? worktreePath : project.value.workspaceRoot, branch },
+        { refresh: true },
+      );
+      return pullRequest?.state === "open";
+    },
+    Effect.orElseSucceed(() => true),
+  );
 
   /** When to look again, or Infinity to wait for an event. */
   const settle = Effect.fn("LauncherTidying.settle")(function* (
@@ -270,6 +323,13 @@ const make = Effect.gen(function* () {
     }
     // Asked to do something else since; only a new set of drivers makes it a finished launcher again.
     if (msOf(candidate.latestResumingMessageAt) > driversEndedAt) return Infinity;
+    // Its own last run did not finish, so what it was doing still needs the person.
+    if (
+      candidate.status === "failed" ||
+      candidate.status === "cancelled" ||
+      candidate.status === "interrupted"
+    )
+      return Infinity;
     if (!isAutoSettlementCandidate(candidate, now)) return retryAt;
     if (mayHaveOpenPullRequest(candidate)) {
       const linkedOpen = mayHaveOpenPullRequest({
@@ -285,6 +345,7 @@ const make = Effect.gen(function* () {
     const quietAt = threadActivityAtMs(candidate) + SETTLE_QUIET_MS;
     if (quietAt > now) return quietAt;
     if (yield* terminals.hasActiveSubprocess({ threadId: launcherId })) return retryAt;
+    if (yield* branchMayHaveOpenPullRequest(candidate)) return now + DEADLINE_MOVE_MS;
     if (launcherId === (yield* registry.coordinatorThreadId)) return Infinity;
     // The idle id leaves terminals and the settle script alone: finished drivers say nothing about
     // whether the launcher's own workspace is still needed.
@@ -338,7 +399,7 @@ const make = Effect.gen(function* () {
       return;
     const drivers = yield* readDrivers(launcherId);
     const now = yield* Clock.currentTimeMillis;
-    let state = yield* stateOf(launcherId);
+    let state = yield* finishRelease(launcher, yield* stateOf(launcherId));
     if (drivers.open > 0 && state.driversEndedAt !== null) {
       state = yield* save(launcherId, { ...state, driversEndedAt: null });
     } else if (drivers.open === 0 && state.driversEndedAt === null) {
@@ -358,7 +419,10 @@ const make = Effect.gen(function* () {
   });
 
   const remember = (driverId: ThreadId, record: LaunchRecord) => {
-    if (record.launcherThreadId === null) return;
+    if (record.launcherThreadId === null) {
+      launches.delete(driverId);
+      return;
+    }
     launches.set(driverId, {
       launcherId: record.launcherThreadId,
       recordedAt: record.recordedAt,
@@ -412,18 +476,34 @@ const make = Effect.gen(function* () {
     Effect.forkScoped({ startImmediately: true }),
   );
 
-  const recorded = yield* listLaunches(store).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Reading launch records failed", { error }).pipe(Effect.as([])),
+  const loadLaunches = listLaunches(store).pipe(
+    Effect.flatMap((recorded) => {
+      for (const { threadId, record } of recorded) {
+        // A launch reported while this read was failing is newer.
+        if (!launches.has(threadId)) remember(threadId, record);
+      }
+      return recheckAll;
+    }),
+    Effect.tapError((error) =>
+      Effect.logWarning("Reading launch records failed; trying again in a minute", { error }),
     ),
   );
-  for (const { threadId, record } of recorded) remember(threadId, record);
-  yield* recheckAll;
+  yield* loadLaunches.pipe(
+    Effect.catch(() =>
+      Effect.sleep(RECHECK_MS).pipe(
+        Effect.andThen(loadLaunches),
+        Effect.retry(Schedule.forever),
+        Effect.forkScoped,
+      ),
+    ),
+  );
 
   return LauncherTidying.of({
     launched: Effect.fn("LauncherTidying.launched")(function* (driverId, record) {
+      const previous = launches.get(driverId)?.launcherId;
       remember(driverId, record);
       if (record.launcherThreadId !== null) yield* check(record.launcherThreadId);
+      if (previous !== undefined && previous !== record.launcherThreadId) yield* check(previous);
     }),
   });
 });

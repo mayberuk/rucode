@@ -1,12 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import {
   EventId,
+  GitManagerError,
   MessageId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+  type OrchestrationProjectShell,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
@@ -15,14 +17,19 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as GitManager from "../git/GitManager.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
 import * as LauncherTidying from "./LauncherTidying.ts";
@@ -151,12 +158,14 @@ const launcherSnooze = (snoozedUntil: string) => ({
   type: "thread.snooze",
   threadId: launcher,
   snoozedUntil,
+  snapshotAt: at(),
   commandId: expect.stringMatching(/^coordinator:/),
 });
 const launcherUnsnooze = {
   type: "thread.unsnooze",
   threadId: launcher,
   reason: "user",
+  snapshotAt: at(),
   commandId: expect.stringMatching(/^coordinator:/),
 };
 const launcherSettlement = {
@@ -175,6 +184,7 @@ interface LauncherSetup {
   launcherMissing?: boolean;
   coordinator?: ThreadId;
   streamFailures?: number;
+  recordReadFailures?: number;
 }
 
 const makeHarness = (setup: LauncherSetup = {}) =>
@@ -194,26 +204,41 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       launcherSettledOverride: null as "settled" | "active" | null,
       launcherShell: {} as Partial<OrchestrationV2ThreadShell>,
       launcherCandidate: launcherCandidate as ProjectionStore.ProjectionSettlementCandidate | null,
+      autoSettleDisabledAt: null as DateTime.Utc | null,
       launcherSubprocess: false,
       streamFailures: setup.streamFailures ?? 0,
       failNextRead: false,
+      recordReadFailures: setup.recordReadFailures ?? 0,
+      failSaveAfterUnsnooze: false,
+      refuseUnsnooze: false,
+      branchPullRequest: "none" as "none" | "open" | "merged" | "unreadable",
     };
     const launcherRow = () => ({
       ...thread,
       snoozedUntil: state.launcherSnoozedUntil,
       lastSnoozeWakeAt: state.lastSnoozeWakeAt,
       settledOverride: state.launcherSettledOverride,
+      autoSettleDisabledAt: state.autoSettleDisabledAt,
     });
     const deps = Layer.mergeAll(
       Layer.mock(Registry.CoordinatorRegistry)({
         coordinatorThreadId: Effect.sync(() => state.coordinator),
       }),
       Layer.mock(CoordinatorStore.CoordinatorStore)({
-        listFacts: () => Effect.sync(() => state.facts as never),
+        listFacts: () =>
+          Effect.suspend(() =>
+            state.recordReadFailures-- > 0
+              ? Effect.fail(new PersistenceSqlError({ operation: "listFacts", detail: "busy" }))
+              : Effect.succeed(state.facts as never),
+          ),
         getFacts: (id) =>
           Effect.sync(() => state.facts.filter((fact) => fact.threadId === id) as never),
         putFact: (fact) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
+            if (state.failSaveAfterUnsnooze && commands.at(-1)?.type === "thread.unsnooze") {
+              state.failSaveAfterUnsnooze = false;
+              return yield* new PersistenceSqlError({ operation: "putFact", detail: "busy" });
+            }
             state.facts = [
               ...state.facts.filter(
                 (stored) => stored.threadId !== fact.threadId || stored.factKey !== fact.factKey,
@@ -259,6 +284,31 @@ const makeHarness = (setup: LauncherSetup = {}) =>
           );
         },
       }),
+      Layer.mock(ProjectStore.ProjectStoreV2)({
+        getShell: (id) =>
+          Effect.succeedSome({ id, workspaceRoot: "/repo" } as OrchestrationProjectShell),
+      }),
+      Layer.mock(GitManager.GitManager)({
+        branchPullRequest: (input) =>
+          Effect.suspend(() => {
+            expect(input).toEqual({ cwd: "/repo", branch: "feature" });
+            if (state.branchPullRequest === "unreadable")
+              return Effect.fail(
+                new GitManagerError({
+                  operation: "branchPullRequest",
+                  cwd: "/repo",
+                  detail: "host is down",
+                }),
+              );
+            return Effect.succeed(
+              state.branchPullRequest === "none"
+                ? null
+                : ({ state: state.branchPullRequest } as GitManager.GitBranchPullRequest),
+            );
+          }),
+      }),
+      FileSystem.layerNoop({ exists: () => Effect.succeed(false) }),
+      Path.layer,
       Layer.mock(TerminalManager.TerminalManager)({
         hasActiveSubprocess: (input) => {
           expect(input).toEqual({ threadId: launcher });
@@ -288,6 +338,13 @@ const makeHarness = (setup: LauncherSetup = {}) =>
               state.launcherSnoozedUntil = DateTime.makeUnsafe(command.snoozedUntil);
             }
             if (command.type === "thread.unsnooze") {
+              if (state.refuseUnsnooze) {
+                state.refuseUnsnooze = false;
+                return yield* new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                });
+              }
               state.launcherSnoozedUntil = null;
               state.lastSnoozeWakeAt = yield* DateTime.now;
             }
@@ -925,6 +982,104 @@ it.effect("tries a launcher again a minute after an unexpected defect", () =>
     const { state, commands } = yield* makeHarness(working);
     state.failNextRead = true;
     yield* TestClock.adjust(0);
+    expect(commands).toEqual([]);
+    yield* TestClock.adjust(60_000);
+    expect(commands).toEqual([firstSnooze]);
+  }),
+);
+
+it.effect("settles a launcher once automatic settling is switched back on", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* makeHarness(settledDriver);
+    state.launcherCandidate = null;
+    state.autoSettleDisabledAt = at();
+    yield* TestClock.adjust(HOUR);
+    expect(commands).toEqual([]);
+    state.launcherCandidate = launcherCandidate;
+    state.autoSettleDisabledAt = null;
+    yield* publish({
+      type: "thread.auto-settle-set",
+      id: EventId.make("event:auto-settle"),
+      threadId: launcher,
+      occurredAt: at(HOUR),
+      payload: thread,
+    });
+    expect(commands).toEqual([launcherSettlement]);
+  }),
+);
+
+it.effect.each(["failed", "cancelled", "interrupted"] as const)(
+  "does not settle a launcher whose last run was %s until it runs again",
+  (status) =>
+    Effect.gen(function* () {
+      const { state, commands, publish } = yield* makeHarness(settledDriver);
+      state.launcherCandidate = { ...launcherCandidate, status };
+      yield* TestClock.adjust(DAY);
+      expect(commands).toEqual([]);
+      state.launcherCandidate = { ...launcherCandidate, status: "completed" };
+      yield* publish(runUpdated(launcher, DAY));
+      expect(commands).toEqual([launcherSettlement]);
+    }),
+);
+
+it.effect.each(["open", "unreadable"] as const)(
+  "leaves a launcher unsettled while its branch has an unrecorded pull request that is %s",
+  (pullRequest) =>
+    Effect.gen(function* () {
+      const { state, commands } = yield* makeHarness(settledDriver);
+      state.launcherCandidate = { ...launcherCandidate, branch: "feature" };
+      state.branchPullRequest = pullRequest;
+      yield* TestClock.adjust(HOUR);
+      expect(commands).toEqual([]);
+      state.branchPullRequest = "merged";
+      yield* TestClock.adjust(15 * 60_000);
+      expect(commands).toEqual([launcherSettlement]);
+    }),
+);
+
+it.effect("snoozes again after a wake whose record could not be saved", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(working);
+    state.failSaveAfterUnsnooze = true;
+    yield* TestClock.adjust(DAY);
+    expect(state.failSaveAfterUnsnooze).toBe(false);
+    expect(commands).toEqual([firstSnooze, launcherUnsnooze]);
+    yield* TestClock.adjust(60_000);
+    state.drivers.set(driverA, driverShell(driverA, { latestRunStartedAt: at(DAY + HOUR) }));
+    yield* publish(runUpdated(driverA, DAY + HOUR));
+    expect(commands.slice(2)).toEqual([launcherSnooze("2026-12-15T11:00:00.000Z")]);
+  }),
+);
+
+it.effect("leaves the launcher awake when a person woke it before this rule could", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(working);
+    state.refuseUnsnooze = true;
+    yield* TestClock.adjust(DAY);
+    expect(state.refuseUnsnooze).toBe(false);
+    state.launcherSnoozedUntil = null;
+    state.lastSnoozeWakeAt = at(DAY);
+    yield* TestClock.adjust(60_000);
+    state.drivers.set(driverA, driverShell(driverA, { latestRunStartedAt: at(DAY + HOUR) }));
+    yield* publish(runUpdated(driverA, DAY + HOUR));
+    expect(commands).toEqual([firstSnooze, launcherUnsnooze]);
+  }),
+);
+
+it.effect("wakes a launcher whose driver is recorded again without a launcher", () =>
+  Effect.gen(function* () {
+    const { commands, launch } = yield* launching(working);
+    expect(commands).toEqual([firstSnooze]);
+    yield* launch(launchFact(driverA, null));
+    expect(commands.slice(0, 2)).toEqual([firstSnooze, launcherUnsnooze]);
+  }),
+);
+
+it.effect("reads the launch records again after the first reads fail", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({ ...working, recordReadFailures: 2 });
+    expect(commands).toEqual([]);
+    yield* TestClock.adjust(60_000);
     expect(commands).toEqual([]);
     yield* TestClock.adjust(60_000);
     expect(commands).toEqual([firstSnooze]);

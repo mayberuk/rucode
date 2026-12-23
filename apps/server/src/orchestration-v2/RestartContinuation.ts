@@ -97,7 +97,7 @@ export function restartContinuationBlocked(
   );
 }
 
-/** A run that began under a standing snooze was already allowed to work through it. */
+/** A server rule's snooze lets a run that began under it go on; a person's snooze holds every run. */
 function snoozeHoldsRun(
   thread: ProjectionRuntimeRecoveryState["thread"],
   run: OrchestrationV2Run,
@@ -106,6 +106,8 @@ function snoozeHoldsRun(
   if (thread.snoozedUntil == null || !DateTime.isGreaterThan(thread.snoozedUntil, now))
     return false;
   return (
+    thread.ruleSnoozedUntil == null ||
+    !DateTime.Equivalence(thread.ruleSnoozedUntil, thread.snoozedUntil) ||
     thread.snoozedAt == null ||
     !DateTime.isGreaterThan(run.startedAt ?? run.requestedAt, thread.snoozedAt)
   );

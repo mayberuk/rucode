@@ -2760,6 +2760,48 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.isNull(awake.thread.snoozedUntil);
       assert.deepEqual(awake.runtimeRequests, beforeSnooze.runtimeRequests);
 
+      // A server rule's snooze is marked, and never clears or replaces a choice made since it looked.
+      const ruleSnooze = {
+        ...snooze,
+        snoozedUntil: "2099-07-26T09:00:00.000Z",
+        snapshotAt: awake.thread.updatedAt,
+      };
+      yield* orchestrator.dispatch({
+        ...ruleSnooze,
+        commandId: CommandId.make("runtime-rule-snooze"),
+      });
+      const ruled = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.deepEqual(ruled.ruleSnoozedUntil, ruled.snoozedUntil);
+      yield* TestClock.adjust(1);
+      yield* orchestrator.dispatch({
+        ...snooze,
+        commandId: CommandId.make("runtime-person-snooze"),
+      });
+      const stale = [
+        { ...ruleSnooze, commandId: CommandId.make("runtime-stale-snooze") },
+        {
+          type: "thread.unsnooze" as const,
+          commandId: CommandId.make("runtime-stale-unsnooze"),
+          threadId,
+          reason: "user" as const,
+          snapshotAt: ruled.updatedAt,
+        },
+      ];
+      for (const command of stale)
+        assert.equal(
+          (yield* orchestrator.dispatch(command).pipe(Effect.flip))._tag,
+          "OrchestratorDispatchError",
+        );
+      const kept = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(DateTime.formatIso(kept.snoozedUntil!), snooze.snoozedUntil);
+      assert.isNull(kept.ruleSnoozedUntil);
+      yield* orchestrator.dispatch({
+        type: "thread.unsnooze",
+        commandId: CommandId.make("runtime-person-wake"),
+        threadId,
+        reason: "user",
+      });
+
       const beforeInvalid = yield* orchestrator.getThreadProjection(threadId);
       const beforeSequence = yield* eventSink.latestSequence();
       for (const [index, answers] of [
