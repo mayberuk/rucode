@@ -30,11 +30,13 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
   fakeDriver,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
 import { act, fakeTimers, render } from "../../../test/render";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
 import { armFreshSession, readFreshSessionArm } from "./freshSessionArms";
@@ -194,8 +196,12 @@ it("omits the Notes label when there are only file suggestions", async () => {
   await expect.element(screen.getByText("Notes", { exact: true })).not.toBeInTheDocument();
 });
 
-/** Note lists are saved for the next start, so an earlier case's answer would show in this one. */
-async function clearSavedQueries() {
+/** Runs `use` on the answers each database has saved for the next start. */
+async function onSavedQueries(
+  mode: IDBTransactionMode,
+  use: (store: IDBObjectStore) => IDBRequest,
+) {
+  const results: unknown[] = [];
   for (const { name } of await indexedDB.databases()) {
     if (name === undefined) continue;
     await new Promise<void>((resolve, reject) => {
@@ -208,14 +214,21 @@ async function clearSavedQueries() {
           resolve();
         };
         if (!database.objectStoreNames.contains("query")) return finish();
-        const transaction = database.transaction("query", "readwrite");
-        transaction.objectStore("query").clear();
-        transaction.oncomplete = finish;
+        const transaction = database.transaction("query", mode);
+        const operation = use(transaction.objectStore("query"));
+        transaction.oncomplete = () => {
+          results.push(operation.result);
+          finish();
+        };
         transaction.onerror = () => reject(transaction.error);
       };
     });
   }
+  return results.flat();
 }
+
+/** Note lists are saved for the next start, so an earlier case's answer would show in this one. */
+const clearSavedQueries = () => onSavedQueries("readwrite", (store) => store.clear());
 
 function installMentionEnvironment(
   name: string,
@@ -813,3 +826,47 @@ it("closes on a click outside the drawer and the composer, and stays open on cli
   await page.getByRole("button", { name: "Conversation" }).click();
   await expect.element(notice).not.toBeInTheDocument();
 });
+
+it.each([
+  ["a note", "slow to answer"],
+  ["a note", "unreachable"],
+  ["nothing", "slow to answer"],
+  ["nothing", "unreachable"],
+] as const)(
+  "opens Notes on a saved list of %s while the environment is %s",
+  async (held, environmentState) => {
+    const notes = held === "a note" ? [releaseNote] : [];
+    using _environment = installMentionEnvironment("saved-notes");
+    await clearSavedQueries();
+    const row = page.getByText(releaseNote.title, { exact: true });
+    const empty = page.getByText("No notes yet", { exact: true });
+    {
+      using _list = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer(notes)));
+      await using _firstStart = await openApp("/notes");
+      await expect.element(notes.length > 0 ? row : empty).toBeVisible();
+      await vi.waitFor(async () =>
+        expect(await onSavedQueries("readonly", (store) => store.getAllKeys())).toContainEqual(
+          expect.stringContaining("environment-data:issues:list"),
+        ),
+      );
+    }
+    appAtomRegistry.reset();
+
+    let reads = 0;
+    using _list = answerRpc(WS_METHODS.issuesList, () => {
+      reads += 1;
+      return Effect.never;
+    });
+    using _connection = environmentState === "unreachable" ? await dropConnection() : null;
+    await using _secondStart = await openApp("/notes");
+    if (environmentState === "slow to answer") await vi.waitFor(() => expect(reads).toBe(1));
+    if (notes.length > 0) {
+      await expect.element(row).toBeVisible();
+    } else if (environmentState === "slow to answer") {
+      await expect.element(page.getByRole("status", { name: "Loading notes" })).toBeVisible();
+    } else {
+      await expect.element(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    }
+    await expect.element(empty).not.toBeInTheDocument();
+  },
+);

@@ -216,6 +216,9 @@ describe("issueListPersistence", () => {
       expect(yield* issueListPersistence.load(environmentId, "list")).toEqual(
         Option.some({ ...list, errors: [], nextCursors: {}, saved: true }),
       );
+      // With its error stripped, a list that could not be read is indistinguishable from none.
+      yield* issueListPersistence.save(environmentId, "list", { ...list, entries: [] });
+      expect(yield* issueListPersistence.load(environmentId, "list")).toEqual(Option.none());
     }).pipe(
       Effect.provideService(EnvironmentQueryStore, {
         load: (_, key) => Effect.sync(() => Option.fromUndefinedOr(records.get(key))),

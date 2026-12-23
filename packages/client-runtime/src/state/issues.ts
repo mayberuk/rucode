@@ -59,12 +59,17 @@ class IssueSummaryRequest extends Request.Class<
 
 const savedList = persistQuery(IssueListResult);
 
-/** A cold start shows this until the trackers answer, so it must not continue from an old cursor. */
+/**
+ * A cold start shows this until the trackers answer, so it must not continue from an old cursor.
+ * An empty one is not loaded: saved without its errors, it would show a failed read as empty.
+ */
 export const issueListPersistence: QueryPersistence<IssueListResult> = {
   load: (environmentId, key) =>
-    Effect.map(
-      savedList.load(environmentId, key),
-      Option.map((list) => ({ ...list, saved: true })),
+    Effect.map(savedList.load(environmentId, key), (stored) =>
+      stored.pipe(
+        Option.filter((list) => list.entries.length > 0),
+        Option.map((list) => ({ ...list, saved: true })),
+      ),
     ),
   save: (environmentId, key, value) =>
     savedList.save(environmentId, key, { ...value, errors: [], nextCursors: {} }),
