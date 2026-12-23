@@ -9,6 +9,7 @@ describe("cleanAgentTitle", () => {
       "(Merged #69, probes wait on Biruk) Surface touch panel — driver (Sonnet)",
       "Surface touch panel",
     ],
+    ["a model before a role", "Surface touch panel (Sonnet) — driver", "Surface touch panel"],
     ["a leading status", "(Blocked) Surface touch panel", "Surface touch panel"],
     ["only one leading status", "(Blocked) (v2) Surface panel", "(v2) Surface panel"],
     ["only one model parenthetical", "Panel (GPT) (Opus)", "Panel (GPT)"],
@@ -40,7 +41,10 @@ describe("cleanAgentTitle", () => {
     "Sol",
     "Astra",
     "Luna",
+    "Terra",
     "Gemini",
+    "Argon",
+    "Carbon",
     "Neon",
   ])("strips a trailing %s parenthetical", (family) => {
     expect(cleanAgentTitle(`Surface panel (${family} 5.1)`)).toBe("Surface panel");
