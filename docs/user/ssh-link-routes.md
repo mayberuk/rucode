@@ -12,7 +12,7 @@ RuCode then links the two machines for you and shows the state under the switch,
 - **Linked both ways**: threads can move in either direction.
 - **Linking…** or **Connecting…**: wait a moment.
 - **Needs SSH key or agent sign-in**: the link can't ask for a password, so the machine must accept an SSH key or your SSH agent.
-- **Linked environments is off here or on this Mac**: your organization's [managed policy](./managed-policy.md) turns it off, or one of the two needs a RuCode update.
+- **Linked environments is off on one of the two machines**: your organization's [managed policy](./managed-policy.md) turns it off, or one of the two needs a RuCode update.
 - **Off**: the setting is off.
 
 ## What to expect

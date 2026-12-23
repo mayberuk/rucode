@@ -12826,7 +12826,7 @@
   "4d0dd89c37c21320": "Lokalny serwer tego Maca jest wyłączony",
   "707013a8436307a5": "Wyłączone",
   "acc2751536664b61": "Nie można utrzymać powiązania tej maszyny przez to połączenie",
-  "8db3e5a3a7e8d85f": "Powiązane środowiska są wyłączone tutaj lub na tym Macu",
+  "89b8ea0db8d8c133": "Powiązane środowiska są wyłączone na jednej z dwóch maszyn",
   "69b63fd21c474cef": "To urządzenie nie może tam zarządzać powiązaniami",
   "48d7f46fbf316015": "Nie udało się powiązać; połącz ponownie, aby spróbować jeszcze raz",
   "6623276a88a5ef84": "Gdy RuCode jest otwarty, ten Mac i połączone maszyny SSH mogą się wzajemnie osiągać, więc wątki można przenosić między nimi w obu kierunkach.",

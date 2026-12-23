@@ -11606,7 +11606,7 @@
   "4d0dd89c37c21320": "This Mac's local server is off",
   "707013a8436307a5": "Off",
   "acc2751536664b61": "Can't keep this machine linked over this connection",
-  "8db3e5a3a7e8d85f": "Linked environments is off here or on this Mac",
+  "89b8ea0db8d8c133": "Linked environments is off on one of the two machines",
   "69b63fd21c474cef": "This device can't manage links there",
   "48d7f46fbf316015": "Couldn't link; reconnect to try again",
   "6623276a88a5ef84": "While RuCode is open, this Mac and your connected SSH machines can reach each other, so threads can move between them in either direction.",

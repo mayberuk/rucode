@@ -11868,7 +11868,7 @@
   "4d0dd89c37c21320": "Den här Macens lokala server är avstängd",
   "707013a8436307a5": "Av",
   "acc2751536664b61": "Den här maskinen kan inte hållas länkad över den här anslutningen",
-  "8db3e5a3a7e8d85f": "Länkade miljöer är avstängt här eller på den här Macen",
+  "89b8ea0db8d8c133": "Länkade miljöer är avstängt på en av de två datorerna",
   "69b63fd21c474cef": "Den här enheten kan inte hantera länkar där",
   "48d7f46fbf316015": "Det gick inte att länka; anslut på nytt för att försöka igen",
   "6623276a88a5ef84": "Medan RuCode är öppet kan den här Macen och dina anslutna SSH-maskiner nå varandra, så trådar kan flyttas mellan dem åt båda håll.",

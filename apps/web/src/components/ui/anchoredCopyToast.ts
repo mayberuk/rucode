@@ -1,3 +1,4 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { RefObject } from "react";
 import { type M, msg } from "gt-react";
 
@@ -17,6 +18,6 @@ export function showAnchoredCopyErrorToast(
       anchor: ref.current,
     },
     title: m(msg("Failed to copy")),
-    description: error.message,
+    description: thrownErrorMessage(error, m) ?? error.message,
   });
 }

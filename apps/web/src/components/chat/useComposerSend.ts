@@ -2253,9 +2253,8 @@ export function useComposerSend(input: ComposerSendInput) {
                           stackedThreadToast({
                             type: "error",
                             title:
-                              error instanceof Error
-                                ? error.message
-                                : m(msg("Failed to copy failed message to the clipboard.")),
+                              thrownErrorMessage(error, m) ??
+                              m(msg("Failed to copy failed message to the clipboard.")),
                           }),
                         );
                       });
