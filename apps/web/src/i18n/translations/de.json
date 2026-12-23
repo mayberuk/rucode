@@ -21210,7 +21210,7 @@
   "c3f360650bc87130": "Automatisch erledigen",
   "228fbe1ed8abbc08": "Einen Thread erledigen, wenn sein Pull Request gemergt wird. Geschlossene Pull Requests werden weiterhin automatisch erledigt.",
   "044afcb0ca6a65e0": "Automatisch erledigen beim Mergen auf Standard zurücksetzen",
-  "b15891e39aabdcdc": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt.",
+  "ad855e8fb5744df5": "Threads in der Seitenleiste ohne Aktivität für diese Dauer werden automatisch erledigt. Von Agenten erstellte Threads werden nach 24 Stunden Inaktivität erledigt, auch wenn diese Einstellung aus ist.",
   "f04a742044ab187f": "Automatisch erledigen auf Standard zurücksetzen",
   "35529621835469c0": "Jede neue Aktivität hebt den Erledigt-Status eines Threads automatisch auf.",
   "a615ef88ebb1a9d0": "Inaktivität erledigt keine Threads mit Pull Request. Mergen und Schließen schon.",
@@ -23604,9 +23604,6 @@
       }
     ]
   ],
-  "3c8e03511e44005f": "CI",
-  "926d438efd9ec75a": "Shell",
-  "cb0f3af0eb1935ba": "Monitor",
   "5b43574dce682f85": "Fehler aufgetreten",
   "f923e3ed6cf7fd31": "Thread zurückstellen",
   "7c2eccd4073906ff": ["Jarvis · ", ["day"]],
@@ -23621,6 +23618,9 @@
       }
     ]
   ],
+  "3c8e03511e44005f": "CI",
+  "926d438efd9ec75a": "Shell",
+  "cb0f3af0eb1935ba": "Monitor",
   "915c92ecde05b381": "Ausstehend",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
