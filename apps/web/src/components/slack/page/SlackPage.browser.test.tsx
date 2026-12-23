@@ -915,6 +915,58 @@ it("keeps a row that arrives in the open conversation under New once it is seen"
   );
 });
 
+/** Pointer events the page received, in order, with the text of what each landed on. */
+function recordClicks(): Disposable & { readonly seen: ReadonlyArray<string> } {
+  const seen: Array<string> = [];
+  const record = (event: Event) => {
+    const target = event.target as Element;
+    seen.push(`${event.type} on ${target.tagName} "${target.textContent?.slice(0, 30)}"`);
+  };
+  const types = ["pointerdown", "pointerup", "click"];
+  for (const type of types) window.addEventListener(type, record, true);
+  return {
+    seen,
+    [Symbol.dispose]: () => {
+      for (const type of types) window.removeEventListener(type, record, true);
+    },
+  };
+}
+
+/** Rarely missing on GitHub's runners only, so a miss reports what the page was doing. */
+async function rowOrPageState(
+  screen: SlackPageScreen,
+  author: string,
+  clicks: { readonly seen: ReadonlyArray<string> },
+) {
+  const pageState = () =>
+    JSON.stringify({
+      search: screen.router.state.location.search,
+      latestSearch: screen.router.latestLocation.search,
+      routerStatus: screen.router.state.status,
+      loadPending: screen.router.latestLoadPromise !== undefined,
+      pressed: pressedTabs(screen),
+      listReads: state.listReads,
+      clicks: clicks.seen,
+      hovered: [...document.querySelectorAll(":hover")].at(-1)?.outerHTML.slice(0, 160),
+      text: screen.container.textContent?.slice(0, 400),
+    });
+  try {
+    return listItem(screen, author);
+  } catch (cause) {
+    const atMiss = pageState();
+    const arrived = await vi
+      .waitFor(() => listItem(screen, author))
+      .then(
+        () => "arrived late",
+        () => "never arrived",
+      );
+    throw new Error(
+      `No row for ${author}; it ${arrived}.\nAt the miss: ${atMiss}\nAfter: ${pageState()}`,
+      { cause },
+    );
+  }
+}
+
 it("dismisses an Activity row with Undo, and offers no Dismiss on list rows", async () => {
   const { registry } = setup();
   await using screen = await renderPage(registry);
@@ -927,8 +979,10 @@ it("dismisses an Activity row with Undo, and offers no Dismiss on list rows", as
   await expect.element(page.getByText("Dismissed")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Undo" })).toBeVisible();
 
+  using clicks = recordClicks();
   await pickTab(screen, "DMs");
-  await userEvent.hover(listItem(screen, "Sam Whitaker"));
+  const sam = await rowOrPageState(screen, "Sam Whitaker", clicks);
+  await userEvent.hover(sam);
   expect(screen.container.querySelector("[aria-label='Dismiss']")).toBeNull();
 });
 
@@ -1102,8 +1156,11 @@ it("shows a person's photo, and their initials when there is no photo or it fail
   expect(avatarOf(listItem(screen, "Dana Okafor")).querySelector("img")).not.toBeNull();
   expect(avatarOf(listItem(screen, "Marcus Lindqvist")).textContent).toBe("ML");
   expect(avatarOf(listItem(screen, "Marcus Lindqvist")).querySelector("img")).toBeNull();
-  await expect.poll(() => avatarOf(listItem(screen, "Sam Whitaker")).textContent).toBe("SW");
-  expect(avatarOf(listItem(screen, "Sam Whitaker")).querySelector("img")).toBeNull();
+  // The initials also show while the photo loads, so the photo going away is what says it failed.
+  await expect
+    .poll(() => avatarOf(listItem(screen, "Sam Whitaker")).querySelector("img"))
+    .toBeNull();
+  expect(avatarOf(listItem(screen, "Sam Whitaker")).textContent).toBe("SW");
 });
 
 it("uses a 24 px avatar and no kind label on a direct message row", async () => {
