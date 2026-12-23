@@ -8753,6 +8753,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           });
         });
 
+        const rememberListedTaskIds = (taskIds: ReadonlyArray<string>) =>
+          Ref.update(listedBackgroundTaskIds, (current) => {
+            if (taskIds.every((taskId) => current.has(taskId))) return current;
+            const updated = new Set(current);
+            for (const taskId of taskIds) updated.add(taskId);
+            for (const oldest of updated) {
+              if (updated.size <= LISTED_BACKGROUND_TASK_IDS_MAX) break;
+              updated.delete(oldest);
+            }
+            return updated;
+          });
+
         const rememberOpaqueTasks = (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>) =>
           tasks.length === 0
             ? Effect.void
@@ -8764,20 +8776,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   updated.delete(oldest);
                 }
                 return updated;
-              }).pipe(
-                Effect.andThen(
-                  Ref.update(listedBackgroundTaskIds, (current) => {
-                    if (tasks.every((task) => current.has(task.taskId))) return current;
-                    const updated = new Set(current);
-                    for (const task of tasks) updated.add(task.taskId);
-                    for (const oldest of updated) {
-                      if (updated.size <= LISTED_BACKGROUND_TASK_IDS_MAX) break;
-                      updated.delete(oldest);
-                    }
-                    return updated;
-                  }),
-                ),
-              );
+              }).pipe(Effect.andThen(rememberListedTaskIds(tasks.map((task) => task.taskId))));
 
         const replacePendingBackgroundTasks =
           /* Provider events include streaming deltas; avoid a span for each update. */
@@ -13049,6 +13048,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (awaited && needsUserAction) userActionIds.push(task.taskId);
           }
           adoptedByNativeThread.set(nativeThreadId, adopted);
+          // The previous process listed these, including any that have exited since.
+          yield* rememberListedTaskIds(
+            tasks.filter(isClaudeProcessTask).map((task) => task.taskId),
+          );
           if (adopted.size === 0) return;
           yield* Ref.update(pendingBackgroundTasksByNativeThread, (current) =>
             new Map(current).set(nativeThreadId, roster),

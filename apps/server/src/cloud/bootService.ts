@@ -1677,6 +1677,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       manager.kind === "launchd" &&
       (yield* launchdJobState) !== "unloaded"
     ) {
+      yield* checkActivation;
       yield* handOffToLaunchAgent([
         runtimePaths.entryPath,
         "service",

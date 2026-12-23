@@ -117,6 +117,8 @@ export interface PendingServiceUpdate {
   readonly dbPath: string;
   readonly status: "pending";
   readonly awaitingQuietCheck?: true;
+  /** The update took over a deferred local install, which an abort has to hand back. */
+  readonly takenOverInstall?: true;
 }
 
 export type ServiceUpdateRecord = PendingServiceUpdate | ServerSelfUpdateOutcome;
@@ -214,7 +216,8 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
     if (
       typeof value.dbPath !== "string" ||
       value.dbPath.trim() === "" ||
-      (value.awaitingQuietCheck !== undefined && value.awaitingQuietCheck !== true)
+      (value.awaitingQuietCheck !== undefined && value.awaitingQuietCheck !== true) ||
+      (value.takenOverInstall !== undefined && value.takenOverInstall !== true)
     ) {
       return undefined;
     }
@@ -225,6 +228,7 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
       dbPath: value.dbPath,
       status,
       ...(value.awaitingQuietCheck === true ? { awaitingQuietCheck: true } : {}),
+      ...(value.takenOverInstall === true ? { takenOverInstall: true } : {}),
     };
   }
   if (

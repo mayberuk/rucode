@@ -395,7 +395,7 @@ export function AssistantCitationSource({
       <div
         ref={rootRef}
         tabIndex={-1}
-        className="outline-none data-transcript-citation-highlight:[--assistant-citation-highlight-opacity:0.16]"
+        className="outline-none data-transcript-citation-highlight:[--assistant-citation-highlight-opacity:0.36]"
         data-citation-highlighted={hasSentMarkers ? "true" : undefined}
         data-transcript-citation-highlight={hasSentMarkers ? "" : undefined}
         data-assistant-citation-source={messageId}

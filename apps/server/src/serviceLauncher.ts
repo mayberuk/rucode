@@ -1878,10 +1878,27 @@ export class Launcher {
           "Preparing the update took too long. The server was not stopped. Retry the update.",
         );
       }
-      await writeServiceState(this.#statePath, next);
-      this.#state = next;
+      const previous = this.#state.update;
+      // Only abandoning an update clears its record.
+      const handedBack =
+        next.update === undefined && previous?.status === "pending" && previous.takenOverInstall
+          ? previous.targetVersion
+          : undefined;
+      const written: ServiceState = takesOverDeferredInstall
+        ? { ...next, update: { ...next.update, takenOverInstall: true } }
+        : next;
+      // The running server is still the previous version, so only the disk gets the install back.
+      await writeServiceState(
+        this.#statePath,
+        handedBack === undefined ? written : { ...written, activeVersion: handedBack },
+      );
+      this.#state = written;
       if (takesOverDeferredInstall) {
         await NodeFSP.rm(restartPending, { force: true }).catch(() => undefined);
+      } else if (handedBack !== undefined) {
+        await NodeFSP.writeFile(restartPending, `${handedBack}\n`, { mode: 0o600 }).catch(
+          () => undefined,
+        );
       }
     } finally {
       release();
@@ -1932,6 +1949,11 @@ export class Launcher {
     const unverified = this.#state.update;
     if (unverified?.status === "pending" && unverified.awaitingQuietCheck) {
       await this.#clearUnverifiedUpdate(unverified);
+      // This start is the restart a taken-over install waited for.
+      if (unverified.takenOverInstall) {
+        await NodeFSP.rm(restartPending, { force: true });
+        this.#state = await readServiceState(this.#statePath);
+      }
     }
     const update = this.#state.update;
     if (update?.status !== "pending") {

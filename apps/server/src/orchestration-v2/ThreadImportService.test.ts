@@ -637,15 +637,24 @@ it.effect("a thread moved back by the thread it became continues as itself, once
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       yield* writeDepartedThread();
       const preparedFor: Array<ThreadId> = [];
+      let committed = 0;
       const workspace = (threadId: ThreadId) =>
         recordingWorkspace(seen).pipe(
           Effect.map((checkout) => {
             preparedFor.push(threadId);
-            return { ...checkout, leftOut: ["vendor/on-the-box"] };
+            return {
+              ...checkout,
+              leftOut: ["vendor/on-the-box"],
+              commit: Effect.sync(() => {
+                committed += 1;
+              }),
+            };
           }),
         );
 
       const returned = yield* imports.importThread({ ...returnRequest, bundle, workspace });
+      // The commit releases the uploaded bundle.
+      assert.equal(committed, 1);
       assert.deepEqual(returned, {
         threadId: originalId,
         projectId: laptopProject,

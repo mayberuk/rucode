@@ -690,6 +690,13 @@ it("remounts distant timeline rows for editing and jumping back to the first una
   const input = page.getByRole("dialog", { name: "Edit comment" }).getByRole("textbox");
   await expect.element(input).toHaveValue("First");
   await vi.waitFor(() => expect(highlighted("t3-assistant-citation-comment")).toEqual(["Alpha"]));
+  const [held] = [...CSS.highlights.get("t3-assistant-citation-comment")!] as Range[];
+  expect(
+    getComputedStyle(
+      held!.startContainer.parentElement!,
+      "::highlight(t3-assistant-citation-comment)",
+    ).backgroundColor,
+  ).not.toBe("rgba(0, 0, 0, 0)");
   await userEvent.keyboard("{Escape}");
   await expect.element(input).not.toBeInTheDocument();
   const field = page.getByRole("textbox", { name: "Answer to question 3" });

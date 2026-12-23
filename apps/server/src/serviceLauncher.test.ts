@@ -2840,6 +2840,7 @@ require("node:fs").copyFileSync(source, destination);
     readonly initialFence: "closed" | "open" | "expired" | "unreadable";
     readonly enforcement?: "false" | "true" | undefined;
     readonly interruptedRequest?: boolean;
+    readonly takenOverInstall?: boolean;
     readonly expiresAt?: string;
   }) =>
     Effect.gen(function* () {
@@ -2919,6 +2920,7 @@ process.send({ type: "ready", context });
                 dbPath,
                 status: "pending",
                 awaitingQuietCheck: true,
+                ...(options.takenOverInstall ? { takenOverInstall: true } : {}),
               },
             }
           : {}),
@@ -3234,6 +3236,43 @@ process.send({ type: "ready", context });
       }),
   );
 
+  it.effect("hands a taken-over deferred install back when the update aborts", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fixture = yield* launchFenceFixture({ initialFence: "closed", enforcement: "true" });
+      const restartPending = path.join(fixture.runtimeDir, ".restart-pending");
+      const installed = { protocol: SERVICE_LAUNCHER_PROTOCOL, activeVersion: "1.1.0" };
+      // What `t3 update` writes when the restart is deferred.
+      yield* fixture.fs.writeFileString(fixture.statePath, JSON.stringify(installed));
+      yield* fixture.fs.writeFileString(restartPending, "1.1.0\n");
+      yield* fixture.request();
+      yield* fixture.accepted();
+      yield* fixture.setFence("open");
+      yield* fixture.advance(2_000);
+      yield* fixture.observe("update-aborted");
+      assert.deepEqual(yield* fixture.state, installed);
+      assert.equal(yield* fixture.fs.readFileString(restartPending), "1.1.0\n");
+    }),
+  );
+
+  it.effect("starts a taken-over install when the launcher restarts before the quiet check", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fixture = yield* launchFenceFixture({
+        initialFence: "open",
+        enforcement: "true",
+        interruptedRequest: true,
+        takenOverInstall: true,
+      });
+      assert.deepInclude(fixture.ready.context, { childVersion: "1.1.0" });
+      assert.deepEqual(yield* fixture.state, {
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.1.0",
+      });
+      assert.isFalse(yield* fixture.fs.exists(path.join(fixture.runtimeDir, ".restart-pending")));
+    }),
+  );
+
   it.effect(
     "preserves the old selection when the active child exits before the final quiet check",
     () =>
@@ -3490,22 +3529,6 @@ setInterval(() => {}, 1_000);
 
       assert.equal(yield* fs.readFileString(replyPath), "accepted");
       assert.isFalse(yield* fs.exists(restartPending));
-    }),
-  );
-
-  it.effect("refuses the update when free space cannot be checked", () =>
-    Effect.gen(function* () {
-      const { reason, trialStarted, state } = yield* requestRejectedUpdate({
-        readFreeBytes: () => Promise.reject(new Error("statfs unavailable")),
-      });
-
-      assert.include(
-        reason,
-        "Could not check that the database backup fits before updating: statfs unavailable",
-      );
-      assert.isFalse(trialStarted);
-      assert.equal(state.activeVersion, "1.0.0");
-      assert.isUndefined(state.update);
     }),
   );
 

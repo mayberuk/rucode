@@ -12,6 +12,7 @@ export const ASSISTANT_CITATION_COMMENT_HIGHLIGHT = "t3-assistant-citation-comme
 const DRAFT_PRIORITY = -1;
 const HOT_PRIORITY = 2;
 
+/** Set on the body: a pop-out mirrors the main window's root attributes. */
 const COMMENT_HIGHLIGHT_ATTRIBUTE = "data-citation-comment-highlights";
 const ownedHighlights = new WeakMap<
   Document,
@@ -35,7 +36,7 @@ function acquireHighlight(document: Document, name: string, priority: number) {
     entry = { highlight, references: 0, ranges: new Map() };
     highlights.set(name, entry);
     if (name === ASSISTANT_CITATION_COMMENT_HIGHLIGHT) {
-      document.documentElement.setAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE, "");
+      document.body.setAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE, "");
     }
   }
   entry.references += 1;
@@ -47,7 +48,7 @@ function acquireHighlight(document: Document, name: string, priority: number) {
       if (registry.get(name) === entry.highlight) registry.delete(name);
       highlights.delete(name);
       if (name === ASSISTANT_CITATION_COMMENT_HIGHLIGHT) {
-        document.documentElement.removeAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE);
+        document.body.removeAttribute(COMMENT_HIGHLIGHT_ATTRIBUTE);
       }
     },
   };

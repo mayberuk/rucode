@@ -8988,6 +8988,24 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
+    it.effect.each([
+      { name: "after adoption", found: jobs },
+      { name: "before resume", found: [] },
+    ])("reports a task from the previous process that exited $name as finished", ({ found }) =>
+      Effect.gen(function* () {
+        const session = yield* resume({ found });
+        session.dead.add(41);
+        assert.deepStrictEqual(
+          yield* session.h.runtime.awaitBackgroundTasks!({
+            providerThread: session.providerThread,
+            taskIds: ["build"],
+            awaited: true,
+          }),
+          { matched: [], unmatchedKind: "finished" },
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
     it.effect(
       "checks idle tasks every two seconds, emits changes once and stops after the last exit",
       () =>

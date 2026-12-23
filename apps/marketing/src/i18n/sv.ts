@@ -75,7 +75,7 @@ export const sv: Messages = {
   download: {
     title: "Ladda ned RuCode för macOS, Windows och Linux | RuCode",
     description:
-      "Ladda ned RuCodes skrivbordsapp för macOS, Windows eller Linux. t3.codes är den officiella webbplatsen för ursprungsprojektet RuCode.",
+      "Ladda ned RuCodes skrivbordsapp för macOS, Windows eller Linux. t3.codes är den officiella webbplatsen för ursprungsprojektet T3 Code.",
     breadcrumb: "Ladda ned",
     heading: "Ladda ned RuCode",
     channelLabel: "Releasekanal",

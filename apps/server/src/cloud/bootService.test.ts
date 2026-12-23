@@ -729,6 +729,34 @@ it.layer(NodeServices.layer)("boot service activation fence", (it) => {
     }),
   );
 
+  it.effect("checks again before handing an install to launchd", () =>
+    Effect.gen(function* () {
+      const { service, makeService, commands, control } = yield* makeHarness("darwin");
+      yield* service.install();
+      const idle = yield* RestartGuard.idle.protectedWork;
+      let work = idle;
+      const inside = yield* makeService(undefined, "1.2.4", undefined, true).pipe(
+        Effect.provide(ActivationGuard.layerInProcess),
+        Effect.provideService(LaunchFence.LaunchFence, {
+          enforced: true,
+          read: Effect.succeed({ state: "closed" } as const),
+        }),
+        Effect.provideService(RestartGuard.RestartGuard, {
+          ...RestartGuard.idle,
+          protectedWork: Effect.sync(() => work),
+        }),
+      );
+      control.beforeNextCommand = Effect.sync(() => {
+        work = { ...idle, owedWakes: 1 };
+      });
+      commands.length = 0;
+      expect(yield* inside.install().pipe(Effect.flip)).toMatchObject({
+        reason: "protected-work",
+      });
+      expect(commands.filter((command) => command.startsWith("launchctl bootstrap"))).toEqual([]);
+    }),
+  );
+
   it.effect(
     "restarts the previously selected service after a failed install even if the fence opens",
     () =>

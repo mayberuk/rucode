@@ -6474,6 +6474,15 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             refused.id,
           );
           yield* TestClock.adjust("20 minutes");
+          // Another account may still take the run over, but there is no retry time to arm.
+          const movable = (yield* projections.getLimitRecoveryCandidates({
+            now: yield* DateTime.now,
+            autoResume: true,
+            snooze: false,
+            crossAccount: true,
+          })).find((thread) => thread.id === threadId);
+          assert.isDefined(movable);
+          assert.isNull(movable!.usageLimitResetAt);
           assert.isUndefined(yield* candidate(true), "a gave-up thread stays a candidate");
           assert.isUndefined(yield* candidate(false), "a gave-up thread stays a candidate");
           yield* sweep();

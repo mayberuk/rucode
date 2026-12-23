@@ -52,11 +52,8 @@ export function resolveBackgroundThreadRunStatus(thread: {
   readonly source: Pick<
     SidebarThreadSummary["source"],
     | "latestRunBackgroundWake"
-    | "latestRunBackgroundWake"
     | "latestRunQuietWake"
     | "latestRunQuiet"
-    | "latestRunStopRequested"
-    | "pendingBackgroundTasks"
     | "latestRunStopRequested"
     | "pendingBackgroundTasks"
   >;

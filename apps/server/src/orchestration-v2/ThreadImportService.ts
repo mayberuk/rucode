@@ -593,6 +593,7 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+        yield* workspace?.commit ?? Effect.void;
         return { _tag: "Returned", created: true, text, modelSelection } satisfies ReturnOutcome;
       }),
     );
