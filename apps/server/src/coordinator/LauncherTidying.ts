@@ -411,8 +411,10 @@ const make = Effect.gen(function* () {
     if (drivers.open > 0 && state.driversEndedAt !== null) {
       state = yield* save(launcherId, { ...state, driversEndedAt: null });
     } else if (drivers.open === 0 && state.driversEndedAt === null) {
-      // Not the time of this pass: a message sent after the drivers ended must still count.
-      const endedAt = Number.isFinite(drivers.newestEndAt) ? drivers.newestEndAt : now;
+      // Not the time of this pass: a message sent after the drivers ended must still count. With no
+      // readable driver the last launch is the latest time known to precede their end.
+      const endedAt =
+        [drivers.newestEndAt, drivers.newestLaunchAt].find((at) => Number.isFinite(at)) ?? now;
       state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(endedAt) });
     }
     const deadline = drivers.newestActivityAt + DRIVER_QUIET_MS;
