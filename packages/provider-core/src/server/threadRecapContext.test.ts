@@ -73,21 +73,41 @@ describe("formatThreadRecapContext", () => {
     );
   });
 
+  const agentMessage = {
+    id: "agent",
+    role: "user",
+    createdBy: "agent",
+    text: "Review the mobile layout",
+  } as const;
+
   it.each([
     {
       name: "the first person message when an agent wrote the opening message",
-      personMessage: [{ id: "person", role: "user", createdBy: "user", text: "Add a recap" }],
+      openingMessages: [
+        agentMessage,
+        { id: "person", role: "user", createdBy: "user", text: "Add a recap" },
+      ],
       pinned: "[1 earlier messages skipped]\n\nUSER:\nAdd a recap",
+      skippedReplies: 2,
     },
     {
       name: "the first user-role message when there are no person messages",
-      personMessage: [],
+      openingMessages: [agentMessage],
       pinned: "ANOTHER AGENT:\nReview the mobile layout",
+      skippedReplies: 2,
     },
-  ] as const)("pins $name", ({ personMessage, pinned }) => {
+    {
+      name: "the first and latest person messages",
+      openingMessages: [
+        { id: "first", role: "user", createdBy: "user", text: "Add a recap" },
+        { id: "latest", role: "user", createdBy: "user", text: "Show it above the composer" },
+      ],
+      pinned: "USER:\nAdd a recap\n\nUSER:\nShow it above the composer",
+      skippedReplies: 3,
+    },
+  ] as const)("pins $name", ({ openingMessages, pinned, skippedReplies }) => {
     const result = formatThreadRecapContext([
-      { id: "agent", role: "user", createdBy: "agent", text: "Review the mobile layout" },
-      ...personMessage,
+      ...openingMessages,
       ...Array.from({ length: 41 }, (_, index) => ({
         id: String(index),
         role: "assistant" as const,
@@ -98,12 +118,15 @@ describe("formatThreadRecapContext", () => {
     expect(result).toEqual({
       context: [
         pinned,
-        "[2 earlier messages skipped]",
-        ...Array.from({ length: 38 }, (_, index) => `ASSISTANT:\nReply ${index + 2}`),
+        `[${skippedReplies} earlier messages skipped]`,
+        ...Array.from(
+          { length: 40 - skippedReplies },
+          (_, index) => `ASSISTANT:\nReply ${index + skippedReplies}`,
+        ),
         "ASSISTANT (LATEST REPLY):\nReply 40",
       ].join("\n\n"),
       includedMessageCount: 40,
-      totalMessageCount: 42 + personMessage.length,
+      totalMessageCount: 41 + openingMessages.length,
       newestMessageId: "40",
     });
   });
