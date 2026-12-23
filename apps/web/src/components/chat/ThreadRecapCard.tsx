@@ -358,13 +358,18 @@ function RecapCard({
         <ComposerBanner.Body className="pe-3">
           {recap !== null && error !== null ? (
             <div className="mb-2 pt-0.5">
-              <p role="alert" className="flex items-start gap-1.5 text-destructive-foreground">
-                <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
-                <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
-              </p>
-              {error.reason === "failed" && error.detail.length > 0 ? (
-                <p className="mt-1 ps-5 text-muted-foreground wrap-anywhere">{error.detail}</p>
-              ) : null}
+              <div role="alert">
+                <p className="flex items-start gap-1.5 text-destructive-foreground">
+                  <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
+                  <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
+                </p>
+                {error.reason === "failed" && error.detail.length > 0 ? (
+                  // The detail can be a CLI's whole stderr, which would push the header off screen.
+                  <ComposerBanner.Scroll className="mt-1 max-h-[4lh]">
+                    <p className="ps-5 text-muted-foreground wrap-anywhere">{error.detail}</p>
+                  </ComposerBanner.Scroll>
+                ) : null}
+              </div>
               {error.reason === "no-model" ? (
                 <div className="mt-1 ps-5">
                   <InlineButton

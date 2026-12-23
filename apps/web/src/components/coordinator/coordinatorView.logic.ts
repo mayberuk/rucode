@@ -221,6 +221,10 @@ export type WaitDatum =
   | { readonly kind: "waiting"; readonly label: string | null; readonly since: string }
   | { readonly kind: "unknown"; readonly since: string; readonly source: CoordinatorSource };
 
+/** The server labels every question wait "question", which is not copy to show. */
+export const shownWaitLabel = (label: string): string | null =>
+  label === "question" ? null : label;
+
 export function waitDatum(
   record: CoordinatorThreadRecord,
   feed: SettledFeed,
@@ -233,9 +237,7 @@ export function waitDatum(
   const person =
     waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? waitingOn.value : null;
   if (person === null) return { kind: "waiting", label: null, since: record.status.observedAt };
-  // The server labels every question wait "question", which is not copy to show.
-  const label = person.label === "question" ? null : person.label;
-  return { kind: "waiting", label, since: person.since };
+  return { kind: "waiting", label: shownWaitLabel(person.label), since: person.since };
 }
 
 export interface CoordinatorRun {

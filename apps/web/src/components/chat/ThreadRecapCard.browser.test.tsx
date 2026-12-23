@@ -395,7 +395,10 @@ it.each([
 
     await fixture.reply(Effect.fail(new ThreadRecapError({ reason, detail: "Update failed" })));
     const alert = screen.getByRole("alert").element();
-    expect(alert.textContent).toBe("Couldn't update. This is the recap from 2h ago.");
+    expect(alert.textContent).toBe(
+      "Couldn't update. This is the recap from 2h ago." +
+        (reason === "failed" ? "Update failed" : ""),
+    );
     expect(alert.closest('[data-slot="scroll-area-viewport"]')).toBeNull();
     if (reason === "failed") {
       await expect.element(screen.getByText("Update failed", { exact: true })).toBeVisible();

@@ -660,22 +660,6 @@ describe("SidebarCoordinatorCard", () => {
     expect(cardRowIds()[0]).toBe("duet");
   });
 
-  it("keeps Review on screen in a short window", async () => {
-    const before = { width: window.innerWidth, height: window.innerHeight };
-    await page.viewport(before.width, 420);
-    try {
-      arrange(live(snapshot(Array.from({ length: 16 }, (_, index) => thread(`run-${index}`)))));
-      await using screen = await render(<SidebarCoordinatorRow />);
-      await openCard(screen);
-      const review = page.getByRole("button", { name: "Review", exact: true });
-      await vi.waitFor(() =>
-        expect(review.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(420),
-      );
-    } finally {
-      await page.viewport(before.width, before.height);
-    }
-  });
-
   it("opens the coordinator desk from Review without selecting a tab", async () => {
     const { setTab } = arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);

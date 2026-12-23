@@ -46,6 +46,7 @@ import {
   resolvedDecisionChips,
   runMark,
   runStageLabel,
+  shownWaitLabel,
   showFact,
   spendTone,
   STAGE_LABELS,
@@ -267,7 +268,9 @@ function ThreadDetails({ record, feed, now, environmentId }: RowProps) {
     <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-xs">
       {project === null ? null : <Detail label={gt`Project`}>{project.title}</Detail>}
       {waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? (
-        <Detail label={gt`Why yours`}>{waitingOn.value.label}</Detail>
+        <Detail label={gt`Why yours`}>
+          {shownWaitLabel(waitingOn.value.label) ?? gt`Needs you`}
+        </Detail>
       ) : null}
       <Detail label={gt({ context: "the agent driving a thread" })`Driver`}>
         <FactValue shown={provider}>
@@ -501,7 +504,10 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
   const m = useMessages();
   if (feed.kind === "lost") return null;
   if ("environmentId" in thread) {
-    if (thread.waitingOn) return gt`waits on ${{ label: thread.waitingOn }}`;
+    if (thread.waitingOn) {
+      const label = shownWaitLabel(thread.waitingOn);
+      return label === null ? gt`Needs you` : gt`waits on ${{ label }}`;
+    }
   } else {
     const prs = showFact(thread.pullRequests, feed, now);
     if (prs.kind === "unknown") return <UnknownSince {...prs} />;
@@ -523,7 +529,10 @@ function Blocker({ row: { thread, pullRequest }, feed, now }: DeskRowProps) {
         const ms = now.getTime() - Date.parse(blocker.since);
         const age =
           ms >= 3600000 ? gt`${{ hours: Math.floor(ms / 3600000) }}h` : formatDuration(ms, m);
-        return gt`waits on ${{ label: blocker.label }} · ${{ age }}`;
+        const label = shownWaitLabel(blocker.label);
+        return label === null
+          ? `${gt`Needs you`} · ${age}`
+          : gt`waits on ${{ label }} · ${{ age }}`;
       }
     }
     if (!pullRequest && thread.health === "stale" && thread.helper == null) {
