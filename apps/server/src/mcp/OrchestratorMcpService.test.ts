@@ -22,6 +22,7 @@ import {
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -5622,6 +5623,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
         }).pipe(
           Effect.provide(
             service([shell], {
+              getThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
               getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
               getRunCount: () => Effect.succeed(0),
               getTimelinePage: () =>
@@ -5635,6 +5637,48 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
         );
         assert.equal("handedOffFrom" in read.thread, "handedOffFrom" in expected);
       }
+    }),
+  );
+
+  it.effect("still reads a thread whose session ids cannot be loaded", () =>
+    Effect.gen(function* () {
+      const shell = liveThreadShell(bareId);
+      const row = {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: shell.id,
+        sourceItemId: TurnItemId.make("item:kept"),
+        item: {
+          type: "reasoning",
+          runId: null,
+          status: "completed",
+          title: null,
+          text: "Kept message.",
+          updatedAt: shell.updatedAt,
+        },
+      } as unknown as OrchestrationV2ProjectedTurnItem;
+      const read = yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* mcp.readThread(client, { threadId: shell.id });
+      }).pipe(
+        Effect.provide(
+          service([shell], {
+            getThreadRecords: (threadId, fields) =>
+              fields.some((field) => field === "providerThreads")
+                ? Effect.fail(new OrchestratorProjectionError({ threadId }))
+                : Effect.succeed(idleThreadProjection(shell)),
+            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+            getRunCount: () => Effect.succeed(0),
+            getTimelinePage: () =>
+              Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+          }),
+        ),
+      );
+      assert.deepStrictEqual(
+        read.items.map((item) => item.text),
+        ["Kept message."],
+      );
+      assert.notProperty(read.thread, "sessionIds");
     }),
   );
 

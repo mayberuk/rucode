@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
@@ -584,10 +585,17 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
 
+export const OrchestratorMcpThreadReadField = Schema.Literals(["runs", "ids", "thread", "all"]);
+export type OrchestratorMcpThreadReadField = typeof OrchestratorMcpThreadReadField.Type;
+
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId.annotate({
     description: "Thread id (last segment of `t3-thread://v2/<envId>/<threadId>`).",
+  }),
+  include: Schema.optional(Schema.Array(OrchestratorMcpThreadReadField)).annotate({
+    description:
+      "Adds to the text, sender and time: `runs`, `ids` (item, run, message), `thread` (model, branch, worktree, PRs, `sessionIds`) or `all`.",
   }),
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
@@ -650,6 +658,11 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
+  /**
+   * The provider's own session ids, oldest first: what names a transcript file on disk.
+   * Absent from linked environments that predate it.
+   */
+  sessionIds: Schema.optional(Schema.Array(Schema.String)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -708,6 +721,29 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
+
+/** A read as an agent gets it: whatever `include` leaves out is absent. */
+export const OrchestratorMcpThreadReadView = OrchestratorMcpThreadReadResult.mapFields(
+  (fields) => ({
+    ...fields,
+    thread: OrchestratorMcpThreadDetail.mapFields((thread) => ({
+      ...Struct.map(thread, Schema.optional),
+      threadId: thread.threadId,
+      title: thread.title,
+      status: thread.status,
+    })),
+    recentRuns: Schema.optional(fields.recentRuns),
+    items: Schema.Array(
+      OrchestratorMcpThreadTimelineItem.mapFields((item) => ({
+        ...Struct.map(item, Schema.optional),
+        position: item.position,
+        type: item.type,
+        updatedAt: item.updatedAt,
+      })),
+    ),
+  }),
+);
+export type OrchestratorMcpThreadReadView = typeof OrchestratorMcpThreadReadView.Type;
 
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,

@@ -179,6 +179,7 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { taskUsage } from "./toolkits/orchestrator/taskUsage.ts";
+import { threadReadShows } from "./toolkits/orchestrator/threadReadView.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -1185,6 +1186,7 @@ function threadDetail(
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
   firstPage: boolean,
+  sessionIds: ReadonlyArray<string> | undefined,
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
@@ -1249,6 +1251,7 @@ function threadDetail(
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...(backgroundWork.blockedOnThreadWait ? { blockedOnThreadWait: true } : {}),
     ...(pendingBackgroundTasks.length === 0 ? {} : { pendingBackgroundTasks }),
+    ...(sessionIds === undefined ? {} : { sessionIds }),
     createdAt: DateTime.formatIso(projection.thread.createdAt),
     updatedAt: DateTime.formatIso(projection.thread.updatedAt),
   };
@@ -1899,6 +1902,22 @@ const make = Effect.gen(function* () {
     const target = { ...records, providerTurns, contextTransfers: [] };
     return { parent, target, shell, runCount } as const;
   });
+
+  const loadSessionIds = (threadId: ThreadId) =>
+    threadManagement.getThreadRecords(threadId, ["providerThreads"]).pipe(
+      Effect.map(({ providerThreads }) =>
+        providerThreads
+          .filter((own) => own.appThreadId === threadId)
+          .toSorted((left, right) => DateTime.Order(left.createdAt, right.createdAt))
+          .flatMap((own) => own.nativeThreadRef?.nativeId ?? []),
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning("orchestrator-mcp.thread-read.session-ids-failed", {
+          threadId,
+          error: error._tag,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
 
   const loadProviders = providerRegistry.getProviders;
 
@@ -4266,6 +4285,7 @@ const make = Effect.gen(function* () {
         shell,
         yield* Clock.currentTimeMillis,
         firstPage,
+        threadReadShows(scope, input, "thread") ? yield* loadSessionIds(shell.id) : undefined,
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =

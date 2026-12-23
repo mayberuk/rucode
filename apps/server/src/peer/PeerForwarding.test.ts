@@ -955,6 +955,46 @@ it.effect("runs any tool that takes a linked environment there", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("trims an agent's read of a linked thread here, without telling the linked machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(seen, linkSession);
+      const nativeFetch = yield* FetchHttpClient.Fetch;
+      const reads: Array<string> = [];
+      const fetch: typeof globalThis.fetch = (input, init) => {
+        const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "";
+        if (body.includes('"t3_thread_read"')) reads.push(body);
+        return nativeFetch(input, init);
+      };
+      yield* Effect.gen(function* () {
+        const a = yield* makeLaptop;
+        yield* linkTo(a.links, b, "auto");
+        yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+        const read = (args: object) =>
+          a.call("thread:laptop-full", "t3_thread_read", {
+            environmentId: box.environmentId,
+            threadId: boxThread,
+            ...args,
+          });
+
+        const short = yield* read({});
+        expect(short.structuredContent).toMatchObject({ thread: { threadId: boxThread } });
+        expect(short.structuredContent).not.toHaveProperty("recentRuns");
+        expect(short.structuredContent).not.toHaveProperty("thread.runtimeMode");
+
+        const withRuns = yield* read({ include: ["runs"] });
+        expect(withRuns.structuredContent).toMatchObject({ recentRuns: [{ status: "running" }] });
+        expect(withRuns.structuredContent).not.toHaveProperty("thread.runtimeMode");
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+      // A machine on an older version refuses a read that names an argument it does not know.
+      expect(reads).toHaveLength(2);
+      expect(reads.filter((body) => body.includes('"include"'))).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("refuses what a linked environment cannot take before anything leaves", () =>
   Effect.scoped(
     Effect.gen(function* () {

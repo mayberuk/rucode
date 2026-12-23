@@ -19,6 +19,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import type * as Tool from "effect/ai/Tool";
 
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
@@ -60,7 +61,7 @@ export class PeerForwarding extends Context.Service<
     readonly readThread: (
       scope: Scope,
       environmentId: EnvironmentId,
-      input: OrchestratorMcpThreadReadInput,
+      input: Omit<OrchestratorMcpThreadReadInput, "include">,
     ) => Effect.Effect<OrchestratorMcpThreadReadResult, OrchestratorMcpFailure>;
     /** `t3_thread_interrupt` there. */
     readonly interruptThread: (
@@ -262,6 +263,12 @@ const make = Effect.gen(function* () {
   const requireEnabled =
     links.disabled === undefined ? Effect.void : Effect.fail(linkedEnvironmentsOff);
 
+  // Older peers refuse `include`, and every peer answers this environment in full, so it is applied here.
+  const withoutInclude = (toolName: string, params: unknown) =>
+    toolName === "t3_thread_read"
+      ? Struct.omit(params as OrchestratorMcpThreadReadInput, ["include"])
+      : params;
+
   // Older peers page some cursorless reads forward; ask for the newest page, as a read here gets.
   const newestPage = (toolName: string, params: unknown) => {
     if (toolName !== "t3_thread_read") return undefined;
@@ -271,7 +278,8 @@ const make = Effect.gen(function* () {
       : undefined;
   };
 
-  const call: PeerForwarding["Service"]["call"] = (scope, tool, environmentId, params) => {
+  const call: PeerForwarding["Service"]["call"] = (scope, tool, environmentId, asked) => {
+    const params = withoutInclude(tool.name, asked);
     const forwardTool = (
       args: unknown,
     ): Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure> =>
