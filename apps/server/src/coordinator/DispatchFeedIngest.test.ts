@@ -8,12 +8,14 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
@@ -22,6 +24,7 @@ import {
   layer as coordinatorStoreLayer,
 } from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import {
   ProcessRunner,
   ProcessSpawnError,
@@ -160,8 +163,9 @@ const harness = Effect.gen(function* () {
 
   const calls: Array<ProcessRunInput> = [];
   const dp = { reply: aliveReply(true) as Reply };
-  const failing = { write: null as FailingWrite | null, load: false };
+  const failing = { write: null as FailingWrite | null, load: false, setting: false };
   const sequence = { next: 1 };
+  const processes = { threads: new Map<number, ThreadId>(), lookups: [] as Array<number> };
 
   const runnerLayer = Layer.succeed(ProcessRunner, {
     run: (input: ProcessRunInput) => {
@@ -183,10 +187,15 @@ const harness = Effect.gen(function* () {
   const database = coordinatorStoreLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
   const storeContext = yield* Layer.build(database);
   const real = Context.get(storeContext, CoordinatorStore);
+  const sql = Context.get(storeContext, SqlClient.SqlClient);
   const store = {
     ...real,
     listDispatchRuns: (filter?: Parameters<typeof real.listDispatchRuns>[0]) =>
       failing.load ? Effect.fail(unavailable("listDispatchRuns")) : real.listDispatchRuns(filter),
+    getSetting: ((key) =>
+      failing.setting
+        ? Effect.fail(unavailable("getSetting"))
+        : real.getSetting(key)) as typeof real.getSetting,
     putDispatchRun: (run: Parameters<typeof real.putDispatchRun>[0]) =>
       failing.write === "putDispatchRun"
         ? Effect.fail(unavailable("putDispatchRun"))
@@ -208,6 +217,15 @@ const harness = Effect.gen(function* () {
       dispatchFeedIngestLayer.pipe(
         Layer.provide(Layer.succeed(CoordinatorStore, store)),
         Layer.provide(runnerLayer),
+        Layer.provide(
+          Layer.mock(PluginThreadIndex)({
+            threadForPid: (pid) =>
+              Effect.sync(() => {
+                processes.lookups.push(pid);
+                return processes.threads.get(pid) ?? null;
+              }),
+          }),
+        ),
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { DP_RUN_FEED: feed } }))),
         Layer.provide(Layer.succeed(HostProcess.HomeDirectory, "/home/fixture")),
         Layer.provide(NodeServices.layer),
@@ -267,7 +285,9 @@ const harness = Effect.gen(function* () {
     feed,
     calls,
     dp,
+    processes,
     failing,
+    sql,
     store,
     service,
     build,
@@ -283,11 +303,19 @@ const harness = Effect.gen(function* () {
   };
 });
 
-const withHarness = <A, E>(
-  body: (h: Effect.Success<typeof harness>) => Effect.Effect<A, E, Scope.Scope>,
-) => Effect.scoped(harness.pipe(Effect.flatMap(body))).pipe(Effect.provide(NodeServices.layer));
-
 type Harness = Effect.Success<typeof harness>;
+
+/** A server that has never read the feed. */
+const withNewServer = <A, E>(body: (h: Harness) => Effect.Effect<A, E, Scope.Scope>) =>
+  Effect.scoped(harness.pipe(Effect.flatMap(body))).pipe(Effect.provide(NodeServices.layer));
+
+/** A server that already holds a position in the feed, so every row a test appends is news. */
+const withHarness = <A, E>(body: (h: Harness) => Effect.Effect<A, E, Scope.Scope>) =>
+  withNewServer((h) =>
+    h.fs
+      .writeFileString(h.feed, "")
+      .pipe(Effect.andThen(h.service.refresh), Effect.andThen(Effect.suspend(() => body(h)))),
+  );
 
 const valueOf = (facts: Map<string, { readonly value: unknown }>, key: string) =>
   facts.get(key)!.value;
@@ -963,11 +991,12 @@ describe("DispatchFeedIngest bookmark", () => {
       withHarness((h) =>
         Effect.gen(function* () {
           yield* h.link(DRIVER, DIR);
+          const before = yield* h.store.getCursor("run-feed");
           yield* h.append(opened(0), phase(30, "p0"));
 
           h.failing.write = write;
           yield* h.refreshAt(31);
-          assert.isTrue(Option.isNone(yield* h.store.getCursor("run-feed")));
+          assert.deepStrictEqual(yield* h.store.getCursor("run-feed"), before);
           assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
           assert.deepStrictEqual(yield* h.store.listPhaseDurations({ limit: 10 }), []);
           assert.strictEqual((yield* h.store.listFacts()).length, 0);
@@ -978,7 +1007,7 @@ describe("DispatchFeedIngest bookmark", () => {
 
           h.failing.write = null;
           yield* h.refreshAt(32);
-          assert.isTrue(Option.isSome(yield* h.store.getCursor("run-feed")));
+          assert.strictEqual(Option.getOrThrow(yield* h.store.getCursor("run-feed")).seq, 2);
           const run = yield* h.current;
           assert.deepStrictEqual(run.phases, { total: 2, passed: 1, failed: 0 });
           const durations = yield* h.store.listPhaseDurations({ limit: 10 });
@@ -1028,6 +1057,74 @@ describe("DispatchFeedIngest bookmark", () => {
   );
 });
 
+describe("DispatchFeedIngest first read", () => {
+  it.effect("keeps only what is still running, and announces nothing from the past", () =>
+    withNewServer((h) =>
+      Effect.gen(function* () {
+        yield* h.link(DRIVER, DIR);
+        const dead = { run: "r-dead", part: "dead", dir: "/work/dead", pid: 30 };
+        const failed = { run: "r-failed", part: "failed", pid: 31 };
+        const gate = { part: "gate" };
+        yield* h.append(
+          opened(0, dead),
+          opened(400, failed),
+          { ...settledRun(410, "failed"), ...failed },
+          raised(411, "past", { part: "failed", needs_person: true }),
+          gateOpened(420, gate),
+          gateSettled(430, "failed", { ...gate, failed: "unit" }),
+          opened(440),
+          phase(450, "p0"),
+          raised(460, "still-open"),
+        );
+        yield* h.refreshAt(500);
+        const kept = yield* h.store.listDispatchRuns();
+        assert.deepStrictEqual(
+          kept.map(({ view }) => [view.part, view.state, view.phases.passed]),
+          [["core", "open", 1]],
+        );
+        assert.deepStrictEqual(
+          (yield* h.current).openDecisions.map((decision) => decision.id),
+          ["still-open"],
+        );
+        assert.strictEqual(stageOf(yield* h.facts()), "building");
+        assert.strictEqual(h.calls.length, 0);
+
+        yield* h.append(phase(505, "p1"), heartbeat(505, dead));
+        yield* h.refreshAt(506);
+        assert.deepStrictEqual(
+          (yield* h.store.listDispatchRuns()).map(({ view }) => [view.part, view.state]).toSorted(),
+          [
+            ["core", "open"],
+            ["dead", "open"],
+          ],
+        );
+        const [first, second] = yield* h.take(2);
+        assert.strictEqual(first!.kind, "run-changed");
+        assert.deepStrictEqual(runOf(first).phases, { total: 2, passed: 2, failed: 0 });
+        assert.strictEqual(second!.kind, "run-changed");
+      }),
+    ),
+  );
+
+  it.effect("the next run of a part does not take over a dead run's old decision", () =>
+    withNewServer((h) =>
+      Effect.gen(function* () {
+        yield* h.link(DRIVER, DIR);
+        yield* h.append(opened(0, { run: "r-dead", pid: 30 }), raised(1, "old"));
+        yield* h.refreshAt(10_800);
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        yield* h.append(opened(10_810), raised(10_811, "new"));
+        yield* h.refreshAt(10_812);
+        assert.deepStrictEqual(
+          (yield* h.current).openDecisions.map((decision) => decision.id),
+          ["new"],
+        );
+      }),
+    ),
+  );
+});
+
 describe("DispatchFeedIngest decisions", () => {
   it.effect("sets waiting-on person for a decision that needs a person", () =>
     withHarness((h) =>
@@ -1047,7 +1144,14 @@ describe("DispatchFeedIngest decisions", () => {
           stageSource: "dispatch",
         });
         assert.deepStrictEqual((yield* h.current).openDecisions, [
-          { id: "d1", kind: "scope", personOnly: null, needsPerson: true },
+          {
+            id: "d1",
+            kind: "scope",
+            personOnly: null,
+            needsPerson: true,
+            dir: DIR,
+            raisedAt: stamp(10),
+          },
         ]);
         const events = yield* h.take(2);
         assert.deepStrictEqual(kinds(events), ["run-changed", "decision-opened"]);
@@ -1127,6 +1231,7 @@ describe("DispatchFeedIngest decisions", () => {
             chosenBy: "delegate",
             chosenVia: `delegate:${COORDINATOR}`,
             at: stamp(20),
+            dir: DIR,
           },
         ]);
         const facts = yield* h.facts();
@@ -1217,20 +1322,175 @@ describe("DispatchFeedIngest decisions", () => {
     ),
   );
 
-  it.effect(
-    "applies a decision to the launches of its wave only, and ignores one with no launch",
-    () =>
-      withHarness((h) =>
-        Effect.gen(function* () {
-          yield* h.link(DRIVER, DIR);
-          yield* h.append(raised(5, "ghost", { dir: "/work/nowhere" }), opened(10));
-          yield* h.append(raised(11, "wave-two", { wave: 2 }));
-          yield* h.refreshAt(12);
-          const runs = yield* h.service.runs;
-          assert.strictEqual(runs.length, 1);
-          assert.deepStrictEqual(runs[0]!.openDecisions, []);
-        }),
-      ),
+  it.effect("puts a decision with no run of its own on the newest related run, once", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const run = (part: string, dir: string, pid: number, extra: object = {}) => ({
+          run: `r-${part}`,
+          part,
+          dir,
+          pid,
+          initiative: "init-one",
+          ...extra,
+        });
+        yield* h.link(DRIVER, "/work/a");
+        yield* h.append(
+          raised(1, "before-any-run", { initiative: "init-one" }),
+          opened(2, run("a", "/work/a", 11)),
+          opened(3, run("b", "/work/b", 12)),
+          opened(4, run("other", "/work/c", 13, { initiative: "init-two" })),
+        );
+        yield* h.refreshAt(5);
+        assert.deepStrictEqual(kinds(yield* h.take(4)), [
+          "run-changed",
+          "decision-opened",
+          "run-changed",
+          "run-changed",
+        ]);
+
+        const main = { dir: "/work/main", wave: 2, needs_person: true };
+        yield* h.append(
+          raised(10, "same-part", { ...main, part: "a", initiative: "init-one" }),
+          raised(11, "no-such-part", { ...main, part: "z", initiative: "init-one" }),
+          raised(12, "same-folder", { dir: "/work/c", part: "z" }),
+          raised(13, "other-initiative", { dir: "/work/c", part: "z", initiative: "init-new" }),
+          raised(14, "unrelated", { dir: "/work/nowhere", part: "a" }),
+          raised(15, "same-part", { ...main, part: "a", initiative: "init-one" }),
+        );
+        yield* h.refreshAt(16);
+        const events = yield* h.take(3);
+        assert.deepStrictEqual(
+          events.map((event) => [
+            event.kind,
+            runOf(event).part,
+            runOf(event).openDecisions.at(-1)?.id,
+            runOf(event).openDecisions.at(-1)?.dir,
+            runOf(event).openDecisions.at(-1)?.raisedAt,
+          ]),
+          [
+            ["decision-opened", "a", "same-part", "/work/main", stamp(10)],
+            ["decision-opened", "b", "no-such-part", "/work/main", stamp(11)],
+            ["decision-opened", "other", "same-folder", "/work/c", stamp(12)],
+          ],
+        );
+        const facts = yield* h.facts();
+        assert.strictEqual(stageOf(facts), "building");
+        assert.strictEqual(facts.get("waitingOn")?.value, null);
+
+        yield* h.append(
+          resolved(20, "same-part", { dir: "/work/elsewhere", part: "a", wave: 2 }),
+          resolved(21, "same-part", { ...main, part: "a" }),
+        );
+        yield* h.refreshAt(22);
+        assert.deepStrictEqual(kinds(yield* h.take(3)), [
+          "decision-resolved",
+          "decision-resolved",
+          "run-changed",
+        ]);
+        const stored = (yield* h.store.listDispatchRuns()).map(({ view }) => view);
+        assert.deepStrictEqual(
+          stored.flatMap((view) => view.openDecisions.map((decision) => decision.id)).toSorted(),
+          ["before-any-run", "no-such-part", "same-folder"],
+        );
+        assert.deepStrictEqual(
+          stored
+            .find((view) => view.part === "a")
+            ?.resolvedDecisions.map(({ id, dir }) => [id, dir]),
+          [["same-part", "/work/main"]],
+        );
+      }),
+    ),
+  );
+
+  it.effect("a decision raised before any related run waits for one, also across a restart", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const day = 86_400;
+        const main = { dir: "/work/main", initiative: "init-one", needs_person: true };
+        const run = { run: "r-a", part: "a", dir: "/work/a", pid: 11 };
+        yield* h.append(
+          raised(0, "day-old", main),
+          raised(20, "answered", main),
+          raised(30, "waiting", main),
+          resolved(40, "answered", main),
+        );
+        yield* h.refreshAt(41);
+
+        const restarted = yield* h.build;
+        yield* h.append(
+          opened(50, { ...run, run: "r-unrelated", part: "z", dir: "/work/z", pid: 12 }),
+          opened(day + 10, { ...run, initiative: "init-one" }),
+          gateOpened(day + 20, { ...run, run: "r-gate", pid: 13, initiative: "init-one", wave: 2 }),
+        );
+        yield* h.at(day + 21);
+        yield* restarted.refresh;
+        const stored = yield* h.store.listDispatchRuns();
+        assert.deepStrictEqual(
+          stored.flatMap(({ view }) =>
+            view.openDecisions.map(({ id, dir, raisedAt }) => [view.run, id, dir, raisedAt]),
+          ),
+          [["r-a", "waiting", "/work/main", stamp(30)]],
+        );
+      }),
+    ),
+  );
+
+  it.effect("a decision that waited without an initiative joins only its own part's run", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const hours = 3600;
+        const run = { run: "r-other", part: "other", dir: "/work/main", pid: 11 };
+        yield* h.append(
+          raised(0, "waiting", { dir: "/work/main", part: "core", wave: 1 }),
+          opened(10 * hours, { ...run, initiative: "init-two" }),
+        );
+        yield* h.refreshAt(10 * hours + 1);
+        const holders = h.store
+          .listDispatchRuns()
+          .pipe(
+            Effect.map((stored) =>
+              stored.flatMap(({ view }) => view.openDecisions.map(({ id }) => [view.run, id])),
+            ),
+          );
+        assert.deepStrictEqual(yield* holders, []);
+
+        yield* h.append(opened(11 * hours, { ...run, run: "r-core", part: "core", wave: 2 }));
+        yield* h.refreshAt(11 * hours + 1);
+        assert.deepStrictEqual(yield* holders, [["r-core", "waiting"]]);
+      }),
+    ),
+  );
+
+  it.effect("damaged stored decisions do not stop the feed, but a failed read does", () =>
+    withHarness((h) =>
+      Effect.gen(function* () {
+        const warnings: Array<unknown> = [];
+        const logger = Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(message);
+        });
+        yield* h.append(raised(0, "waiting", { dir: "/work/main", initiative: "init-one" }));
+        yield* h.refreshAt(1);
+        yield* h.sql`UPDATE coordinator_kv SET value_json = '[{"id":"private-id"}]'
+          WHERE key = 'setting:unlinkedDecisions'`;
+
+        yield* h.append(opened(10));
+        yield* h.at(11);
+        const restarted = yield* h.build;
+        h.failing.setting = true;
+        yield* restarted.refresh;
+        assert.strictEqual((yield* restarted.health).state, "failed");
+        assert.deepStrictEqual(yield* h.store.listDispatchRuns(), []);
+
+        h.failing.setting = false;
+        yield* restarted.refresh.pipe(
+          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+        );
+        assert.strictEqual((yield* restarted.health).state, "live");
+        assert.lengthOf(yield* h.store.listDispatchRuns(), 1);
+        assert.lengthOf(warnings, 1);
+        assert.notInclude(JSON.stringify(warnings), "private-id");
+      }),
+    ),
   );
 
   it.effect("leaves a wait another source wrote and clears only the feed's own", () =>
@@ -1274,18 +1534,67 @@ describe("DispatchFeedIngest decisions", () => {
 });
 
 describe("DispatchFeedIngest thread mapping", () => {
-  it.effect("updates no thread for a run whose dir matches no link", () =>
+  it.effect("links a run to the thread its process names, and never derives a stage from it", () =>
     withHarness((h) =>
       Effect.gen(function* () {
-        yield* h.link(DRIVER, "/work/beta");
+        yield* h.link(DRIVER, "/work/main");
         yield* h.link(SECOND_DRIVER, null);
-        yield* h.append(opened(0), phase(10, "p0"));
-        yield* h.refreshAt(11);
+        h.processes.threads.set(PID, DRIVER).set(22, SECOND_DRIVER);
+        const other = { part: "other", dir: "/work/beta", run: "r-other", pid: 22 };
+        yield* h.append(
+          opened(0, { initiative: "init-one" }),
+          opened(1, { ...other, initiative: "init-one" }),
+          phase(10, "p0"),
+          merged(20),
+        );
+        yield* h.refreshAt(21);
+        const threads = new Map(
+          (yield* h.service.runs).map((run) => [run.part, [run.outcome, run.threadId]]),
+        );
+        assert.deepStrictEqual(threads.get("core"), ["part-merged", DRIVER]);
+        assert.deepStrictEqual(threads.get("other"), [null, SECOND_DRIVER]);
         assert.strictEqual((yield* h.store.listFacts()).length, 0);
-        assert.strictEqual((yield* h.service.runs).length, 1);
-        assert.strictEqual((yield* h.store.listDispatchRuns()).length, 1);
       }),
     ),
+  );
+
+  it.effect(
+    "looks up a process only while its row is fresh, then falls back to a related run",
+    () =>
+      withHarness((h) =>
+        Effect.gen(function* () {
+          const inOne = { initiative: "init-one" };
+          const threadOf = (pid: number) =>
+            h.store
+              .listDispatchRuns()
+              .pipe(Effect.map((runs) => runs.find((run) => run.pid === pid)?.view.threadId));
+          for (const pid of [21, 22, 23]) h.processes.threads.set(pid, DRIVER);
+          h.processes.threads.set(24, SECOND_DRIVER);
+
+          yield* h.append(opened(0, { ...inOne, pid: 21 }));
+          yield* h.refreshAt(120);
+          assert.deepStrictEqual(h.processes.lookups, []);
+          assert.isUndefined(yield* threadOf(21));
+
+          yield* h.append(gateOpened(200, { ...inOne, pid: 22 }));
+          yield* h.refreshAt(319);
+          assert.deepStrictEqual(h.processes.lookups, [22]);
+          assert.strictEqual(yield* threadOf(22), DRIVER);
+
+          yield* h.append(
+            opened(400, { ...inOne, pid: 24, part: "stale" }),
+            opened(519, { ...inOne, pid: 30, part: "unreadable" }),
+            opened(519, { initiative: "init-two", pid: 31 }),
+            opened(519, { ...inOne, pid: 32, dir: "/work/beta" }),
+          );
+          yield* h.refreshAt(520);
+          assert.deepStrictEqual(h.processes.lookups, [22, 30, 31, 32]);
+          assert.strictEqual(yield* threadOf(24), DRIVER);
+          assert.strictEqual(yield* threadOf(30), DRIVER);
+          assert.isUndefined(yield* threadOf(31));
+          assert.isUndefined(yield* threadOf(32));
+        }),
+      ),
   );
 
   it.effect("matches the directory exactly, not by prefix, and skips released links", () =>
@@ -1321,7 +1630,7 @@ describe("DispatchFeedIngest thread mapping", () => {
 
 describe("DispatchFeedIngest source health", () => {
   it.effect("marks the source silent with the gap detail until the next clean read", () =>
-    withHarness((h) =>
+    withNewServer((h) =>
       Effect.gen(function* () {
         yield* h.link(DRIVER, DIR);
         assert.strictEqual((yield* h.service.health).state, "silent");
@@ -1373,7 +1682,7 @@ describe("DispatchFeedIngest source health", () => {
   );
 
   it.effect("reads nothing and fails nothing when the feed does not exist yet", () =>
-    withHarness((h) =>
+    withNewServer((h) =>
       Effect.gen(function* () {
         yield* h.link(DRIVER, DIR);
         yield* h.refreshAt(10);

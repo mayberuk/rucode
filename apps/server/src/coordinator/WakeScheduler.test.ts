@@ -162,6 +162,11 @@ const failed = item({
   fact: { kind: "run-failed", text: "its run failed" },
   source: "rucode-events",
 });
+const question = item({
+  ruleId: "thread-asks-question",
+  fact: { kind: "question", text: "is waiting for an answer" },
+  source: "rucode-events",
+});
 
 const DEADLINE_LINE = "- Fix the sidebar: review was due [deadline-passed; status-tool at 10:30Z]";
 const IDLE_LINE =
@@ -169,6 +174,8 @@ const IDLE_LINE =
 const DRIFT_LINE =
   "- host: Codex took 20% against a 50% target [routing-drift; usage-pricing at 10:30Z]";
 const FAILED_LINE = "- Write the docs: its run failed [thread-failed; rucode-events at 10:30Z]";
+const QUESTION_LINE =
+  "- Fix the sidebar: is waiting for an answer [thread-asks-question; rucode-events at 10:30Z]";
 
 const begin = Effect.gen(function* () {
   yield* TestClock.setTime(START);
@@ -243,23 +250,29 @@ describe("pacing a batch to the cache window", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("an urgent fire sends the whole batch with it at once, in one message", () =>
+  it.effect("urgent fires within 5 s go out in one message, with the whole batch", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(deadline, false);
       yield* scheduler.enqueue(idle, false);
       yield* scheduler.enqueue(drift, false);
       yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("3 seconds");
+      yield* scheduler.enqueue(question, true);
+      yield* TestClock.adjust("1999 millis");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+      yield* TestClock.adjust("1 millis");
       const sent = yield* Queue.take(rig.sent);
       const wake = yield* scheduler.lastWake;
       expectSent(sent, wake!.id, [
-        "RuCode coordinator wake: 4 items since 10:30Z (urgent)",
+        "RuCode coordinator wake: 5 items since 10:30Z (urgent)",
         DEADLINE_LINE,
         IDLE_LINE,
         DRIFT_LINE,
         FAILED_LINE,
+        QUESTION_LINE,
       ]);
-      assert.strictEqual(wake!.createdAt, at(0));
+      assert.strictEqual(wake!.createdAt, at(5));
 
       yield* TestClock.adjust("2 hours");
       assert.strictEqual(yield* Queue.size(rig.attempts), 1);
@@ -288,6 +301,7 @@ describe("pacing a batch to the cache window", () => {
       assert.deepStrictEqual(yield* scheduler.pending, [{ ...later, count: 2 }]);
 
       yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("5 seconds");
       const sent = yield* Queue.take(rig.sent);
       expectSent(sent, (yield* scheduler.lastWake)!.id, [
         "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
@@ -355,9 +369,59 @@ describe("holding wakes while the person is chatting with the coordinator", () =
       ]);
     }).pipe(Effect.provide(chattingLayer)),
   );
+
+  it.effect("the person's message takes an urgent item along without the 5 s wait", () =>
+    Effect.gen(function* () {
+      spokeAt = null;
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      speakAt(2);
+      yield* scheduler.replan;
+      yield* Queue.take(rig.sent);
+      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(2));
+      yield* TestClock.adjust("1 hour");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 1);
+    }).pipe(Effect.provide(chattingLayer)),
+  );
 });
 
 describe("delivering a digest", () => {
+  it.effect("names every item over as many wakes as it takes, a person's decisions first", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const decisions = Array.from({ length: 12 }, (_, index) =>
+        item({
+          ruleId: "decision-opened",
+          fact: { kind: "person-decision", text: `pick-${index}: ${"scope ".repeat(20)}` },
+          source: "dispatch-feed",
+        }),
+      );
+      for (const next of [question, ...decisions]) yield* scheduler.enqueue(next, true);
+      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("2 hours");
+      const sent = yield* Queue.clear(rig.sent);
+      const recorded = yield* scheduler.listWakes(20);
+      const wakes = sent.map(({ messageId }) =>
+        recorded.find((wake) => wake.messageId === messageId)!,
+      );
+      assert.strictEqual(yield* Queue.size(rig.attempts), sent.length);
+      assert.isAtMost(sent.length, 3);
+      assert.deepStrictEqual(
+        sent.map(({ text }) => text.match(/pick-\d+|is waiting for an answer/g)?.length),
+        wakes.map(({ items }) => items.length),
+      );
+      assert.deepStrictEqual(
+        wakes.flatMap(({ items }) => items),
+        [...decisions, question],
+      );
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(wakes.at(-1)!.createdAt, at(5));
+      assert.strictEqual(wakes.at(-1)!.since, at(0));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("persists short messages left over by sender headers and delivers them next", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
@@ -377,6 +441,7 @@ describe("delivering a digest", () => {
       );
       for (const message of messages) yield* scheduler.enqueue(message, false);
       yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("5 seconds");
       const first = yield* Queue.take(rig.sent);
       yield* TestClock.adjust(0);
       const remaining = yield* scheduler.pending;
@@ -474,6 +539,7 @@ describe("delivering a digest", () => {
       const { scheduler, rig } = yield* begin;
       yield* Ref.set(rig.failures, 1);
       yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("5 seconds");
       const attempt = yield* Queue.take(rig.attempts);
       assert.strictEqual(
         attempt.text,
@@ -483,18 +549,14 @@ describe("delivering a digest", () => {
       assert.deepStrictEqual(yield* scheduler.listWakes(10), []);
       assert.strictEqual(yield* scheduler.lastWake, null);
 
-      const question = item({
-        ruleId: "thread-asks-question",
-        fact: { kind: "question", text: "is waiting for an answer" },
-        source: "rucode-events",
-      });
       yield* scheduler.enqueue(question, true);
+      yield* TestClock.adjust("5 seconds");
       const sent = yield* Queue.take(rig.sent);
       const wake = yield* scheduler.lastWake;
       expectSent(sent, wake!.id, [
         "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
         FAILED_LINE,
-        "- Fix the sidebar: is waiting for an answer [thread-asks-question; rucode-events at 10:30Z]",
+        QUESTION_LINE,
       ]);
       assert.notStrictEqual(sent.messageId, attempt.messageId);
       assert.deepStrictEqual(yield* scheduler.pending, []);
@@ -506,13 +568,14 @@ describe("delivering a digest", () => {
       const { scheduler, rig } = yield* begin;
       yield* Ref.set(rig.failures, 1);
       yield* scheduler.enqueue(failed, true);
+      yield* TestClock.adjust("5 seconds");
       yield* Queue.take(rig.attempts);
 
       yield* TestClock.adjust("29 seconds");
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       yield* TestClock.adjust("1 second");
       yield* Queue.take(rig.sent);
-      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(30));
+      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(35));
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -539,6 +602,56 @@ describe("delivering a digest", () => {
           FAILED_LINE,
         ]);
       }).pipe(Effect.provide(schedulerLayer));
+    }).pipe(Effect.provide(infra)),
+  );
+
+  it.effect("a dropped batch is not sent, not even after a restart", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        yield* scheduler.enqueue(deadline, false);
+        yield* scheduler.enqueue(failed, true);
+        yield* scheduler.dropPending;
+        assert.deepStrictEqual(yield* scheduler.pending, []);
+        assert.strictEqual(yield* scheduler.nextBatchAt, null);
+        yield* TestClock.adjust("2 hours");
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        assert.deepStrictEqual(yield* scheduler.pending, []);
+        yield* TestClock.adjust("2 hours");
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+    }).pipe(Effect.provide(infra)),
+  );
+
+  it.effect("a restart inside the 5 s an urgent fire waits still sends its wake, once", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        yield* scheduler.enqueue(failed, true);
+        yield* TestClock.adjust("2 seconds");
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+
+      yield* Effect.gen(function* () {
+        const scheduler = yield* WakeScheduler;
+        yield* scheduler.start();
+        yield* TestClock.adjust("5 seconds");
+        expectSent(yield* Queue.take(rig.sent), (yield* scheduler.lastWake)!.id, [
+          "RuCode coordinator wake: 1 items since 10:30Z (urgent)",
+          FAILED_LINE,
+        ]);
+        yield* TestClock.adjust("2 hours");
+        assert.strictEqual(yield* Queue.size(rig.attempts), 1);
+      }).pipe(Effect.scoped, Effect.provide(schedulerLayer));
     }).pipe(Effect.provide(infra)),
   );
 });

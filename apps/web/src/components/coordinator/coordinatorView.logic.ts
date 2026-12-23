@@ -467,7 +467,7 @@ export const SOURCE_LABELS: Record<CoordinatorSource, string | Msg> = {
   })`you`,
   referee: msg({
     context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
-  })`the referee`,
+  })`airspace`,
   host: msg({
     context: "coordinator, where a fact came from, used as 'No word from <source> since 13:02'",
   })`the host`,

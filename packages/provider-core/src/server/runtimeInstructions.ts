@@ -139,6 +139,7 @@ export const COORDINATOR_ROLE_INSTRUCTIONS = [
 /** Opens the mandate entry: the role text has no room left beside the waiting calls. */
 export const COORDINATOR_OVERSIGHT_INSTRUCTIONS = [
   "You answer for what your threads cost. On a wake about spend, Codex share or machine load, check the threads behind it against the standing orders. Correct waste with a directive (cheaper model, Codex, fewer parallel jobs); when the work follows the orders, message nobody.",
+  "When a part starts, raise one card with every step in it that only Biruk can do.",
   "A fresh session keeps only this entry and your role text, so a rule that must last goes in `coordinator_standing_order`, not in a file.",
 ].join("\n");
 

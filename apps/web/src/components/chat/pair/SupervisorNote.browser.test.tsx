@@ -13,6 +13,7 @@ import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
+import { environmentCatalog } from "~/connection/catalog";
 import { act, fakeTimers, render } from "../../../../test/render";
 import { SharedTooltipProvider } from "../../ui/shared-tooltip";
 import { UserMessageRow } from "../TimelineUserMessageRow";
@@ -133,7 +134,14 @@ function Row(props: {
 }
 
 function withSnapshot(initial: SnapshotResult) {
-  const registry = AtomRegistry.make({ initialValues: [[snapshotAtom, initial]] });
+  // The catalog loads in the background, and the end of that load re-renders the note's markdown.
+  const catalog = AsyncResult.success({ isReady: true, entries: new Map() });
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [snapshotAtom, initial],
+      [environmentCatalog.catalogAtom, catalog, { skipInitialRun: true }],
+    ],
+  });
   const mount = (ui: React.ReactNode) => (
     <RegistryContext.Provider value={registry}>{ui}</RegistryContext.Provider>
   );

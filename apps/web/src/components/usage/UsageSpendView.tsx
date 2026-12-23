@@ -500,7 +500,7 @@ export function Headline({
   );
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-4xl font-semibold text-foreground tabular-nums">
+      <p className="text-lg font-semibold text-foreground tabular-nums">
         {formatMetric(metric, metricValue(totals, metric), locale)}
       </p>
       {changeText === null ? null : (

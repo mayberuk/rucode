@@ -70,7 +70,9 @@ const withRules = Rules.layer.pipe(
     Layer.mergeAll(
       Layer.mock(DispatchFeedIngest)({ changes: Stream.empty }),
       Layer.mock(StandingOrders)({ watches: Effect.succeed([]) }),
-      Layer.mock(WakeScheduler)({ enqueue: () => Effect.void }),
+      Layer.mock(WakeScheduler)({
+        enqueueByRule: (_item, recordFire) => Effect.asVoid(recordFire),
+      }),
       Layer.mock(Rules.WakeInputs)({
         thread: () => Effect.succeed(null),
         flags: Effect.succeed(null),

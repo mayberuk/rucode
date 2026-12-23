@@ -1209,6 +1209,33 @@ describe("UsageAccountsView", () => {
     expect(screen.getByRole("button", { name: "Manage usage" }).elements()).toHaveLength(1);
   });
 
+  it("redacts an address a provider names itself in an expanded row's notice and usage link", async () => {
+    setup();
+    state.presentations = new Map([
+      [
+        devbox,
+        presentation("devbox · biruk", [
+          {
+            instanceId: "codex-pro",
+            driver: "codex",
+            displayName: "ana@example.com",
+            usageLimits: fiveHourLimits(22, {
+              externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/usage" },
+              unavailable: { reason: "probeFailed" },
+            }),
+          },
+        ]),
+      ],
+    ]);
+    await using screen = await renderView();
+    await screen.getByRole("button", { name: /^Pro/, expanded: false }).click();
+    const row = accountRow(screen.container, "acct-pro");
+    expect(row.textContent).toContain("Unknown account: Could not read limits.");
+    expect(row.textContent).toContain("Unknown account on devbox · biruk");
+    expect(row.textContent).not.toContain("@");
+    expect(document.body.textContent).not.toContain("@");
+  });
+
   it("shows live meters with forecasts marked unavailable when no ledger can be read", async () => {
     setup({
       accounts: fleetView<ReadonlyArray<UsageAccountReading>>(null, {
