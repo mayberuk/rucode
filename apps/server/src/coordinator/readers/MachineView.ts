@@ -9,19 +9,18 @@ import * as FileSystem from "effect/FileSystem";
 
 import { ProcessRunner } from "../../processRunner.ts";
 import { HostResources } from "../../resourceTelemetry/HostResources.ts";
+import { truncate } from "../CoordinatorGrant.ts";
 
 /** A fact plus the health of every source that fed it, so a failure is never read as an empty value. */
 export type Measured<A> = Fact<A> & { readonly sources: ReadonlyArray<SourceHealth> };
 
-/** A referee job; `unit` locates its cgroup and `cwd` lets the caller find its thread. */
-type RefereeJob = HostJob & { readonly unit: string | null; readonly cwd: string | null };
-
-const REFEREE_TIMEOUT = "15 seconds";
+const AIRSPACE_ARGS = ["--no-local", "--json", "status"];
+const AIRSPACE_TIMEOUT = "15 seconds";
 const HOST_BUDGET_SECONDS = 30;
-const REFEREE_BUDGET_SECONDS = 30;
+const JOBS_BUDGET_SECONDS = 30;
 const CPU_SAMPLE_GAP = "1 second";
 const CGROUP_ROOT = "/sys/fs/cgroup";
-const JOB_UNIT = /^dp-job-[A-Za-z0-9]+\.scope$/;
+const JOB_NAME = /^j-[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/;
 const LOGIN_UID_MIN = 1000;
 const LOGIN_UID_MAX = 65533;
 const STATUS_READ_CONCURRENCY = 32;
@@ -41,78 +40,42 @@ const text = (value: unknown) => (typeof value === "string" ? value : "");
 const count = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 
-/** The referee reports a fence as a CPU list such as `2-15,25-26,29`; a bare number is a count. */
-function cpuCount(value: unknown): number | null {
-  if (typeof value === "number") return count(value);
-  if (typeof value !== "string" || value.trim() === "") return null;
-  let total = 0;
-  for (const range of value.split(",")) {
-    const match = /^\s*(\d+)(?:-(\d+))?\s*$/.exec(range);
-    if (match === null) return null;
-    const first = Number(match[1]);
-    const last = Number(match[2] ?? match[1]);
-    if (last < first) return null;
-    total += last - first + 1;
-  }
-  return total;
-}
-
-// A job that has not been placed yet reports Go's zero time.
 function startedAt(value: unknown): string | null {
   const ms = typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isFinite(ms) && ms > 0 ? iso(ms) : null;
+  return Number.isFinite(ms) ? iso(ms) : null;
 }
 
-/** True when the document has the shape of `dp referee status --json`. */
-export const isRefereeStatus = (document: unknown) => {
-  const record = asRecord(document);
-  return (
-    record !== null &&
-    asRecord(record["referee"]) !== null &&
-    (record["jobs"] === undefined || Array.isArray(record["jobs"]))
-  );
-};
+// A job's arguments can hold private text, so only the program's file name is ever taken from them.
+function jobName(job: Record<string, unknown>): string {
+  const step = [text(job["gate"]), text(job["step"])].filter((part) => part !== "").join(" ");
+  const program = Array.isArray(job["argv"]) ? text(job["argv"][0]).split("/").at(-1) : "";
+  return truncate(oneLine(step || text(job["label"]) || program || text(job["kind"])), 80);
+}
 
-/** Running jobs with their live share; CPU use is measured by the sampler and starts null. */
-export function parseRefereeJobs(document: unknown): ReadonlyArray<RefereeJob> {
+/**
+ * The running jobs in `aspc --no-local --json status`, or null when the document is something else.
+ * CPU use is measured by the sampler and starts null.
+ */
+export function parseAirspaceJobs(document: unknown): ReadonlyArray<HostJob> | null {
   const record = asRecord(document);
-  if (record === null || !Array.isArray(record["jobs"])) return [];
-  const sessions = new Map<string, { label: string; cwd: string }>();
-  for (const session of Array.isArray(record["sessions"]) ? record["sessions"] : []) {
-    const fields = asRecord(session);
-    if (fields === null) continue;
-    sessions.set(text(fields["session_id"]), {
-      label: text(fields["label"]),
-      cwd: text(fields["cwd"]),
-    });
-  }
-  const jobs: Array<RefereeJob> = [];
-  for (const raw of record["jobs"]) {
+  if (record?.["type"] !== "status" || !Array.isArray(record["running"])) return null;
+  return record["running"].flatMap((raw): ReadonlyArray<HostJob> => {
     const job = asRecord(raw);
-    if (job === null || job["state"] !== "running" || text(job["id"]) === "") continue;
-    const lease = asRecord(job["lease"]);
-    const fence = asRecord(job["fence"]);
-    const session = sessions.get(text(job["session_id"]));
-    const unit = text(job["unit"]);
-    jobs.push({
-      id: text(job["id"]),
-      label: session?.label || text(job["command"]) || text(job["id"]),
-      kind: text(job["kind"]),
-      threadId: null,
-      requestedByCoordinator: false,
-      startedAt: startedAt(job["started_at"]),
-      share: {
-        cpus: cpuCount(fence?.["cpus"]),
-        memoryBytes: count(lease?.["bytes"]),
-        workers: count(job["gate_workers"]),
+    if (job === null || text(job["job"]) === "") return [];
+    return [
+      {
+        id: text(job["job"]),
+        label: jobName(job),
+        kind: text(job["kind"]),
+        threadId: null,
+        requestedByCoordinator: false,
+        startedAt: startedAt(job["started_at"]),
+        share: { cpus: count(job["threads"]) || null, memoryBytes: null, workers: null },
+        use: { cpus: null, memoryBytes: count(job["mem_current"]) },
+        shareUsed: null,
       },
-      use: { cpus: null, memoryBytes: count(lease?.["memory_current_bytes"]) },
-      shareUsed: null,
-      unit: unit === "" ? null : unit,
-      cwd: session?.cwd || null,
-    });
-  }
-  return jobs;
+    ];
+  });
 }
 
 interface CoreTimes {
@@ -241,68 +204,76 @@ function parsePasswd(passwd: string): ReadonlyMap<number, string> {
   return names;
 }
 
-type RefereeOutcome =
-  | { readonly _tag: "read"; readonly document: unknown }
-  | { readonly _tag: "skipped" }
+type JobsOutcome =
+  | { readonly _tag: "read"; readonly jobs: ReadonlyArray<HostJob> }
   | { readonly _tag: "failed"; readonly detail: string };
 
-const readReferee = Effect.fnUntraced(function* () {
-  const platform = yield* HostProcess.Platform;
-  if (platform !== "linux") return { _tag: "skipped" } as RefereeOutcome;
+const failed = (detail: string): JobsOutcome => ({ _tag: "failed", detail });
+
+// Airspace runs one service per login, on a socket only that login can open.
+function refusal(code: number | null, stderr: string): string {
+  if (/^ERROR_CODE=daemon_unreachable$/m.test(stderr)) {
+    return /permission denied|forbidden|peer uid/i.test(stderr)
+      ? "airspace serves another login"
+      : "no airspace service answers for this login";
+  }
+  return `aspc status exited with code ${code ?? "none"}: ${stderr.trim().split("\n")[0] ?? ""}`;
+}
+
+const readJobs = Effect.fnUntraced(function* () {
   const runner = yield* ProcessRunner;
   const home = yield* HostProcess.HomeDirectory;
   return yield* runner
     .run({
-      command: "dp",
-      args: ["referee", "status", "--json"],
+      command: "aspc",
+      // Without --no-local a missing service answers with an empty status and exit code 0.
+      args: AIRSPACE_ARGS,
       cwd: home,
-      timeout: REFEREE_TIMEOUT,
+      timeout: AIRSPACE_TIMEOUT,
       maxOutputBytes: 4 * 1024 * 1024,
     })
     .pipe(
       Effect.match({
-        onFailure: (error): RefereeOutcome => ({ _tag: "failed", detail: error.message }),
-        onSuccess: (output): RefereeOutcome => {
-          if (output.timedOut) return { _tag: "failed", detail: "dp referee status timed out" };
-          // A dp built without the referee command means this host has none.
-          if (output.code === 64 && /^ERROR_CODE=unknown_command$/m.test(output.stderr)) {
-            return { _tag: "skipped" };
+        onFailure: (error): JobsOutcome => {
+          if (error._tag === "ProcessTimeoutError") return failed("aspc status timed out");
+          if (error._tag === "ProcessSpawnError") {
+            return failed("aspc could not be started; it may not be installed for this login");
           }
-          if (output.code !== 0 || output.stdoutInvalidUtf8) {
-            const reason = output.stderr.trim().split("\n")[0] ?? "";
-            return {
-              _tag: "failed",
-              detail: `dp referee status exited with code ${output.code ?? "none"} ${reason}`,
-            };
-          }
+          return failed(error.message);
+        },
+        onSuccess: (output): JobsOutcome => {
+          if (output.timedOut) return failed("aspc status timed out");
+          if (output.code !== 0) return failed(refusal(output.code, output.stderr));
+          if (output.stdoutInvalidUtf8) return failed("aspc status printed invalid text");
           let document: unknown;
           try {
             document = JSON.parse(output.stdout);
           } catch {
-            return { _tag: "failed", detail: "dp referee status printed invalid JSON" };
+            return failed("aspc status printed invalid JSON");
           }
-          return isRefereeStatus(document)
-            ? { _tag: "read", document }
-            : { _tag: "failed", detail: "dp referee status printed an unexpected document" };
+          const jobs = parseAirspaceJobs(document);
+          return jobs === null
+            ? failed("aspc status printed an unexpected document")
+            : { _tag: "read", jobs };
         },
       }),
     );
 });
 
-// Jobs run in the agents slice of the login that started them, so each login's slice is searched.
-const locateJobCgroups = Effect.fnUntraced(function* (units: ReadonlyArray<string>) {
+// Each login's airspace service keeps its jobs' cgroups under its own unit.
+const locateJobCgroups = Effect.fnUntraced(function* (jobs: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem;
   const slices = yield* fs
     .readDirectory(`${CGROUP_ROOT}/user.slice`)
     .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
   const uids = slices.flatMap((name) => /^user-(\d+)\.slice$/.exec(name)?.[1] ?? []);
   const located = new Map<string, string>();
-  for (const unit of units) {
-    if (!JOB_UNIT.test(unit)) continue;
+  for (const job of jobs) {
+    if (!JOB_NAME.test(job)) continue;
     for (const uid of uids) {
-      const path = `${CGROUP_ROOT}/user.slice/user-${uid}.slice/user@${uid}.service/agents.slice/agents-jobs.slice/${unit}`;
+      const path = `${CGROUP_ROOT}/user.slice/user-${uid}.slice/user@${uid}.service/app.slice/airspace.service/jobs/${job}`;
       if (yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false))) {
-        located.set(unit, path);
+        located.set(job, path);
         break;
       }
     }
@@ -323,10 +294,10 @@ const takeCpuSample = Effect.fnUntraced(function* (
         )
       : osCoreTimes();
   const usage = new Map<string, number>();
-  for (const [unit, path] of cgroups) {
+  for (const [job, path] of cgroups) {
     const stat = yield* fs.readFileString(`${path}/cpu.stat`).pipe(Effect.orElseSucceed(() => ""));
     const micros = /^usage_usec (\d+)$/m.exec(stat)?.[1];
-    if (micros !== undefined) usage.set(unit, Number(micros));
+    if (micros !== undefined) usage.set(job, Number(micros));
   }
   return { at, cores, usage };
 });
@@ -405,8 +376,8 @@ const health = (
     : { source, state: "failed", lastHeardAt: null, budgetSeconds, detail: oneLine(failure) };
 
 /**
- * The host as the coordinator sees it. A referee that cannot be read gives no value at all: an
- * empty job list would read as a quiet machine.
+ * The host as the coordinator sees it. An unreadable job list marks its own source failed, so the
+ * empty list beside it is never read as a quiet machine.
  */
 export const sampleMachine: Effect.Effect<
   Measured<HostView>,
@@ -415,22 +386,10 @@ export const sampleMachine: Effect.Effect<
 > = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const hostResources = yield* HostResources;
-  const referee = yield* readReferee();
+  const read = yield* readJobs();
+  const parsed = read._tag === "read" ? read.jobs : [];
   const nowIso = () => Clock.currentTimeMillis.pipe(Effect.map((ms) => iso(ms)));
-  const observedAt = yield* nowIso();
-
-  if (referee._tag === "failed") {
-    return {
-      value: null,
-      source: "referee",
-      observedAt,
-      budgetSeconds: REFEREE_BUDGET_SECONDS,
-      sources: [health("referee", REFEREE_BUDGET_SECONDS, observedAt, referee.detail)],
-    } satisfies Measured<HostView>;
-  }
-
-  const parsed = referee._tag === "read" ? parseRefereeJobs(referee.document) : [];
-  const cgroups = yield* locateJobCgroups(parsed.flatMap((job) => job.unit ?? []));
+  const cgroups = yield* locateJobCgroups(parsed.map((job) => job.id));
   const before = yield* takeCpuSample(platform, cgroups);
   const processesBefore = platform === "linux" ? yield* readProcessTicks() : null;
   const [snapshot] = yield* Effect.all([hostResources.read, Effect.sleep(CPU_SAMPLE_GAP)], {
@@ -452,9 +411,9 @@ export const sampleMachine: Effect.Effect<
   }
 
   const elapsedMicros = (after.at - before.at) * 1000;
-  const jobs: ReadonlyArray<HostJob> = parsed.map(({ unit, cwd: _cwd, ...job }) => {
-    const first = unit === null ? undefined : before.usage.get(unit);
-    const last = unit === null ? undefined : after.usage.get(unit);
+  const jobs: ReadonlyArray<HostJob> = parsed.map((job) => {
+    const first = before.usage.get(job.id);
+    const last = after.usage.get(job.id);
     const cpus =
       first === undefined || last === undefined || last < first || elapsedMicros <= 0
         ? null
@@ -467,13 +426,6 @@ export const sampleMachine: Effect.Effect<
     };
   });
 
-  const refereeRecord = asRecord(referee._tag === "read" ? referee.document : null);
-  const attributed = [
-    ...parsed.map((job) => job.use.memoryBytes),
-    ...(Array.isArray(refereeRecord?.["sessions"]) ? refereeRecord["sessions"] : []).map(
-      (session: unknown) => count(asRecord(session)?.["memory_current_bytes"]),
-    ),
-  ];
   const diskTotal = snapshot.diskTotalBytes ?? null;
   const diskFree = snapshot.diskFreeBytes ?? null;
 
@@ -484,10 +436,8 @@ export const sampleMachine: Effect.Effect<
     memory: {
       totalBytes: snapshot.totalMemoryBytes,
       usedBytes: Math.max(0, snapshot.totalMemoryBytes - snapshot.availableMemoryBytes),
-      agentsBytes:
-        referee._tag === "read"
-          ? attributed.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0)
-          : null,
+      // Airspace counts only its jobs, not the agents that started them.
+      agentsBytes: null,
     },
     disk: {
       usedFraction:
@@ -504,7 +454,13 @@ export const sampleMachine: Effect.Effect<
     budgetSeconds: HOST_BUDGET_SECONDS,
     sources: [
       health("host", HOST_BUDGET_SECONDS, sampledAt),
-      ...(referee._tag === "read" ? [health("referee", REFEREE_BUDGET_SECONDS, sampledAt)] : []),
+      // The source id predates airspace; older linked clients know only this one.
+      health(
+        "referee",
+        JOBS_BUDGET_SECONDS,
+        sampledAt,
+        read._tag === "failed" ? read.detail : undefined,
+      ),
     ],
   } satisfies Measured<HostView>;
 });

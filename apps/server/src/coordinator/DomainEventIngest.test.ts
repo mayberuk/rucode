@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  CheckpointId,
   CoordinatorDirectoryResult,
   EnvironmentId,
   EventId,
@@ -7,6 +8,7 @@ import {
   NodeId,
   OrchestratorMcpFailure,
   ProjectId,
+  ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
   ProviderInstanceId,
@@ -566,6 +568,125 @@ describe("run failures and restart continuations", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 });
+
+it.effect("a thread is reported idle once, since its newest run ended", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const ended = (id: string, ordinal: number, completedAt: string) => ({
+      ...run(worker, id, ordinal, "completed"),
+      completedAt: at(completedAt),
+    });
+    const first = ended("run:first", 1, "2026-12-13T10:01:00.000Z");
+    const lateUpdate = (name: string, late = first) => ({
+      ...runEvent("run.updated", { ...late, checkpointId: CheckpointId.make(name) }),
+      id: EventId.make(`event:late:${name}`),
+    });
+    yield* write(
+      runEvent("run.updated", first),
+      runEvent("run.updated", ended("run:second", 2, "2026-12-13T10:05:00.000Z")),
+      runEvent("run.updated", {
+        ...run(worker, "run:queued", 3, "cancelled"),
+        startedAt: null,
+        completedAt: at("2026-12-13T10:08:00.000Z"),
+      }),
+      lateUpdate("checkpoint:one"),
+      userMessage(worker, "handled", "2026-12-13T10:05:01.000Z"),
+    );
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "thread-idle",
+      threadId: worker,
+      since: "2026-12-13T10:05:00.000Z",
+    });
+
+    yield* write(
+      lateUpdate("checkpoint:two"),
+      userMessage(worker, "handled-again", "2026-12-13T10:20:00.000Z"),
+    );
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    yield* write(userMessage(worker, "after", "2026-12-13T10:31:00.000Z"));
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+
+    const ahead = ended("run:ahead", 5, "2026-12-13T10:35:00.000Z");
+    const held = ended("run:held", 4, "2026-12-13T10:50:00.000Z");
+    for (const [name, since, ...events] of [
+      ["ahead", "2026-12-13T10:35:00.000Z", runEvent("run.updated", ahead)],
+      [
+        "held",
+        "2026-12-13T10:50:00.000Z",
+        runEvent("run.updated", held),
+        lateUpdate("checkpoint:three", ahead),
+      ],
+    ] as const) {
+      yield* write(...events, userMessage(worker, name, since));
+      assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+      yield* TestClock.adjust("10 minutes");
+      yield* write(userMessage(worker, `${name}-after`, since));
+      assert.deepStrictEqual(yield* Queue.take(changes), {
+        kind: "thread-idle",
+        threadId: worker,
+        since,
+      });
+      assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    }
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("a command left running holds back the idle line only while the thread awaits it", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const driverKind = ProviderDriverKind.make("claudeAgent");
+    const stopped = (ordinal: number, end: string, wait: { readonly awaited?: true }) =>
+      write(
+        {
+          type: "provider-thread.updated",
+          id: EventId.make(`event:provider-thread:${ordinal}`),
+          threadId: worker,
+          driver: driverKind,
+          providerInstanceId: provider,
+          occurredAt: at(end),
+          payload: {
+            id: ProviderThreadId.make("provider-thread:worker"),
+            driver: driverKind,
+            providerInstanceId: provider,
+            providerSessionId: null,
+            appThreadId: worker,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: at(START),
+            updatedAt: at(end),
+            pendingBackgroundTasks: [{ kind: "command", taskId: "task:command", ...wait }],
+          },
+        },
+        runEvent("run.updated", {
+          ...run(worker, `run:${ordinal}`, ordinal, "completed"),
+          completedAt: at(end),
+        }),
+        userMessage(worker, `handled-${ordinal}`, end),
+      );
+
+    yield* stopped(1, "2026-12-13T10:01:00.000Z", { awaited: true });
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    yield* stopped(2, "2026-12-13T10:15:00.000Z", {});
+    assert.strictEqual((yield* Queue.take(changes)).kind, "person-message");
+    yield* TestClock.adjust("10 minutes");
+    yield* write(userMessage(worker, "after", "2026-12-13T10:26:00.000Z"));
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "thread-idle",
+      threadId: worker,
+      since: "2026-12-13T10:15:00.000Z",
+    });
+  }).pipe(Effect.provide(testLayer)),
+);
 
 describe("failures of children of overseen threads", () => {
   it.effect("a failed child of an overseen thread is reported failed at 90 s", () =>

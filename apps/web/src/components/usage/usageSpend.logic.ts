@@ -442,8 +442,8 @@ export function rowLinkName(
 }
 
 /** Neutral steps from full ink down, for bands that carry no colour of their own. */
-const NEUTRAL_STEPS = [100, 78, 60, 46, 34];
-const OTHER_STEP = 22;
+const NEUTRAL_STEPS = [100, 80, 62, 50, 40];
+const OTHER_STEP = 30;
 
 export const neutralInk = (percent: number) =>
   `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;

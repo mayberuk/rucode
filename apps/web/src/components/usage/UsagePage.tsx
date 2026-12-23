@@ -32,7 +32,7 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { environmentSession } from "../../state/session";
-import { refreshAccountReads, refreshUsageRead } from "../../state/usageInsights";
+import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeShort, formatDayShort, makeWindow } from "@t3tools/shared/usageFormat";
 import { Button, InlineButton } from "../ui/button";
@@ -66,6 +66,7 @@ import { parseUsageItemRef, type UsageView } from "./usageSearch";
 import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
 import {
   fixedWindowQueries,
+  ledgerQuery,
   ledgerWindow,
   type LedgerWindow,
   type SelectedEnvironment,
@@ -331,6 +332,13 @@ export function UsagePage() {
     return () => globalThis.window.removeEventListener("keydown", onUsageKeyDown, true);
   }, []);
 
+  // Shares the page's own account read, so this asks nothing extra; it shows a refresh of the
+  // figures answering, which the button otherwise could not.
+  const windowRead = useUsageLedger(
+    showingLimits ? [] : readableEnvironmentIds,
+    ledgerQuery(window, "account", {}),
+  );
+  const isBusy = isRefreshing || windowRead.pending;
   const refreshWindow = () => {
     if (!showingLimits) {
       // A window that ends now is a new read; the last figures stay up until it answers.
@@ -386,12 +394,12 @@ export function UsagePage() {
     <Button
       onClick={refreshWindow}
       aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
-      aria-busy={isRefreshing}
-      disabled={isRefreshing || (!showingLimits && selectedEnvironments.length === 0)}
+      aria-busy={isBusy}
+      disabled={!showingLimits && selectedEnvironments.length === 0}
       size="icon-sm"
       variant="ghost"
     >
-      <RefreshIcon size="sm" refreshing={isRefreshing} />
+      <RefreshIcon size="sm" refreshing={isBusy} />
     </Button>
   );
   const topbarContent = (

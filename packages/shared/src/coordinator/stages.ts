@@ -50,10 +50,16 @@ const dispatchStage = (stage: CoordinatorStage, step: string | null = null): Sta
   stageSource: "dispatch",
 });
 
+/** A run can also carry a related folder's decisions; those say nothing about work in this one. */
+export const ownOpenDecisions = (run: DispatchRunView) =>
+  run.openDecisions.filter(({ dir }) => dir === undefined || dir === run.dir);
+
 /** `part-merged` has no run of its own, so the run view carries it as the outcome `part-merged`. */
 export function stageFromDispatch(run: DispatchRunView): StageValue | null {
   if (run.outcome === "part-merged") return dispatchStage("done");
-  if (run.openDecisions.some((decision) => decision.needsPerson || decision.personOnly !== null)) {
+  if (
+    ownOpenDecisions(run).some((decision) => decision.needsPerson || decision.personOnly !== null)
+  ) {
     return dispatchStage("blocked");
   }
   if (run.role === "gate") {

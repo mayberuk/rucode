@@ -16,7 +16,7 @@ import {
 
 const TYPE_COLORS: Record<TokenTypeRow["type"], string> = {
   input: neutralInk(60),
-  cacheRead: neutralInk(30),
+  cacheRead: neutralInk(40),
   cacheWrite: neutralInk(72),
   output: neutralInk(100),
 };
