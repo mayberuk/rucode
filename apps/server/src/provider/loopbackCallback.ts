@@ -45,7 +45,7 @@ export const loopbackOnlyLookup: NodeNet.LookupFunction = (hostname, options, ca
   });
 };
 
-export function loopbackRedirectUri(authorizationUrl: string | null): URL | null {
+function loopbackRedirectUri(authorizationUrl: string | null): URL | null {
   const redirectUri =
     authorizationUrl && URL.parse(authorizationUrl)?.searchParams.get("redirect_uri");
   const redirect = redirectUri ? URL.parse(redirectUri) : null;

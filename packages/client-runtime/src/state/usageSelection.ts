@@ -24,7 +24,7 @@ export interface EnvironmentUsageStatus {
 }
 
 /** Adds up the environments that answered; `keepBucket` narrows each answer first. */
-export function mergeAnsweredUsage(
+function mergeAnsweredUsage(
   environments: readonly EnvironmentUsageStatus[],
   keepBucket?: (bucket: UsageBucket) => boolean,
 ): MergedUsage {
