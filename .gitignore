@@ -54,3 +54,4 @@ node_modules/
 
 # Written by agents running in a coordinator-overseen thread; each machine keeps its own.
 docs/operations/friction-flags.jsonl
+scripts/.knip-test-*/
