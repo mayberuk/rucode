@@ -207,6 +207,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       launcherCandidate: launcherCandidate as ProjectionStore.ProjectionSettlementCandidate | null,
       autoSettleDisabledAt: null as DateTime.Utc | null,
       launcherSubprocess: false,
+      coordinatorAfterSubprocessCheck: null as ThreadId | null,
       streamFailures: setup.streamFailures ?? 0,
       failNextRead: false,
       recordReadFailures: setup.recordReadFailures ?? 0,
@@ -314,7 +315,10 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       Layer.mock(TerminalManager.TerminalManager)({
         hasActiveSubprocess: (input) => {
           expect(input).toEqual({ threadId: launcher });
-          return Effect.sync(() => state.launcherSubprocess);
+          return Effect.sync(() => {
+            state.coordinator = state.coordinatorAfterSubprocessCheck ?? state.coordinator;
+            return state.launcherSubprocess;
+          });
         },
       }),
       Layer.succeed(
@@ -423,6 +427,43 @@ it.effect("moves the launcher's deadline when a driver reports newer activity", 
     expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
     state.drivers.set(driverB, driverShell(driverB, { latestRunCompletedAt: at(HOUR) }));
     yield* publish(runUpdated(driverB, HOUR));
+    yield* publish(runUpdated(driverA, HOUR));
+    expect(commands).toEqual([
+      launcherSnooze("2026-12-14T10:00:00.000Z"),
+      launcherSnooze("2026-12-14T11:00:00.000Z"),
+    ]);
+  }),
+);
+
+const queuedFollowUp = {
+  latestRunRequestedAt: at(HOUR),
+  latestRunStartedAt: null,
+  status: "queued",
+} satisfies Partial<OrchestrationV2ThreadShell>;
+const behindRunningTurn = {
+  ...queuedFollowUp,
+  activeRunId: RunId.make("run:driver-a"),
+  activityRunStatus: "running",
+} satisfies Partial<OrchestrationV2ThreadShell>;
+
+it.effect("snoozes a launcher whose driver has a follow-up queued behind its running turn", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA, behindRunningTurn)]],
+    });
+    expect(commands).toEqual([launcherSnooze("2026-12-14T11:00:00.000Z")]);
+  }),
+);
+
+it.effect("keeps the launcher snoozed until its driver's queued follow-up starts", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    // The turn has ended and the server has not started the queued one yet.
+    state.drivers.set(driverA, driverShell(driverA, queuedFollowUp));
     yield* publish(runUpdated(driverA, HOUR));
     expect(commands).toEqual([
       launcherSnooze("2026-12-14T10:00:00.000Z"),
@@ -551,6 +592,15 @@ it.effect.each([
       state.launcherSubprocess = true;
     },
   ],
+  [
+    "an awaited background task",
+    (state: { launcherCandidate: ProjectionStore.ProjectionSettlementCandidate | null }) => {
+      state.launcherCandidate = {
+        ...launcherCandidate,
+        pendingBackgroundTasks: [{ taskId: "build", kind: "command", awaited: true }],
+      };
+    },
+  ],
 ] as const)("leaves a launcher with %s unsettled until it clears", ([_, block]) =>
   Effect.gen(function* () {
     const harness = yield* makeHarness(settledDriver);
@@ -561,6 +611,17 @@ it.effect.each([
     harness.state.launcherSubprocess = false;
     yield* TestClock.adjust(60000);
     expect(harness.commands).toEqual([launcherSettlement]);
+  }),
+);
+
+it.effect("leaves a launcher that becomes the coordinator thread while it is being settled", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness(settledDriver);
+    harness.state.coordinatorAfterSubprocessCheck = launcher;
+    yield* TestClock.adjust(0);
+    expect(harness.state.coordinator).toBe(launcher);
+    yield* TestClock.adjust(DAY);
+    expect(harness.commands).toEqual([]);
   }),
 );
 

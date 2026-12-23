@@ -1927,16 +1927,33 @@ describe("ThreadSettlementServiceV2 agent threads", () => {
     }),
   );
 
-  it.effect("settles a helper thread 10 minutes after its run, restarting on new activity", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(nowMs);
-      const helper = makeThread("helper-agent", {
-        createdBy: "agent",
+  it.effect.each<{ kind: string; origin: Partial<SettlementShell> }>([
+    {
+      kind: "linked-machine",
+      origin: {
         delegatedFrom: {
           environmentId: EnvironmentId.make("linked-environment"),
           threadId: ThreadId.make("linked-parent"),
           title: "Linked parent",
         },
+      },
+    },
+    {
+      kind: "subagent",
+      origin: {
+        lineage: {
+          rootThreadId: ThreadId.make("parent"),
+          parentThreadId: ThreadId.make("parent"),
+          relationshipToParent: "subagent",
+        },
+      },
+    },
+  ])("settles a $kind helper 10 minutes after its run, restarting on new activity", ({ origin }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const helper = makeThread("helper-agent", {
+        createdBy: "agent",
+        ...origin,
         latestRunId: RunId.make("run-helper-1"),
         latestRunRequestedAt: minutesAgo(30),
         latestRunStartedAt: minutesAgo(30),
@@ -2299,6 +2316,31 @@ describe("ThreadSettlementServiceV2 terminals", () => {
           Layer.fresh(PendingSettleScripts.layer),
         );
         expect(afterRestart.unstarted.map((script) => script.threadId)).not.toContain(idle.id);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("closes terminals and runs the settle script after an automatic settlement", () =>
+    Effect.gen(function* () {
+      const settled = appThread("finished-thread", "settled", "/worktrees/finished");
+      const marker = appThread("marker-thread", "settled", "/worktrees/marker");
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([]),
+        currentThreads: [settled, marker],
+        existingWorktreePaths: ["/worktrees/finished", "/worktrees/marker"],
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* acceptSettlement(
+          settled.id,
+          ThreadSettlementService.automaticSettlementCommandId(settled.id, "stored"),
+        );
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* fixture.publishEvent(settledEvent(settled));
+        yield* fixture.publishEvent(settledEvent(marker));
+        assert.deepStrictEqual(yield* Queue.take(fixture.closedIdle), { threadId: settled.id });
+        assert.strictEqual((yield* Queue.take(fixture.scriptRuns)).threadId, settled.id);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

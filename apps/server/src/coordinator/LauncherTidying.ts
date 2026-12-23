@@ -160,6 +160,8 @@ const make = Effect.gen(function* () {
     ThreadId,
     { readonly activityAt: number; readonly endedAt: number }
   >();
+  // A queued follow-up is presented as the latest run and has no start time, so starts are kept.
+  const startedDrivers = new Set<ThreadId>();
   // Applied when a launcher is next checked: dropping the entry as the event arrives would let a
   // check already under way put its older reading back.
   const changedDrivers = new Set<ThreadId>();
@@ -390,7 +392,10 @@ const make = Effect.gen(function* () {
         continue;
       }
       open += 1;
-      if (shell.latestRunStartedAt != null) anyStarted = true;
+      if (shell.latestRunStartedAt != null || shell.activityRunStatus != null) {
+        startedDrivers.add(driverId);
+      }
+      if (startedDrivers.has(driverId)) anyStarted = true;
     }
     return { open, anyStarted, newestActivityAt, newestLaunchAt, newestEndAt };
   });
