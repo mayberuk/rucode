@@ -582,7 +582,8 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
 
   // Rewritten here: upstream replaces `lengthRule`, so changing the word count there conflicts.
   return {
-    prompt: hasInstructions ? prompt : prompt.replace("- 3-8 words,", "- 3-7 words,"),
+    // The newline keeps the match off the previous title, which is quoted above the rule.
+    prompt: hasInstructions ? prompt : prompt.replace("\n- 3-8 words,", "\n- 3-7 words,"),
     outputSchema,
   };
 }

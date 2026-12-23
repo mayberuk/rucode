@@ -143,14 +143,17 @@ describe("buildThreadTitlePrompt", () => {
   it.each([
     ["a first title", undefined],
     ["a regenerated title", "Old title"],
+    ["a previous title that quotes the rule", "- 3-8 words, everywhere"],
   ])("asks for a short title for %s without user instructions", (_name, previousTitle) => {
     const { prompt } = buildThreadTitlePrompt({
       message: "Fix the login bug",
       ...(previousTitle === undefined ? {} : { previousTitle }),
     });
 
-    expect(prompt).toContain("- 3-7 words, fewer than 40 characters.");
     // One rule only: an upstream rewording leaves the rewrite matching nothing.
-    expect(prompt.match(/\d+-\d+ words/gu)).toEqual(["3-7 words"]);
+    expect(prompt.match(/^- \d+-\d+ words.*$/gmu)).toEqual([
+      "- 3-7 words, fewer than 40 characters.",
+    ]);
+    expect(prompt).toContain(previousTitle ?? "Fix the login bug");
   });
 });
