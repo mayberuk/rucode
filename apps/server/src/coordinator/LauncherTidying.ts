@@ -1,0 +1,414 @@
+import {
+  CommandId,
+  IsoDateTime,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  hasOpenPullRequestLink,
+  idleSettlementCommandId,
+  isAutoSettlementCandidate,
+  threadActivityAtMs,
+} from "../orchestration-v2/ThreadSettlementService.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Registry from "./CoordinatorRegistry.ts";
+import { listLaunchesByLauncher, type LaunchRecord } from "./launchRecord.ts";
+
+const RECHECK_MS = 60_000;
+const SETTLE_QUIET_MS = 10 * 60_000;
+/** Matches the idle settle of an agent thread, so a launcher wakes when its last driver would settle. */
+const DRIVER_QUIET_MS = 24 * 60 * 60_000;
+/** Each move writes an event and pushes the thread to every client, and one driver turn has three. */
+const DEADLINE_MOVE_MS = 15 * 60_000;
+
+const DRIVER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
+  "run.created",
+  "run.updated",
+  "thread.settled",
+  "thread.unsettled",
+  "thread.archived",
+  "thread.unarchived",
+  "thread.deleted",
+]);
+/** What can end a reason to leave a launcher as it is. */
+const LAUNCHER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
+  "run.created",
+  "run.updated",
+  "thread.unsettled",
+  "thread.unarchived",
+  "thread.unpinned",
+]);
+
+const TIDYING_FACT_KEY = "launcher-tidying";
+const TidyingState = Schema.Struct({
+  /** Snoozes this rule set. The previous one stays until the next move, in case a stop came between. */
+  deadlines: Schema.Array(IsoDateTime),
+  /** When this rule last woke the launcher; a later wake is a person's. */
+  releasedAt: Schema.NullOr(IsoDateTime),
+  /** When the last open driver ended; null while one is open. */
+  driversEndedAt: Schema.NullOr(IsoDateTime),
+});
+type TidyingState = typeof TidyingState.Type;
+const decodeTidyingState = Schema.decodeUnknownOption(TidyingState);
+const initialState: TidyingState = { deadlines: [], releasedAt: null, driversEndedAt: null };
+
+const isoOf = (ms: number): IsoDateTime => DateTime.formatIso(DateTime.makeUnsafe(ms));
+const msOf = (value: DateTime.Utc | null | undefined) =>
+  value == null ? Number.NEGATIVE_INFINITY : DateTime.toEpochMillis(value);
+const parsedMs = (value: IsoDateTime | null) =>
+  value === null ? Number.NEGATIVE_INFINITY : Date.parse(value);
+
+const keptOpenByPerson = (
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "settledOverride" | "archivedAt" | "pinnedAt" | "autoSettleDisabledAt"
+  >,
+) =>
+  thread.settledOverride !== null ||
+  thread.archivedAt !== null ||
+  thread.pinnedAt != null ||
+  thread.autoSettleDisabledAt != null;
+
+/** A new snooze hides an unanswered question or a failure, and stops a cut-off run from resuming. */
+const snoozeWouldHide = (shell: OrchestrationV2ThreadShell) =>
+  shell.pinnedAt != null ||
+  shell.archivedAt !== null ||
+  shell.settledOverride === "settled" ||
+  shell.activeRunId !== null ||
+  shell.activityRunStatus != null ||
+  shell.status === "failed" ||
+  shell.status === "queued" ||
+  shell.pendingRuntimeRequest !== null ||
+  (shell.pendingGuestMessageCount ?? 0) > 0 ||
+  (shell.openQuestions?.length ?? 0) > 0 ||
+  shell.possibleQuestionAt != null;
+
+interface Launch {
+  readonly launcherId: ThreadId;
+  readonly recordedAt: IsoDateTime;
+}
+
+/** Snoozes the thread that launched an initiative's drivers while they work, and settles it after. */
+export class LauncherTidying extends Context.Service<
+  LauncherTidying,
+  {
+    /** Call once the launch record is stored. */
+    readonly launched: (driverId: ThreadId, record: LaunchRecord) => Effect.Effect<void>;
+  }
+>()("t3/coordinator/LauncherTidying") {}
+
+const make = Effect.gen(function* () {
+  const registry = yield* Registry.CoordinatorRegistry;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const terminals = yield* TerminalManager.TerminalManager;
+  const random = yield* SecureRandom.SecureRandom;
+  const store = yield* CoordinatorStore.CoordinatorStore;
+
+  const pending = yield* Queue.unbounded<ThreadId>();
+  const queued = new Set<ThreadId>();
+  const timers = yield* FiberMap.make<ThreadId>();
+  const launches = new Map<ThreadId, Launch>();
+  const launcherIds = new Set<ThreadId>();
+  const states = new Map<ThreadId, TidyingState>();
+  // A launcher keeps every driver it ever had, so ended ones are read once.
+  const endedDrivers = new Map<ThreadId, { readonly activityAt: number }>();
+  // Applied when a launcher is next checked: dropping the entry as the event arrives would let a
+  // check already under way put its older reading back.
+  const changedDrivers = new Set<ThreadId>();
+
+  const check = (launcherId: ThreadId) =>
+    Effect.suspend(() => {
+      if (queued.has(launcherId)) return Effect.void;
+      queued.add(launcherId);
+      return Queue.offer(pending, launcherId).pipe(Effect.asVoid);
+    });
+
+  const recheck = (launcherId: ThreadId, delay: number) =>
+    FiberMap.run(
+      timers,
+      launcherId,
+      Effect.sleep(Math.max(0, delay)).pipe(Effect.andThen(check(launcherId))),
+    ).pipe(Effect.asVoid);
+
+  const stateOf = Effect.fn("LauncherTidying.stateOf")(function* (launcherId: ThreadId) {
+    const known = states.get(launcherId);
+    if (known !== undefined) return known;
+    const facts = yield* store.getFacts(launcherId);
+    const state = Option.getOrElse(
+      decodeTidyingState(facts.find((fact) => fact.factKey === TIDYING_FACT_KEY)?.value),
+      () => initialState,
+    );
+    states.set(launcherId, state);
+    return state;
+  });
+
+  const save = Effect.fn("LauncherTidying.save")(function* (
+    launcherId: ThreadId,
+    state: TidyingState,
+  ) {
+    yield* store.putFact({
+      threadId: launcherId,
+      factKey: TIDYING_FACT_KEY,
+      value: state,
+      source: "rucode-events",
+      observedAt: isoOf(yield* Clock.currentTimeMillis),
+      budgetSeconds: null,
+    });
+    states.set(launcherId, state);
+    return state;
+  });
+
+  const commandId = Effect.map(random.uuidV4(), (uuid) => CommandId.make(`coordinator:${uuid}`));
+
+  const snooze = Effect.fn("LauncherTidying.snooze")(function* (
+    launcher: OrchestrationV2AppThread,
+    state: TidyingState,
+    deadline: number,
+    newestLaunchAt: number,
+    now: number,
+  ) {
+    const stored = launcher.snoozedUntil == null ? null : msOf(launcher.snoozedUntil);
+    if (stored !== null && stored > now) {
+      const own =
+        stored === deadline || state.deadlines.some((mine) => Date.parse(mine) === stored);
+      if (!own) return;
+      if (deadline >= stored && deadline - stored < DEADLINE_MOVE_MS) {
+        if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) {
+          yield* save(launcher.id, { ...state, deadlines: [isoOf(stored)] });
+        }
+        return;
+      }
+    }
+    const shell = yield* projections.getThreadShell(launcher.id);
+    if (shell === null || snoozeWouldHide(shell)) return;
+    const wokenAt = msOf(launcher.lastSnoozeWakeAt);
+    const personAt = Math.max(
+      msOf(shell.latestUserAuthoredMessageAt),
+      msOf(shell.unsettledAt),
+      wokenAt > parsedMs(state.releasedAt) ? wokenAt : Number.NEGATIVE_INFINITY,
+    );
+    // Someone who came back to the launcher after its newest launch keeps it until the next one.
+    if (personAt > newestLaunchAt) return;
+    const until = isoOf(deadline);
+    // Stored first: a stop between the two must not leave a snooze that looks like a person's.
+    yield* save(launcher.id, {
+      ...state,
+      deadlines: stored === null ? [until] : [isoOf(stored), until],
+    });
+    yield* threads.dispatch({
+      type: "thread.snooze",
+      commandId: yield* commandId,
+      threadId: launcher.id,
+      snoozedUntil: until,
+    });
+  });
+
+  const release = Effect.fn("LauncherTidying.release")(function* (
+    launcher: OrchestrationV2AppThread,
+    state: TidyingState,
+  ) {
+    const stored = msOf(launcher.snoozedUntil);
+    if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) return;
+    yield* threads.dispatch({
+      type: "thread.unsnooze",
+      commandId: yield* commandId,
+      threadId: launcher.id,
+      reason: "user",
+    });
+    yield* save(launcher.id, {
+      ...state,
+      deadlines: [],
+      releasedAt: isoOf(yield* Clock.currentTimeMillis),
+    });
+  });
+
+  /** When to look again, or Infinity to wait for an event. */
+  const settle = Effect.fn("LauncherTidying.settle")(function* (
+    launcherId: ThreadId,
+    driversEndedAt: number,
+    now: number,
+  ) {
+    const retryAt = now + RECHECK_MS;
+    const [candidate] = yield* projections.getSettlementCandidates(launcherId);
+    if (candidate === undefined) {
+      const thread = yield* projections.findThread(launcherId);
+      return thread !== null && thread.deletedAt === null && !keptOpenByPerson(thread)
+        ? retryAt
+        : Infinity;
+    }
+    // Asked to do something else since; only a new set of drivers makes it a finished launcher again.
+    if (msOf(candidate.latestResumingMessageAt) > driversEndedAt) return Infinity;
+    if (!isAutoSettlementCandidate(candidate, now) || hasOpenPullRequestLink(candidate))
+      return retryAt;
+    // Settling clears the stored snooze, so a snooze that is still running has to run out first.
+    if (msOf(candidate.snoozedUntil) > now) return retryAt;
+    const quietAt = threadActivityAtMs(candidate) + SETTLE_QUIET_MS;
+    if (quietAt > now) return quietAt;
+    if (yield* terminals.hasActiveSubprocess({ threadId: launcherId })) return retryAt;
+    if (launcherId === (yield* registry.coordinatorThreadId)) return Infinity;
+    // The idle id leaves terminals and the settle script alone: finished drivers say nothing about
+    // whether the launcher's own workspace is still needed.
+    yield* threads.dispatch({
+      type: "thread.auto-settle",
+      threadId: launcherId,
+      commandId: idleSettlementCommandId(launcherId, yield* random.uuidV4()),
+      snapshotAt: candidate.updatedAt,
+    });
+    return Infinity;
+  });
+
+  const readDrivers = Effect.fn("LauncherTidying.readDrivers")(function* (launcherId: ThreadId) {
+    let open = 0;
+    let anyStarted = false;
+    let newestActivityAt = Number.NEGATIVE_INFINITY;
+    let newestLaunchAt = Number.NEGATIVE_INFINITY;
+    for (const [driverId, launch] of launches) {
+      if (launch.launcherId !== launcherId) continue;
+      newestLaunchAt = Math.max(newestLaunchAt, Date.parse(launch.recordedAt));
+      if (changedDrivers.delete(driverId)) endedDrivers.delete(driverId);
+      const ended = endedDrivers.get(driverId);
+      if (ended !== undefined) {
+        newestActivityAt = Math.max(newestActivityAt, ended.activityAt);
+        continue;
+      }
+      const shell = yield* projections.getThreadShell(driverId);
+      const activityAt =
+        shell === null
+          ? Number.NEGATIVE_INFINITY
+          : threadActivityAtMs({ ...shell, latestResumingMessageAt: null });
+      newestActivityAt = Math.max(newestActivityAt, activityAt);
+      if (shell === null || shell.archivedAt !== null || shell.settledOverride === "settled") {
+        endedDrivers.set(driverId, { activityAt });
+        continue;
+      }
+      open += 1;
+      if (shell.latestRunStartedAt != null) anyStarted = true;
+    }
+    return { open, anyStarted, newestActivityAt, newestLaunchAt };
+  });
+
+  const reconcile = Effect.fn("LauncherTidying.reconcile")(function* (launcherId: ThreadId) {
+    yield* FiberMap.remove(timers, launcherId);
+    const launcher = yield* projections.findThread(launcherId);
+    if (
+      launcher === null ||
+      launcher.deletedAt !== null ||
+      launcherId === (yield* registry.coordinatorThreadId)
+    )
+      return;
+    const drivers = yield* readDrivers(launcherId);
+    const now = yield* Clock.currentTimeMillis;
+    let state = yield* stateOf(launcherId);
+    if (drivers.open > 0 && state.driversEndedAt !== null) {
+      state = yield* save(launcherId, { ...state, driversEndedAt: null });
+    } else if (drivers.open === 0 && state.driversEndedAt === null) {
+      state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(now) });
+    }
+    const deadline = drivers.newestActivityAt + DRIVER_QUIET_MS;
+    if (drivers.anyStarted && deadline > now) {
+      yield* snooze(launcher, state, deadline, drivers.newestLaunchAt, now);
+      return yield* recheck(launcherId, deadline - now);
+    }
+    yield* release(launcher, state);
+    if (drivers.open > 0) return;
+    const next = yield* settle(launcherId, parsedMs(state.driversEndedAt), now);
+    if (Number.isFinite(next)) {
+      yield* recheck(launcherId, next - (yield* Clock.currentTimeMillis));
+    }
+  });
+
+  const remember = (driverId: ThreadId, record: LaunchRecord) => {
+    if (record.launcherThreadId === null) return;
+    launches.set(driverId, {
+      launcherId: record.launcherThreadId,
+      recordedAt: record.recordedAt,
+    });
+    launcherIds.add(record.launcherThreadId);
+  };
+
+  const onDomainEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+    const launch = launches.get(event.threadId);
+    if (launch !== undefined && DRIVER_EVENTS.has(event.type)) {
+      changedDrivers.add(event.threadId);
+      yield* check(launch.launcherId);
+    }
+    if (launcherIds.has(event.threadId) && LAUNCHER_EVENTS.has(event.type)) {
+      yield* check(event.threadId);
+    }
+  });
+
+  yield* Stream.runForEach(Stream.fromQueue(pending), (launcherId) =>
+    Effect.suspend(() => {
+      queued.delete(launcherId);
+      return reconcile(launcherId);
+    }).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.logWarning("Tidying a launcher thread failed; trying again in a minute", {
+            launcherId,
+            cause: Cause.pretty(cause),
+          }).pipe(Effect.andThen(recheck(launcherId, RECHECK_MS))),
+      ),
+    ),
+  ).pipe(Effect.forkScoped({ startImmediately: true }));
+
+  const recheckAll = Effect.suspend(() => {
+    endedDrivers.clear();
+    return Effect.forEach([...launcherIds], check, { discard: true });
+  });
+  yield* Stream.runForEach(threads.streamDomainEvents, onDomainEvent).pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) =>
+        Effect.logWarning(
+          "Launcher tidying lost the thread event stream; following it again in a minute",
+          { cause: Cause.pretty(cause) },
+        ),
+    ),
+    Effect.andThen(Effect.sleep(RECHECK_MS)),
+    Effect.andThen(recheckAll),
+    Effect.forever,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+  const recorded = yield* listLaunchesByLauncher(store).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Reading launch records failed", { error }).pipe(
+        Effect.as(new Map() as Effect.Success<ReturnType<typeof listLaunchesByLauncher>>),
+      ),
+    ),
+  );
+  for (const drivers of recorded.values()) {
+    for (const { threadId, record } of drivers) remember(threadId, record);
+  }
+  yield* recheckAll;
+
+  return LauncherTidying.of({
+    launched: Effect.fn("LauncherTidying.launched")(function* (driverId, record) {
+      remember(driverId, record);
+      if (record.launcherThreadId !== null) yield* check(record.launcherThreadId);
+    }),
+  });
+});
+
+export const layer = Layer.effect(LauncherTidying, make);
