@@ -47,6 +47,20 @@ const CONTINUE_PROMPT =
 const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 
+/** A run that began under a standing snooze was already allowed to work through it. */
+function snoozeHoldsRun(
+  thread: ProjectionRuntimeRecoveryState["thread"],
+  run: OrchestrationV2Run,
+  now: DateTime.Utc,
+): boolean {
+  if (thread.snoozedUntil == null || !DateTime.isGreaterThan(thread.snoozedUntil, now))
+    return false;
+  return (
+    thread.snoozedAt == null ||
+    !DateTime.isGreaterThan(run.startedAt ?? run.requestedAt, thread.snoozedAt)
+  );
+}
+
 export function restartContinuationBlocked(
   projection: Pick<
     ProjectionRuntimeRecoveryState,
@@ -63,7 +77,7 @@ export function restartContinuationBlocked(
     thread.settledOverride === "settled" ||
     // dp's reconcile restarts a pair seat with its context; a generic continue prompt races it.
     isDispatchPairSeatThreadId(thread.id) ||
-    (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
+    snoozeHoldsRun(thread, source, now)
   )
     return true;
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);
