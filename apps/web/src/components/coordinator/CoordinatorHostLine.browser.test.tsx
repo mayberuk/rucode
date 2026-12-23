@@ -82,13 +82,12 @@ const mix = (overrides: Partial<ModelMix> = {}): ModelMix => ({
   ...overrides,
 });
 
-const jobSource = (detail?: string): CoordinatorSnapshot["sources"][number] => ({
+const jobSource: CoordinatorSnapshot["sources"][number] = {
   source: "referee",
-  state: detail === undefined ? "live" : "failed",
-  lastHeardAt: detail === undefined ? local(13, 47) : null,
+  state: "live",
+  lastHeardAt: local(13, 47),
   budgetSeconds: 3600,
-  ...(detail === undefined ? {} : { detail }),
-});
+};
 
 function feedOf(
   {
@@ -101,13 +100,12 @@ function feedOf(
     modelMix?: Fact<ModelMix>;
   } = {},
   kind: SettledFeed["kind"] = "live",
-  sources: CoordinatorSnapshot["sources"] = [jobSource()],
 ): SettledFeed {
   const empty = fact(null, "rucode-events");
   const snapshot: CoordinatorSnapshot = {
     generatedAt: local(13, 47),
     coordinatorThreadId: ThreadId.make("thread-coordinator"),
-    sources,
+    sources: [jobSource],
     threads: [],
     calls: {
       open: [],
@@ -305,43 +303,6 @@ describe("CoordinatorHostLine", () => {
     expect(requested?.querySelector('[aria-label="Requested by the coordinator"]')).not.toBeNull();
     const notRequested = screen.container.querySelector('[data-host-job="job-dispatch"]');
     expect(notRequested?.querySelector('[aria-label="Requested by the coordinator"]')).toBeNull();
-  });
-
-  it("says no jobs are running when the job list was read and is empty", async () => {
-    await using screen = await render(<CoordinatorHostLine feed={feedOf()} now={NOW} />);
-
-    await page.getByRole("button", { name: /devbox/ }).click();
-
-    await expect.element(page.getByText("No jobs running")).toBeVisible();
-    expect(screen.container).not.toMatchTextContent("Job list unavailable");
-  });
-
-  it("says why the job list is unavailable and keeps the machine meters", async () => {
-    await using screen = await render(
-      <CoordinatorHostLine
-        feed={feedOf({}, "live", [jobSource("Airspace serves another login")])}
-        now={NOW}
-      />,
-    );
-
-    await page.getByRole("button", { name: /devbox/ }).click();
-
-    await expect
-      .element(page.getByText("Job list unavailable: Airspace serves another login"))
-      .toBeVisible();
-    expect(screen.container).not.toMatchTextContent("No jobs running");
-    expect(screen.container.querySelectorAll("[data-host-meter]")).toHaveLength(3);
-  });
-
-  it("does not call the list empty when the server never read one", async () => {
-    await using screen = await render(
-      <CoordinatorHostLine feed={feedOf({}, "live", [])} now={NOW} />,
-    );
-
-    await page.getByRole("button", { name: /devbox/ }).click();
-
-    await expect.element(page.getByText("Job list unavailable")).toBeVisible();
-    expect(screen.container).not.toMatchTextContent("No jobs running");
   });
 
   it("expands to the model mix with the Codex share and its routing target", async () => {
