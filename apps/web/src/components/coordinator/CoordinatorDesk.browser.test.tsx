@@ -260,24 +260,22 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
       health: "stale",
       ...over,
     });
-  await using screen = await render(
-    desk({
-      threads: [
-        named("quiet"),
-        helperOf("fixer", "quiet"),
-        named("asking"),
-        helperOf("asker", "asking", {
-          group: "needs-you",
-          waitingOn: fact({ kind: "person", label: "Pick a schema", since: today(13, 30) }),
-        }),
-        helperOf("orphan", "gone", {
-          helper: { parentThreadId: ThreadId.make("gone"), running: false },
-          lastHeardAt: today(8, 48),
-        }),
-        named("closed", { settledAt: today(9, 0) }),
-      ],
+  const fixerThread = helperOf("fixer", "quiet");
+  const threads = [
+    named("quiet"),
+    fixerThread,
+    named("asking"),
+    helperOf("asker", "asking", {
+      group: "needs-you",
+      waitingOn: fact({ kind: "person", label: "Pick a schema", since: today(13, 30) }),
     }),
-  );
+    helperOf("orphan", "gone", {
+      helper: { parentThreadId: ThreadId.make("gone"), running: false },
+      lastHeardAt: today(8, 48),
+    }),
+    named("closed", { settledAt: today(9, 0) }),
+  ];
+  await using screen = await render(desk({ threads }));
   expect(headers(screen.container)).toEqual(["Building3", "Done today1"]);
   const row = (id: string) =>
     screen.container.querySelector<HTMLElement>(`[data-thread-row="${id}"]`)!;
@@ -315,11 +313,37 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
   expect(fixer.textContent).toContain("Title fixer");
   expect(fixer.querySelector("[data-helper-state]")?.textContent).toBe("Working");
   expect(fixer.textContent).toContain("46m");
-  await expect
-    .element(screen.getByRole("button", { name: "Open Title fixer", exact: true }))
-    .toBeInTheDocument();
+  const fixerTitle = screen.getByText("Title fixer", { exact: true });
   await quiet.click();
   await expect.element(quiet).toHaveAttribute("aria-expanded", "false");
+  await expect.element(fixerTitle).not.toBeInTheDocument();
+
+  await screen.rerender(
+    desk({
+      threads: threads.map((thread) =>
+        thread === fixerThread
+          ? {
+              ...thread,
+              group: "needs-you",
+              waitingOn: fact({ kind: "person", label: "Pick an approach", since: today(13, 40) }),
+            }
+          : thread,
+      ),
+    }),
+  );
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  await expect.element(quiet).toHaveAccessibleName("Needs you 1 helper");
+  await expect.element(fixerTitle).toBeVisible();
+
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "false");
+  await expect.element(quiet).toHaveAccessibleName("Needs you 1 helper");
+  await expect.element(fixerTitle).not.toBeInTheDocument();
+
+  await quiet.click();
+  await fixerTitle.hover();
+  await screen.getByRole("button", { name: "Open Title fixer", exact: true }).click();
+  await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${env}/fixer`));
 });
 it("hides empty groups and clears the last call when a new snapshot settles it", async () => {
   await using screen = await render(
