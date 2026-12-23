@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 
 import type { CoordinatorStore, CoordinatorStoreError } from "../persistence/CoordinatorStore.ts";
 
-export const LAUNCH_FACT_KEY = "launch";
+const LAUNCH_FACT_KEY = "launch";
 
 const INITIATIVE_GROUP_PREFIX = "init-";
 

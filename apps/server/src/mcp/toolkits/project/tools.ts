@@ -179,21 +179,21 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     initiative: Schema.optional(
       Schema.Struct({
         initiativeId: InitiativeId.annotate({
-          description: "The initiative's slug: lowercase letters, digits and dashes.",
+          description: "The initiative's slug.",
         }),
         launcherThreadId: Schema.optional(
           ThreadId.annotate({
-            description: "The thread that planned or launched it. Default: this thread.",
+            description: "Default: this thread.",
           }),
         ),
         orchestratorSession: Schema.optional(
           Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({
-            description: "Your own id for this run, stored as given.",
+            description: "Your id for this run.",
           }),
         ),
       }).annotate({
         description:
-          "For a driver started for an initiative: records who launched it and files it in the initiative's thread group, not yours. The result's `launchRecord` says what was recorded and filed; the thread launches either way.",
+          "For an initiative's driver: records its launcher and files it in the initiative's thread group, not yours. `launchRecord` reports both.",
       }),
     ),
   }),

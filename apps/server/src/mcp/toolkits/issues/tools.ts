@@ -266,7 +266,7 @@ const NewEntryInput = {
 
 const ListIssuesTool = Tool.make("list_issues", {
   description:
-    "List issues in a project's tracker, newest updated first. RuCode Notes are listed too, under the notes scope; list_notes lists them alone. Pass the returned nextCursors as cursors for the next page.",
+    "List issues in a project's tracker, newest updated first. Includes RuCode Notes, under the notes scope. Pass the returned nextCursors as cursors for the next page.",
   parameters: Schema.Struct(ListInput),
   success: ListIssuesResult,
   failure: IssueToolError,
@@ -293,8 +293,7 @@ const ReadIssueTool = Tool.make("read_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateIssueTool = Tool.make("create_issue", {
-  description:
-    "File an issue in a project's tracker. RuCode Notes are filed here too, with the notes scope.",
+  description: "File an issue in a project's tracker. Use the notes scope for RuCode Notes.",
   parameters: Schema.Struct({
     ...ProjectInput,
     scope: Schema.optional(
