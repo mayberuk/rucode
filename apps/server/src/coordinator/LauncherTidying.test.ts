@@ -625,6 +625,12 @@ it.effect.each<{ name: string; launcherShell: Partial<OrchestrationV2ThreadShell
     launcherShell: { pendingRuntimeRequest: { ...userQuestion, kind: "command" } },
   },
   { name: "may have asked a question", launcherShell: { possibleQuestionAt: at(HOUR) } },
+  {
+    name: "waits on a background command",
+    launcherShell: {
+      pendingBackgroundTasks: [{ taskId: "build", kind: "command", awaited: true }],
+    },
+  },
 ])("does not snooze a launcher that $name, nor move its snooze", ({ launcherShell }) =>
   Effect.gen(function* () {
     const fresh = yield* makeHarness(working);
@@ -638,6 +644,23 @@ it.effect.each<{ name: string; launcherShell: Partial<OrchestrationV2ThreadShell
     snoozed.state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
     yield* snoozed.publish(runUpdated(driverA, HOUR));
     expect(snoozed.commands).toEqual([firstSnooze]);
+  }),
+);
+
+it.effect.each([
+  { name: "a command it does not wait on", taskId: "dev-server", kind: "command" as const },
+  {
+    name: "a pull request watch",
+    taskId: "pull-request-watch:github.com/a/b#1",
+    kind: "monitor" as const,
+    awaited: true as const,
+  },
+])("snoozes a launcher with $name", ({ name: _, ...task }) =>
+  Effect.gen(function* () {
+    const { state, commands } = yield* makeHarness(working);
+    state.launcherShell = { pendingBackgroundTasks: [task] };
+    yield* TestClock.adjust(0);
+    expect(commands).toEqual([firstSnooze]);
   }),
 );
 
@@ -818,6 +841,11 @@ it.effect.each(["linkedPullRequest", "branchPullRequest"] as const)(
       state.launcherCandidate = { ...launcherCandidate, [field]: pullRequestReference };
       yield* TestClock.adjust(HOUR);
       expect(commands).toEqual([]);
+      state.launcherCandidate = launcherCandidate;
+      yield* TestClock.adjust(14 * 60_000);
+      expect(commands).toEqual([]);
+      yield* TestClock.adjust(60_000);
+      expect(commands).toEqual([launcherSettlement]);
     }),
 );
 

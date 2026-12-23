@@ -6,6 +6,10 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -101,6 +105,10 @@ const snoozeWouldHide = (shell: OrchestrationV2ThreadShell) =>
   // A server restart leaves the run it cut off cancelled until it continues the thread.
   shell.status === "cancelled" ||
   shell.status === "interrupted" ||
+  // A restart drops awaited work, and the snooze would then refuse the continuation. Watches survive.
+  backgroundWorkHoldsCompletion(
+    (shell.pendingBackgroundTasks ?? []).filter((task) => !isPullRequestWatchTask(task)),
+  ) ||
   shell.pendingRuntimeRequest !== null ||
   (shell.pendingGuestMessageCount ?? 0) > 0 ||
   (shell.openQuestions?.length ?? 0) > 0 ||
@@ -262,8 +270,16 @@ const make = Effect.gen(function* () {
     }
     // Asked to do something else since; only a new set of drivers makes it a finished launcher again.
     if (msOf(candidate.latestResumingMessageAt) > driversEndedAt) return Infinity;
-    if (!isAutoSettlementCandidate(candidate, now) || mayHaveOpenPullRequest(candidate))
-      return retryAt;
+    if (!isAutoSettlementCandidate(candidate, now)) return retryAt;
+    if (mayHaveOpenPullRequest(candidate)) {
+      const linkedOpen = mayHaveOpenPullRequest({
+        pullRequests: candidate.pullRequests ?? [],
+        linkedPullRequest: null,
+        branchPullRequest: null,
+      });
+      // A reference no link covers has no state to watch change.
+      return linkedOpen ? retryAt : now + DEADLINE_MOVE_MS;
+    }
     // Settling clears the stored snooze, so a snooze that is still running has to run out first.
     if (msOf(candidate.snoozedUntil) > now) return retryAt;
     const quietAt = threadActivityAtMs(candidate) + SETTLE_QUIET_MS;
