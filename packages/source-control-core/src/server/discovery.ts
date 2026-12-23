@@ -41,6 +41,8 @@ interface SourceControlDiscoverySpecBase {
 export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: "cli";
   readonly executable: string;
+  /** Replaces `executable` with the program this environment names. */
+  readonly executableFrom?: (environment: NodeJS.ProcessEnv) => string;
   readonly versionArgs: ReadonlyArray<string>;
   /** Another program shares the executable's name; one that rejects `versionArgs` is not this CLI. */
   readonly rejectedVersionMeansMissing?: boolean;
@@ -263,6 +265,17 @@ export function probeSourceControlProvider(input: {
   readonly cwd: string;
 }): Effect.Effect<SourceControlProviderDiscoveryItem> {
   if (input.spec.type === "managed-cli") return input.spec.probe(input.cwd);
+  if (input.spec.type === "cli" && input.spec.executableFrom) {
+    const { executableFrom, ...spec } = input.spec;
+    return Effect.service(HostProcess.Environment).pipe(
+      Effect.flatMap((environment) =>
+        probeSourceControlProvider({
+          ...input,
+          spec: { ...spec, executable: executableFrom(environment) },
+        }),
+      ),
+    );
+  }
   if (input.spec.type === "api") {
     return input.spec.probeAuth.pipe(
       Effect.timeoutOption(API_PROBE_TIMEOUT),
@@ -452,7 +465,7 @@ function refineWithSpec(input: {
     Effect.flatMap((environment) =>
       input.process.run({
         operation: "source-control.discovery.refine-unknown-remote",
-        command: spec.executable,
+        command: spec.executableFrom?.(environment) ?? spec.executable,
         args,
         cwd: input.cwd,
         ...(spec.probeEnv ? { env: spec.probeEnv(args, environment) } : {}),

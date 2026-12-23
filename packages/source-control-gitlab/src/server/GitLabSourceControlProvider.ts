@@ -147,6 +147,7 @@ export const discovery = {
   kind: SourceControlProviderKind.make("gitlab"),
   label: "GitLab",
   executable: "glab",
+  executableFrom: GitLabCli.gitLabCommand,
   versionArgs: ["--version"],
   // Without --all, glab 1.79+ checks only the current host unless that is gitlab.com; older
   // glab lists every host and rejects --all. --all waits on every host, so ask it only after
