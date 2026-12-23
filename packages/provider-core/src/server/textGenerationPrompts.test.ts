@@ -4,6 +4,7 @@ import {
   buildPrContentPrompt,
   buildProjectActionsPrompt,
   buildThreadRecapPrompt,
+  buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import { normalizeCliError } from "./textGenerationUtils.ts";
 
@@ -135,5 +136,19 @@ describe("buildThreadRecapPrompt", () => {
     expect(context).not.toContain(delimiter);
     expect(prompt.split("\n").at(-1)).toBe(`END ${delimiter}`);
     expect(prompt.indexOf(injected)).toBeLessThan(prompt.indexOf(`\nEND ${delimiter}`));
+  });
+});
+
+describe("buildThreadTitlePrompt", () => {
+  it.each([
+    ["a first title", undefined],
+    ["a regenerated title", "Old title"],
+  ])("asks for a short title for %s without user instructions", (_name, previousTitle) => {
+    const { prompt } = buildThreadTitlePrompt({
+      message: "Fix the login bug",
+      ...(previousTitle === undefined ? {} : { previousTitle }),
+    });
+
+    expect(prompt).toContain("- 3-7 words, fewer than 40 characters.");
   });
 });

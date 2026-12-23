@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   EnvironmentId,
   LaunchFenceHeldError,
   type LaunchFenceHold,
@@ -28,6 +29,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { readLaunch } from "../../../coordinator/launchRecord.ts";
 import {
@@ -228,6 +230,7 @@ const clientLaunchHarness = (input: {
               modelSelection: launch.modelSelection,
             },
             runs: [],
+            messages: [],
           },
           resumed: false,
         } as unknown as ThreadLaunch.ThreadLaunchResult);
@@ -423,6 +426,107 @@ it.effect(
         message: "Example Corp limits threads to Supervised.",
       });
     }),
+);
+
+const callLaunch = Effect.fn("test.callLaunch")(function* (params: {
+  readonly title?: string;
+  readonly generateTitle?: boolean;
+  readonly message?: string;
+  readonly withUpload?: true;
+}) {
+  const { withUpload, ...input } = params;
+  const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+  const { projectId, dependencies } = clientLaunchHarness({
+    runtimeModeCeiling: "full-access",
+    launched,
+  });
+  const toolkit = yield* ProjectToolkit.pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+    ),
+  );
+  const result = yield* Effect.gen(function* () {
+    const attachments =
+      withUpload === undefined
+        ? undefined
+        : [
+            {
+              type: "file" as const,
+              id: ChatAttachmentId.make(createPendingAttachmentId(".txt")),
+              name: "crash.txt",
+              mimeType: "text/plain",
+              sizeBytes: 4,
+            },
+          ];
+    if (attachments !== undefined) {
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      const path = resolveAttachmentPath({ attachmentsDir, attachment: attachments[0]! });
+      yield* fs.writeFileString(path!, "boom");
+    }
+    return yield* toolkit
+      .handle("t3_thread_launch", {
+        projectId,
+        ...input,
+        ...(attachments === undefined ? {} : { attachments }),
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+  }).pipe(Effect.provide(dependencies));
+  return { result: result.at(-1)?.result, launched };
+});
+
+it.effect("a launch without a title turns title generation on, seeded from the message", () =>
+  Effect.gen(function* () {
+    for (const generateTitle of [undefined, false] as const) {
+      const { launched } = yield* callLaunch({
+        message: "\n  Fix the login bug  \nIt loops after sign-in.",
+        ...(generateTitle === undefined ? {} : { generateTitle }),
+      });
+      expect(launched).toHaveLength(1);
+      expect(launched[0]).toMatchObject({ title: "Fix the login bug", generateTitle: true });
+      expect(launched[0]?.titleRenamed).toBeUndefined();
+      expect(launched[0]?.initialMessage?.text).toBe(
+        "\n  Fix the login bug  \nIt loops after sign-in.",
+      );
+    }
+
+    const attachmentOnly = yield* callLaunch({ withUpload: true });
+    expect(attachmentOnly.launched).toHaveLength(1);
+    expect(attachmentOnly.launched[0]).toMatchObject({ title: "New thread", generateTitle: true });
+    expect(attachmentOnly.launched[0]?.titleRenamed).toBeUndefined();
+    expect(attachmentOnly.launched[0]?.initialMessage?.attachments).toHaveLength(1);
+  }),
+);
+
+it.effect.each([
+  { name: "nothing else", params: {} },
+  { name: "a blank message", params: { message: " \n " } },
+  { name: "generateTitle", params: { generateTitle: true } },
+])("a launch with no title and $name is refused before anything launches", ({ params }) =>
+  Effect.gen(function* () {
+    const { result, launched } = yield* callLaunch(params);
+    expect(result).toMatchObject({
+      code: "invalid_request",
+      message: "A title or a message is required.",
+    });
+    expect(launched).toHaveLength(0);
+  }),
+);
+
+it.effect.each([
+  {
+    title: "(Merged #69, probes wait on Biruk) Surface touch panel — driver (Sonnet)",
+    stored: "Surface touch panel",
+  },
+  { title: "(Blocked) Surface touch panel\nmore detail", stored: "Surface touch panel" },
+  { title: "(Sonnet)", stored: "(Sonnet)" },
+])("a launch stores the title $title as $stored", ({ title, stored }) =>
+  Effect.gen(function* () {
+    const { launched } = yield* callLaunch({ title, message: "Do it" });
+    expect(launched[0]).toMatchObject({ title: stored, titleRenamed: true });
+    expect(launched[0]?.generateTitle).toBeUndefined();
+  }),
 );
 
 it.effect.each([

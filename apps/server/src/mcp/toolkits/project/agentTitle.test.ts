@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { cleanAgentTitle } from "./agentTitle.ts";
+
+describe("cleanAgentTitle", () => {
+  it.each([
+    [
+      "a status, a role and a model",
+      "(Merged #69, probes wait on Biruk) Surface touch panel — driver (Sonnet)",
+      "Surface touch panel",
+    ],
+    ["a leading status", "(Blocked) Surface touch panel", "Surface touch panel"],
+    ["only one leading status", "(Blocked) (v2) Surface panel", "(v2) Surface panel"],
+    ["only one model parenthetical", "Panel (GPT) (Opus)", "Panel (GPT)"],
+    ["only one role suffix", "Panel - planner - driver", "Panel - planner"],
+    ["a role behind a hyphen", "Surface touch panel - driver", "Surface touch panel"],
+    ["a model behind no space", "Surface touch panel(Opus)", "Surface touch panel"],
+    ["a role that is not a suffix", "Fix the — driver install", "Fix the — driver install"],
+    ["a role outside the list", "Printer — firmware", "Printer — firmware"],
+    ["a hyphenated word ending in a role", "Test co-driver", "Test co-driver"],
+    ["parentheses in the middle", "Fix (retry) backoff", "Fix (retry) backoff"],
+    ["a trailing parenthetical that names no model", "Fix backoff (retry)", "Fix backoff (retry)"],
+    ["a word that only begins like a model", "Audio mix (Solo track)", "Audio mix (Solo track)"],
+    ["a model that is not in parentheses", "Upgrade to Opus", "Upgrade to Opus"],
+    ["nothing left after a model", "(Sonnet)", "(Sonnet)"],
+    ["nothing left after a status and a model", "(Waiting) (Opus 5)", "(Waiting) (Opus 5)"],
+    ["a status alone", "(Waiting)", "(Waiting)"],
+  ])("handles %s", (_name, title, expected) => {
+    expect(cleanAgentTitle(title)).toBe(expected);
+  });
+
+  it.each([
+    "Opus",
+    "Sonnet",
+    "Haiku",
+    "Fable",
+    "Claude",
+    "GPT",
+    "Codex",
+    "Sol",
+    "Astra",
+    "Luna",
+    "Gemini",
+    "Neon",
+  ])("strips a trailing %s parenthetical", (family) => {
+    expect(cleanAgentTitle(`Surface panel (${family} 5.1)`)).toBe("Surface panel");
+  });
+
+  it.each(["driver", "planner", "executor", "reviewer", "coordinator"])(
+    "strips a trailing %s role",
+    (role) => {
+      expect(cleanAgentTitle(`Surface panel — ${role}`)).toBe("Surface panel");
+    },
+  );
+});

@@ -60,6 +60,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { cleanAgentTitle } from "./agentTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import {
@@ -342,6 +343,18 @@ const launchesThread = McpToolAccess.startsThreads(
       const threadId = ThreadId.make(commandId);
       const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
+      const untitled = input.title === undefined;
+      if (untitled && !input.message?.trim() && attachments.length === 0)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "A title or a message is required.",
+        });
+      const generateTitle = untitled ? true : input.generateTitle;
+      // An untitled launch's title is only a seed, which the generated one replaces.
+      const title =
+        input.title === undefined
+          ? (firstLineTitle(input.message) ?? "New thread")
+          : cleanAgentTitle(firstLineTitle(input.title) ?? input.title);
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -584,9 +597,9 @@ const launchesThread = McpToolAccess.startsThreads(
         commandId,
         threadId,
         projectId,
-        title: firstLineTitle(input.title) ?? input.title,
-        ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
-        ...(input.generateTitle === true ? {} : { titleRenamed: true }),
+        title,
+        ...(generateTitle === undefined ? {} : { generateTitle }),
+        ...(generateTitle === true ? {} : { titleRenamed: true }),
         modelSelection,
         runtimeMode: startedRuntimeMode,
         interactionMode,

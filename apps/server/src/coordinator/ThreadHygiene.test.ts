@@ -2,14 +2,19 @@ import { expect, it } from "@effect/vitest";
 import {
   CoordinatorError,
   DEFAULT_SERVER_SETTINGS,
+  EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   type CoordinatorPullRequest,
   type Hold,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -22,6 +27,7 @@ import { CoordinatorThread } from "../orchestration-v2/IdleCompaction.ts";
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
@@ -123,18 +129,132 @@ const unsnooze = {
   commandId: expect.stringMatching(/.+/),
 };
 
-const makeHarness = (restored?: {
-  hold: Hold | null;
-  snoozedUntil: DateTime.Utc | null;
-  pullRequests: CoordinatorPullRequest[];
-}) =>
+const launcher = ThreadId.make("launcher");
+const driverA = ThreadId.make("driver-a");
+const driverB = ThreadId.make("driver-b");
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const driverShell = (
+  id: ThreadId,
+  fields: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell => ({
+  ...thread,
+  id,
+  createdBy: "agent",
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  createdAt: at(-HOUR),
+  activeRunId: null,
+  latestRunId: RunId.make(`run:${id}`),
+  latestRunRequestedAt: at(),
+  latestRunStartedAt: at(),
+  latestRunCompletedAt: null,
+  status: "running",
+  pendingRuntimeRequest: null,
+  latestVisibleMessage: null,
+  latestUserMessageAt: null,
+  hasActionableProposedPlan: false,
+  itemCount: 0,
+  visibleItemCount: 0,
+  ...fields,
+});
+const launcherCandidate: ProjectionStore.ProjectionSettlementCandidate = {
+  ...candidate,
+  id: launcher,
+  pullRequests: [],
+  updatedAt: at(-HOUR),
+};
+const launchFact = (threadId: ThreadId, launcherThreadId: ThreadId | null = launcher) => ({
+  threadId,
+  factKey: "launch",
+  value: {
+    initiativeId: "small-fixes",
+    launcherThreadId,
+    orchestratorSession: null,
+    providerInstance: null,
+    recordedAt: "2026-12-13T09:00:00.000Z",
+  },
+  source: "rucode-events" as const,
+  observedAt: "2026-12-13T09:00:00.000Z",
+  budgetSeconds: null,
+});
+const runUpdated = (threadId: ThreadId, offset: number): OrchestrationV2DomainEvent => ({
+  type: "run.updated",
+  id: EventId.make(`event:${threadId}:${offset}`),
+  threadId,
+  runId: RunId.make(`run:${threadId}`),
+  occurredAt: at(offset),
+  payload: {
+    id: RunId.make(`run:${threadId}`),
+    threadId,
+    ordinal: 1,
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model: "gpt-5.4" },
+    providerThreadId: null,
+    userMessageId: MessageId.make(`message:${threadId}`),
+    rootNodeId: null,
+    activeAttemptId: null,
+    status: "running",
+    queuePosition: null,
+    requestedAt: at(),
+    startedAt: at(),
+    completedAt: null,
+    checkpointId: null,
+    contextHandoffId: null,
+  },
+});
+const driverEnded = (
+  threadId: ThreadId,
+  type: "thread.settled" | "thread.archived" | "thread.deleted",
+): OrchestrationV2DomainEvent => ({
+  type,
+  id: EventId.make(`event:${threadId}:${type}`),
+  threadId,
+  occurredAt: at(),
+  payload: { ...thread, id: threadId },
+});
+const launcherSnooze = (snoozedUntil: string) => ({
+  type: "thread.snooze",
+  threadId: launcher,
+  snoozedUntil,
+  commandId: expect.stringMatching(/^coordinator:/),
+});
+const launcherUnsnooze = {
+  type: "thread.unsnooze",
+  threadId: launcher,
+  reason: "user",
+  commandId: expect.stringMatching(/^coordinator:/),
+};
+const launcherSettlement = {
+  type: "thread.auto-settle",
+  threadId: launcher,
+  snapshotAt: at(-HOUR),
+  commandId: expect.stringMatching(/^server:auto-settle:launcher:/),
+};
+
+interface LauncherSetup {
+  facts?: Array<ReturnType<typeof launchFact>>;
+  drivers?: Array<[ThreadId, OrchestrationV2ThreadShell | null]>;
+  launcherSnoozedUntil?: DateTime.Utc | null;
+  launcherMissing?: boolean;
+  coordinator?: ThreadId;
+}
+
+const makeHarness = (
+  restored?: {
+    hold: Hold | null;
+    snoozedUntil: DateTime.Utc | null;
+    pullRequests: CoordinatorPullRequest[];
+  },
+  launcherSetup: LauncherSetup = {},
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(start);
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
+    const domainEvents = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
     const commands: OrchestrationV2ServerCommand[] = [];
     let uuid = 0;
     const state = {
-      coordinator,
+      coordinator: launcherSetup.coordinator ?? coordinator,
       overseen: true,
       hold: null as Hold | null,
       pullRequests: [] as CoordinatorPullRequest[],
@@ -145,6 +265,12 @@ const makeHarness = (restored?: {
       failRead: false,
       missing: false,
       settings: DEFAULT_SERVER_SETTINGS,
+      facts: launcherSetup.facts ?? [],
+      drivers: new Map(launcherSetup.drivers ?? []),
+      launcherSnoozedUntil: launcherSetup.launcherSnoozedUntil ?? null,
+      launcherMissing: launcherSetup.launcherMissing ?? false,
+      launcherCandidate: launcherCandidate as ProjectionStore.ProjectionSettlementCandidate | null,
+      launcherSubprocess: false,
       ...restored,
     };
     const deps = Layer.mergeAll(
@@ -161,16 +287,37 @@ const makeHarness = (restored?: {
           );
         },
       }),
+      Layer.mock(CoordinatorStore.CoordinatorStore)({
+        listFacts: () => Effect.sync(() => state.facts),
+        getFacts: (id) => Effect.sync(() => state.facts.filter((fact) => fact.threadId === id)),
+      }),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         findThread: (id) => {
-          expect(id).toBe(worker);
+          expect([worker, launcher]).toContain(id);
+          if (id === launcher)
+            return Effect.succeed(
+              state.launcherMissing
+                ? null
+                : { ...thread, id: launcher, snoozedUntil: state.launcherSnoozedUntil },
+            );
           return Effect.succeed(
             state.missing ? null : { ...thread, snoozedUntil: state.snoozedUntil },
           );
         },
+        getThreadShell: (id) => {
+          expect(state.drivers.has(id)).toBe(true);
+          return Effect.succeed(state.drivers.get(id) ?? null);
+        },
         getSettlementCandidates: (id) => {
-          expect(id).toBe(worker);
-          return Effect.succeed(state.candidate === null ? [] : [state.candidate]);
+          expect([worker, launcher]).toContain(id);
+          const found =
+            id === launcher
+              ? state.launcherCandidate && {
+                  ...state.launcherCandidate,
+                  snoozedUntil: state.launcherSnoozedUntil,
+                }
+              : state.candidate;
+          return Effect.succeed(found === null ? [] : [found]);
         },
       }),
       Layer.mock(ServerSettings.ServerSettingsService)({
@@ -178,8 +325,10 @@ const makeHarness = (restored?: {
       }),
       Layer.mock(TerminalManager.TerminalManager)({
         hasActiveSubprocess: (input) => {
-          expect(input).toEqual({ threadId: worker });
-          return Effect.succeed(state.subprocess);
+          expect([{ threadId: worker }, { threadId: launcher }]).toContainEqual(input);
+          return Effect.succeed(
+            input.threadId === launcher ? state.launcherSubprocess : state.subprocess,
+          );
         },
       }),
       Layer.succeed(
@@ -187,18 +336,24 @@ const makeHarness = (restored?: {
         SecureRandom.make((size) => new Uint8Array(size).fill(++uuid)),
       ),
       Layer.mock(ThreadManagement.ThreadManagementService)({
+        streamDomainEvents: Stream.fromPubSub(domainEvents),
         dispatch: (command) =>
           Effect.gen(function* () {
-            expect(command).toMatchObject({ threadId: worker });
+            expect([worker, launcher]).toContain(
+              "threadId" in command ? command.threadId : undefined,
+            );
             commands.push(command);
             if (state.failDispatch)
               return yield* new OrchestratorDispatchError({
                 commandId: command.commandId,
                 commandType: command.type,
               });
-            if (command.type === "thread.snooze")
-              state.snoozedUntil = DateTime.makeUnsafe(command.snoozedUntil);
-            if (command.type === "thread.unsnooze") state.snoozedUntil = null;
+            const snoozedUntil =
+              command.type === "thread.snooze" ? DateTime.makeUnsafe(command.snoozedUntil) : null;
+            if (command.type === "thread.snooze" || command.type === "thread.unsnooze") {
+              if (command.threadId === launcher) state.launcherSnoozedUntil = snoozedUntil;
+              else state.snoozedUntil = snoozedUntil;
+            }
             return { sequence: commands.length, storedEvents: [] };
           }),
       }),
@@ -216,7 +371,9 @@ const makeHarness = (restored?: {
       repository: "github.com/a/b",
       state: "merged",
     }).pipe(Effect.andThen(TestClock.adjust(0)));
-    return { state, commands, change, merge, holder };
+    const publish = (event: OrchestrationV2DomainEvent) =>
+      PubSub.publish(domainEvents, event).pipe(Effect.andThen(TestClock.adjust(0)));
+    return { state, commands, change, merge, holder, publish };
   });
 const setup = makeHarness();
 
@@ -556,5 +713,293 @@ it.effect("applies a new hold even when the thread was already snoozed", () =>
     state.hold = hold;
     yield* change();
     expect(commands).toEqual([snooze]);
+  }),
+);
+
+const launching = (setup: LauncherSetup) =>
+  makeHarness(undefined, setup).pipe(Effect.tap(() => TestClock.adjust(0)));
+const bothDrivers = [launchFact(driverA), launchFact(driverB)];
+
+it.effect("snoozes a launcher until 24 hours after its drivers' newest activity", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: bothDrivers,
+      drivers: [
+        [driverA, driverShell(driverA, { latestRunStartedAt: at(5000) })],
+        [driverB, driverShell(driverB, { latestRunCompletedAt: at(1000) })],
+      ],
+    });
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:05.000Z")]);
+  }),
+);
+
+it.effect("waits for a driver to start a run before snoozing its launcher", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [
+        [
+          driverA,
+          driverShell(driverA, {
+            latestRunId: null,
+            latestRunRequestedAt: null,
+            latestRunStartedAt: null,
+            status: "idle",
+          }),
+        ],
+      ],
+    });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA, { latestRunStartedAt: at(HOUR) }));
+    yield* publish(runUpdated(driverA, HOUR));
+    expect(commands).toEqual([launcherSnooze("2026-12-14T11:00:00.000Z")]);
+  }),
+);
+
+it.effect("moves the launcher's deadline when a driver reports newer activity", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: bothDrivers,
+      drivers: [
+        [driverA, driverShell(driverA)],
+        [driverB, driverShell(driverB)],
+      ],
+    });
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
+    state.drivers.set(driverB, driverShell(driverB, { latestRunCompletedAt: at(HOUR) }));
+    yield* publish(runUpdated(driverB, HOUR));
+    yield* publish(runUpdated(driverA, HOUR));
+    expect(commands).toEqual([
+      launcherSnooze("2026-12-14T10:00:00.000Z"),
+      launcherSnooze("2026-12-14T11:00:00.000Z"),
+    ]);
+  }),
+);
+
+it.effect("finds a driver whose launch was recorded after its first run", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    yield* publish(runUpdated(driverA, 0));
+    expect(commands).toEqual([]);
+    state.facts = [launchFact(driverA)];
+    yield* publish(runUpdated(driverA, 1000));
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
+  }),
+);
+
+it.effect("wakes the launcher at its deadline while a driver is still open", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    yield* TestClock.adjust(DAY - 1);
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
+    yield* TestClock.adjust(1);
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z"), launcherUnsnooze]);
+  }),
+);
+
+it.effect.each([
+  ["settled", driverShell(driverA, { settledOverride: "settled", settledAt: at() })],
+  ["archived", driverShell(driverA, { archivedAt: at() })],
+  ["deleted", null],
+] as const)("settles a launcher with no pull request once its driver is %s", ([kind, ended]) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    state.drivers.set(driverA, ended);
+    yield* publish(driverEnded(driverA, `thread.${kind}`));
+    expect(commands).toEqual([
+      launcherSnooze("2026-12-14T10:00:00.000Z"),
+      launcherUnsnooze,
+      launcherSettlement,
+    ]);
+    yield* publish(driverEnded(driverA, `thread.${kind}`));
+    expect(commands).toHaveLength(3);
+  }),
+);
+
+it.effect.each([
+  [
+    "quiet for a day",
+    driverShell(driverB, { latestRunRequestedAt: at(-2 * DAY), latestRunStartedAt: at(-2 * DAY) }),
+  ],
+  [
+    "never started",
+    driverShell(driverB, {
+      latestRunId: null,
+      latestRunRequestedAt: null,
+      latestRunStartedAt: null,
+    }),
+  ],
+] as const)("keeps the launcher while one driver is still open and %s", ([_, open]) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: bothDrivers,
+      drivers: [
+        [
+          driverA,
+          driverShell(driverA, {
+            latestRunRequestedAt: at(-2 * DAY),
+            latestRunStartedAt: at(-2 * DAY),
+            settledOverride: "settled",
+          }),
+        ],
+        [driverB, open],
+      ],
+    });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverB, { ...open, archivedAt: at() });
+    yield* publish(driverEnded(driverB, "thread.archived"));
+    expect(commands).toEqual([launcherSettlement]);
+  }),
+);
+
+const settledDriver = {
+  facts: [launchFact(driverA)],
+  drivers: [[driverA, driverShell(driverA, { settledOverride: "settled", settledAt: at() })]],
+} satisfies LauncherSetup;
+
+it.effect.each([
+  [
+    "an open request",
+    (state: { launcherCandidate: ProjectionStore.ProjectionSettlementCandidate | null }) => {
+      state.launcherCandidate = {
+        ...launcherCandidate,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("ask"),
+          kind: "user_input",
+          createdAt: at(),
+        },
+      };
+    },
+  ],
+  [
+    "a question in its last message",
+    (state: { launcherCandidate: ProjectionStore.ProjectionSettlementCandidate | null }) => {
+      state.launcherCandidate = { ...launcherCandidate, possibleQuestionAt: at() };
+    },
+  ],
+  [
+    "an open question that keeps it out of the candidates",
+    (state: { launcherCandidate: ProjectionStore.ProjectionSettlementCandidate | null }) => {
+      state.launcherCandidate = null;
+    },
+  ],
+  [
+    "a running terminal program",
+    (state: { launcherSubprocess: boolean }) => {
+      state.launcherSubprocess = true;
+    },
+  ],
+] as const)("leaves a launcher with %s unsettled until it clears", ([_, block]) =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness(undefined, settledDriver);
+    block(harness.state);
+    yield* TestClock.adjust(0);
+    expect(harness.commands).toEqual([]);
+    harness.state.launcherCandidate = launcherCandidate;
+    harness.state.launcherSubprocess = false;
+    yield* TestClock.adjust(60000);
+    expect(harness.commands).toEqual([launcherSettlement]);
+  }),
+);
+
+it.effect("stops trying to settle a launcher the person reopened", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness(undefined, settledDriver);
+    harness.state.launcherCandidate = { ...launcherCandidate, settledOverride: "active" };
+    yield* TestClock.adjust(0);
+    harness.state.launcherCandidate = launcherCandidate;
+    yield* TestClock.adjust(DAY);
+    expect(harness.commands).toEqual([]);
+  }),
+);
+
+it.effect.each([
+  ["coordinator thread", { coordinator: launcher }],
+  ["launcher on another machine", { launcherMissing: true }],
+] as const)("neither snoozes nor settles a %s", ([_, setup]) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      ...setup,
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    state.drivers.set(driverA, null);
+    yield* publish(driverEnded(driverA, "thread.deleted"));
+    yield* TestClock.adjust(DAY);
+    expect(commands).toEqual([]);
+  }),
+);
+
+it.effect("keeps a person's snooze on the launcher and settles only once it runs out", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+      launcherSnoozedUntil: at(2 * DAY),
+    });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    yield* TestClock.adjust(2 * DAY - 1);
+    expect(commands).toEqual([]);
+    expect(state.launcherSnoozedUntil).toEqual(at(2 * DAY));
+    yield* TestClock.adjust(60000);
+    expect(commands).toEqual([launcherSettlement]);
+  }),
+);
+
+it.effect.each([
+  ["before the driver's next run", true],
+  ["just before the driver ends", false],
+] as const)("leaves the launcher's snooze alone once a person changes it %s", ([_, ranAgain]) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+    });
+    state.launcherSnoozedUntil = at(3 * DAY);
+    if (ranAgain) {
+      state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
+      yield* publish(runUpdated(driverA, HOUR));
+    }
+    state.drivers.set(driverA, driverShell(driverA, { archivedAt: at(HOUR) }));
+    yield* publish(driverEnded(driverA, "thread.archived"));
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
+    expect(state.launcherSnoozedUntil).toEqual(at(3 * DAY));
+    yield* TestClock.adjust(3 * DAY);
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z"), launcherSettlement]);
+  }),
+);
+
+it.effect("replaces an expired snooze on the launcher", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+      launcherSnoozedUntil: at(-HOUR),
+    });
+    expect(commands).toEqual([launcherSnooze("2026-12-14T10:00:00.000Z")]);
+  }),
+);
+
+it.effect("adopts its own deadline after a restart and keeps moving it", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA)],
+      drivers: [[driverA, driverShell(driverA)]],
+      launcherSnoozedUntil: at(DAY),
+    });
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
+    yield* publish(runUpdated(driverA, HOUR));
+    expect(commands).toEqual([launcherSnooze("2026-12-14T11:00:00.000Z")]);
   }),
 );
