@@ -234,7 +234,13 @@ const atOtherMachines = () =>
   run(
     atConfirm(),
     { type: "confirmStarted" },
-    { type: "confirmed", entry: confirmedEntry, signIn: prepared },
+    {
+      type: "confirmed",
+      entry: confirmedEntry,
+      signIn: prepared,
+      poolOverride: false,
+      boundaryOverride: false,
+    },
   );
 
 describe("add account steps", () => {
@@ -603,7 +609,13 @@ describe("pool override", () => {
       { type: "selectPool", poolKey: workClaude },
       { type: "overridePool" },
       { type: "confirmStarted" },
-      { type: "confirmed", entry: confirmedEntry, signIn: prepared },
+      {
+        type: "confirmed",
+        entry: confirmedEntry,
+        signIn: prepared,
+        poolOverride: true,
+        boundaryOverride: false,
+      },
     );
     expect(state.step).toBe(3);
     expect(state.confirmed).toEqual({
@@ -613,6 +625,24 @@ describe("pool override", () => {
       boundaryOverride: false,
     });
     expect(atOtherMachines().confirmed?.poolOverride).toBe(false);
+  });
+
+  it("records the machine whose sign-in was confirmed when Back changed the chosen machine mid-confirm", () => {
+    const state = run(
+      atConfirm(),
+      { type: "confirmStarted" },
+      { type: "back" },
+      { type: "back" },
+      { type: "selectMachine", environmentId: macBook },
+      {
+        type: "confirmed",
+        entry: confirmedEntry,
+        signIn: prepared,
+        poolOverride: false,
+        boundaryOverride: false,
+      },
+    );
+    expect(state.confirmed?.environmentId).toBe(devboxBiruk);
   });
 });
 
@@ -632,7 +662,13 @@ describe("machine boundary override", () => {
     const done = run(
       state,
       { type: "confirmStarted" },
-      { type: "confirmed", entry: confirmedEntry, signIn: prepared },
+      {
+        type: "confirmed",
+        entry: confirmedEntry,
+        signIn: prepared,
+        poolOverride: false,
+        boundaryOverride: true,
+      },
     );
     expect(done.confirmed?.boundaryOverride).toBe(true);
   });

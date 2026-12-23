@@ -1,6 +1,6 @@
 # Accounts
 
-**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins and RuCode-managed ChatGPT sign-ins. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
+**Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins, RuCode-managed ChatGPT sign-ins and Codex logins that send requests through a custom model provider or gateway. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
 
 - **Needs attention** appears only when a login needs you. It lists those logins, most urgent first: a different account, expired, signed out, unknown, then expiring soon.
 - **Machines** shows each connected machine, how many accounts it has, and which accounts it allows.
@@ -10,7 +10,7 @@
 
 1. In **Settings → Accounts**, choose **Add account**.
 2. Pick Claude or Codex, then the machine to sign in on. Each machine signs in on its own, into a new folder, so the new login never mixes with your existing ones.
-3. Sign in on the page that opens in your browser. If the page shows a code, paste it into RuCode. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
+3. Sign in on the page that opens in your browser. For Claude, if the page shows a code, paste it into RuCode. For Codex on another machine, RuCode shows a code instead: enter it on the sign-in page. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
 4. Give the account a name, icon and colour, then confirm.
 
 You can start **Add account** from the web or desktop app on another computer, or from a browser on your phone. **Settings → Accounts** and **Add account** are unavailable in the native mobile app. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
@@ -34,8 +34,8 @@ Each machine accepts one of three sets: any accounts, personal accounts only, or
 
 Adding an account a machine does not accept is refused unless you override it after reading the risk:
 
-- A **personal** account on a **work** machine: its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.
-- A **work** account on a **personal** machine: its login would sit in your personal home folder. Personal threads still never use it.
+- A **personal** account on a **work** machine: its login would sit on work machines, where your employer may be able to read it. Work threads still never use it, unless you also put it in a work pool (see [Pools](#pools)).
+- A **work** account on a **personal** machine: its login would sit in your personal home folder. Personal threads still never use it, unless you also put it in a personal pool (see [Pools](#pools)).
 
 To undo a machine override, sign out of that account on that machine.
 

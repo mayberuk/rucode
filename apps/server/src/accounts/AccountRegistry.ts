@@ -28,6 +28,7 @@ import {
   poolScopeOf,
   poolVerdict,
 } from "@t3tools/shared/accountRegistry";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -123,6 +124,8 @@ const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 // Provider sign-in flows time out well before this, leaving time to confirm a completed login.
 const PENDING_SIGN_IN_MAX_AGE = "1 hour";
+// Each retry re-reads an instance whose settings changed between the read and the guarded write.
+const MIRROR_ATTEMPTS = 3;
 
 function identityFor({
   provider,
@@ -311,6 +314,11 @@ const make = Effect.gen(function* () {
         defaultInstance?.driver === driver && hasBinaryPath(defaultConfig)
           ? defaultConfig.binaryPath
           : undefined;
+      const environmentHome = defaultInstance?.environment
+        ?.map(({ name, value, valueRedacted }) =>
+          name === "CODEX_HOME" && !valueRedacted && typeof value === "string" ? value.trim() : "",
+        )
+        .find((value) => value !== "");
       const homes = path.join(stateDir, "accounts", "homes");
       const homeFailure = () =>
         new AccountRegistryError({
@@ -333,11 +341,12 @@ const make = Effect.gen(function* () {
         );
         if (!created) continue;
         const shared = codexHome(defaultConfig);
+        const configuredHome = Option.isSome(shared) ? shared.value.homePath : "";
         const config =
           provider === "claudeAgent"
             ? { homePath }
             : {
-                homePath: Option.isSome(shared) ? shared.value.homePath : "",
+                homePath: configuredHome.trim() ? configuredHome : (environmentHome ?? ""),
                 shadowHomePath: homePath,
               };
         const previous = data;
@@ -379,40 +388,49 @@ const make = Effect.gen(function* () {
     }
     const name = entry.label ?? displayName(entry.provider);
     for (const instanceId of ids) {
-      const instance = (yield* settings.getSettings.pipe(Effect.mapError(settingsError)))
-        .providerInstances[instanceId];
-      if (!instance) {
-        if (instanceId === requiredInstanceId) return yield* failure("unknownInstance");
-        continue;
+      for (let attempt = 0; ; attempt++) {
+        const instance = (yield* settings.getSettings.pipe(Effect.mapError(settingsError)))
+          .providerInstances[instanceId];
+        if (!instance) {
+          if (instanceId === requiredInstanceId) return yield* failure("unknownInstance");
+          break;
+        }
+        if (instance.displayName === name && instance.accentColor === entry.color) break;
+        const mutation = { operation: "upsert" as const, instanceId, instance };
+        let skipped = false;
+        const updated = yield* settings
+          .updateProviderInstance(
+            mutation,
+            {},
+            {
+              onlyIf: (current) =>
+                Effect.sync(() => {
+                  if (
+                    current === undefined ||
+                    current.driver !== instance.driver ||
+                    current.enabled !== instance.enabled ||
+                    !Equal.equals(current.config, instance.config)
+                  ) {
+                    skipped = true;
+                    return false;
+                  }
+                  // The upsert reads this after the guard, under the same write lock.
+                  mutation.instance = { ...current, displayName: name, accentColor: entry.color };
+                  return true;
+                }),
+            },
+          )
+          .pipe(Effect.mapError(settingsError));
+        if (!skipped) {
+          if (
+            instanceId === requiredInstanceId &&
+            !Object.hasOwn(updated.providerInstances, instanceId)
+          )
+            return yield* failure("unknownInstance");
+          break;
+        }
+        if (attempt === MIRROR_ATTEMPTS - 1) return yield* settingsError();
       }
-      if (instance.displayName === name && instance.accentColor === entry.color) continue;
-      const mutation = { operation: "upsert" as const, instanceId, instance };
-      const updated = yield* settings
-        .updateProviderInstance(
-          mutation,
-          {},
-          {
-            onlyIf: (current) =>
-              Effect.sync(() => {
-                if (
-                  current === undefined ||
-                  current.driver !== instance.driver ||
-                  current.enabled !== instance.enabled ||
-                  !Equal.equals(current.config, instance.config)
-                )
-                  return false;
-                // The upsert reads this after the guard, under the same write lock.
-                mutation.instance = { ...current, displayName: name, accentColor: entry.color };
-                return true;
-              }),
-          },
-        )
-        .pipe(Effect.mapError(settingsError));
-      if (
-        instanceId === requiredInstanceId &&
-        !Object.hasOwn(updated.providerInstances, instanceId)
-      )
-        return yield* failure("unknownInstance");
     }
   });
 
@@ -430,6 +448,23 @@ const make = Effect.gen(function* () {
     if (!binding) return;
     const now = yield* DateTime.now;
     const { accountKey, origin, boundaryOverride } = binding;
+    const account = data.accounts[accountKey];
+    if (probe._tag === "signedIn" && probe.accountKey === accountKey && account) {
+      const planKind = planKindFor(probe.provider, probe.plan);
+      if (account.plan !== probe.plan || account.planKind !== planKind) {
+        yield* save({
+          ...data,
+          accounts: {
+            ...data.accounts,
+            [accountKey]: { ...account, plan: probe.plan, planKind, updatedAt: now },
+          },
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not record a changed plan", { reason: error.reason }),
+          ),
+        );
+      }
+    }
     const previous = readings.get(instanceId);
     const next = {
       instanceId,
@@ -607,7 +642,10 @@ const make = Effect.gen(function* () {
         const config = codexHome(instance.config);
         if (Option.isNone(config) || !config.value.homePath.trim()) return false;
         const home = yield* resolveClaudeHomePath(config.value);
-        return (yield* realHome(home)) === preparedHome;
+        // The macOS Keychain login is named after the literal CLAUDE_CONFIG_DIR, so a symlink
+        // to the prepared home would sign out a different login.
+        if ((yield* HostProcess.Platform) === "darwin") return home === preparedHome;
+        return (yield* realHome(home)) === (yield* realHome(preparedHome));
       }
       const config = decodeCodexSettings(instance.config);
       if (Option.isNone(config) || config.value.setupMode === "managed") return false;
@@ -615,7 +653,7 @@ const make = Effect.gen(function* () {
       return (
         layout.mode === "authOverlay" &&
         layout.effectiveHomePath !== undefined &&
-        (yield* realHome(layout.effectiveHomePath)) === preparedHome
+        (yield* realHome(layout.effectiveHomePath)) === (yield* realHome(preparedHome))
       );
     },
     Effect.provideService(Path.Path, path),
@@ -638,8 +676,9 @@ const make = Effect.gen(function* () {
         Effect.mapError(settingsError),
       );
       if (Object.hasOwn(providerInstances, instanceId)) {
-        const home = yield* realHome(path.resolve(stateDir, "accounts", "homes", instanceId));
-        if (yield* isPreparedSignIn(providerInstances[instanceId], provider, home)) {
+        const prepared = path.resolve(stateDir, "accounts", "homes", instanceId);
+        const home = yield* realHome(prepared);
+        if (yield* isPreparedSignIn(providerInstances[instanceId], provider, prepared)) {
           yield* auth
             .logout(
               { instanceId },
@@ -653,7 +692,7 @@ const make = Effect.gen(function* () {
             .updateProviderInstance(
               { operation: "remove", instanceId },
               {},
-              { onlyIf: (instance) => isPreparedSignIn(instance, provider, home) },
+              { onlyIf: (instance) => isPreparedSignIn(instance, provider, prepared) },
             )
             .pipe(Effect.mapError(settingsError));
         } else {

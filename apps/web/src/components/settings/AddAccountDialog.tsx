@@ -186,11 +186,14 @@ function AddAccountWizard({
     return thrownErrorMessage(failure, m) ?? gt`Something went wrong. Try again.`;
   }
 
-  function instanceIsGone(result: AtomCommandResult<unknown, unknown>) {
+  function refusedFor(result: AtomCommandResult<unknown, unknown>, reason: string) {
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return false;
     const failure = squashAtomCommandFailure(result);
-    return isAccountRegistryError(failure) && failure.reason === "unknownInstance";
+    return isAccountRegistryError(failure) && failure.reason === reason;
   }
+
+  const instanceIsGone = (result: AtomCommandResult<unknown, unknown>) =>
+    refusedFor(result, "unknownInstance");
 
   const discardPending = useStableCallback(() => {
     for (const signIn of instancesToDiscard(state, connectedIds)) {
@@ -303,7 +306,14 @@ function AddAccountWizard({
               message,
               instanceGone: true,
             }
-          : { type: "confirmFailed", message },
+          : refusedFor(result, "outsideMachineBoundary")
+            ? {
+                type: "readBackFailed",
+                environmentId: signIn.environmentId,
+                instanceId: signIn.instanceId,
+                message,
+              }
+            : { type: "confirmFailed", message },
       );
       return;
     }
@@ -311,6 +321,8 @@ function AddAccountWizard({
       type: "confirmed",
       entry: result.value,
       signIn: { environmentId: signIn.environmentId, instanceId: signIn.instanceId },
+      poolOverride: plan.poolMismatch && state.poolOverride,
+      boundaryOverride: plan.outsideMachine && state.boundaryOverride,
     });
     const fanOut = fanOutUpdate(
       fleetAccount(fleet, result.value.key),
@@ -875,6 +887,7 @@ function ConfirmStep({
   );
   const machine = state.environmentId === null ? "" : labelOf(state.environmentId);
   const confirming = state.confirming;
+  const poolOverridden = plan.poolMismatch && state.poolOverride;
 
   return (
     <>
@@ -993,8 +1006,12 @@ function ConfirmStep({
               <>
                 <span>
                   {personal
-                    ? gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
-                    : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
+                    ? poolOverridden
+                      ? gt`Its login would sit on work machines, where your employer may be able to read it.`
+                      : gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
+                    : poolOverridden
+                      ? gt`Its login would sit in your personal home folder.`
+                      : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
                 </span>
                 <span>
                   <Button

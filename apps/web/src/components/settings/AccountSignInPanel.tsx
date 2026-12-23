@@ -91,6 +91,7 @@ export function AccountSignInPanel({
   const [sentCallback, setSentCallback] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
   const [pasteInstead, setPasteInstead] = useState(false);
+  const [sawFlow, setSawFlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -131,7 +132,9 @@ export function AccountSignInPanel({
     }
   }
 
-  function begin(callbackMode: "server" | "client") {
+  function begin(callbackMode: "server" | "client", viaPasteSwitch = false) {
+    setPasteInstead(viaPasteSwitch);
+    setSawFlow(false);
     setDraft("");
     setSentCallback(null);
     setOpened(false);
@@ -252,17 +255,21 @@ export function AccountSignInPanel({
       tab?.close();
       return;
     }
-    setPasteInstead(true);
     ownFlowId.current = null;
     startedFlowId.current = null;
-    if ((await begin("server")) === null) {
+    if ((await begin("server", true)) === null) {
       reservedTab.current = null;
       tab?.close();
     }
   }
 
+  if (active && !sawFlow) setSawFlow(true);
+  else if (!active && phase !== null && phase !== "idle" && sawFlow) setSawFlow(false);
+
   const finishing = sentCallback !== null && phase === "waiting" && error === null;
-  const failed = startError !== null || phase === "failed" || (phase === "cancelled" && !pending);
+  const flowLost = sawFlow && phase === "idle" && !pending;
+  const failed =
+    startError !== null || phase === "failed" || (phase === "cancelled" && !pending) || flowLost;
   const pasteField =
     browserUrl !== null && interaction?.type === "browser" && interaction.acceptsCallback === true;
   const acceptsAddress =
