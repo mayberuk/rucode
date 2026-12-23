@@ -11373,11 +11373,33 @@
   "9145a516edab8a43": "Not now",
   "8d5ef40f11556e4c": "Thread recap",
   "4063f6adcbf2dd66": "a run finished since",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updating with ", ["count"], " new message…"],
+        "other": ["Updating with ", ["count"], " new messages…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " new message since"],
+        "other": [["age"], ", ", ["count"], " new messages since"]
+      }
+    ]
+  ],
   "634eb93a5118e176": "Write it again",
   "43f4c9d9aa5c8aa8": "Close the recap",
   "394cbd505b1672f6": "Recap",
+  "0fbd56b30138556b": "Update",
   "37c043761e678270": "Thread state now",
-  "a9f8856a80cad2be": "The thread has new messages since this recap.",
+  "dec8ad2837e5eb99": ["Couldn't update. This is the recap from ", ["age"], "."],
+  "cf7fc396a3345959": "Choose a model in Settings",
   "67d2a63f7e9cb961": "Running now",
   "88fce8f2c6539650": ["Running now · ", ["duration"]],
   "896813f56d959f03": ["Last run failed ", ["age"]],
@@ -11414,7 +11436,6 @@
   "01179d2aa5c52a02": "There's nothing to recap yet.",
   "de3ee7c848cfbe16": "Couldn't write a recap: no text model is available.",
   "c8346b2f2a799251": "Couldn't write a recap.",
-  "cf7fc396a3345959": "Choose a model in Settings",
   "850caedf0da1b88a": "Decided",
   "6211d05a4af6b790": "Open",
   "daae57d051e8c38a": "You asked",
@@ -12857,6 +12878,8 @@
   "31267e9436f284dd": "Checks failed",
   "0ebc3a7fd7185e43": "Checks pending",
   "09ce62bb8fc205d8": "Checks unknown",
+  "ee6f67f95be3d867": "Working",
+  "36743842218d51e1": "Idle",
   "893b823bdf5664bd": ["Details for ", ["title"]],
   "5d9a53e9d91f0c71": ["Ask about ", ["title"]],
   "f4cf3266f32f703b": "Ask about this",
@@ -12866,6 +12889,16 @@
   "cb782f162c9ae22f": [["stage"], ", stage ", ["position"], " of ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", stage ", ["position"], " of ", ["of"]],
   "d2ff8cad7bd144d8": ["No word from ", ["source"], " since ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " helper"],
+        "other": [["count"], " helpers"]
+      }
+    ]
+  ],
   "96317644be335581": "Exploring",
   "1044822d22f38efa": "Planning",
   "6020967ae69ea237": "Building",

@@ -11673,11 +11673,33 @@
   "9145a516edab8a43": "Nicht jetzt",
   "8d5ef40f11556e4c": "Thread-Rückblick",
   "4063f6adcbf2dd66": "seitdem ist ein Lauf beendet",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wird mit ", ["count"], " neuer Nachricht aktualisiert…"],
+        "other": ["Wird mit ", ["count"], " neuen Nachrichten aktualisiert…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", seitdem ", ["count"], " neue Nachricht"],
+        "other": [["age"], ", seitdem ", ["count"], " neue Nachrichten"]
+      }
+    ]
+  ],
   "634eb93a5118e176": "Neu schreiben",
   "43f4c9d9aa5c8aa8": "Rückblick schließen",
   "394cbd505b1672f6": "Rückblick",
+  "0fbd56b30138556b": "Aktualisieren",
   "37c043761e678270": "Aktueller Stand des Threads",
-  "a9f8856a80cad2be": "Seit diesem Rückblick gibt es neue Nachrichten im Thread.",
+  "dec8ad2837e5eb99": ["Aktualisierung fehlgeschlagen. Dies ist der Rückblick von ", ["age"], "."],
+  "cf7fc396a3345959": "Modell in den Einstellungen wählen",
   "67d2a63f7e9cb961": "Läuft gerade",
   "88fce8f2c6539650": ["Läuft gerade · ", ["duration"]],
   "896813f56d959f03": ["Letzter Lauf fehlgeschlagen ", ["age"]],
@@ -11714,7 +11736,6 @@
   "01179d2aa5c52a02": "Es gibt noch nichts zusammenzufassen.",
   "de3ee7c848cfbe16": "Der Rückblick konnte nicht geschrieben werden: Kein Textmodell verfügbar.",
   "c8346b2f2a799251": "Der Rückblick konnte nicht geschrieben werden.",
-  "cf7fc396a3345959": "Modell in den Einstellungen wählen",
   "850caedf0da1b88a": "Entschieden",
   "6211d05a4af6b790": "Offen",
   "daae57d051e8c38a": "Du hast gefragt",
@@ -13189,6 +13210,8 @@
   "31267e9436f284dd": "Checks fehlgeschlagen",
   "0ebc3a7fd7185e43": "Checks ausstehend",
   "09ce62bb8fc205d8": "Checks unbekannt",
+  "ee6f67f95be3d867": "Arbeitet",
+  "36743842218d51e1": "Inaktiv",
   "893b823bdf5664bd": ["Details zu ", ["title"]],
   "5d9a53e9d91f0c71": ["Zu ", ["title"], " nachfragen"],
   "f4cf3266f32f703b": "Dazu nachfragen",
@@ -13198,6 +13221,16 @@
   "cb782f162c9ae22f": [["stage"], ", Phase ", ["position"], " von ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", Phase ", ["position"], " von ", ["of"]],
   "d2ff8cad7bd144d8": ["Keine Meldung von ", ["source"], " seit ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Helfer"],
+        "other": [["count"], " Helfer"]
+      }
+    ]
+  ],
   "96317644be335581": "Erkunden",
   "1044822d22f38efa": "Planung",
   "6020967ae69ea237": "Bauen",

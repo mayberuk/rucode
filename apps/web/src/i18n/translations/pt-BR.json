@@ -11569,11 +11569,33 @@
   "9145a516edab8a43": "Agora não",
   "8d5ef40f11556e4c": "Resumo da thread",
   "4063f6adcbf2dd66": "uma execução terminou desde então",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Atualizando com ", ["count"], " nova mensagem…"],
+        "other": ["Atualizando com ", ["count"], " novas mensagens…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nova mensagem desde então"],
+        "other": [["age"], ", ", ["count"], " novas mensagens desde então"]
+      }
+    ]
+  ],
   "634eb93a5118e176": "Escrever de novo",
   "43f4c9d9aa5c8aa8": "Fechar o resumo",
   "394cbd505b1672f6": "Resumo",
+  "0fbd56b30138556b": "Atualizar",
   "37c043761e678270": "Estado atual da thread",
-  "a9f8856a80cad2be": "A thread tem mensagens novas desde este resumo.",
+  "dec8ad2837e5eb99": ["Não foi possível atualizar. Este resumo foi escrito ", ["age"], "."],
+  "cf7fc396a3345959": "Escolher um modelo nas Configurações",
   "67d2a63f7e9cb961": "Em execução",
   "88fce8f2c6539650": ["Em execução · ", ["duration"]],
   "896813f56d959f03": ["A última execução falhou ", ["age"]],
@@ -11610,7 +11632,6 @@
   "01179d2aa5c52a02": "Ainda não há nada para resumir.",
   "de3ee7c848cfbe16": "Não foi possível escrever um resumo: nenhum modelo de texto está disponível.",
   "c8346b2f2a799251": "Não foi possível escrever um resumo.",
-  "cf7fc396a3345959": "Escolher um modelo nas Configurações",
   "850caedf0da1b88a": "Decidido",
   "6211d05a4af6b790": "Em aberto",
   "daae57d051e8c38a": "Você pediu",
@@ -13091,6 +13112,8 @@
   "31267e9436f284dd": "Verificações com falha",
   "0ebc3a7fd7185e43": "Verificações pendentes",
   "09ce62bb8fc205d8": "Verificações desconhecidas",
+  "ee6f67f95be3d867": "Trabalhando",
+  "36743842218d51e1": "Ocioso",
   "893b823bdf5664bd": ["Detalhes de ", ["title"]],
   "5d9a53e9d91f0c71": ["Perguntar sobre ", ["title"]],
   "f4cf3266f32f703b": "Perguntar sobre isto",
@@ -13100,6 +13123,16 @@
   "cb782f162c9ae22f": [["stage"], ", etapa ", ["position"], " de ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", etapa ", ["position"], " de ", ["of"]],
   "d2ff8cad7bd144d8": ["Sem notícias de ", ["source"], " desde ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " auxiliar"],
+        "other": [["count"], " auxiliares"]
+      }
+    ]
+  ],
   "96317644be335581": "Explorando",
   "1044822d22f38efa": "Planejando",
   "6020967ae69ea237": "Construindo",
