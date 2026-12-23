@@ -234,9 +234,11 @@ const setup = () => {
 async function openGroup(screen: Screen, name: RegExp) {
   const trigger = screen.getByRole("button", { name });
   await trigger.click();
-  const panel = document.getElementById(trigger.element().getAttribute("aria-controls")!)!;
   // While it opens, scrolling a clipped button into view moves it off the mouse again.
-  await vi.waitFor(() => expect(panel.clientHeight).toBe(panel.scrollHeight));
+  await vi.waitFor(() => {
+    const panel = document.getElementById(trigger.element().getAttribute("aria-controls")!)!;
+    expect(panel.clientHeight).toBe(panel.scrollHeight);
+  });
 }
 
 describe("Desk call card encodings", () => {

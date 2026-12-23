@@ -312,6 +312,8 @@ async function renderPage(
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   await router.load();
+  // Toasts sit at the window's right edge, over the page's tabs if the window is narrower than the page.
+  await page.viewport(width, 900);
   const container = document.createElement("div");
   container.style.width = `${width}px`;
   container.style.height = "700px";
