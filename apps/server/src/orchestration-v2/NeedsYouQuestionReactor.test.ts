@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -14,6 +15,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -333,7 +335,8 @@ it.effect("leaves a delegated child's question to its parent, so the child can s
     yield* setup;
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const parent = yield* readThread("read the parent");
+    const parent = yield* completeRun(1, decision);
+    expect(parent.openQuestions).toHaveLength(1);
     const childId = ThreadId.make("thread:needs-you-questions:child");
     yield* eventSink.write({
       events: [
@@ -341,25 +344,34 @@ it.effect("leaves a delegated child's question to its parent, so the child can s
           id: EventId.make("create:child"),
           type: "thread.created",
           threadId: childId,
-          occurredAt: completion(0).completedAt,
-          payload: {
-            ...parent,
-            id: childId,
-            lineage: {
-              parentThreadId: threadId,
-              relationshipToParent: "subagent",
-              rootThreadId: threadId,
-            },
-          },
+          occurredAt: completion(1).completedAt,
+          payload: makeSubagentChildThread({
+            parentThread: parent,
+            childThreadId: childId,
+            parentNodeId: NodeId.make("node:needs-you-questions:child"),
+            activeProviderThreadId: null,
+            providerInstanceId: modelSelection.instanceId,
+            modelSelection,
+            title: "Child",
+            now: completion(1).completedAt,
+            createdBy: "agent",
+            creationSource: "mcp",
+          }),
         },
       ],
     });
-    yield* writeRun(1, decision, "completed", undefined, childId);
+    yield* writeRun(2, differentQuestion, "completed", undefined, childId);
     // The reaction to the child's run starts before this one, whose record ends the wait.
-    yield* completeRun(2, confirmation);
+    yield* completeRun(3, confirmation);
 
     const { thread } = yield* projections.getThreadRecords(childId, []);
-    expect(thread.openQuestions).toBeUndefined();
+    for (const field of [
+      "openQuestions",
+      "questionAlertId",
+      "dismissedQuestionKeys",
+      "possibleQuestionAt",
+    ])
+      expect(thread).not.toHaveProperty(field);
     const candidates = yield* projections.getSettlementCandidates();
     expect(candidates.map(({ id }) => id)).toEqual([childId]);
   }).pipe(Effect.provide(layerTest)),
