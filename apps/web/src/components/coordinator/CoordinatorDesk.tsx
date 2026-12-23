@@ -219,7 +219,9 @@ export function CoordinatorDesk({
       >
         <ScrollArea scrollFade>
           <div className="flex flex-col gap-1 px-1.5 pt-2 pb-1">
-            {Object.values(groups).every((group) => group.length === 0) ? (
+            {[needsYou, decided, shipping, building, parked].every(
+              (group) => group.length === 0,
+            ) ? (
               <p className="p-4 text-center text-sm text-muted-foreground">{gt`Nothing to coordinate`}</p>
             ) : null}
             <Group label={gt`Needs you`} count={needsYou.length} attention>

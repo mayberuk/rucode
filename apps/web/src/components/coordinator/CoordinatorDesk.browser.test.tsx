@@ -243,6 +243,84 @@ it("renders all six counts and expands the three folded groups", async () => {
   await expect.element(screen.getByText("Question review?")).toBeVisible();
   expect(screen.getByText("Remote job").all()).toHaveLength(2);
 });
+it("folds helpers under their run, opens them on demand, and opens a waiting helper's list", async () => {
+  const today = (hours: number, minutes: number) =>
+    new Date(2026, 11, 14, hours, minutes).toISOString();
+  const named = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+    record({
+      threadId: ThreadId.make(id),
+      title: `Title ${id}`,
+      link: { ...record().link, threadId: ThreadId.make(id), createdAt: today(13, 2) },
+      ...over,
+    });
+  const helperOf = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+    named(id, {
+      helper: { parentThreadId: ThreadId.make(parent), running: true },
+      stage: noFact,
+      health: "stale",
+      ...over,
+    });
+  await using screen = await render(
+    desk({
+      threads: [
+        named("quiet"),
+        helperOf("fixer", "quiet"),
+        named("asking"),
+        helperOf("asker", "asking", {
+          group: "needs-you",
+          waitingOn: fact({ kind: "person", label: "Pick a schema", since: today(13, 30) }),
+        }),
+        helperOf("orphan", "gone", {
+          helper: { parentThreadId: ThreadId.make("gone"), running: false },
+          lastHeardAt: today(8, 48),
+        }),
+        named("closed", { settledAt: today(9, 0) }),
+      ],
+    }),
+  );
+  expect(headers(screen.container)).toEqual(["Building3", "Done today1"]);
+  const row = (id: string) =>
+    screen.container.querySelector<HTMLElement>(`[data-thread-row="${id}"]`)!;
+  const toggle = (id: string) => row(id).querySelector<HTMLElement>("[data-helpers-toggle]");
+  const helperRow = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-helper-row="${id}"]`);
+
+  const orphan = row("orphan");
+  expect(toggle("orphan")).toBeNull();
+  expect(orphan.querySelector("[data-helper-state]")?.textContent).toBe("Idle");
+  expect(orphan.textContent).toContain("5h 0m");
+  expect(orphan.querySelector("[data-unknown-since]")).toBeNull();
+  expect(orphan.querySelector("[data-row-value]")?.textContent).toBe("");
+
+  const waiting = toggle("asking")!;
+  expect(waiting.textContent).toBe("1 helper");
+  expect(waiting.getAttribute("aria-expanded")).toBe("true");
+  const asker = helperRow("asker")!;
+  expect(document.getElementById(waiting.getAttribute("aria-controls")!)?.contains(asker)).toBe(
+    true,
+  );
+  const wait = asker.querySelector<HTMLElement>("[data-helper-state='waiting']")!;
+  expect(wait.textContent).toBe("Pick a schema18m");
+  expect(wait.className).toContain("text-warning-foreground");
+
+  const quiet = toggle("quiet")!;
+  expect(quiet.tagName).toBe("BUTTON");
+  expect(quiet.textContent).toBe("1 helper");
+  expect(quiet.getAttribute("aria-expanded")).toBe("false");
+  expect(helperRow("fixer")).toBeNull();
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "true");
+  const fixer = helperRow("fixer")!;
+  expect(document.getElementById(quiet.getAttribute("aria-controls")!)?.contains(fixer)).toBe(true);
+  expect(fixer.textContent).toContain("Title fixer");
+  expect(fixer.querySelector("[data-helper-state]")?.textContent).toBe("Working");
+  expect(fixer.textContent).toContain("46m");
+  await expect
+    .element(screen.getByRole("button", { name: "Open Title fixer", exact: true }))
+    .toBeInTheDocument();
+  await quiet.click();
+  await expect.element(quiet).toHaveAttribute("aria-expanded", "false");
+});
 it("hides empty groups and clears the last call when a new snapshot settles it", async () => {
   await using screen = await render(
     desk({ calls: { ...calls, open: [call("once", { repeats: 1 })] } }),

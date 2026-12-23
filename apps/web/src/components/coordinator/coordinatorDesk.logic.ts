@@ -2,14 +2,18 @@ import type {
   CoordinatorCall,
   CoordinatorPullRequest,
   CoordinatorSnapshot,
+  CoordinatorStage,
   CoordinatorThreadRecord,
   RemoteThread,
 } from "@t3tools/contracts";
-import { readFact } from "@t3tools/shared/coordinator";
+import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
+
+import { coordinatorRuns } from "./coordinatorView.logic";
 
 export interface DeskRow {
   readonly thread: CoordinatorThreadRecord | RemoteThread;
   readonly pullRequest: CoordinatorPullRequest | null;
+  readonly helpers: ReadonlyArray<CoordinatorThreadRecord>;
 }
 
 export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
@@ -25,38 +29,50 @@ export function groupDesk(snapshot: CoordinatorSnapshot, now: Date) {
     if (call.status === "waits-for-you") needsYou.push(call);
     if (call.status === "to-review") decided.push(call);
   }
-  for (const thread of [...snapshot.threads, ...(snapshot.remoteThreads ?? [])]) {
+
+  const placeOpen = (
+    thread: CoordinatorThreadRecord | RemoteThread,
+    helpers: ReadonlyArray<CoordinatorThreadRecord>,
+    stage: CoordinatorStage | null | undefined,
+    held: boolean,
+  ) => {
     const remote = "environmentId" in thread;
     const prs = remote ? thread.pullRequests : (thread.pullRequests.value ?? []);
     const open = prs.filter((pr) => pr.state === "open");
-    const row = { thread, pullRequest: null };
     if (open.length) {
       if (!remote && readFact(thread.pullRequests, snapshot.sources, now).kind === "unknown") {
-        shipping.push(row);
+        shipping.push({ thread, pullRequest: null, helpers });
       } else {
-        for (const pullRequest of open) {
-          shipping.push({ thread, pullRequest });
-        }
+        open.forEach((pullRequest, index) =>
+          shipping.push({ thread, pullRequest, helpers: index === 0 ? helpers : [] }),
+        );
       }
-      continue;
+    } else if (stage === "paused" || stage === "blocked" || held) {
+      parked.push({ thread, pullRequest: null, helpers });
+    } else {
+      building.push({ thread, pullRequest: null, helpers });
     }
-    const stage = remote ? thread.stage : thread.stage.value?.stage;
-    const stageAt = remote ? thread.reportedAt : thread.stage.observedAt;
+  };
+
+  for (const { record, helpers } of coordinatorRuns(snapshot.threads)) {
+    const held = record.hold !== null && Date.parse(record.hold.until) > now.getTime();
+    placeOpen(record, helpers, record.stage.value?.stage, held);
+  }
+  for (const record of snapshot.threads) {
     if (
-      prs.some((pr) => pr.state === "merged" && pr.mergedAt && today(pr.mergedAt)) ||
-      (stage === "done" && today(stageAt))
+      record.helper == null &&
+      record.link.releasedAt === null &&
+      isRunFinished(record) &&
+      today(record.settledAt ?? record.stage.observedAt)
     ) {
-      done.push(row);
-    } else if (
-      stage === "paused" ||
-      stage === "blocked" ||
-      (!remote && thread.hold && Date.parse(thread.hold.until) > now.getTime())
-    ) {
-      parked.push(row);
-    } else if (stage !== "done") {
-      building.push(row);
+      done.push({ thread: record, pullRequest: null, helpers: [] });
     }
   }
+  for (const thread of snapshot.remoteThreads ?? []) {
+    if (thread.stage !== "done") placeOpen(thread, [], thread.stage, false);
+    else if (today(thread.reportedAt)) done.push({ thread, pullRequest: null, helpers: [] });
+  }
+
   return {
     needsYou,
     decided,

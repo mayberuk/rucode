@@ -4,6 +4,7 @@ import type {
   PullRequestChecksState,
   PullRequestState,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 import {
   resolveThreadCurrentPullRequestLink,
@@ -50,22 +51,30 @@ export function shouldOfferThreadRecap(input: ThreadRecapOfferInput): boolean {
 
 export type ThreadRecapMessage = Pick<
   OrchestrationV2ConversationMessage,
-  "id" | "role" | "text" | "attachments" | "streaming"
+  "role" | "text" | "attachments" | "streaming" | "createdAt"
 >;
 
 /**
- * The newest message a recap written now would cover: the server reads only finished user and
- * assistant messages with text or attachments, so the rest never make a recap stale.
+ * The server recaps only finished user and assistant messages with text or attachments,
+ * so the rest never make a recap stale.
  */
-export function newestRecapMessageId(messages: ReadonlyArray<ThreadRecapMessage>): string | null {
-  return (
-    messages.findLast(
-      (message) =>
-        message.role !== "system" &&
-        !message.streaming &&
-        (message.text.trim() !== "" || message.attachments.length > 0),
-    )?.id ?? null
-  );
+export function newRecapMessageCount(
+  messages: ReadonlyArray<ThreadRecapMessage>,
+  sinceIso: string,
+): number {
+  const since = Date.parse(sinceIso);
+  let count = 0;
+  for (const message of messages) {
+    if (
+      !message.streaming &&
+      message.role !== "system" &&
+      DateTime.toEpochMillis(message.createdAt) > since &&
+      (message.text.trim() !== "" || message.attachments.length > 0)
+    ) {
+      count++;
+    }
+  }
+  return count;
 }
 
 export type ThreadRecapRunState = "running" | "finished" | "failed" | "stopped";

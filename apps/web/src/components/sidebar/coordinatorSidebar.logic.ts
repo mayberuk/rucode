@@ -9,9 +9,13 @@ import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import {
+  coordinatorRunMark,
+  coordinatorRuns,
+  isOpenRecord,
   runMark,
   showFact,
   type CoordinatorHome,
+  type CoordinatorRun,
   type RunMark,
   type SettledFeed,
 } from "../coordinator/coordinatorView.logic";
@@ -21,15 +25,15 @@ export const RUN_MARKS_SHOWN = 16;
 
 const MARK_ORDER: Record<RunMark, number> = { "needs-you": 0, stale: 1, paused: 2, normal: 3 };
 
-const overseenRecords = (feed: SettledFeed): ReadonlyArray<CoordinatorThreadRecord> =>
-  feed.snapshot.threads.filter((record) => record.link.releasedAt === null);
+const openRuns = (feed: SettledFeed): ReadonlyArray<CoordinatorRun> =>
+  coordinatorRuns(feed.snapshot.threads);
 
 const remoteThreads = (feed: SettledFeed): ReadonlyArray<RemoteThread> =>
-  feed.snapshot.remoteThreads ?? [];
+  (feed.snapshot.remoteThreads ?? []).filter((thread) => thread.stage !== "done");
 
-/** Every run the desk lists: this server's and those linked servers report. */
+/** Every open run: this server's, helpers folded in, and those linked servers report. */
 export const overseenCount = (feed: SettledFeed): number =>
-  overseenRecords(feed).length + remoteThreads(feed).length;
+  openRuns(feed).length + remoteThreads(feed).length;
 
 const remoteRunMark = (thread: RemoteThread, feed: SettledFeed): RunMark => {
   if (feed.kind === "lost") return "stale";
@@ -40,6 +44,9 @@ const remoteRunMark = (thread: RemoteThread, feed: SettledFeed): RunMark => {
 /** A lost feed knows nothing current, so every run reads as gone silent. */
 const sidebarRunMark = (record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark =>
   feed.kind === "lost" ? "stale" : runMark(record, feed, now);
+
+const sidebarMarkOfRun = (run: CoordinatorRun, feed: SettledFeed, now: Date): RunMark =>
+  feed.kind === "lost" ? "stale" : coordinatorRunMark(run, feed, now);
 
 export interface RunMarkSummary {
   /** Most urgent first, so the overflow never hides a run that needs a look. */
@@ -53,7 +60,7 @@ export interface RunMarkSummary {
 
 export function runMarkSummary(feed: SettledFeed, now: Date): RunMarkSummary {
   const all = [
-    ...overseenRecords(feed).map((record) => sidebarRunMark(record, feed, now)),
+    ...openRuns(feed).map((run) => sidebarMarkOfRun(run, feed, now)),
     ...remoteThreads(feed).map((thread) => remoteRunMark(thread, feed)),
   ];
   const ordered = all.toSorted((a, b) => MARK_ORDER[a] - MARK_ORDER[b]);
@@ -166,17 +173,12 @@ export function coordinatorCardRows(
   feed: SettledFeed,
   now: Date,
 ): {
-  readonly attention: ReadonlyArray<CoordinatorThreadRecord>;
-  readonly rest: ReadonlyArray<CoordinatorThreadRecord>;
+  readonly attention: ReadonlyArray<CoordinatorRun>;
+  readonly rest: ReadonlyArray<CoordinatorRun>;
 } {
-  const ranked = overseenRecords(feed).map((record) => ({
-    record,
-    mark: sidebarRunMark(record, feed, now),
-  }));
-  const byLastHeard = (
-    a: { readonly record: CoordinatorThreadRecord },
-    b: { readonly record: CoordinatorThreadRecord },
-  ) => lastHeardMs(b.record) - lastHeardMs(a.record);
+  const ranked = openRuns(feed).map((run) => ({ run, mark: sidebarMarkOfRun(run, feed, now) }));
+  const byLastHeard = (a: { readonly run: CoordinatorRun }, b: { readonly run: CoordinatorRun }) =>
+    lastHeardMs(b.run.record) - lastHeardMs(a.run.record);
   const attention = ranked
     .filter(({ mark }) => mark === "needs-you" || mark === "stale")
     .toSorted((a, b) => MARK_ORDER[a.mark] - MARK_ORDER[b.mark] || byLastHeard(a, b));
@@ -184,8 +186,8 @@ export function coordinatorCardRows(
     .filter(({ mark }) => mark !== "needs-you" && mark !== "stale")
     .toSorted(byLastHeard);
   return {
-    attention: attention.map(({ record }) => record),
-    rest: rest.map(({ record }) => record),
+    attention: attention.map(({ run }) => run),
+    rest: rest.map(({ run }) => run),
   };
 }
 
@@ -198,9 +200,21 @@ export type CardDatum =
   | { readonly kind: "unknown"; readonly since: string; readonly source: CoordinatorSource }
   | { readonly kind: "none" };
 
+function waitDatum(record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): CardDatum {
+  const waitingOn = showFact(record.waitingOn, feed, now);
+  if (waitingOn.kind === "unknown" && record.waitingOn.value !== null) {
+    return { kind: "unknown", since: waitingOn.since, source: waitingOn.source };
+  }
+  const person =
+    waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? waitingOn.value : null;
+  return person === null
+    ? { kind: "waiting", label: null, since: record.status.observedAt }
+    : { kind: "waiting", label: person.label, since: person.since };
+}
+
 /** The one fact under a card row's title, the first of these that applies. */
 export function coordinatorCardDatum(
-  record: CoordinatorThreadRecord,
+  { record, helpers }: CoordinatorRun,
   feed: SettledFeed,
   now: Date,
 ): CardDatum {
@@ -209,17 +223,9 @@ export function coordinatorCardDatum(
     return { kind: "unknown", since: status.since, source: status.source };
   }
   const mark = sidebarRunMark(record, feed, now);
-  if (mark === "needs-you") {
-    const waitingOn = showFact(record.waitingOn, feed, now);
-    if (waitingOn.kind === "unknown" && record.waitingOn.value !== null) {
-      return { kind: "unknown", since: waitingOn.since, source: waitingOn.source };
-    }
-    const person =
-      waitingOn.kind === "known" && waitingOn.value?.kind === "person" ? waitingOn.value : null;
-    return person === null
-      ? { kind: "waiting", label: null, since: record.status.observedAt }
-      : { kind: "waiting", label: person.label, since: person.since };
-  }
+  if (mark === "needs-you") return waitDatum(record, feed, now);
+  const waitingHelper = helpers.find((helper) => sidebarRunMark(helper, feed, now) === "needs-you");
+  if (waitingHelper !== undefined) return waitDatum(waitingHelper, feed, now);
   if (mark === "stale") {
     return {
       kind: "no-word",
@@ -254,7 +260,7 @@ export interface CoordinatedMark {
   readonly staleSince: string | null;
 }
 
-/** Null unless the home's settled snapshot oversees this very thread on this environment. */
+/** Null unless the home's settled snapshot oversees this very thread, still open, on this environment. */
 export function coordinatedRecord(
   home: CoordinatorHome | null,
   environmentId: EnvironmentId,
@@ -263,7 +269,9 @@ export function coordinatedRecord(
   if (home === null || home.environmentId !== environmentId) return null;
   const { feed } = home;
   if (feed.kind !== "live" && feed.kind !== "lost") return null;
-  const record = overseenRecords(feed).find((entry) => entry.threadId === threadId);
+  const record = feed.snapshot.threads.find(
+    (entry) => entry.threadId === threadId && isOpenRecord(entry),
+  );
   return record === undefined ? null : { record, feed };
 }
 

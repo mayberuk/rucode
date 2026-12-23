@@ -14,10 +14,11 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
+import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { generateThreadRecap } from "~/state/threadRecap";
+import { generateThreadRecap, openThreadRecap } from "~/state/threadRecap";
 import { environmentThreadDetails } from "~/state/threads";
 import { makeThreadFixture, makeThreadProjectionFixture } from "~/test-fixtures";
 import { act, clickWithFakeTimers, fakeTimers, render, type Screen } from "../../../test/render";
@@ -80,7 +81,7 @@ function message(
   role: "user" | "assistant",
   fields: Partial<OrchestrationV2ConversationMessage> = {},
 ): OrchestrationV2ConversationMessage {
-  const at = DateTime.makeUnsafe(before(2 * HOUR));
+  const at = DateTime.makeUnsafe(before(3 * HOUR));
   return {
     id: MessageId.make(id),
     threadId: threadRef.threadId,
@@ -119,7 +120,8 @@ const recap: ThreadRecap = {
   includedMessageCount: 40,
   totalMessageCount: 212,
   modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-5-5" },
-  generatedAt: before(0),
+  newestMessageAt: before(3 * HOUR),
+  generatedAt: before(2 * HOUR),
 };
 
 type Reply = Effect.Effect<ThreadRecap, ThreadRecapError>;
@@ -128,12 +130,30 @@ function setup(lastVisitedAt: string | null) {
   const stack = new DisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (value) => value.dispose());
   state.shellAtom = Atom.make(shell({ lastVisitedAt }));
-  const detailAtom = Atom.make<EnvironmentThreadStructure | null>(detail(TWO_MESSAGES));
-  stack.use(vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockReturnValue(detailAtom));
-  stack.use(vi.spyOn(generateThreadRecap, "permissionAtom").mockReturnValue(Atom.make(true)));
+  const detailAtom = Atom.make<EnvironmentThreadStructure | null>(detail(TWO_MESSAGES)).pipe(
+    Atom.keepAlive,
+  );
+  stack.use(
+    vi.spyOn(environmentThreadDetails, "quietThreadAtom").mockImplementation((ref) => {
+      expect(ref).toEqual(threadRef);
+      return detailAtom;
+    }),
+  );
+  const permitted = Atom.make(true);
+  stack.use(
+    vi.spyOn(generateThreadRecap, "permissionAtom").mockImplementation((environmentId) => {
+      expect(environmentId).toBe(threadRef.environmentId);
+      return permitted;
+    }),
+  );
   const calls: Array<PromiseWithResolvers<Reply>> = [];
   const run = stack.use(
-    vi.spyOn(generateThreadRecap, "run").mockImplementation(() => {
+    vi.spyOn(generateThreadRecap, "run").mockImplementation((commandRegistry, input) => {
+      expect(commandRegistry).toBe(registry);
+      expect(input).toEqual({
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId },
+      });
       const call = Promise.withResolvers<Reply>();
       calls.push(call);
       return Effect.flatten(Effect.promise(() => call.promise));
@@ -142,17 +162,34 @@ function setup(lastVisitedAt: string | null) {
   const setShell = (next: EnvironmentThreadShell) => act(() => registry.set(state.shellAtom, next));
   const setDetail = (next: EnvironmentThreadStructure | null) =>
     act(() => registry.set(detailAtom, next));
+  const reopen = () =>
+    act(async () => {
+      openThreadRecap(registry, threadRef);
+      await vi.advanceTimersByTimeAsync(0);
+    });
   const reply = (value: Reply) =>
     act(async () => {
       calls.at(-1)!.resolve(value);
       await vi.advanceTimersByTimeAsync(0);
     });
+  const commits = vi.fn();
   const ui = (
     <RegistryContext.Provider value={registry}>
-      <ThreadRecapCard threadRef={threadRef} gitCwd={null} />
+      <Profiler id="thread-recap" onRender={commits}>
+        <ThreadRecapCard threadRef={threadRef} gitCwd={null} />
+      </Profiler>
     </RegistryContext.Provider>
   );
-  return { ui, run, setShell, setDetail, reply, [Symbol.dispose]: () => stack.dispose() };
+  return {
+    ui,
+    run,
+    setShell,
+    setDetail,
+    reopen,
+    reply,
+    commits,
+    [Symbol.dispose]: () => stack.dispose(),
+  };
 }
 
 const recapButton = (screen: Screen) => screen.getByRole("button", { name: "Recap", exact: true });
@@ -161,6 +198,10 @@ const openRecap = async (screen: Screen) => {
   await act(() => vi.advanceTimersByTimeAsync(0));
 };
 const offerTitle = (screen: Screen) => screen.getByText("You were away 3 hours");
+const updateButton = (screen: Screen) =>
+  screen.getByRole("button", { name: "Update", exact: true });
+const rewriteButton = (screen: Screen) => screen.getByRole("button", { name: "Write it again" });
+const closeButton = (screen: Screen) => screen.getByRole("button", { name: "Close the recap" });
 
 it("offers a recap on a thread last visited 3 hours ago, and keeps it when the visit tracker catches up", async () => {
   using _clock = fakeTimers({ now: NOW });
@@ -195,15 +236,15 @@ it("writes the recap once, showing the facts and a skeleton until it arrives, th
   await expect.element(screen.getByText("thread-recap")).toBeVisible();
   await expect.element(screen.getByText("Last run finished 2h ago")).toBeVisible();
   expect(fixture.run).toHaveBeenCalledTimes(1);
-  expect(fixture.run.mock.calls[0]![1]).toEqual({
-    environmentId: threadRef.environmentId,
-    input: { threadId: threadRef.threadId },
-  });
 
   await fixture.reply(Effect.succeed(recap));
   await expect.element(screen.getByText(recap.about)).toBeVisible();
   await expect.element(screen.getByText("The card is an attached composer banner.")).toBeVisible();
   await expect.element(screen.getByText("Whether mobile gets it now.")).toBeVisible();
+  await expect.element(screen.getByText("You asked", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Wire the operation through contracts.")).toBeVisible();
+  await expect.element(screen.getByText("Agent replied", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Added generateThreadRecap.")).toBeVisible();
   await expect
     .element(
       screen.getByText(
@@ -215,38 +256,170 @@ it("writes the recap once, showing the facts and a skeleton until it arrives, th
   expect(fixture.run).toHaveBeenCalledTimes(1);
 });
 
-it("shows a recap written during a streaming reply as current, and stale once that reply lands", async () => {
+it("keeps a finished recap visible when messages land and updates it on reopening", async () => {
   using _clock = fakeTimers({ now: NOW });
   using fixture = setup(before(3 * HOUR));
   await using screen = await render(fixture.ui);
-  const reply = message("message-3", "assistant", { streaming: true });
-  await fixture.setDetail(detail([...TWO_MESSAGES, reply]));
-
   await openRecap(screen);
   await fixture.reply(Effect.succeed(recap));
   await expect.element(screen.getByText(recap.about)).toBeVisible();
 
-  await fixture.setDetail(detail([...TWO_MESSAGES, { ...reply, streaming: false }]));
+  const reply = message("message-3", "assistant", {
+    createdAt: DateTime.makeUnsafe(before(HOUR)),
+    streaming: true,
+  });
+  await fixture.setDetail(detail([...TWO_MESSAGES, reply]));
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+  await expect.element(screen.getByText("2h ago", { exact: true })).toBeVisible();
+  await expect.element(rewriteButton(screen)).toBeEnabled();
+
+  fixture.commits.mockClear();
+  await fixture.setDetail(detail([...TWO_MESSAGES, { ...reply, text: "More streamed text" }]));
+  expect(fixture.commits).not.toHaveBeenCalled();
+
+  const finished = { ...reply, streaming: false };
+  await fixture.setDetail(detail([...TWO_MESSAGES, finished]));
+  expect(screen.getByText(recap.about).element()).toBeVisible();
+  await expect
+    .element(screen.getByText("2h ago, 1 new message since", { exact: true }))
+    .toBeVisible();
+  await expect.element(updateButton(screen)).toBeEnabled();
+  await expect.element(rewriteButton(screen)).not.toBeInTheDocument();
   await expect
     .element(screen.getByText("The thread has new messages since this recap."))
+    .not.toBeInTheDocument();
+
+  const user = message("message-4", "user", {
+    createdAt: DateTime.makeUnsafe(before(150 * MINUTE)),
+  });
+  await fixture.setDetail(detail([...TWO_MESSAGES, finished, user]));
+  await expect
+    .element(screen.getByText("2h ago, 2 new messages since", { exact: true }))
     .toBeVisible();
-  expect(screen.container.textContent).not.toContain(recap.about);
+  expect(fixture.run).toHaveBeenCalledTimes(1);
+
+  await clickWithFakeTimers(closeButton(screen));
+  await fixture.reopen();
+  expect(screen.getByRole("status").element().textContent).toBe("Updating with 2 new messages…");
+  await expect.element(updateButton(screen)).toBeDisabled();
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+  await expect.element(screen.getByText("Writing a recap…")).not.toBeInTheDocument();
+  expect(fixture.run).toHaveBeenCalledTimes(2);
+
+  await clickWithFakeTimers(closeButton(screen));
+  await fixture.reopen();
+  await expect.element(screen.getByRole("status")).toBeVisible();
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+  expect(fixture.run).toHaveBeenCalledTimes(2);
+
+  await fixture.reply(
+    Effect.succeed({
+      ...recap,
+      about: "Updated recap after the reply.",
+      newestMessageId: "message-3",
+      newestMessageAt: before(HOUR),
+      generatedAt: before(0),
+    }),
+  );
+  await expect.element(screen.getByText("Updated recap after the reply.")).toBeVisible();
+  await expect.element(screen.getByText(recap.about)).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(rewriteButton(screen)).toBeEnabled();
 });
 
-it("shows the recap as current while the thread's messages have not loaded", async () => {
+it("opens the cached recap before messages load and uses its generation time for an older server", async () => {
+  using _clock = fakeTimers({ now: NOW });
+  using fixture = setup(before(3 * HOUR));
+  await using screen = await render(fixture.ui);
+
+  await openRecap(screen);
+  const { newestMessageAt: _newestMessageAt, ...legacyRecap } = recap;
+  await fixture.reply(Effect.succeed(legacyRecap));
+  await fixture.setDetail(null);
+  await clickWithFakeTimers(closeButton(screen));
+  await fixture.reopen();
+  await expect.element(screen.getByText(recap.about)).toBeVisible();
+  await expect.element(rewriteButton(screen)).toBeEnabled();
+  expect(fixture.run).toHaveBeenCalledTimes(1);
+
+  const older = message("message-3", "user", {
+    createdAt: DateTime.makeUnsafe(before(150 * MINUTE)),
+  });
+  await fixture.setDetail(detail([...TWO_MESSAGES, older]));
+  await clickWithFakeTimers(closeButton(screen));
+  await fixture.reopen();
+  await expect.element(rewriteButton(screen)).toBeEnabled();
+  expect(fixture.run).toHaveBeenCalledTimes(1);
+
+  const newer = message("message-4", "user", { createdAt: DateTime.makeUnsafe(before(HOUR)) });
+  await fixture.setDetail(detail([...TWO_MESSAGES, older, newer]));
+  await expect
+    .element(screen.getByText("2h ago, 1 new message since", { exact: true }))
+    .toBeVisible();
+});
+
+it.each([
+  { reason: "failed", behind: true },
+  { reason: "no-model", behind: false },
+  { reason: "no-messages", behind: true },
+] as const)(
+  "keeps the old text and retries after an update returns $reason",
+  async ({ reason, behind }) => {
+    using _clock = fakeTimers({ now: NOW });
+    using fixture = setup(before(3 * HOUR));
+    await using screen = await render(fixture.ui);
+
+    await openRecap(screen);
+    await fixture.reply(Effect.succeed(recap));
+    if (behind) {
+      const newer = message("message-3", "user", { createdAt: DateTime.makeUnsafe(before(HOUR)) });
+      await fixture.setDetail(detail([...TWO_MESSAGES, newer]));
+    }
+    const retry = behind ? updateButton(screen) : rewriteButton(screen);
+    await clickWithFakeTimers(retry);
+    expect(screen.getByRole("status").element().textContent).toBe(
+      behind ? "Updating with 1 new message…" : "Updating…",
+    );
+    await expect.element(retry).toBeDisabled();
+    await expect.element(screen.getByText(recap.about)).toBeVisible();
+    await expect.element(screen.getByText("Writing a recap…")).not.toBeInTheDocument();
+    expect(fixture.run).toHaveBeenCalledTimes(2);
+
+    await fixture.reply(Effect.fail(new ThreadRecapError({ reason, detail: "Update failed" })));
+    const alert = screen.getByRole("alert").element();
+    expect(alert.textContent).toBe("Couldn't update. This is the recap from 2h ago.");
+    await expect.element(screen.getByText(recap.about)).toBeVisible();
+    expect(alert.compareDocumentPosition(screen.getByText(recap.about).element())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+    const settings = screen.getByRole("link", { name: "Choose a model in Settings" });
+    if (reason === "no-model") {
+      await expect.element(settings).toHaveAttribute("href", "/settings/providers");
+    } else {
+      await expect.element(settings).not.toBeInTheDocument();
+    }
+    await expect.element(retry).toBeEnabled();
+    await clickWithFakeTimers(retry);
+    expect(fixture.run).toHaveBeenCalledTimes(3);
+    await fixture.reply(Effect.succeed({ ...recap, about: "Recap after a retry." }));
+    await expect.element(screen.getByText("Recap after a retry.")).toBeVisible();
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  },
+);
+
+it.each([
+  { recap: { ...recap, lastAsk: "" }, hidden: "You asked", visible: "Agent replied" },
+  { recap: { ...recap, lastReply: "" }, hidden: "Agent replied", visible: "You asked" },
+])("omits the empty $hidden row and keeps $visible", async ({ recap, hidden, visible }) => {
   using _clock = fakeTimers({ now: NOW });
   using fixture = setup(before(3 * HOUR));
   await using screen = await render(fixture.ui);
 
   await openRecap(screen);
   await fixture.reply(Effect.succeed(recap));
-  await fixture.setDetail(null);
-  await expect.element(screen.getByText(recap.about)).toBeVisible();
-
-  await fixture.setDetail(detail([...TWO_MESSAGES, message("message-3", "user")]));
-  await expect
-    .element(screen.getByText("The thread has new messages since this recap."))
-    .toBeVisible();
+  await expect.element(screen.getByText(visible, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(hidden, { exact: true })).not.toBeInTheDocument();
 });
 
 it("keeps the facts and links to model settings when no text model is available", async () => {

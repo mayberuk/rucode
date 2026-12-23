@@ -37,22 +37,20 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadShell } from "~/state/entities";
 import {
   closeThreadRecap,
-  currentThreadRecap,
   generateThreadRecap,
   openThreadRecap,
   threadRecapAtom,
-  threadRecapNewestMessageIdAtom,
+  threadRecapNewMessageCountAtom,
   threadRecapVcsStatusAtom,
   writeThreadRecap,
   type ThreadRecapFailure,
   type ThreadRecapMemo,
 } from "~/state/threadRecap";
-import { environmentThreadDetails } from "~/state/threads";
 import { vcsEnvironment } from "~/state/vcs";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/timestampFormat";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 
 const NO_VCS_STATUS = Atom.make<ThreadRecapVcsStatus | null>(null);
@@ -87,9 +85,6 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
   const canGenerate = useAtomValue(generateThreadRecap.permissionAtom(threadRef.environmentId));
   const memo = useAtomValue(threadRecapAtom(threadKey));
   const opened = visit?.threadKey === threadKey ? visit : null;
-  const newestMessageId = useAtomValue(
-    threadRecapNewestMessageIdAtom(environmentThreadDetails.quietThreadAtom(threadRef)),
-  );
   const offered =
     shell !== null &&
     opened !== null &&
@@ -109,7 +104,6 @@ function useThreadRecapBanner(threadRef: ScopedThreadRef) {
     memo,
     nowMs,
     canGenerate,
-    newestMessageId,
     previousVisitAt: opened?.previousVisitAt,
     returnedAtMs: opened?.returnedAtMs ?? nowMs,
     offered,
@@ -146,7 +140,6 @@ export const ThreadRecapCard = memo(function ThreadRecapCard({
         cwd={shell.worktreePath ?? gitCwd}
         nowMs={banner.nowMs}
         canGenerate={banner.canGenerate}
-        newestMessageId={banner.newestMessageId}
         onRewrite={banner.rewrite}
         onClose={banner.close}
       />
@@ -256,7 +249,6 @@ function RecapCard({
   cwd,
   nowMs,
   canGenerate,
-  newestMessageId,
   onRewrite,
   onClose,
 }: {
@@ -266,12 +258,12 @@ function RecapCard({
   cwd: string | null;
   nowMs: number;
   canGenerate: boolean;
-  newestMessageId: string | null | undefined;
   onRewrite: () => void;
   onClose: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const count = useAtomValue(threadRecapNewMessageCountAtom(scopedThreadKey(threadRef)));
   const vcs = useAtomValue(
     cwd === null
       ? NO_VCS_STATUS
@@ -280,8 +272,31 @@ function RecapCard({
         ),
   );
   const facts = deriveThreadRecapFacts(shell, vcs);
-  const current = currentThreadRecap(memo, newestMessageId);
+  const recap = memo.result;
   const loading = memo.status === "loading";
+  const error = memo.status === "error" ? memo.error : null;
+  const behind = count > 0;
+  const age = recap === null ? "" : formatRelativeTimeLabel(recap.generatedAt, nowMs, messages);
+  let status = age;
+  if (recap !== null && loading) {
+    status = behind
+      ? gt`${plural(
+          { count },
+          {
+            one: part`Updating with ${{ count }} new message…`,
+            other: part`Updating with ${{ count }} new messages…`,
+          },
+        )}`
+      : gt`Updating…`;
+  } else if (behind) {
+    status = gt`${plural(
+      { count },
+      {
+        one: part`${{ age }}, ${{ count }} new message since`,
+        other: part`${{ age }}, ${{ count }} new messages since`,
+      },
+    )}`;
+  }
   const rewriteLabel = gt`Write it again`;
   const closeLabel = gt`Close the recap`;
 
@@ -292,29 +307,43 @@ function RecapCard({
           <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
             <ScrollTextIcon />
           </ComposerBanner.Icon>
-          <ComposerBanner.Content className="items-baseline whitespace-nowrap">
-            <span className="min-w-0 truncate font-medium leading-7 sm:leading-6">
+          <ComposerBanner.Content className="items-baseline">
+            <span className="max-w-1/2 shrink-0 font-medium wrap-anywhere">
               {gt({ context: "noun, title of the card that summarizes the thread" })`Recap`}
             </span>
-            {current !== null && !loading ? (
+            {recap !== null ? (
               <>
                 <ComposerBanner.Separator />
-                <span className="w-0 min-w-0 grow truncate text-muted-foreground">
-                  {formatRelativeTimeLabel(current.generatedAt, nowMs, messages)}
+                <span
+                  role={loading ? "status" : undefined}
+                  className="min-w-0 text-muted-foreground wrap-anywhere"
+                >
+                  {status}
                 </span>
               </>
             ) : null}
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={rewriteLabel}
-              disabled={loading || !canGenerate}
-              onClick={onRewrite}
-            >
-              <RefreshCwIcon className="size-3.5" />
-            </Button>
+            {behind ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={loading || !canGenerate}
+                onClick={onRewrite}
+              >
+                {gt({ context: "verb, writes an updated thread recap" })`Update`}
+              </Button>
+            ) : (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={rewriteLabel}
+                disabled={loading || !canGenerate}
+                onClick={onRewrite}
+              >
+                <RefreshCwIcon className="size-3.5" />
+              </Button>
+            )}
             <ComposerBanner.Dismiss aria-label={closeLabel} onClick={onClose} />
           </ComposerBanner.Actions>
         </ComposerBanner.Row>
@@ -329,23 +358,42 @@ function RecapCard({
                 </ul>
               ) : null}
               <div role="separator" className="my-2.5 h-px bg-border" />
-              <div aria-busy={loading}>
-                {loading ? (
+              <div aria-busy={loading && recap === null}>
+                {recap !== null ? (
+                  <>
+                    {error !== null ? (
+                      <div className="mb-2">
+                        <p
+                          role="alert"
+                          className="flex items-start gap-1.5 text-destructive-foreground"
+                        >
+                          <CircleAlertIcon aria-hidden className="size-3.5 flex-none" />
+                          <span>{gt`Couldn't update. This is the recap from ${{ age }}.`}</span>
+                        </p>
+                        {error.reason === "no-model" ? (
+                          <div className="mt-1 ps-5">
+                            <InlineButton
+                              className="[--inline-button-white-space:normal]"
+                              render={<Link to="/settings/providers" />}
+                            >
+                              {gt`Choose a model in Settings`}
+                            </InlineButton>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    <RecapSummary recap={recap} />
+                  </>
+                ) : loading ? (
                   <RecapLoading />
-                ) : memo.status === "error" && memo.error !== null ? (
+                ) : error !== null ? (
                   <RecapFailure
-                    reason={memo.error.reason}
-                    detail={memo.error.detail}
+                    reason={error.reason}
+                    detail={error.detail}
                     canGenerate={canGenerate}
                     onRetry={onRewrite}
                   />
-                ) : current !== null ? (
-                  <RecapSummary recap={current} />
-                ) : (
-                  <p className="text-muted-foreground">
-                    {gt`The thread has new messages since this recap.`}
-                  </p>
-                )}
+                ) : null}
               </div>
             </div>
           </ComposerBanner.Scroll>
@@ -571,12 +619,22 @@ function RecapSummary({ recap }: { recap: ThreadRecap }) {
           </ul>
         </>
       ) : null}
-      <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-        <dt className="text-xs font-medium text-muted-foreground">{gt`You asked`}</dt>
-        <dd className="wrap-anywhere">{recap.lastAsk}</dd>
-        <dt className="text-xs font-medium text-muted-foreground">{gt`Agent replied`}</dt>
-        <dd className="wrap-anywhere">{recap.lastReply}</dd>
-      </dl>
+      {recap.lastAsk || recap.lastReply ? (
+        <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+          {recap.lastAsk ? (
+            <>
+              <dt className="text-xs font-medium text-muted-foreground">{gt`You asked`}</dt>
+              <dd className="wrap-anywhere">{recap.lastAsk}</dd>
+            </>
+          ) : null}
+          {recap.lastReply ? (
+            <>
+              <dt className="text-xs font-medium text-muted-foreground">{gt`Agent replied`}</dt>
+              <dd className="wrap-anywhere">{recap.lastReply}</dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
       <p className="mt-2.5 text-2xs/4 text-muted-foreground">
         {skipped
           ? gt`Written by ${{ model }} from ${{ count: recap.includedMessageCount }} of ${{ total: recap.totalMessageCount }} messages. Earlier messages skipped.`

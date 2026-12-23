@@ -18,10 +18,12 @@ import {
   type StageValue,
   type ThreadId,
 } from "@t3tools/contracts";
-import { readFact, stageTrackPosition } from "@t3tools/shared/coordinator";
+import { isRunFinished, readFact, stageTrackPosition } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { msg, type Msg } from "gt-react";
+import { msg, part, plural, type Msg } from "gt-react";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 export type CoordinatorFeed =
   | { readonly kind: "loading" }
@@ -204,15 +206,76 @@ export type RunMark = "needs-you" | "stale" | "paused" | "normal";
 
 export function runMark(record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark {
   if (record.group === "needs-you") return "needs-you";
-  if (
-    record.health === "stale" ||
-    showFact(record.stage, feed, now).kind === "unknown" ||
-    showFact(record.status, feed, now).kind === "unknown"
-  ) {
-    return "stale";
-  }
+  // A helper never reports a stage, so the server's stale health and a missing stage say nothing about it.
+  const silent =
+    record.helper != null
+      ? feed.kind === "lost"
+      : record.health === "stale" ||
+        showFact(record.stage, feed, now).kind === "unknown" ||
+        showFact(record.status, feed, now).kind === "unknown";
+  if (silent) return "stale";
   return record.group === "paused" ? "paused" : "normal";
 }
+
+export interface CoordinatorRun {
+  readonly record: CoordinatorThreadRecord;
+  readonly helpers: ReadonlyArray<CoordinatorThreadRecord>;
+}
+
+export const isOpenRecord = (record: CoordinatorThreadRecord): boolean =>
+  record.link.releasedAt === null && !isRunFinished(record);
+
+/** A live helper's run: its topmost live ancestor, or null when it leads a run of its own. */
+function foldTarget(
+  record: CoordinatorThreadRecord,
+  byId: ReadonlyMap<ThreadId, CoordinatorThreadRecord>,
+): ThreadId | null {
+  const seen = new Set([record.threadId]);
+  let target: ThreadId | null = null;
+  let parentId = record.helper?.parentThreadId;
+  while (parentId !== undefined) {
+    // A cycle back through this thread leaves no ancestor above it, so it keeps its own row.
+    if (parentId === record.threadId) return null;
+    if (seen.has(parentId)) break;
+    seen.add(parentId);
+    const parent = byId.get(parentId);
+    if (parent === undefined) break;
+    if (isOpenRecord(parent)) target = parent.threadId;
+    parentId = parent.helper?.parentThreadId;
+  }
+  return target;
+}
+
+/** Open work as runs, each live helper folded under the run that started it. */
+export function coordinatorRuns(
+  records: ReadonlyArray<CoordinatorThreadRecord>,
+): ReadonlyArray<CoordinatorRun> {
+  const byId = new Map(records.map((record) => [record.threadId, record]));
+  const runs = new Map<
+    ThreadId,
+    { record: CoordinatorThreadRecord; helpers: CoordinatorThreadRecord[] }
+  >();
+  const folded: Array<readonly [ThreadId, CoordinatorThreadRecord]> = [];
+  for (const record of records) {
+    if (!isOpenRecord(record)) continue;
+    const target = foldTarget(record, byId);
+    if (target === null) runs.set(record.threadId, { record, helpers: [] });
+    else folded.push([target, record]);
+  }
+  for (const [target, helper] of folded) runs.get(target)?.helpers.push(helper);
+  return [...runs.values()];
+}
+
+export function coordinatorRunMark(run: CoordinatorRun, feed: SettledFeed, now: Date): RunMark {
+  return run.helpers.some((helper) => runMark(helper, feed, now) === "needs-you")
+    ? "needs-you"
+    : runMark(run.record, feed, now);
+}
+
+export const helpersText = (count: number, resolve: MessageResolver) =>
+  resolve(
+    msg`${plural({ count }, { one: part`${{ count }} helper`, other: part`${{ count }} helpers` })}`,
+  );
 
 export interface StageClaimChip {
   readonly stage: "done" | "ready-to-merge";

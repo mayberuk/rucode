@@ -610,6 +610,81 @@ describe("SidebarCoordinatorCard", () => {
     }
   });
 
+  it("counts open runs only and folds each helper into its run's row, with a helper's wait", async () => {
+    const helper = (id: string, parent: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+      thread(id, {
+        helper: { parentThreadId: ThreadId.make(parent), running: true },
+        stage: fact(null),
+        health: "stale",
+        ...over,
+      });
+    arrange(
+      live(
+        snapshot([
+          ...NINE,
+          thread("closed", { settledAt: local(9, 0) }),
+          helper("fixer", "audit"),
+          helper("asker", "ssh", {
+            group: "needs-you",
+            waitingOn: fact({ kind: "person", label: "Pick a schema", since: local(13, 30) }),
+          }),
+        ]),
+      ),
+    );
+    await using screen = await render(<SidebarCoordinatorRow />);
+    expect(screen.container.querySelector("[data-run-count]")?.textContent).toBe("9");
+    expect(marks(screen)).toEqual([
+      "needs-you",
+      "needs-you",
+      "stale",
+      "paused",
+      "normal",
+      "normal",
+      "normal",
+      "normal",
+      "normal",
+    ]);
+
+    await openCard(screen);
+    expect(card()?.textContent).toContain("Opus · 9 runs");
+    expect(cardRowIds()).toEqual([
+      "duet",
+      "ssh",
+      "gateway",
+      "separator",
+      "airspace",
+      "recall",
+      "review",
+      "audit",
+      "dispatch",
+      "slack",
+    ]);
+    expect(cardRow("audit")?.querySelector("[data-card-helpers]")?.textContent).toBe("1 helper");
+    expect(cardRow("ssh")?.querySelector("[data-datum]")?.textContent).toBe("Pick a schema18m");
+    expect(cardRow("duet")?.querySelector("[data-card-helpers]")).toBeNull();
+  });
+
+  it("scrolls the card's rows past about ten, keeping its header and Review in view", async () => {
+    arrange(
+      live(
+        snapshot(
+          Array.from({ length: 16 }, (_, index) =>
+            thread(`run-${index}`, { lastHeardAt: local(13, index) }),
+          ),
+        ),
+      ),
+    );
+    await using screen = await render(<SidebarCoordinatorRow />);
+    await openCard(screen);
+    const viewport = card()!.querySelector<HTMLElement>("[data-slot='scroll-area-viewport']")!;
+    await vi.waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight));
+    const rowHeight = cardRow("run-0")!.getBoundingClientRect().height;
+    expect(viewport.clientHeight / rowHeight).toBeGreaterThan(9);
+    expect(viewport.clientHeight / rowHeight).toBeLessThan(12);
+    await expect.element(page.getByRole("button", { name: "Review", exact: true })).toBeVisible();
+    await expect.element(card()!.querySelector<HTMLElement>("[data-stage-key]")!).toBeVisible();
+  });
+
   it("shows what a run's current step means when its stage track is hovered", async () => {
     arrange(live(snapshot(NINE)));
     await using screen = await render(<SidebarCoordinatorRow />);
