@@ -339,7 +339,14 @@ describe("ThreadRecapService", () => {
         const threadId = yield* seedThread({
           thread: "thread:long",
           count: 47,
-          timelineOrder: [0, ...Array.from({ length: 41 }, (_, index) => index + 2), 44, 43, 45, 46],
+          timelineOrder: [
+            0,
+            ...Array.from({ length: 41 }, (_, index) => index + 2),
+            44,
+            43,
+            45,
+            46,
+          ],
           messageOverrides: {
             43: { createdSeconds: 44 },
             44: { createdBy: "agent" },
@@ -351,7 +358,9 @@ describe("ThreadRecapService", () => {
         const before = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
         assert.deepStrictEqual(
           before.messages.slice(-5).map(({ id }) => id),
-          [44, 43, 45, 46, 1].map((index) => `thread:long:message:${String(index).padStart(2, "0")}`),
+          [44, 43, 45, 46, 1].map(
+            (index) => `thread:long:message:${String(index).padStart(2, "0")}`,
+          ),
         );
         assert.strictEqual(before.messages.at(-5)?.createdBy, "agent");
         const service = yield* ThreadRecap.ThreadRecapService;
@@ -403,7 +412,11 @@ describe("ThreadRecapService", () => {
   ])("refuses $name without calling a model", ({ count, streaming }) => {
     const harness = makeHarness();
     return Effect.gen(function* () {
-      const threadId = yield* seedThread({ thread: `thread:no-finished:${count}`, count, streaming });
+      const threadId = yield* seedThread({
+        thread: `thread:no-finished:${count}`,
+        count,
+        streaming,
+      });
       const service = yield* ThreadRecap.ThreadRecapService;
 
       const error = yield* Effect.flip(service.generate({ threadId }));
