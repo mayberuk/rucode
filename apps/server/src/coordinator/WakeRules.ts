@@ -143,6 +143,8 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
 const TICK = "30 seconds";
 const FAILURE_RESTORE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 160;
+/** A decision's folder keeps at least this much of its end, whatever else its line names. */
+const FOLDER_MIN = 40;
 /** Wire budget for the panel: the newest fires of each rule today. */
 const FIRES_TODAY_PER_RULE = 50;
 const FIRES_LISTING_LIMIT = 2000;
@@ -275,6 +277,9 @@ interface Fire {
 
 const onceRecordId = (ruleId: RuleId, onceKey: string) => `fire_once:${ruleId}:${onceKey}`;
 
+const keepEnd = (text: string, max: number) =>
+  text.length <= max ? text : `…${text.slice(text.length - max + 1)}`;
+
 type RuleState = CoordinatorStore.CoordinatorRecordBody<"rule-state">;
 
 const make = Effect.gen(function* () {
@@ -383,6 +388,9 @@ const make = Effect.gen(function* () {
     return outcome;
   });
 
+  const firedOnce = (ruleId: RuleId, onceKey: string) =>
+    store.getRecord("rule-fire", onceRecordId(ruleId, onceKey)).pipe(Effect.mapError(storeFailed));
+
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
     const recordId =
@@ -390,8 +398,7 @@ const make = Effect.gen(function* () {
         ? `fire_${NodeCrypto.randomUUID()}`
         : onceRecordId(input.ruleId, input.onceKey);
     if (input.onceKey !== undefined) {
-      const seen = yield* store.getRecord("rule-fire", recordId).pipe(Effect.mapError(storeFailed));
-      if (Option.isSome(seen)) return;
+      if (Option.isSome(yield* firedOnce(input.ruleId, input.onceKey))) return;
     }
     if (input.ruleId !== "pause-reached-end") {
       for (const threadId of input.heldBy ?? (input.threadId === null ? [] : [input.threadId])) {
@@ -847,9 +854,7 @@ const make = Effect.gen(function* () {
     stoppedAt: IsoDateTime,
   ) {
     const last = standstillKey(driver, newest, STANDSTILL_MARKS_MS.at(-1)!);
-    const told = yield* store
-      .getRecord("rule-fire", onceRecordId("idle-nothing-to-wait-on", last))
-      .pipe(Effect.mapError(storeFailed));
+    const told = yield* firedOnce("idle-nothing-to-wait-on", last);
     return Option.isNone(told) || told.value.createdAt >= stoppedAt;
   });
 
@@ -866,22 +871,35 @@ const make = Effect.gen(function* () {
       if (driver !== null) due.set(driver, [...(due.get(driver) ?? []), decision]);
     }
     for (const [driver, decisions] of due) {
+      const fresh: Array<OpenDecision & { readonly onceKey: string }> = [];
+      const reported: Array<string> = [];
       for (const decision of decisions) {
-        const { id, dir, kind, forPerson, raisedAt } = decision;
+        const { id, dir, raisedAt } = decision;
+        const onceKey = paceKey(driver, dir, id, raisedAt);
+        const told = yield* firedOnce("decision-opened", onceKey);
+        if (Option.isSome(told)) reported.push(id);
+        else fresh.push({ ...decision, onceKey });
+      }
+      for (const [index, { id, dir, kind, forPerson, raisedAt, onceKey }] of fresh.entries()) {
         const state = forPerson
           ? "needs a person"
           : `open ${duration(nowMs - Date.parse(raisedAt))}`;
-        // A wake keeps one line per driver and rule, so each line names the others.
-        const others = decisions.filter((other) => other !== decision).map((other) => other.id);
+        const lead = `${id}: ${kind} decision ${state}, in `;
+        const rest =
+          index < fresh.length - 1 || reported.length === 0
+            ? ""
+            : `; ${reported.length} more still open: ${reported.join(", ")}`;
+        const room = SUMMARY_MAX - lead.length;
+        const folder = keepEnd(dir, Math.min(room, Math.max(FOLDER_MIN, room - rest.length)));
         yield* fire({
           ruleId: "decision-opened",
           threadId: driver.threadId,
           threadTitle: driver.title,
           kind: "dispatch-decision",
-          text: `${id} in ${dir}: ${kind} decision ${state}${others.length === 0 ? "" : `; ${others.length} more open: ${others.join(", ")}`}`,
+          text: `${lead}${folder}${rest}`,
           source: "dispatch-feed",
           observedAt: raisedAt,
-          onceKey: paceKey(driver, dir, id, raisedAt),
+          onceKey,
         });
       }
     }

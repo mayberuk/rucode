@@ -1327,8 +1327,8 @@ describe("dispatch runs", () => {
       );
       yield* ticks(1);
       assert.deepStrictEqual((yield* nextLines).toSorted(), [
-        "- Fix the sidebar: d-8 in /work/sidebar: scope decision needs a person [decision-opened; dispatch-feed at 10:30Z]",
-        "- Ship the wake rules: d-7 in /work/elsewhere: scope decision needs a person [decision-opened; dispatch-feed at 10:30Z]",
+        "- Fix the sidebar: d-8: scope decision needs a person, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+        "- Ship the wake rules: d-7: scope decision needs a person, in /work/elsewhere [decision-opened; dispatch-feed at 10:30Z]",
       ]);
       yield* ticks(30);
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
@@ -1346,8 +1346,50 @@ describe("dispatch runs", () => {
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       yield* ticks(1);
       assert.deepStrictEqual(yield* nextLines, [
-        "- Fix the sidebar: d-2 in /work/sidebar: scope decision open 10 min; 1 more open: d-1 (2 times) [decision-opened; dispatch-feed at 10:30Z]",
+        "- Fix the sidebar: d-1: scope decision open 10 min, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
+        "- Fix the sidebar: d-2: scope decision open 10 min, in /work/sidebar [decision-opened; dispatch-feed at 10:30Z]",
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("each new decision is named ahead of earlier ones, however long its folder is", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const dir =
+        "/home/dev/worktrees/rucode/coordinator-pace/.t3/scenarios/workspaces/w-hsHLfe/apps/pace-page";
+      const shipChoice = "ship-choice-for-the-first-release-of-the-pace-page";
+      const raise = (...ids: ReadonlyArray<string>) =>
+        put(
+          run({
+            dir,
+            threadId: worker,
+            openDecisions: ids.map((id) => decision({ id, dir, kind: "waiver" })),
+          }),
+        );
+      const source = "[decision-opened; dispatch-feed at 10:30Z]";
+      yield* raise(shipChoice);
+      yield* ticks(1);
+      assert.lengthOf(yield* nextLines, 1);
+
+      yield* raise(shipChoice, "pair-a", "pair-b");
+      yield* ticks(1);
+      const [first, second, ...others] = yield* nextLines;
+      assert.deepStrictEqual(others, []);
+      assert.strictEqual(
+        first,
+        `- Fix the sidebar: pair-a: waiver decision needs a person, in ${dir} ${source}`,
+      );
+      assert.match(
+        second!,
+        /^- Fix the sidebar: pair-b: waiver decision needs a person, in ….*w-hsHLfe\/apps\/pace-page; /,
+      );
+      assert.include(second, `/pace-page; 1 more still open: ${shipChoice} ${source}`);
+
+      yield* raise(shipChoice, "pair-a", "pair-b", "pair-c");
+      yield* ticks(1);
+      const [last] = yield* nextLines;
+      assert.include(last, "- Fix the sidebar: pair-c: waiver decision needs a person, in …");
+      assert.include(last, `/w-hsHLfe/apps/pace-page; 3 more still open: ${shipChoice}, `);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1545,6 +1587,24 @@ describe("dispatch runs", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("parts that reach a third failed check together are all named", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      for (const [part, check, seconds] of [
+        ["part-2", "unit", -2],
+        ["part-3", "lint", -1],
+      ] as const) {
+        const failed = (ago: number) => gate(seconds - ago, "failed", [check], { part });
+        yield* put(failed(20), failed(10), failed(0));
+      }
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* nextLines, [
+        "- Fix the sidebar: gate failed 3 times in a row on lint in part-3 [thread-failed; dispatch-feed at 10:29Z]",
+        "- Fix the sidebar: gate failed 3 times in a row on unit in part-2 [thread-failed; dispatch-feed at 10:29Z]",
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   const stopped = put(
     gate(-3000, "failed", ["unit"]),
     gate(-2700, "failed", ["unit"]),
@@ -1564,7 +1624,7 @@ describe("dispatch runs", () => {
           linesOf(text).map((line) => line.split(": ")[1]!.slice(0, 11)),
         );
       }).pipe(Effect.scoped, Effect.provide(rulesLayer));
-      const all = ["d-7 in /wor", "gate failed", "no run or g"];
+      const all = ["d-7", "gate failed", "no run or g"];
       assert.deepStrictEqual((yield* startRules).toSorted(), all);
       assert.deepStrictEqual(yield* startRules, []);
       yield* setRecord(worker, {

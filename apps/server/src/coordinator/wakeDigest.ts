@@ -20,6 +20,9 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const keyOf = (item: WakeItem) => `${item.ruleId}\u0000${item.threadId ?? ""}`;
 
+/** Every fact of these kinds is about another decision or part, so none may stand in for the rest. */
+const OWN_LINE_KINDS: ReadonlySet<string> = new Set(["dispatch-decision", "gate-failing"]);
+
 export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<WakeItem> {
   const merged = new Map<string, WakeItem>();
   const messages: WakeItem[] = [];
@@ -28,7 +31,7 @@ export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<Wa
       messages.push(item);
       continue;
     }
-    const key = keyOf(item);
+    const key = OWN_LINE_KINDS.has(item.fact.kind) ? `${merged.size}` : keyOf(item);
     const existing = merged.get(key);
     if (existing === undefined) {
       merged.set(key, item);
