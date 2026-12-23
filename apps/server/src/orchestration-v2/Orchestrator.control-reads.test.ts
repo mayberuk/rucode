@@ -4250,3 +4250,163 @@ it.effect("keeps a used side chat without reading its history", () =>
     assert.isNull((yield* projections.getThread(threadId)).deletedAt);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("resumes a waiting subagent whose run the narrowed command read leaves out", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:resume-older-subagent");
+    const providerThreadId = ProviderThreadId.make("provider-thread:resume-older-subagent");
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-resume-older-subagent"),
+      threadId,
+      projectId: ProjectId.make("project:resume-older-subagent"),
+      title: "Resume older subagent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* projections.apply({
+      id: EventId.make("resume-older-subagent:provider-thread"),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: providerThreadId,
+        driver: claude,
+        providerInstanceId: instanceId,
+        providerSessionId: null,
+        appThreadId: threadId,
+        ownerNodeId: null,
+        nativeThreadRef: { driver: claude, nativeId: "claude-session", strength: "strong" },
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 4,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    const runId = (ordinal: number) => RunId.make(`run:resume-older-subagent:${ordinal}`);
+    for (const ordinal of [1, 2, 3, 4]) {
+      const at = DateTime.add(now, { seconds: ordinal });
+      const attemptId = RunAttemptId.make(`attempt:resume-older-subagent:${ordinal}`);
+      const nodeId = NodeId.make(`node:resume-older-subagent:${ordinal}`);
+      yield* projections.apply({
+        id: EventId.make(`resume-older-subagent:run:${ordinal}`),
+        type: "run.created",
+        threadId,
+        occurredAt: at,
+        payload: {
+          id: runId(ordinal),
+          threadId,
+          ordinal,
+          providerInstanceId: instanceId,
+          modelSelection,
+          providerThreadId,
+          userMessageId: MessageId.make(`message:resume-older-subagent:${ordinal}`),
+          rootNodeId: nodeId,
+          activeAttemptId: attemptId,
+          status: "completed",
+          requestedAt: at,
+          startedAt: at,
+          completedAt: at,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make(`resume-older-subagent:attempt:${ordinal}`),
+        type: "run-attempt.created",
+        threadId,
+        occurredAt: at,
+        payload: {
+          id: attemptId,
+          runId: runId(ordinal),
+          attemptOrdinal: 1,
+          rootNodeId: nodeId,
+          providerInstanceId: instanceId,
+          providerThreadId,
+          providerTurnId: ProviderTurnId.make(`provider-turn:resume-older-subagent:${ordinal}`),
+          reason: "initial",
+          status: "completed",
+          startedAt: at,
+          completedAt: at,
+        },
+      });
+      yield* projections.apply({
+        id: EventId.make(`resume-older-subagent:turn:${ordinal}`),
+        type: "provider-turn.updated",
+        threadId,
+        occurredAt: at,
+        payload: {
+          id: ProviderTurnId.make(`provider-turn:resume-older-subagent:${ordinal}`),
+          providerThreadId,
+          nodeId,
+          runAttemptId: attemptId,
+          nativeTurnRef: null,
+          ordinal,
+          status: "completed",
+          startedAt: at,
+          completedAt: at,
+        },
+      });
+    }
+    yield* projections.apply({
+      id: EventId.make("resume-older-subagent:subagent"),
+      type: "subagent.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: NodeId.make("subagent:resume-older-subagent"),
+        threadId,
+        runId: runId(2),
+        parentNodeId: NodeId.make("node:resume-older-subagent:2"),
+        origin: "provider_native",
+        createdBy: "agent",
+        driver: claude,
+        providerInstanceId: instanceId,
+        providerThreadId: null,
+        childThreadId: null,
+        nativeTaskRef: { driver: claude, nativeId: "agent:resumable", strength: "strong" },
+        prompt: "Investigate",
+        title: "Investigate",
+        model: null,
+        status: "waiting",
+        result: null,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+      },
+    });
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("continue-resume-older-subagent"),
+      threadId,
+      messageId: MessageId.make("message:resume-older-subagent:continue"),
+      text: "SendMessage to 'agent:resumable'",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "server",
+      restartContinuationOfRunId: runId(4),
+    });
+
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    assert.deepEqual(
+      runs.flatMap((run) => run.restartContinuationOfRunId ?? []),
+      [runId(4)],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);

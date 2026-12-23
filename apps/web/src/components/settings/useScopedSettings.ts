@@ -178,7 +178,8 @@ export function useUpdateEveryEnvironmentSettings() {
     };
     run(
       environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, {}, m),
+      (current) =>
+        planScopedSettingsPatch(scope, current, patch, { includeConfigPending: true }, m),
       options?.onFailed,
     );
   };

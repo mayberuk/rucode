@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   ClientSettingsSchema,
+  DEFAULT_SERVER_SETTINGS,
   type ClientSettingsPatch,
   type EnvironmentId,
   globalIdleCompaction,
@@ -321,7 +322,11 @@ export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
-  options?: { readonly deviceOnly?: boolean },
+  options?: {
+    readonly deviceOnly?: boolean;
+    /** Also write to connected environments whose settings have not arrived. */
+    readonly includeConfigPending?: boolean;
+  },
   m: M = mSource,
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -333,7 +338,10 @@ export function planScopedSettingsPatch(
     Object.entries(patch).filter(([key]) => SERVER_KEYS.has(key)),
   ) as ServerSettingsPatch;
   const serverKeys = Object.keys(serverPatch);
-  const { connectedEnvironments } = selectScopedSettingsEnvironments(scope, environments, null);
+  const selection = selectScopedSettingsEnvironments(scope, environments, null);
+  const writeTargets = options?.includeConfigPending
+    ? selection.environments.filter((environment) => environment.connection.phase === "connected")
+    : selection.connectedEnvironments;
   // Client settings are stored per device, so a project has nowhere to keep an override.
   const unscopableKeys = isProjectScope
     ? [
@@ -397,40 +405,37 @@ export function planScopedSettingsPatch(
               return next as ProjectSettingsOverrides;
             })
         : scope.kind === "all" || scope.kind === "environment"
-          ? connectedEnvironments.flatMap((environment) => {
-              const previous = environment.serverConfig?.settings;
-              if (!previous) return [];
-              return [
-                {
-                  environmentId: environment.environmentId,
-                  label: environment.label,
-                  serverVersion: environment.serverConfig?.environment?.serverVersion,
+          ? writeTargets.map((environment) => {
+              const previous = environment.serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS;
+              return {
+                environmentId: environment.environmentId,
+                label: environment.label,
+                serverVersion: environment.serverConfig?.environment?.serverVersion,
+                previous,
+                patch: forDestination(
                   previous,
-                  patch: forDestination(
-                    previous,
-                    previous.worktreeCleanup != null &&
-                      serverPatch.storageCleanup &&
-                      Object.keys(serverPatch.storageCleanup).some((key) =>
-                        key.startsWith("worktree"),
-                      )
-                      ? {
-                          ...serverPatch,
-                          worktreeCleanup: {
-                            mode: "custom",
-                            rules: {
-                              ...resolveWorktreeCleanup(previous, null),
-                              ...Object.fromEntries(
-                                Object.entries(serverPatch.storageCleanup).filter(([key]) =>
-                                  key.startsWith("worktree"),
-                                ),
+                  previous.worktreeCleanup != null &&
+                    serverPatch.storageCleanup &&
+                    Object.keys(serverPatch.storageCleanup).some((key) =>
+                      key.startsWith("worktree"),
+                    )
+                    ? {
+                        ...serverPatch,
+                        worktreeCleanup: {
+                          mode: "custom",
+                          rules: {
+                            ...resolveWorktreeCleanup(previous, null),
+                            ...Object.fromEntries(
+                              Object.entries(serverPatch.storageCleanup).filter(([key]) =>
+                                key.startsWith("worktree"),
                               ),
-                            },
+                            ),
                           },
-                        }
-                      : serverPatch,
-                  ),
-                },
-              ];
+                        },
+                      }
+                    : serverPatch,
+                ),
+              };
             })
           : [];
   const hasClientWrite = Object.keys(clientPatch).length > 0;

@@ -401,6 +401,17 @@ describe("SwitchingRulesPanel", () => {
     await expect.element(page.getByText("New threads", { exact: true })).not.toBeInTheDocument();
   });
 
+  it("sends a rule change to a connected machine whose settings have not arrived", async () => {
+    const environments = machines(defaults).map((machine) =>
+      machine.environmentId === ids[2] ? { ...machine, serverConfig: null } : machine,
+    );
+    const { saved } = setup({ environments });
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(automatic());
+    await expect.poll(() => saved).toEqual(everyMachine({ ...defaults, automatic: false }));
+  });
+
   it("turns Move early off on every machine and keeps it off through later saves", async () => {
     const { saved } = setup();
     await using _screen = await render(ui(), { router: "/settings/accounts" });

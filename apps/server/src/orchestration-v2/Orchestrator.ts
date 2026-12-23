@@ -9592,7 +9592,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           now,
           isRestartNoteSource(source, projection.providerTurns) ||
             (isSettledBeforeRestart(source, projection.providerTurns) &&
-              restartResumableSubagents(source, projection).length > 0),
+              restartResumableSubagents(source, {
+                ...projection,
+                // readCommandProjection omits older completed runs, which can own waiting subagents.
+                runs: (yield* projectionStore
+                  .getThreadRecords(command.threadId, ["runs"], {
+                    runIds: projection.subagents.flatMap((task) =>
+                      task.status === "waiting" && task.runId !== null ? [task.runId] : [],
+                    ),
+                  })
+                  .pipe(mapDispatchError(command))).runs,
+              }).length > 0),
         ) !== undefined ||
         (yield* stopReachedRun(command, command.threadId, source.id))
       ) {
