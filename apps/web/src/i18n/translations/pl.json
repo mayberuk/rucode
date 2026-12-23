@@ -3353,8 +3353,10 @@
   "10205cfa484b5416": "Sprawdź, dlaczego pasek boczny skacze przy zmianie rozmiaru okna w widoku podzielonym",
   "df4fdf30955a7955": "Kompaktowanie przed wygaśnięciem cache…",
   "01072a167f10eb08": "Kompaktowanie…",
+  "ad3e5c373d4853af": "Kompaktowanie przed zmianą konta…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Kontekst skompaktowano przed wysłaniem",
+  "874b4df9cffe26b8": "Skompaktowano przed zmianą konta",
   "b4dc01021faf4127": "Powiąż to środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
   "c197c95f5ed66584": "Tylko ten komputer może wywołać ten adres. Powiąż środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
   "656bc2938fa43ab7": "Działa wszędzie tam, gdzie dostępny jest adres tego środowiska, na przykład przez Tailscale lub własne proxy. Powiąż środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
@@ -6461,6 +6463,7 @@
   "499d4cb718be8538": "Osiągnięto limit użycia",
   "257edec5a125ff6e": "Błąd dostawcy",
   "dd4c9171aa1932db": "Kontekst przekazany",
+  "cb7aa5874cb14389": "Przeniesiono na inne konto",
   "93518930036bf744": "Wątek sforkowany",
   "680804065f42e3a9": "Utworzono wątek",
   "40a7e6fe2f6fce24": "Opinia dla zespołu T3",
@@ -11009,6 +11012,9 @@
   "890b662798f00182": "Brak wyjścia.",
   "346e42415ac6d374": "Wcześniejsze wyjście niewyświetlone",
   "c1bd3baa29cca071": "Więcej kontrolek kompozytora",
+  "29bb38599a7a80e3": "Konto",
+  "69cf4697f41058d8": "Automatycznie",
+  "3af1236158aed2c0": "Stan puli",
   "a13e3bbafd7c8946": "Załącz pliki",
   "0ebf9046d78c81e0": "Załącz pliki lub folder",
   "c0065b0031e19301": "Załącz pliki lub notatkę",
@@ -13110,6 +13116,172 @@
   "ca5397d714dca11e": [["name"], ", obraz z możliwością powiększenia"],
   "a94e7cc3467cdfec": "Kliknij, aby powiększyć lub wrócić do dopasowania. Uszczypnij lub Ctrl+przewijaj, aby powiększać; przewijaj lub przeciągaj, aby przesuwać. Użyj Enter, aby przełączyć powiększenie, plus lub minus, aby powiększyć, i 0, aby dopasować.",
   "9cdd66bcf2496b9b": ["powiększenie ", ["percent"], "%"],
+  "e805e889a6f54e2c": "Odrzuć powiadomienie o zmianie konta",
+  "53f9c8e2d790a3a5": "Służbowe",
+  "cab65567f044fa62": ["Służbowe ", ["ordinal"]],
+  "bb3d45845cb2f870": "Osobiste",
+  "88551498e6060c8b": ["Prywatne ", ["ordinal"]],
+  "c98d1d558102c1bd": ["Na ", ["account"], " zostało ", ["percent"], "%"],
+  "09f121b07ae896a3": ["Limit ", ["account"], " wyczerpał się w trakcie tury"],
+  "de0ca7faf84faca9": ["Logowanie do ", ["account"], " wygasło"],
+  "fdbec0a84631eb6f": "przypięty",
+  "2b46b04a91e601b7": ["Reset ", ["account"]],
+  "41e7e322de48297e": ["Z powrotem na ", ["account"]],
+  "5cb7be8b952d5dc9": ["Z powrotem na ", ["account"], " o ", ["time"]],
+  "62344d58a809bb4d": [
+    "Z powrotem na ",
+    ["account"],
+    " o ",
+    ["time"],
+    ". Dlaczego ten wątek został przeniesiony"
+  ],
+  "4c70fd9ab6b9f177": ["Przeniesiono z ", ["from"], " na ", ["to"]],
+  "4f5d713968467dbe": ["Przeniesiono z ", ["from"], " na ", ["to"], " o ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Przeniesiono z ",
+    ["from"],
+    " na ",
+    ["to"],
+    " o ",
+    ["time"],
+    ". Dlaczego ten wątek został przeniesiony"
+  ],
+  "a46dbd0a4f51deed": ["Na ", ["account"], " zostało niewiele."],
+  "ad7dc81430fe7783": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%."
+  ],
+  "77105db70767720e": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Wątek był bezczynny, a na ", ["account"], " zostało niewiele."],
+  "d24ab2d57bcf6085": [
+    "Wątek był bezczynny, a w oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Wątek był bezczynny, a w oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "%. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": ["Przy obecnym tempie limit ", ["account"], " by się wyczerpał."],
+  "c980e0221b93f433": [
+    "Przy obecnym tempie limit ",
+    ["account"],
+    " wyczerpałby się przed resetem o ",
+    ["time"],
+    "."
+  ],
+  "86b0ed0ccb7f2f28": ["Limit ", ["account"], " wyczerpał się w trakcie tury."],
+  "66ba2dbad7cb4409": [
+    "Limit ",
+    ["account"],
+    " wyczerpał się w trakcie tury. Reset nastąpi o ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Logowanie do ", ["account"], " wygasło."],
+  "7fce59fa7195d674": ["Przypięto ten wątek do ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Wybrano powrót na ", ["account"], " po resecie."],
+  "32206c38a761681d": [
+    "Najpierw skompaktowano, z ",
+    ["from"],
+    ", a potem przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe."
+  ],
+  "374e3ae4b2340a9c": ["Najpierw skompaktowano, z ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Najpierw skompaktowano, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", a potem przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe."
+  ],
+  "1b2a43105c498381": ["Najpierw skompaktowano, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Przeniesiono jako podsumowanie, bo natywne wznowienie nie było możliwe.",
+  "e1b50da8bca9e5a2": [
+    "Przeniesiono jako podsumowanie, ",
+    ["tokens"],
+    " tokenów, bo natywne wznowienie nie było możliwe."
+  ],
+  "374b9bae9f85fb34": "Przeniesiono bez zmian.",
+  "b0188faaed578c92": ["Przeniesiono bez zmian, ", ["tokens"], " tokenów."],
+  "f0462004befbf6e0": [["tokens"], " zapisano w pamięci podręcznej ", ["account"]],
+  "4c311ff8875a448a": "Jeszcze nieznane",
+  "0f9994eb7d9ff15f": "Nieznane",
+  "ac23c52f695252e1": [["minutes"], " min czekania na ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h czekania na ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min czekania na ", ["account"]],
+  "5ff3b7400335bdea": ["Zostaje na ", ["account"], ", chyba że wybierzesz inaczej."],
+  "391d21ccba2180a8": ["Zostaje na ", ["account"], ", dopóki jest przypięty."],
+  "9444e90236de26c7": ["Wraca na ", ["account"], " o ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Teraz na ", ["account"], "."],
+  "4fb6fc142b65a75a": "Dlaczego",
+  "f49380ed314107d0": "Kontekst",
+  "28ea21504aebff4a": "Pierwsza tura",
+  "e5d36303a0b54615": "Zaoszczędzono",
+  "86e02e3cf64e29cf": "Dalej",
+  "65d42d9bbccd129d": ["Wróć na ", ["account"], " o ", ["time"]],
+  "a7daef0d0e9994bc": ["Przypnij do ", ["account"]],
   "79f4f5308329d5ec": "Poprzednie żądanie mogło się rozpocząć. Otwórz jego wątek i sprawdź przed ponownym wysłaniem.",
   "4cc80e7eebc431d7": ["Nie udało się uruchomić ", ["model"]],
   "0c2408352fbf45df": "Nie udało się wysłać wiadomości.",
@@ -13153,6 +13325,61 @@
   "8b12cec191057d09": "Zaznaczony tekst jest nadal zapisany w Twoim cytacie.",
   "0114626b2f60c7b9": ["Kompaktuje automatycznie przy około ", ["tokens"], " tokenów."],
   "6aa6204471bcf63b": "Kontekst kompaktuje się automatycznie, gdy trzeba.",
+  "8346989c809ebccc": "Konto",
+  "62f81e239c20ad50": "Automatyczne przełączanie nie jest jeszcze dostępne dla kont Claude",
+  "f58c57aa3e838e78": "Przełączanie jest wyłączone",
+  "510ce1f52b12085b": "Brak innego konta w tej puli",
+  "3b3a92528dd6d6de": ["Zaczyna na koncie ", ["account"]],
+  "653906b51a7e3437": [
+    "Teraz na koncie ",
+    ["account"],
+    "; zostaje na nim, dopóki nie wybierzesz innego"
+  ],
+  "84cfac92889f0c74": [
+    "Konto ",
+    ["account"],
+    " jest wyczerpane do ",
+    ["time"],
+    "; przenosi ten wątek na inne konto"
+  ],
+  "3a0a7d4cfcfe16f5": ["Przenosi ten wątek na inne konto blisko limitu konta ", ["account"]],
+  "4b897ce40f0d200a": [
+    "Przenosi ten wątek na ",
+    ["destination"],
+    " blisko limitu konta ",
+    ["account"]
+  ],
+  "8bc9635fdea302a8": ["pozostało ", ["percent"], "% w tym tygodniu"],
+  "222867c216caaf7d": ["pozostało ", ["percent"], "% w oknie 5 h"],
+  "3a4bf729dbbfa0fe": "Niezalogowane na tym komputerze",
+  "4b5923bd58f51f20": ["czeka do ", ["time"]],
+  "a5687bd1f0568861": ["po wyczerpaniu czeka do ", ["time"]],
+  "4e5b4ac9d2f9c4d7": ["Wraca na ", ["account"], " o ", ["time"]],
+  "b7f3c003eea8fe03": ["Konto: ", ["account"]],
+  "b8bfa97cca72befa": ["Konto: ", ["account"], ", przypięte"],
+  "56aa532137c758b6": ["Konto: ", ["account"], ", przypięte do ", ["pinned"]],
+  "4a23a071ba4adb8e": ["Przechodzi na ", ["destination"], ", gdy zostanie ", ["percent"], "%"],
+  "9725bbb975462f34": ["Następna tura przejdzie na ", ["destination"]],
+  "d1e3873ebcc9b8ba": [
+    "Następna tura przejdzie na ",
+    ["destination"],
+    ", gdzie w tym tygodniu zostało ",
+    ["percent"],
+    "%"
+  ],
+  "157023eb22a1a70d": [
+    "Następna tura przejdzie na ",
+    ["destination"],
+    ", gdzie w oknie 5 h zostało ",
+    ["percent"],
+    "%"
+  ],
+  "c59f6fbc7f1534ba": [["account"], " · pozostało ", ["percent"], "%"],
+  "20c30f642c1ab015": [["account"], " nie jest zalogowane na tym komputerze"],
+  "59443a48d8929f9b": "Nowy wątek nie może zacząć się przypięty do tego konta",
+  "18d59891d450104e": "Użyj trybu automatycznego",
+  "122c44461d420374": "Nie udało się odczytać kont na tym komputerze",
+  "8e63a06ea19af37f": "Nowy wątek nadal zacznie na przypiętym koncie",
   "599230b637e5b1a8": "Oczekiwanie na serwer, zanim będzie można wysłać załączniki plików",
   "68c7c2b2ff49a6a3": "Ten serwer nie przyjmuje teraz załączników plików. Usuń pliki, aby wysłać.",
   "8c4abc09d27b4a86": "jest pusta",
@@ -18438,6 +18665,35 @@
   "26880aa2e980d51a": "Kolor konta",
   "14f378d42dca1e75": [["color"], ", używany przez ", ["account"]],
   "31a728cab4d3dc13": ["Używany przez ", ["account"]],
+  "113e20645a210a3e": ["Otwórz ", ["account"], " na stronie użycia"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% zostało"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% zostało · reset ", ["time"]],
+  "0d2caea9e7668292": ["Działania dla ", ["account"], " na ", ["machine"]],
+  "0c98d3155293914c": ["Zaloguj ", ["account"], " na"],
+  "fc540a9dce858292": ["Mimo to zalogować ", ["account"], " na ", ["machine"], "?"],
+  "3b6fa321347d14f2": [
+    "Jego logowanie trafi na komputer służbowy, gdzie narzędzia służbowe mogą je odczytać. Wątki służbowe nadal nigdy nie użyją ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Jego logowanie trafi na komputer prywatny. Wątki prywatne nadal nigdy nie użyją ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], ": zmiana nie została zastosowana."],
+  "1a8cf7a054ea7c82": "Brak jeszcze odczytu użycia",
+  "ef35149595066a71": "Otwórz w Użyciu",
+  "89e8c3be7fa5627a": "Niezalogowano na żadnej maszynie",
+  "32111e0efc4c768e": "Zaloguj się ponownie",
+  "78a1a02732fc74e8": "Wyloguj się",
+  "30acc772bd65b287": "Połącz z maszyną…",
+  "bbbb1d67ba13c56f": "Brak połączonego komputera",
+  "28c9510ff8e94893": "Mimo to zaloguj się",
+  "622a159ad0eabdcb": "Działa",
+  "b67dfd6af7548dc9": "Przypięty",
+  "12213bee093a9859": "Etykieta",
+  "88ece39da5270cc6": "Usuń konto",
   "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "73395c448cbb9d95": "Nie udało się skopiować do schowka.",
@@ -18518,17 +18774,82 @@
     },
     ". RuCode nigdy nie widzi Twojego hasła."
   ],
+  "7649181bd2173f19": "Automatyczne",
+  "1139bcab5a0969ae": "Przełączanie wyłączone",
+  "a0d235e2e38f9a13": "Ręcznie",
+  "ec89520753822bc2": "Jedno konto",
+  "717e6a5f980a6fc6": ["Upuść na komputer, aby zalogować tam ", ["account"]],
+  "81cc91e981c9ad63": ["Zaloguj ", ["account"], " na ", ["machine"]],
+  "303c69171465a529": ["Zaloguj ponownie ", ["account"], " na ", ["machine"]],
+  "82c292a215e760c5": "Tu nie można się zalogować",
+  "a108dd0be3f09fd9": [["machine"], " to komputer służbowy. Konta prywatne nie są tam dostępne."],
+  "0f5d48792f47f0ce": [["machine"], " to komputer prywatny. Konta służbowe nie są tam dostępne."],
+  "012ec9227b6e1f3a": "Upuść, aby się zalogować",
+  "effa10e441241bfa": "Upuść, aby zalogować się ponownie",
+  "3590e89600f73e95": "Tylko konta służbowe",
+  "c68534b01324b1b4": "Tylko konta prywatne",
+  "cd59489645d99ba7": "Kanwa komputerów i kont",
+  "d689ed00c59a4157": "Linie to logowania. Każda pula wymienia swoje konta. Strzałki przesuwają wybraną kartę, z Shift dalej. Plus i minus powiększają, zero dopasowuje. Escape czyści zaznaczenie.",
+  "60c53bebdaf79848": ["Przy ", ["percent"], "% pozostałych"],
+  "79d6f24b752a8016": ["Przy ", ["percent"], "% pozostałych · około ", ["time"]],
+  "d9df1c86437f6f4a": [
+    ["from"],
+    " przechodzi na ",
+    ["to"],
+    ": ",
+    ["when"],
+    ". Otwórz reguły przełączania"
+  ],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Sterowanie kanwą",
+  "355888dd870327db": "Dopasuj do widoku",
+  "d9f260cc96022b2d": "Zamknij pełne okno",
+  "147f4181eb7ead3b": "Rozwiń kanwę",
+  "56b0e64b1cf03345": "Jak korzystać z kanwy",
+  "b9a07af86d5bc4a9": "Linie to logowania. Linia z etykietą wymaga uwagi.",
+  "024841b850c71214": "Oznaczone konta przejmują nowe wątki. Strzałki pokazują następne spodziewane przełączenie.",
+  "31170060b3780026": "Przeciągnij plus konta na komputer, aby się tam zalogować.",
+  "d5052ed14ac91b09": "Przeciągnij kartę albo zaznacz ją i użyj strzałek, aby ją przesunąć.",
+  "b8f048d9ca82ccb9": "Przeciągnij puste miejsce lub przewiń, aby przesunąć widok. Plus i minus powiększają, zero dopasowuje.",
+  "d28722845b0056e7": "Nie udało się wczytać kont",
+  "5b4e100bf1ecb304": "Wczytywanie kont…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Brak agentów",
+        "one": [["count"], " agent"],
+        "few": [["count"], " agenty"],
+        "many": [["count"], " agentów"],
+        "other": [["count"], " agenta"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Wczytaj ponownie konta na ", ["machine"]],
+  "cb298350eb4c2cba": ["5 godzin: zostało ", ["percent"], "%"],
+  "d822e0a1cc449631": ["5 godzin: zostało ", ["percent"], "% · reset ", ["time"]],
+  "253d6feac8b8221c": ["Zaloguj ", ["account"], " na innym komputerze"],
+  "289f9e106b00e160": [["account"], " nie może się zalogować na ", ["machine"]],
+  "91b6e44a06862db8": ["Zalogować ponownie ", ["account"], " na ", ["machine"], "?"],
+  "f37445c93f099886": "Resetuj układ",
+  "7227fa8bd55c5c1e": "Nowe wątki",
+  "ee30eb1ca80a2245": "Mimo to zaloguj się…",
+  "707751a55102e02d": [["account"], " na ", ["machine"]],
+  "41472813772e2baa": ["na ", ["machine"]],
+  "7943cecdc68ea462": ["Logowanie · ", ["plan"]],
+  "d0e591f300bfefff": "Logowanie",
+  "2bfe5134101b5279": ["Wątki na nim nie mogą używać ", ["account"], "."],
+  "d87f14c8d9a1e099": "Przegląd",
+  "57886ae9c159ba86": "Wymaga uwagi",
   "d2e3935596086f7e": "Nie zmieniono na wszystkich komputerach",
-  "080f091b98fdb3b0": [["machines"], ": zmiana nie została zastosowana."],
+  "eba58f63e54a4b26": "Pokaż konta jako",
   "99dc2bc33b72657d": "Konta",
   "23dcf9b0aeab1d6b": "Wczytywanie kont",
   "96276ed1e7c293e8": "Zaloguj się do Claude lub Codex na jednym ze swoich komputerów.",
   "367280f294c12f25": "Połącz komputer, aby zobaczyć jego konta Claude i Codex.",
   "969c6dfdfacd5f51": "Wymaga uwagi",
   "ca4c9a2f87404e30": "Komputery",
-  "2bfe5134101b5279": ["Wątki na nim nie mogą używać ", ["account"], "."],
-  "c68534b01324b1b4": "Tylko konta prywatne",
-  "3590e89600f73e95": "Tylko konta służbowe",
   "b60cc938ddd3c388": "Dowolne konto",
   "b0cee0ecb3b88d96": ["Nie udało się wczytać kont: ", ["reason"]],
   "891c403933a23309": [
@@ -18545,40 +18866,26 @@
     ]
   ],
   "78bb6168707da8fb": ["Dozwolone konta na ", ["machine"], ": ", ["scope"]],
-  "cc3ca0c6619d8bc9": "Konta prywatne",
-  "d66086d9134cb0be": "Organizacja służbowa",
   "c984aef70c0ee594": ["Działania dla ", ["pool"]],
   "3a43422d09cf215a": "Zostaw puste, aby użyć nazwy domyślnej.",
   "69edf46f7754d190": ["Działania dla ", ["account"]],
   "c70047f777e18919": ["Zaloguj się ponownie na ", ["machine"]],
   "a8afc13575606610": ["Wyloguj się na ", ["machine"]],
-  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
-  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
+  "840b492eb56ca48e": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem z podsumowaniem swojej rozmowy.",
+  "3e79d965f570bb13": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem z podsumowaniem swojej rozmowy.",
   "8dfca7a51581ee93": ["Mimo to przenieś do ", ["pool"]],
+  "4fcd2d2de45a10e9": "Reguły przełączania",
+  "03fddeaabe389f94": "Kanwa",
+  "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Dodaj konto",
   "795b4237872c1386": "Nie ma jeszcze kont",
-  "bbbb1d67ba13c56f": "Brak połączonego komputera",
-  "32111e0efc4c768e": "Zaloguj się ponownie",
+  "42a1cdfded79dbd2": "Nic się nie przełączy, dopóki pula nie ma drugiego konta.",
   "e39a57514be028e9": "Przegląd",
   "ce29e376510a40f0": "Zarejestrowane",
   "2f1374c97bc95825": "Teraz zalogowane",
   "65f0cf7f5bb6f35d": "Inna organizacja",
   "34f92dad67eaa32c": "Inne konto",
   "f868e5b3d0a59111": "Użyj jako nowego konta",
-  "78a1a02732fc74e8": "Wyloguj się",
-  "d1fc9b0696400c3a": [
-    "Wylogować ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " na ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Agenci, którzy tam z niego korzystają, zostaną zatrzymani."
-  ],
   "f4c9ed38c1d2b868": "Wczytywanie kont…",
   "1bffb4298d6653cb": "Dozwolone tu konta",
   "1874bdb4f9e4ea01": "Zmień nazwę puli",
@@ -18588,7 +18895,6 @@
   "5d7213b6f0205d15": "Zaloguj się na innym komputerze…",
   "09f1dfae9e766719": "To jest konto prywatne",
   "fc7acaa1ee7156a7": "To jest konto służbowe",
-  "12213bee093a9859": "Etykieta",
   "9b43664a04147b5d": "Nie udało się przygotować ACP.",
   "c1700d02d01e7577": "Szukaj w rejestrze ACP",
   "63d9d513f86087ec": "Szukaj agentów…",
@@ -18678,6 +18984,8 @@
   "a3481fb647e81589": ["Zaloguj się na innym komputerze · ", ["account"]],
   "cab8c3b895a146f4": "Każdy komputer loguje się osobno, we własnym folderze.",
   "783bc75769839629": "Dodaj konto",
+  "2f256507b47f3a54": "Wątki służbowe mogłyby wtedy przejść na to konto prywatne razem ze swoją historią.",
+  "1da983651778a4f3": "Wątki prywatne mogłyby wtedy przejść na to konto służbowe razem ze swoją historią.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " zawiera tylko konta służbowe, więc wątki nigdy nie przechodzą między logowaniami służbowymi i prywatnymi."
@@ -18766,7 +19074,6 @@
     },
     " nie jest połączony."
   ],
-  "28c9510ff8e94893": "Mimo to zaloguj się",
   "7c56f79945b8c2fe": "Mimo to dodaj",
   "80bbda74ee500b82": "Komputer",
   "2319644ed3463020": "Żaden komputer tutaj nie może dodawać kont.",
@@ -18799,7 +19106,6 @@
     "…"
   ],
   "f510356291976f4f": "Cofnij",
-  "ee30eb1ca80a2245": "Mimo to zaloguj się…",
   "89ae21822aa2dc7e": "Zalogowano przed chwilą",
   "0bc312b763816730": "Zalogowano na inne konto",
   "858dcecbe8550cec": "Rozpoczynanie logowania…",
@@ -20772,7 +21078,6 @@
   "d4345c90894a3220": "Otwórz keybindings.json",
   "e56a8d51219efaa0": "Żaden skrót nie pasuje do Twojego wyszukiwania.",
   "67b629d0f2dcabdb": "Kiedy o to poproszę",
-  "7649181bd2173f19": "Automatyczne",
   "a0027242afc82925": "Agenci nie wysyłają zespołowi T3 żadnych informacji zwrotnych.",
   "c78934e1585176fc": "Gdy o to poprosisz, agenci pokazują Ci krótki raport o RuCode i wysyłają go zespołowi T3, jeśli wyrazisz zgodę.",
   "e1243dba2445b8a0": "Agenci zgłaszają też samodzielnie napotkane problemy z RuCode, na przykład narzędzie T3, które zawiodło.",
@@ -21005,6 +21310,9 @@
   "e9be5e698b7d57ed": "RuCode uruchomi się ponownie i zacznie znowu prowadzić serwer na tym komputerze.",
   "ad4c0dc7cb149010": "Uruchom ponownie i wyłącz",
   "6cf55bab5d92fa90": "Uruchom ponownie i włącz",
+  "4b9afe99117b1be2": ["Przejrzyj konto na ", ["machine"]],
+  "32082c645a3e6577": "Brak kont",
+  "062fd011b893cd11": "Zaloguj konto…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -21175,6 +21483,10 @@
   "dfabc4c20ab78d41": "Żadna licencja nie pasuje do tego wyszukiwania.",
   "a6f0345697704afa": "Wczytywanie uwag open source…",
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
+  "e7b371abd7ee2328": ["Otwórz prognozę ", ["pool"], " na stronie użycia"],
+  "05985cca3a53d804": "Przełączanie",
+  "8fb8602602fa51a3": "Prognoza w Użyciu",
+  "1c8845254ed8c4e1": "RuCode grupuje konta w pule według organizacji.",
   "1ecf552066a9867c": ["Wyślij ", ["signal"]],
   "7048eb1a797cac72": [
     "Wyślij ",
@@ -22340,7 +22652,6 @@
   "ee817488b5716bc0": "Podaj konto 1Password.",
   "75302d75e5939d6a": "Dostawca sekretów o tej nazwie już istnieje.",
   "a6163bffd6001d73": "Dodaj dostawcę 1Password",
-  "bb3d45845cb2f870": "Osobiste",
   "bfea440b9c1f4c9d": "Zapisz zmiany",
   "8fce5b783b71ed3f": [
     "Zmienne dostawcy w ",
@@ -22473,7 +22784,6 @@
   "bb3c7c70d30c7891": "Każdy akapit lub blok kodu pojawia się natychmiast po ukończeniu.",
   "83690272e2be1308": "Ostatnia wiadomość użytkownika",
   "a5c1aee697204304": "Utworzono",
-  "a0d235e2e38f9a13": "Ręcznie",
   "cf75eca753221a56": "12-godzinny",
   "c9c17730fd1e34cc": "24-godzinny",
   "b20f155f055c7bce": "Pionowo",
@@ -22973,6 +23283,19 @@
   "fa7abddc6635a0c7": "Podgląd",
   "25432b92f63341de": "Losuj",
   "819b8358f449c6c2": "Wysokość wiersza",
+  "d1fc9b0696400c3a": [
+    "Wylogować ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " na ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenci, którzy tam z niego korzystają, zostaną zatrzymani."
+  ],
   "c29d5f2a4c4e6870": "Dodaj hosta Simlock",
   "7e36fa960692e061": "Edytuj hosta Simlock",
   "f605747d4ffbc063": "Serwer każdego wybranego środowiska dzierżawi urządzenia z Twojej bramy Simlock na własny token agenta i zwalnia je po ich zamknięciu.",
@@ -23732,6 +24055,38 @@
   "a899361f5deb3476": "Dowolne lokalne pliki",
   "8c92f29a2b29adb5": "Niezacommitowane zmiany",
   "deb572d6e83f3818": "Edytowane pliki śledzone",
+  "54375711eee758c8": "Reguły przełączania",
+  "822f9bb031334713": "Zamknij reguły przełączania",
+  "c316b28b9bf3fea6": "Wczytywanie reguł przełączania",
+  "0f5c1c5d2840f6ce": "Połącz maszynę, aby je wczytać.",
+  "9d187fe58eee86d6": "Wyłączenie zatrzymuje automatyczne przenosiny i wybór konta dla nowych wątków. Przypięcia nadal działają.",
+  "20e96e366beaafe6": "Tylko konta Codex; konta Claude zmieniają się po przypięciu. Wyłączenie zatrzymuje automatyczne przenosiny i wybór konta dla nowych wątków.",
+  "6cd668adc41ae312": "Okno 5-godzinne",
+  "2ada090bbe328cff": "Przenieś, gdy w oknie 5-godzinnym zostanie tyle.",
+  "4047fc713c18607f": "Okno tygodniowe",
+  "68cbc2add899451a": "Przenieś, gdy w oknie tygodniowym zostanie tyle.",
+  "8a2987a9a3e57842": "W bezczynności",
+  "ee0f74c9ea8ca576": "Wątek bezczynny tak długo przenosi się w tym punkcie.",
+  "29453847c228bb88": "Czekaj, gdy reset w ciągu",
+  "643b6c338ec894aa": "Zostań, gdy okno zresetuje się w tym czasie.",
+  "4f29a2656eb065d9": "Wymagany dodatkowy zapas",
+  "1d95d57405e73cbf": "Drugie konto musi mieć co najmniej o tyle więcej.",
+  "38472326ca04df5f": "Kompaktuj powyżej",
+  "fbfbe53f57c8d6a3": "Większy kontekst jest przed przeniesieniem kompaktowany na starym koncie.",
+  "dab6572e157dd602": "% zostało",
+  "294c9d0e649e3fac": "Nie udało się wczytać reguł przełączania",
+  "8b66b2b7ee81e7ad": "Brak połączenia. Połącz ponownie, aby zmienić te reguły.",
+  "94ff3b1d0a218443": "Jak działa przełączanie",
+  "7ddc39544317eb28": "Nowe wątki trafiają tam, gdzie limit by się zmarnował",
+  "94c7f4d68ae692b2": "Trwające wątki przenoszą się między turami w punkcie przełączenia",
+  "1f52e392faeb0bfe": "Przypięte wątki czekają na reset",
+  "82359ca82dbdffcf": "Przełączaj automatycznie",
+  "caeaa0244c88b5fe": "Przenieś przy",
+  "7d386efbc7492653": "Przed przeniesieniem",
+  "45364730b756553d": "min",
+  "1d913a055c6d28db": "tys. tokenów",
+  "1730d6b8786f9dd9": "Przywróć domyślne",
+  "18ed00f55215e6c6": "Jeszcze nie zapisano",
   "d359c0e820b71a1f": "Punkt końcowy trace'ów",
   "e3c9ceb7fbf1f7e7": "Punkt końcowy metryk",
   "92331a279d905231": "Punkt końcowy logów",
@@ -24424,11 +24779,6 @@
   "f679a90b37c71003": "Tworzenie",
   "c7dc5fc7033b8b8f": "Gałęzie",
   "b4e2508071ea7a6b": "Wkrótce wygaśnie",
-  "9052ec822facbcc8": "Logowanie wygasło",
-  "6ac112d1fd762a45": "Wylogowano",
-  "e15cd61017247408": "Inna organizacja",
-  "ebd138034bbee6f9": "Inne konto",
-  "da240aea90636e95": "Nie udało się sprawdzić",
   "e1260998fdfd3dd5": "Wygaśnie za mniej niż dzień",
   "03620c7b7897054d": [
     [
@@ -24442,6 +24792,112 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Wylogowano",
+  "e15cd61017247408": "Inna organizacja",
+  "ebd138034bbee6f9": "Inne konto",
+  "da240aea90636e95": "Nie udało się sprawdzić",
+  "d0dc9743595c7b5d": "5 godzin",
+  "b3f11f03195b5d6b": "Tygodniowy",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["W użyciu · ", ["count"], " agent."],
+        "other": ["W użyciu · ", ["count"], " agenta."],
+        "few": ["W użyciu · ", ["count"], " agenty."],
+        "many": ["W użyciu · ", ["count"], " agentów."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Nowe wątki zaczynają się tutaj.",
+  "5541f6d19dbfde0b": ["Przekazuje do ", ["account"], " przy ", ["percent"], "% pozostałych."],
+  "ccdecffb4bbad8f2": [
+    "Przekazuje do ",
+    ["account"],
+    " przy ",
+    ["percent"],
+    "% pozostałych, około ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Odnawia się o ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Wyczerpie się około ", ["start"], ". Przerwa do ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Przejmuje agentów ", ["account"], " przy ", ["percent"], "% pozostałych."],
+  "20a7e8b449a8e8cf": ["Przejmuje agentów ", ["account"], " około ", ["time"], "."],
+  "11ab8e23fbe0596a": [
+    "Przełącz przy ",
+    ["percent"],
+    "% pozostałych · kompaktuj powyżej ",
+    ["tokens"],
+    "k"
+  ],
+  "7b5089e12166ee61": "Automatyczne przełączanie jest wyłączone",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ważne przez ", ["count"], " dzień"],
+        "other": ["Ważne przez ", ["count"], " dni"],
+        "few": ["Ważne przez ", ["count"], " dni"],
+        "many": ["Ważne przez ", ["count"], " dni"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Wygasło ", ["when"]],
+  "cec6d08ea16f47a4": "Zaloguj się tutaj",
+  "0170ef76bdec88bb": "Zalogowano · zaloguj się ponownie",
+  "3eb81024eedea605": "Maszyna służbowa · Mimo to zaloguj się…",
+  "5e794ed1f23b42cc": "Maszyna prywatna · Mimo to zaloguj się…",
+  "de8d7ea2b5903242": [
+    "Usunąć ",
+    ["account"],
+    " z RuCode? Zostanie wylogowane na każdej połączonej maszynie."
+  ],
+  "ee207dc239b3ee42": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
+          ["count"],
+          " działający agent się zatrzyma."
+        ],
+        "other": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
+          ["count"],
+          " działającego agenta się zatrzyma."
+        ],
+        "few": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
+          ["count"],
+          " działające agenty się zatrzymają."
+        ],
+        "many": [
+          "Usunąć ",
+          ["account"],
+          " z RuCode? Zostanie wylogowane na każdej połączonej maszynie, a jego ",
+          ["count"],
+          " działających agentów się zatrzyma."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " nie wylogowało się. Spróbuj ponownie."],
+  "624de479ecb3ad79": [
+    "Nie można połączyć się z: ",
+    ["machines"],
+    ". Logowanie na tej maszynie pozostaje, dopóki nie wylogujesz się na niej."
+  ],
+  "9052ec822facbcc8": "Logowanie wygasło",
   "c0805785fc913f83": "Niezalogowane na żadnym komputerze",
   "cf69e6aa254d5e70": [
     [
@@ -24475,9 +24931,10 @@
   "5e4f3d5303935140": [["machine"], ": zalogowano na inne konto"],
   "5a8662f560def0a8": [["account"], ": wylogowano na ", ["machine"]],
   "8c00c3ad5d82749c": ["Nie udało się sprawdzić ", ["account"], " na ", ["machine"]],
-  "53f9c8e2d790a3a5": "Służbowe",
-  "cab65567f044fa62": ["Służbowe ", ["ordinal"]],
-  "88551498e6060c8b": ["Prywatne ", ["ordinal"]],
+  "cc3ca0c6619d8bc9": "Konta prywatne",
+  "d66086d9134cb0be": "Organizacja służbowa",
+  "36fc86777e2b1d76": ["Na ", ["account"], " · gdy zostanie ", ["percent"], "%"],
+  "9ae92489357f619a": ["Na ", ["account"], " · gdy zostanie ", ["percent"], "% · około ", ["time"]],
   "40a189972b572d80": "Codex prywatny",
   "f3ae68a986ee77fa": "Claude prywatny",
   "dbb737765d017d77": "Codex służbowy",
@@ -24917,6 +25374,10 @@
       }
     ]
   ],
+  "b1cc9ea7314c821a": ["Wpisz liczbę całkowitą od ", ["min"], " do ", ["max"]],
+  "979c4605d6c968e9": ["Wpisz liczbę od ", ["min"], " do ", ["max"]],
+  "6046241833ed4f9f": ["Bezczynny ponad ", ["hours"], " godz."],
+  "bb5eb715f80e8c0f": ["Bezczynny ponad ", ["minutes"], " min"],
   "9ca6dc8dd0127c29": "Ścieżka aktualizacji nie została zmieniona.",
   "62a91a077eb715c2": [
     "Ta aplikacja znalazła ",
@@ -25970,6 +26431,7 @@
   "542d2f130ef0b100": ["Co zużyło okno ", ["window"], " konta ", ["account"], "? ", ["percent"]],
   "86df1eb66c363a5b": "Brak odczytu",
   "9575aa48b3b1fdd7": ["Sprawdź ", ["account"], " w ustawieniach"],
+  "ca01a40b263ef580": "Następne",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · brak raportu"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · ostatni raport ", ["when"]],
@@ -25987,6 +26449,7 @@
   "06a908c5a35c6f84": "Nie udało się odczytać użycia.",
   "8f096e5f87d59e9e": "Nieznane konto",
   "f6765fba335da2f8": ["Nie odświeżono · odczyty z ", ["time"]],
+  "4bcb2fc283f9a1de": "Włącz przełączanie",
   "6cc72c6d77565861": "Otwórz na tablicy",
   "b71eaf03454f3176": "Filtr dostawców ukrywa wszystkie zarejestrowane konta.",
   "f4bea0ec5b3f7c68": [
@@ -26267,6 +26730,38 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Nie udało się odczytać przełączeń na ", ["machines"], "."],
+  "53c02bbcd9ed5d2d": "Ostatnie przełączenia",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["jeszcze ", ["count"]],
+        "other": ["jeszcze ", ["count"]],
+        "few": ["jeszcze ", ["count"]],
+        "many": ["jeszcze ", ["count"]]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Wcześniejsze przełączenia",
+  "91ef5a791108fe89": "Przełączenia w tym oknie",
+  "e07560ae81afab1c": "Brak",
+  "9af30506fb3e6f7c": "Czas",
+  "e6ae9cf78840e65f": "Przeniesienie",
+  "f56965a6e4b84bff": "Przełączenia w tym tygodniu",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " przełączenie"],
+        "other": [["count"], " przełączenia"],
+        "few": [["count"], " przełączenia"],
+        "many": [["count"], " przełączeń"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " z ", ["total"], " maszyn raportuje"],
   "10f8c0146d6b1962": "Wczytywanie historii…",
   "1970dd579f8318a4": "Przetworzone tokeny",
@@ -26297,18 +26792,6 @@
   "5358338967bf07b2": "Kontekst",
   "d2ab31a194e6bdba": "Trafienie w cache",
   "32bf681a6f915d10": "Kompakcje",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["jeszcze ", ["count"]],
-        "other": ["jeszcze ", ["count"]],
-        "few": ["jeszcze ", ["count"]],
-        "many": ["jeszcze ", ["count"]]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Brak użycia w tym dniu.",
   "5c7b778c245f9341": "Brak użycia w ciągu ostatnich 24 godzin.",
   "d800db6a1b94f80c": ["Brak użycia w ciągu ostatnich ", ["days"], " dni."],
@@ -26361,6 +26844,15 @@
   "1ef7e3b4aa5c43b9": "Wystarczy do resetu",
   "b2dda1d775455894": ["Luka ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Wystarczy do cotygodniowego resetu · ", ["when"]],
+  "0f31ed992c5bf69e": ["Przekazuje do ", ["account"], " przy ", ["percent"], "% pozostałych"],
+  "9c4e1e8b52f5c52b": [
+    "Przekazuje do ",
+    ["account"],
+    " przy ",
+    ["percent"],
+    "% pozostałych, około ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -26417,6 +26909,7 @@
   "e13121c85b52f04a": "Nieznany projekt",
   "015b46f93bba0611": ["Otwórz szczegóły: ", ["name"]],
   "1c4f3c2e7bda2d12": ["Otwórz szczegóły dla ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",

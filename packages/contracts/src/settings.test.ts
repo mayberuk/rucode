@@ -82,6 +82,38 @@ describe("server settings compatibility", () => {
   });
 });
 
+const DEFAULT_SWITCHING_RULES = {
+  automatic: true,
+  moveAtFiveHourLeftPercent: 5,
+  moveAtWeeklyLeftPercent: 2,
+  moveWhenIdleLeftPercent: 10,
+  idleAfterMinutes: 60,
+  waitIfResetWithinMinutes: 15,
+  extraRoomPercent: 15,
+  compactOverTokens: 200_000,
+};
+
+describe("ServerSettings.accountSwitching", () => {
+  it("defaults missing rules and leaves them absent from an empty patch", () => {
+    expect(decodeServerSettings({}).accountSwitching).toStrictEqual(DEFAULT_SWITCHING_RULES);
+    expect(decodeServerSettingsPatch({})).not.toHaveProperty("accountSwitching");
+  });
+
+  it("patches the whole struct", () => {
+    const accountSwitching = { ...DEFAULT_SWITCHING_RULES, automatic: false, idleAfterMinutes: 90 };
+    expect(decodeServerSettingsPatch({ accountSwitching })).toStrictEqual({ accountSwitching });
+  });
+
+  it.each([
+    { moveAtFiveHourLeftPercent: 51 },
+    { idleAfterMinutes: 4 },
+    { compactOverTokens: 49_999 },
+  ])("rejects a patch with %j", (change) => {
+    const accountSwitching = { ...DEFAULT_SWITCHING_RULES, ...change };
+    expect(() => decodeServerSettingsPatch({ accountSwitching })).toThrow();
+  });
+});
+
 it("defaults missing or blank Slack commands and accepts trimmed executable paths", () => {
   expect(DEFAULT_SERVER_SETTINGS.slack.command).toBe("mcp-gateway");
   expect(decodeServerSettings({}).slack.command).toBe("mcp-gateway");

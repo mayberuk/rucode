@@ -1,5 +1,6 @@
 import type {
   AccountKey,
+  AccountSwitchingSettings,
   EnvironmentId,
   ProviderInstanceId,
   ServerProvider,
@@ -20,6 +21,14 @@ import {
   type AccountFleetAccount,
   type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
+import {
+  expectedPoolMoves,
+  forecastSwitchingCoverage,
+  newThreadAccount,
+  poolSwitchingState,
+  type ExpectedPoolMove,
+  type PoolSwitchingState,
+} from "@t3tools/shared/accountSwitching";
 import {
   apportionWindowPoints,
   forecastPoolCoverage,
@@ -77,13 +86,8 @@ function dayOptions(
   return Math.abs(days) < 7 ? { weekday: "short" } : { month: "short", day: "numeric" };
 }
 
-/** Providers report some plans as snake_case slugs, such as `self_serve_business_prolite`. */
 export function usagePlanName(account: Pick<AccountFleetAccount, "provider" | "plan">) {
-  const words = (account.plan ?? "")
-    .split(/[_\s-]+/)
-    .filter((word) => word !== "")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1));
-  return planDisplayName(account.provider, words.length === 0 ? null : words.join(" "));
+  return planDisplayName(account.provider, account.plan);
 }
 
 /** The time alone when it falls today, else with its day, such as "Fri 09:00". */
@@ -144,7 +148,10 @@ export function selectedLoad(
 }
 
 /** The helpers read only the pool's key, so a pool no machine names yet still forecasts. */
-export function fleetPool(group: PoolGroup, fleet: AccountFleet): AccountFleetPool {
+export function fleetPool(
+  group: Pick<PoolGroup, "key" | "provider" | "scope">,
+  fleet: AccountFleet,
+): AccountFleetPool {
   return (
     fleet.pools.find((pool) => pool.key === group.key) ?? {
       key: group.key,
@@ -275,19 +282,24 @@ export function readingStatusText(
   context: ClockContext,
   showUsed: boolean,
   resolve: MessageResolver = m,
+  /** The account its pool starts new threads on, which says more than its idle forecast. */
+  next = false,
 ): string {
+  const nextText = resolve(msg({ context: "the account new threads start on" })`Next`);
   if (state.kind === "stale") {
     const when = whenText(state.window.observedAt, now, context, resolve);
-    return showUsed
+    const stale = showUsed
       ? resolve(msg`Last ${{ percent: roundPercent(state.window.usedPercent) }}% used, ${{ when }}`)
       : resolve(
           msg`Last ${{ percent: roundPercent(100 - state.window.usedPercent) }}% left, ${{ when }}`,
         );
+    return next ? `${stale} · ${nextText}` : stale;
   }
   const parts: string[] = [];
   if (state.activeSessions > 0) {
     parts.push(resolve(msg`In use · ${{ count: state.activeSessions }}`));
   }
+  if (next) return [...parts, nextText].join(" · ");
   const forecast = state.forecast;
   if (forecast?.kind === "runsOut") {
     parts.push(resolve(msg`Runs out ~${{ time: dayClockText(forecast.at, now, context) }}`));
@@ -328,6 +340,58 @@ export function poolSentence(
       msg`Covered until the weekly reset · ${{ when: dayClockText(coverage.coveredUntil, now, context) }}`,
     ),
   };
+}
+
+export interface PoolSwitching {
+  /** Null until a machine has sent its switching rules. */
+  readonly state: PoolSwitchingState | null;
+  readonly coverage: PoolCoverage;
+  /** The account new threads start on; null unless the pool switches automatically. */
+  readonly next: AccountKey | null;
+  readonly moves: ReadonlyArray<ExpectedPoolMove>;
+}
+
+/** A pool's coverage, with its planned moves when its threads switch accounts automatically. */
+export function poolSwitching(
+  pool: AccountFleetPool,
+  fleet: AccountFleet,
+  readings: ReadonlyArray<UsageAccountReading>,
+  rules: AccountSwitchingSettings | null,
+  now: DateTime.Utc,
+): PoolSwitching {
+  if (rules === null) {
+    return {
+      state: null,
+      coverage: forecastPoolCoverage(pool, fleet, readings, now),
+      next: null,
+      moves: [],
+    };
+  }
+  return {
+    state: poolSwitchingState(pool, fleet, rules),
+    coverage: forecastSwitchingCoverage(pool, fleet, readings, rules, now),
+    next: newThreadAccount(pool, fleet, readings, rules, null, now),
+    moves: expectedPoolMoves(pool, fleet, readings, rules, now),
+  };
+}
+
+/** "Hands off to Spare at 5% left, about 14:45"; thresholds always read in % left. */
+export function handOffText(
+  move: ExpectedPoolMove,
+  toName: string,
+  now: DateTime.Utc,
+  context: ClockContext,
+  resolve: MessageResolver = m,
+): string {
+  return move.at === null
+    ? resolve(
+        msg`Hands off to ${{ account: toName }} at ${{ percent: move.moveAtLeftPercent }}% left`,
+      )
+    : resolve(
+        msg`Hands off to ${{ account: toName }} at ${{ percent: move.moveAtLeftPercent }}% left, about ${{
+          time: dayClockText(move.at, now, context),
+        }}`,
+      );
 }
 
 /** Who waits through a pool's gap: "7 agents on Work wait until 16:20". */

@@ -67,7 +67,7 @@ const PAST_PLAN_WINDOW_IDS: ReadonlySet<string> = new Set(["individual", "monthl
 
 // Mirrors windowLimitsModel in the server's claudeUsageLimits.ts: an account-wide view has no
 // model, so a model-scoped weekly window blocks nothing here.
-function blockingWindows<T extends { readonly windowId: string }>(
+export function blockingWindows<T extends { readonly windowId: string }>(
   windows: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
   const accountWide = windows.filter(({ windowId }) => !windowId.startsWith(SCOPED_WINDOW_PREFIX));
@@ -465,7 +465,7 @@ export function apportionWindowPoints(
   }));
 }
 
-function poolAccounts(pool: AccountFleetPool, fleet: AccountFleet) {
+export function poolAccounts(pool: AccountFleetPool, fleet: AccountFleet) {
   return fleet.accounts.filter((account) => effectivePoolKey(account) === pool.key);
 }
 

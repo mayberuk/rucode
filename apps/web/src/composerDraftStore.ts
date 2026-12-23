@@ -23,6 +23,7 @@ import {
   PastedTextAttachmentSource,
   type PreviewAnnotationPayload,
   RuntimeMode,
+  ThreadAccountMode,
   ThreadContextRecord,
   ThreadGroup,
   EnvironmentContextRecord,
@@ -412,6 +413,11 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyStickyModelFields &
   LegacyV2StoreFields;
 
+const [, DraftPinnedAccountMode] = ThreadAccountMode.members;
+/** A draft is automatic unless pinned; it can never hold a return, which only a moved thread has. */
+export type DraftAccountMode = typeof DraftPinnedAccountMode.Type;
+const isDraftAccountMode = Schema.is(DraftPinnedAccountMode);
+
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
   environmentId: Schema.String,
@@ -432,6 +438,7 @@ const PersistedDraftThreadState = Schema.Struct({
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
+  accountMode: Schema.optionalKey(DraftPinnedAccountMode),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -547,6 +554,8 @@ export interface DraftSessionState {
    * own draft for the project: it is never the one an ordinary New thread opens.
    */
   group?: ThreadGroup;
+  /** The account the thread launches pinned to. A pin names a sign-in, so it stays on its machine. */
+  accountMode?: DraftAccountMode;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -705,6 +714,8 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
+  /** Stores a pin; any other mode returns the draft to automatic. */
+  setDraftAccountMode: (threadRef: ComposerThreadTarget, accountMode: ThreadAccountMode) => void;
   addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => boolean;
   addImages: (
     threadRef: ComposerThreadTarget,
@@ -1873,6 +1884,10 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
+    ...(existingThread?.accountMode !== undefined &&
+    existingThread.environmentId === projectRef.environmentId
+      ? { accountMode: existingThread.accountMode }
+      : {}),
     promotedTo: null,
   };
 }
@@ -1938,6 +1953,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.group?.id === right.group?.id &&
     left.group?.name === right.group?.name &&
+    left.accountMode?.accountKey === right.accountMode?.accountKey &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2120,6 +2136,9 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
+        ...(isDraftAccountMode(candidateDraftThread.accountMode)
+          ? { accountMode: candidateDraftThread.accountMode }
+          : {}),
         promotedTo,
       };
     }
@@ -2935,6 +2954,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    ...(persistedDraftThread.accountMode ? { accountMode: persistedDraftThread.accountMode } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3235,6 +3255,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(existing.accountMode !== undefined &&
+              nextProjectRef.environmentId === existing.environmentId
+                ? { accountMode: existing.accountMode }
+                : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3732,6 +3756,26 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftsByThreadKey[threadKey] = nextDraft;
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
+        setDraftAccountMode: (threadRef, accountMode) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0) {
+            return;
+          }
+          const pin = isDraftAccountMode(accountMode) ? accountMode : undefined;
+          set((state) => {
+            const existing = state.draftThreadsByThreadKey[threadKey];
+            if (!existing || existing.accountMode?.accountKey === pin?.accountKey) {
+              return state;
+            }
+            const { accountMode: _previous, ...rest } = existing;
+            return {
+              draftThreadsByThreadKey: {
+                ...state.draftThreadsByThreadKey,
+                [threadKey]: pin ? { ...rest, accountMode: pin } : rest,
+              },
+            };
           });
         },
         addImage: (threadRef, image) => {

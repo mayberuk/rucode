@@ -480,6 +480,10 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/account-switching": {
+      "types": "./src/state/accountSwitching.ts",
+      "default": "./src/state/accountSwitching.ts"
+    },
     "./state/accounts": {
       "types": "./src/state/accounts.ts",
       "default": "./src/state/accounts.ts"

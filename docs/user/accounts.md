@@ -45,9 +45,47 @@ Accounts are grouped into pools. An individual plan goes in your personal pool f
 
 An account is in the pool that matches its plan. Putting it in a pool of the other kind is a pool override, and RuCode asks you to confirm first, stating the risk:
 
-- A **work** account in a **personal** pool: personal threads could then move onto this work account, taking their history with them.
-- A **personal** account in a **work** pool: work threads could then move onto this personal account, taking their history with them.
+- A **work** account in a **personal** pool: personal threads could then move onto this work account, bringing a summary of the conversation with them.
+- A **personal** account in a **work** pool: work threads could then move onto this personal account, bringing a summary of the conversation with them.
 
 Moving the account back to its own pool removes the override.
 
-RuCode does not switch accounts for you. When you start a thread, you still pick the provider instance that uses the account you want. See [Claude](./providers-claude.md#multiple-accounts-and-presets) and [Codex](./providers-codex.md#use-multiple-accounts).
+## Switching between accounts
+
+Automatic switching applies to Codex accounts. Claude accounts switch only when you pin a thread to another account or pick one in the model picker, and they show as **Manual** in the pool lists.
+
+RuCode moves a thread only to another account in the same pool. Pools follow each account's plan, so a work thread stays among work accounts and a personal thread among personal ones, unless you put an account in a pool of the other kind. That override is what lets threads cross (see [Pools](#pools)). A pool switches automatically only when it holds at least two Codex accounts and **Switch automatically** is on.
+
+- **New threads.** The provider instance you start a thread with tells RuCode which pool to use. With switching on, RuCode then picks the account in that pool. It leaves out accounts that are at a limit, signed out on that machine, or already at their move point, and takes the one whose weekly allowance would otherwise go unused, falling back to the most 5-hour room. A thread you pin to an account uses that account instead. With switching off, or in a Claude pool, the thread uses the instance you chose.
+- **Running threads** move only between turns, never in the middle of one. A thread moves when its account gets low: by default, at 5% left in the 5-hour window, 2% left in the weekly window, or 10% left in the tighter window of a thread that has been idle for an hour. It moves only to an account with at least 15 points more left in that window. If that window resets within 15 minutes, the thread stays and the reset comes first. A turn that background work starts on its own, such as a finished background command reporting back, runs on the account the thread is on, even when the thread is pinned elsewhere or due to move.
+- **Compaction first.** When a turn finishes and RuCode already expects the next one to move, it compacts a conversation over 200,000 tokens (the default size) on the old account, but only while that account is signed in, has room left and its prompt cache is still warm. It does not compact the coordinator, subagents, side chats or workflow steps, archived, settled or snoozed threads, or threads waiting on you or on background work. A move that happens at a limit is not preceded by a compaction.
+- **Lost sign-ins.** If the account a thread is on has signed out or expired on that machine, or the login there now belongs to a different account, the next turn moves to another signed-in account in the pool. A pinned thread, and any Claude thread, does not move: a turn on a login that belongs to a different account is refused instead of started.
+- **Resuming.** The conversation moves with the thread, and the new account continues from a summary of it. See [Thread handoff](./thread-handoff.md).
+
+### When a thread hits a usage limit
+
+A Codex thread whose account has run out of allowance either moves to another account in the pool or waits on its own account. RuCode decides this at the start of a turn and again when it finds a thread that stopped at a limit.
+
+- **It moves** when the limit does not lift within the next 15 minutes (or RuCode does not know when) and another account in the pool is signed in on that machine, is not at its own limit and has at least 15 points left in its tighter window. When a turn stopped at a limit, RuCode retries it on that account with "Continue where you left off." This happens even if **Resume after usage limits** is off. It happens at most once for each failed turn, and only within a day of the failure. A turn you send to a limited account moves the same way.
+- **It stays** when the limit lifts within 15 minutes, when no other account has room, when the thread is pinned, snoozed or archived, when you stopped the turn, or when the turn was a compaction. A retry that itself hits a limit on the new account waits there; it does not move again.
+- **It resumes by itself** only if **Resume after usage limits** is on in **Settings → Threads**. At the reset time RuCode then sends "Continue where you left off." on the account the thread is on. With it off, the thread stays **Limited** until you resume it. **Snooze until limits reset** snoozes a limited thread until its reset, and an automatic resume waits for the snooze to end. See [Usage limits](./thread-sidebar.md#usage-limits-subagents-and-thread-details).
+
+A Claude thread never moves at a limit on its own. It follows the resume settings above, and you can pin it to another account yourself.
+
+Each move leaves a divider in the thread. Select it to see the reason, the two accounts and how long until the old window would have reset. The account chip shows which account the thread is on. The native mobile app shows no chip, banner or divider, though threads there still move by the same rules. For a Codex thread, the banner above the composer says when the next turn will move: "Next turn moves to Spare" when it moves now, or "Moves to Spare at 5% left" when a move point is within 3 points.
+
+**Pin to an account** keeps a thread on that account until you choose **Automatic** again, and it works for Claude and Codex threads alike. Open the account chip in the composer and choose **Pin to** an account, or use **Pin to** in the banner or on a divider. A pin to another account takes effect on the thread's next turn. A pinned thread never moves on its own: at a limit it stays on its account and follows the resume settings above.
+
+**Return to an account at a time** is offered only on the divider of an automatic move, while the reset that caused the move is still ahead. Select the divider and choose to return to the old account at the reset time. The thread goes back to that account once the time passes, if the account is no longer at a limit, then returns to automatic. The chip's menu shows "Returns to Spare at 14:45" in the meantime, and choosing **Automatic** there cancels it. Until then the thread follows the automatic rules. Because only Codex threads move automatically, Claude threads never get this option.
+
+### Switching rules
+
+**Settings → Accounts → Switching rules** holds the thresholds above, the idle time, the wait window, the room rule and the compaction size. The rules sync to all your connected machines, and each machine applies them to its own threads.
+
+The **Switch automatically** toggle is a kill switch for Codex accounts. When it is off, RuCode makes no automatic moves and picks no account for new threads. Pins and a chosen return still apply, because you chose them.
+
+### Canvas
+
+**Settings → Accounts** has a Canvas view of your machines, pools and accounts. It shows where each account is signed in, and the moves RuCode expects to make in Codex pools. Use the Canvas/List toggle to switch to a plain list.
+
+You always choose the provider instance when you start a thread; with switching on, it decides the pool and RuCode picks the account within it. See [Claude](./providers-claude.md#multiple-accounts-and-presets) and [Codex](./providers-codex.md#use-multiple-accounts).

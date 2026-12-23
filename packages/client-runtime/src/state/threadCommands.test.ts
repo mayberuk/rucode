@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AccountKey,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -327,6 +328,33 @@ describe("interrupt turn", () => {
       const { threadScope, result } = yield* stopWithBlockedLookup();
       expect((yield* Fiber.join(result))._tag).toBe("Success");
       yield* Scope.close(threadScope, Exit.void);
+    }),
+  );
+});
+
+describe("account mode", () => {
+  it.effect("dispatches thread.account-mode.set for the thread with the chosen mode", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const accountMode = { _tag: "pinned" as const, accountKey: AccountKey.make("account:spare") };
+      const result = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setAccountMode.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, accountMode },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toStrictEqual({
+        type: "thread.account-mode.set",
+        commandId: request.command.commandId,
+        threadId: THREAD_ID,
+        accountMode,
+      });
+      yield* Deferred.succeed(request.reply, { sequence: 1 });
+      expect((yield* Fiber.join(result))._tag).toBe("Success");
     }),
   );
 });

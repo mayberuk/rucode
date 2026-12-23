@@ -367,6 +367,7 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import type { ComposerAccount } from "./ComposerAccountChip";
 import { runMessageDraft } from "@t3tools/client-runtime/runs/presentation";
 import { RunComposerControls, useRunComposerHintText } from "./runs/RunComposerControls";
 import { runComposerHint, runComposerHintBlocksSend } from "./runs/runComposer.logic";
@@ -542,6 +543,8 @@ export interface ChatComposerProps {
   onComposerOverlayHeightChange: (height: number) => void;
   /** The new-thread strip names the permissions, so the controls row hides its chip. */
   permissionsShownInStrip: boolean;
+  /** The account chip beside the model picker; null when the thread runs on no pooled account. */
+  account: ComposerAccount | null;
 
   promptRef: React.RefObject<string>;
   composerImagesRef: React.RefObject<ComposerImageAttachment[]>;
@@ -3204,6 +3207,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         composerControlsCollapsed={composerControlsCollapsed}
         effortDisplay={settings.effortDisplay}
         permissionsShownInStrip={props.permissionsShownInStrip}
+        account={props.account}
         composerControlsHidden={composerMenusClosed}
         restingHiddenBlockCount={restingHiddenBlockCount}
         iconOnlyBlockCount={iconOnlyBlockCount}

@@ -686,7 +686,7 @@ describe("AddAccountDialog", () => {
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);
     await toSignIn();
 
-    const address = "http://localhost:54545/callback?code=abc&state=xyz";
+    const address = "http://localhost/callback?code=abc&state=xyz";
     await userEvent.fill(
       dialog().getByLabelText("Paste the code, or the address the browser ended on"),
       address,
@@ -1051,6 +1051,43 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText("Signed in just now")).toBeVisible();
   });
 
+  it("starts the sign-in on the machine a canvas drop named, with the override already accepted", async () => {
+    using harness = setup();
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInElsewhere",
+          accountKey: mainKey,
+          environmentId: macBook,
+          boundaryOverride: true,
+        }}
+      />,
+    );
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("prepare")).toEqual([
+      { environmentId: macBook, input: { provider: "claudeAgent" } },
+    ]);
+    harness.setReadBack(instance, readBackFor(instance, mainKey), macBook);
+    await harness.succeed(instance, macBook);
+    await vi.waitFor(() => expect(harness.calls("confirm")).toHaveLength(1));
+    expect(harness.calls("confirm")[0]).toMatchObject({
+      environmentId: macBook,
+      input: { instanceId: instance, accountKey: mainKey, boundaryOverride: true },
+    });
+  });
+
+  it("starts nothing on a machine outside the boundary when the drop carried no override", async () => {
+    using harness = setup();
+    await using _screen = await render(
+      <Owner mode={{ kind: "signInElsewhere", accountKey: mainKey, environmentId: macBook }} />,
+    );
+
+    await expect.element(button("Sign in there anyway…")).toBeVisible();
+    await expect.element(button("Open claude.ai")).not.toBeInTheDocument();
+    expect(harness.calls("prepare")).toEqual([]);
+  });
+
   it("offers no sign-in on a machine whose account policy has not loaded", async () => {
     using harness = setup();
     const withoutMacBook: AccountFleet = {
@@ -1308,7 +1345,7 @@ describe("AddAccountDialog", () => {
         ),
       )
       .not.toBeInTheDocument();
-    await userEvent.fill(field, "http://localhost:54545/callback?code=abc&state=xyz");
+    await userEvent.fill(field, "http://localhost/callback?code=abc&state=xyz");
     expect(harness.calls("complete")).toEqual([]);
   });
 
@@ -1319,7 +1356,7 @@ describe("AddAccountDialog", () => {
 
     await userEvent.fill(
       dialog().getByLabelText("Paste the code, or the address the browser ended on"),
-      "http://localhost:54545/callback?code=&state=xyz",
+      "http://localhost/callback?code=&state=xyz",
     );
     expect(harness.calls("complete")).toEqual([]);
   });

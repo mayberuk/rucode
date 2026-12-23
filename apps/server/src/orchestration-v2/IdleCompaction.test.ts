@@ -203,6 +203,20 @@ describe("idleCompactionWindow", () => {
     };
     expect(idleCompactionWindow(sideChat, NOW_MS)).toBeNull();
   });
+  it("skips a thread whose latest run compacted it before an account switch", () => {
+    const data = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+    expect(idleCompactionWindow(data, NOW_MS)?.runId).toBe(runId);
+    data.messages = [
+      {
+        ...data.messages[0]!,
+        text: "/compact",
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "beforeAccountSwitch",
+      },
+    ];
+    expect(idleCompactionWindow(data, NOW_MS)).toBeNull();
+  });
 });
 
 describe("IdleCompactionService", () => {

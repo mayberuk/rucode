@@ -2698,8 +2698,10 @@
   "10205cfa484b5416": "Ta reda på varför sidofältet hoppar när fönstret ändrar storlek i delad vy",
   "df4fdf30955a7955": "Komprimerar innan cachen går ut…",
   "01072a167f10eb08": "Komprimerar…",
+  "ad3e5c373d4853af": "Komprimerar innan kontot byts…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "874b4df9cffe26b8": "Komprimerades innan kontot byttes",
   "b4dc01021faf4127": "Länka den här miljön till T3 Connect för en publik URL.",
   "c197c95f5ed66584": "Bara den här datorn kan anropa den här adressen. Länka T3 Connect för en publik URL.",
   "656bc2938fa43ab7": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka T3 Connect för en publik URL.",
@@ -5715,6 +5717,7 @@
   "499d4cb718be8538": "Användningsgränsen har nåtts",
   "257edec5a125ff6e": "Leverantörsfel",
   "dd4c9171aa1932db": "Kontext överlämnad",
+  "cb7aa5874cb14389": "Flyttad till ett annat konto",
   "93518930036bf744": "Tråden forkades",
   "680804065f42e3a9": "Tråden skapades",
   "40a7e6fe2f6fce24": "Återkoppling till T3-teamet",
@@ -9976,6 +9979,9 @@
   "890b662798f00182": "Inga utdata.",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "c1bd3baa29cca071": "Fler kontroller för inmatningsfältet",
+  "29bb38599a7a80e3": "Konto",
+  "69cf4697f41058d8": "Automatiskt",
+  "3af1236158aed2c0": "Poolstatus",
   "a13e3bbafd7c8946": "Bifoga filer",
   "0ebf9046d78c81e0": "Bifoga filer eller en mapp",
   "c0065b0031e19301": "Bifoga filer eller en anteckning",
@@ -12020,6 +12026,157 @@
   "ca5397d714dca11e": [["name"], ", zoombar bild"],
   "a94e7cc3467cdfec": "Klicka för att zooma in eller återgå till anpassad storlek. Nyp eller Ctrl+rulla för att zooma, rulla eller dra för att panorera. Använd Enter för att växla zoom, plus eller minus för att zooma och 0 för att anpassa.",
   "9cdd66bcf2496b9b": [["percent"], " % zoom"],
+  "e805e889a6f54e2c": "Stäng meddelandet om kontobyte",
+  "53f9c8e2d790a3a5": "Jobb",
+  "cab65567f044fa62": ["Jobb ", ["ordinal"]],
+  "bb3d45845cb2f870": "Personlig",
+  "88551498e6060c8b": ["Personlig ", ["ordinal"]],
+  "c98d1d558102c1bd": [["account"], " hade ", ["percent"], " % kvar"],
+  "09f121b07ae896a3": [["account"], " tog slut mitt i omgången"],
+  "de0ca7faf84faca9": ["Inloggningen för ", ["account"], " upphörde"],
+  "fdbec0a84631eb6f": "fäst",
+  "2b46b04a91e601b7": [["account"], " återställdes"],
+  "41e7e322de48297e": ["Tillbaka på ", ["account"]],
+  "5cb7be8b952d5dc9": ["Tillbaka på ", ["account"], " kl. ", ["time"]],
+  "62344d58a809bb4d": ["Tillbaka på ", ["account"], " kl. ", ["time"], ". Varför tråden flyttades"],
+  "4c70fd9ab6b9f177": ["Flyttad från ", ["from"], " till ", ["to"]],
+  "4f5d713968467dbe": ["Flyttad från ", ["from"], " till ", ["to"], " kl. ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Flyttad från ",
+    ["from"],
+    " till ",
+    ["to"],
+    " kl. ",
+    ["time"],
+    ". Varför tråden flyttades"
+  ],
+  "a46dbd0a4f51deed": [["account"], " började ta slut."],
+  "ad7dc81430fe7783": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "77105db70767720e": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["Tråden var inaktiv och ", ["account"], " började ta slut."],
+  "d24ab2d57bcf6085": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar."
+  ],
+  "cf2d0ba793b7fc50": [
+    "Tråden var inaktiv och ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "månadsfönstret",
+        "other": "användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " skulle ta slut i nuvarande takt."],
+  "c980e0221b93f433": [["account"], " skulle ta slut före återställningen kl. ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " tog slut mitt i omgången."],
+  "66ba2dbad7cb4409": [
+    ["account"],
+    " tog slut mitt i omgången. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
+  "ce0d871976f9527f": ["Inloggningen för ", ["account"], " upphörde."],
+  "7fce59fa7195d674": ["Du fäste tråden vid ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["Du valde att återgå till ", ["account"], " när det återställts."],
+  "32206c38a761681d": [
+    "Komprimerades först, från ",
+    ["from"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374e3ae4b2340a9c": ["Komprimerades först, från ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Komprimerades först, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", och flyttades sedan som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "1b2a43105c498381": ["Komprimerades först, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Flyttades som en sammanfattning eftersom ett inbyggt återupptagande inte var möjligt.",
+  "e1b50da8bca9e5a2": [
+    "Flyttades som en sammanfattning, ",
+    ["tokens"],
+    " tokens, eftersom ett inbyggt återupptagande inte var möjligt."
+  ],
+  "374b9bae9f85fb34": "Flyttades som den var.",
+  "b0188faaed578c92": ["Flyttades som den var, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " skrivet till cachen för ", ["account"]],
+  "4c311ff8875a448a": "Inte känt än",
+  "0f9994eb7d9ff15f": "Inte känt",
+  "ac23c52f695252e1": [["minutes"], " min väntan på ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h väntan på ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min väntan på ", ["account"]],
+  "5ff3b7400335bdea": ["Stannar på ", ["account"], " om du inte väljer annat."],
+  "391d21ccba2180a8": ["Stannar på ", ["account"], " medan den är fäst."],
+  "9444e90236de26c7": ["Återgår till ", ["account"], " kl. ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Nu på ", ["account"], "."],
+  "4fb6fc142b65a75a": "Varför",
+  "f49380ed314107d0": "Kontext",
+  "28ea21504aebff4a": "Första omgången",
+  "e5d36303a0b54615": "Sparat",
+  "86e02e3cf64e29cf": "Härnäst",
+  "65d42d9bbccd129d": ["Återgå till ", ["account"], " kl. ", ["time"]],
+  "a7daef0d0e9994bc": ["Fäst vid ", ["account"]],
   "79f4f5308329d5ec": "Den tidigare begäran kan ha startat. Öppna dess tråd och kontrollera innan du skickar igen.",
   "4cc80e7eebc431d7": ["Kunde inte starta ", ["model"]],
   "0c2408352fbf45df": "Det gick inte att skicka meddelandet.",
@@ -12055,6 +12212,51 @@
   "8b12cec191057d09": "Den markerade texten finns fortfarande sparad i ditt citat.",
   "0114626b2f60c7b9": ["Komprimeras automatiskt vid cirka ", ["tokens"], " token."],
   "6aa6204471bcf63b": "Kontexten komprimeras automatiskt vid behov.",
+  "8346989c809ebccc": "Konto",
+  "62f81e239c20ad50": "Automatiskt byte är inte tillgängligt för Claude-konton ännu",
+  "f58c57aa3e838e78": "Byte är avstängt",
+  "510ce1f52b12085b": "Inget annat konto i den här poolen",
+  "3b3a92528dd6d6de": ["Startar på ", ["account"]],
+  "653906b51a7e3437": ["Just nu på ", ["account"], "; stannar där om du inte väljer något annat"],
+  "84cfac92889f0c74": [
+    ["account"],
+    " är slut till ",
+    ["time"],
+    "; flyttar tråden till ett annat konto"
+  ],
+  "3a0a7d4cfcfe16f5": ["Flyttar tråden till ett annat konto nära gränsen för ", ["account"]],
+  "4b897ce40f0d200a": ["Flyttar tråden till ", ["destination"], " nära gränsen för ", ["account"]],
+  "8bc9635fdea302a8": [["percent"], " % kvar denna vecka"],
+  "222867c216caaf7d": [["percent"], " % kvar på 5 h"],
+  "3a4bf729dbbfa0fe": "Inte inloggad på den här datorn",
+  "4b5923bd58f51f20": ["väntar till ", ["time"]],
+  "a5687bd1f0568861": ["väntar till ", ["time"], " när den tar slut"],
+  "4e5b4ac9d2f9c4d7": ["Återgår till ", ["account"], " kl. ", ["time"]],
+  "b7f3c003eea8fe03": ["Konto: ", ["account"]],
+  "b8bfa97cca72befa": ["Konto: ", ["account"], ", fäst"],
+  "56aa532137c758b6": ["Konto: ", ["account"], ", fäst vid ", ["pinned"]],
+  "4a23a071ba4adb8e": ["Flyttar till ", ["destination"], " vid ", ["percent"], " % kvar"],
+  "9725bbb975462f34": ["Nästa omgång flyttar till ", ["destination"]],
+  "d1e3873ebcc9b8ba": [
+    "Nästa omgång flyttar till ",
+    ["destination"],
+    ", som har ",
+    ["percent"],
+    " % kvar denna vecka"
+  ],
+  "157023eb22a1a70d": [
+    "Nästa omgång flyttar till ",
+    ["destination"],
+    ", som har ",
+    ["percent"],
+    " % kvar på 5 h"
+  ],
+  "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % kvar"],
+  "20c30f642c1ab015": [["account"], " är inte inloggat på den här datorn"],
+  "59443a48d8929f9b": "En ny tråd kan inte starta fäst vid det",
+  "18d59891d450104e": "Använd Automatiskt",
+  "122c44461d420374": "Det gick inte att läsa kontona på den här datorn",
+  "8e63a06ea19af37f": "En ny tråd startar ändå på det fästa kontot",
   "599230b637e5b1a8": "Väntar på servern innan filbilagor kan skickas",
   "68c7c2b2ff49a6a3": "Den här servern tar inte emot filbilagor just nu. Ta bort filerna för att skicka.",
   "8c4abc09d27b4a86": "den är tom",
@@ -16952,6 +17154,35 @@
   "26880aa2e980d51a": "Färg för kontot",
   "14f378d42dca1e75": [["color"], ", används av ", ["account"]],
   "31a728cab4d3dc13": ["Används av ", ["account"]],
+  "113e20645a210a3e": ["Öppna ", ["account"], " på användningssidan"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% kvar"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% kvar · återställs ", ["time"]],
+  "0d2caea9e7668292": ["Åtgärder för ", ["account"], " på ", ["machine"]],
+  "0c98d3155293914c": ["Logga in ", ["account"], " på"],
+  "fc540a9dce858292": ["Logga in på ", ["account"], " på ", ["machine"], " ändå?"],
+  "3b6fa321347d14f2": [
+    "Inloggningen skulle ligga på en jobbdator där jobbverktyg kan läsa den. Jobbtrådar använder fortfarande aldrig ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Inloggningen skulle ligga på en personlig dator. Personliga trådar använder fortfarande aldrig ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " tog inte emot ändringen."],
+  "1a8cf7a054ea7c82": "Ingen användningsavläsning än",
+  "ef35149595066a71": "Öppna i Användning",
+  "89e8c3be7fa5627a": "Inte inloggad på någon maskin",
+  "32111e0efc4c768e": "Logga in igen",
+  "78a1a02732fc74e8": "Logga ut",
+  "30acc772bd65b287": "Koppla till maskin…",
+  "bbbb1d67ba13c56f": "Ingen dator ansluten",
+  "28c9510ff8e94893": "Logga in ändå",
+  "622a159ad0eabdcb": "Körs",
+  "b67dfd6af7548dc9": "Fäst",
+  "12213bee093a9859": "Etikett",
+  "88ece39da5270cc6": "Ta bort konto",
   "2ff57f87e8109ebd": "Inloggningen hos leverantören misslyckades. Försök igen.",
   "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
   "73395c448cbb9d95": "Det gick inte att kopiera till urklipp.",
@@ -17032,17 +17263,73 @@
     },
     ". RuCode ser aldrig ditt lösenord."
   ],
+  "7649181bd2173f19": "Automatisk",
+  "1139bcab5a0969ae": "Byte avstängt",
+  "a0d235e2e38f9a13": "Manuell",
+  "ec89520753822bc2": "Ett konto",
+  "717e6a5f980a6fc6": ["Släpp på en dator för att logga in på ", ["account"], " där"],
+  "81cc91e981c9ad63": ["Logga in på ", ["account"], " på ", ["machine"]],
+  "303c69171465a529": ["Logga in på ", ["account"], " igen på ", ["machine"]],
+  "82c292a215e760c5": "Går inte att logga in här",
+  "a108dd0be3f09fd9": [["machine"], " är en jobbdator. Personliga konton erbjuds inte där."],
+  "0f5d48792f47f0ce": [["machine"], " är en personlig dator. Jobbkonton erbjuds inte där."],
+  "012ec9227b6e1f3a": "Släpp för att logga in",
+  "effa10e441241bfa": "Släpp för att logga in igen",
+  "3590e89600f73e95": "Endast jobbkonton",
+  "c68534b01324b1b4": "Endast personliga konton",
+  "cd59489645d99ba7": "Arbetsyta med datorer och konton",
+  "d689ed00c59a4157": "Linjer är inloggningar. Varje pool listar sina konton. Piltangenterna flyttar det fokuserade kortet, med Skift längre. Plus och minus zoomar, noll anpassar. Escape rensar markeringen.",
+  "60c53bebdaf79848": ["Vid ", ["percent"], " % kvar"],
+  "79d6f24b752a8016": ["Vid ", ["percent"], " % kvar · runt ", ["time"]],
+  "d9df1c86437f6f4a": [["from"], " byter till ", ["to"], ": ", ["when"], ". Öppna regler för byte"],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Kontroller för arbetsytan",
+  "355888dd870327db": "Anpassa till vyn",
+  "d9f260cc96022b2d": "Lämna helfönster",
+  "147f4181eb7ead3b": "Expandera arbetsytan",
+  "56b0e64b1cf03345": "Så använder du arbetsytan",
+  "b9a07af86d5bc4a9": "Linjer är inloggningar. En linje med etikett behöver en titt.",
+  "024841b850c71214": "Märkta konton tar nya trådar. Pilar visar nästa väntade byte.",
+  "31170060b3780026": "Dra ett kontos plus till en dator för att logga in där.",
+  "d5052ed14ac91b09": "Dra ett kort, eller fokusera det och använd piltangenterna, för att flytta det.",
+  "b8f048d9ca82ccb9": "Dra i tom yta eller scrolla för att panorera. Plus och minus zoomar, noll anpassar.",
+  "d28722845b0056e7": "Kunde inte läsa in konton",
+  "5b4e100bf1ecb304": "Läser in konton…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "Inga agenter",
+        "one": [["count"], " agent"],
+        "other": [["count"], " agenter"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Läs in konton på ", ["machine"], " igen"],
+  "cb298350eb4c2cba": ["5 timmar: ", ["percent"], " % kvar"],
+  "d822e0a1cc449631": ["5 timmar: ", ["percent"], " % kvar · återställs ", ["time"]],
+  "253d6feac8b8221c": ["Logga in på ", ["account"], " på en annan dator"],
+  "289f9e106b00e160": [["account"], " kan inte logga in på ", ["machine"]],
+  "91b6e44a06862db8": ["Logga in på ", ["account"], " igen på ", ["machine"], "?"],
+  "f37445c93f099886": "Återställ layout",
+  "7227fa8bd55c5c1e": "Nya trådar",
+  "ee30eb1ca80a2245": "Logga in ändå…",
+  "707751a55102e02d": [["account"], " på ", ["machine"]],
+  "41472813772e2baa": ["på ", ["machine"]],
+  "7943cecdc68ea462": ["Inloggning · ", ["plan"]],
+  "d0e591f300bfefff": "Inloggning",
+  "2bfe5134101b5279": ["Trådar där kan inte använda ", ["account"], "."],
+  "d87f14c8d9a1e099": "Översikt",
+  "57886ae9c159ba86": "Behöver åtgärdas",
   "d2e3935596086f7e": "Inte ändrat på alla datorer",
-  "080f091b98fdb3b0": [["machines"], " tog inte emot ändringen."],
+  "eba58f63e54a4b26": "Visa konton som",
   "99dc2bc33b72657d": "Konton",
   "23dcf9b0aeab1d6b": "Läser in konton",
   "96276ed1e7c293e8": "Logga in på Claude eller Codex på en av dina datorer.",
   "367280f294c12f25": "Anslut en dator för att se dess Claude- och Codex-konton.",
   "969c6dfdfacd5f51": "Behöver åtgärdas",
   "ca4c9a2f87404e30": "Datorer",
-  "2bfe5134101b5279": ["Trådar där kan inte använda ", ["account"], "."],
-  "c68534b01324b1b4": "Endast personliga konton",
-  "3590e89600f73e95": "Endast jobbkonton",
   "b60cc938ddd3c388": "Alla konton",
   "b0cee0ecb3b88d96": ["Det gick inte att läsa in konton: ", ["reason"]],
   "891c403933a23309": [
@@ -17057,40 +17344,26 @@
     ]
   ],
   "78bb6168707da8fb": ["Tillåtna konton på ", ["machine"], ": ", ["scope"]],
-  "cc3ca0c6619d8bc9": "Personliga konton",
-  "d66086d9134cb0be": "Jobborganisation",
   "c984aef70c0ee594": ["Åtgärder för ", ["pool"]],
   "3a43422d09cf215a": "Lämna tomt för att använda standardnamnet.",
   "69edf46f7754d190": ["Åtgärder för ", ["account"]],
   "c70047f777e18919": ["Logga in igen på ", ["machine"]],
   "a8afc13575606610": ["Logga ut på ", ["machine"]],
-  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
-  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
+  "840b492eb56ca48e": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig en sammanfattning av konversationen.",
+  "3e79d965f570bb13": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig en sammanfattning av konversationen.",
   "8dfca7a51581ee93": ["Flytta till ", ["pool"], " ändå"],
+  "4fcd2d2de45a10e9": "Regler för byte",
+  "03fddeaabe389f94": "Arbetsyta",
+  "dc6de46021f4f9ec": "Lista",
   "6d8e4ebc889bace9": "Lägg till konto",
   "795b4237872c1386": "Inga konton än",
-  "bbbb1d67ba13c56f": "Ingen dator ansluten",
-  "32111e0efc4c768e": "Logga in igen",
+  "42a1cdfded79dbd2": "Inget byts förrän en pool har ett andra konto.",
   "e39a57514be028e9": "Granska",
   "ce29e376510a40f0": "Registrerat",
   "2f1374c97bc95825": "Inloggad nu",
   "65f0cf7f5bb6f35d": "En annan organisation",
   "34f92dad67eaa32c": "Ett annat konto",
   "f868e5b3d0a59111": "Använd som nytt konto",
-  "78a1a02732fc74e8": "Logga ut",
-  "d1fc9b0696400c3a": [
-    "Logga ut ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " på ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Agenter som kör med det där stoppas."
-  ],
   "f4c9ed38c1d2b868": "Läser in konton…",
   "1bffb4298d6653cb": "Tillåtna konton här",
   "1874bdb4f9e4ea01": "Byt namn på pool",
@@ -17100,7 +17373,6 @@
   "5d7213b6f0205d15": "Logga in på en annan dator…",
   "09f1dfae9e766719": "Det här är ett personligt konto",
   "fc7acaa1ee7156a7": "Det här är ett jobbkonto",
-  "12213bee093a9859": "Etikett",
   "9b43664a04147b5d": "ACP:n kunde inte förberedas.",
   "c1700d02d01e7577": "Sök i ACP Registry",
   "63d9d513f86087ec": "Sök agenter…",
@@ -17188,6 +17460,8 @@
   "a3481fb647e81589": ["Logga in på en annan dator · ", ["account"]],
   "cab8c3b895a146f4": "Varje dator loggar in på egen hand, i sin egen mapp.",
   "783bc75769839629": "Lägg till konto",
+  "2f256507b47f3a54": "Jobbtrådar kan då flytta till det här personliga kontot och ta med sig sin historik.",
+  "1da983651778a4f3": "Personliga trådar kan då flytta till det här jobbkontot och ta med sig sin historik.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " innehåller bara jobbkonton, så trådar flyttar aldrig mellan jobb- och personliga inloggningar."
@@ -17245,7 +17519,6 @@
     },
     " är inte ansluten."
   ],
-  "28c9510ff8e94893": "Logga in ändå",
   "7c56f79945b8c2fe": "Lägg till ändå",
   "80bbda74ee500b82": "Dator",
   "2319644ed3463020": "Ingen dator här kan lägga till konton.",
@@ -17278,7 +17551,6 @@
     " ändå…"
   ],
   "f510356291976f4f": "Ångra",
-  "ee30eb1ca80a2245": "Logga in ändå…",
   "89ae21822aa2dc7e": "Inloggad nyss",
   "0bc312b763816730": "Inloggad på ett annat konto",
   "858dcecbe8550cec": "Startar inloggning…",
@@ -19157,7 +19429,6 @@
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
   "67b629d0f2dcabdb": "När jag ber om det",
-  "7649181bd2173f19": "Automatisk",
   "a0027242afc82925": "Agenter skickar ingen återkoppling till T3-teamet.",
   "c78934e1585176fc": "När du ber om det visar agenter en kort rapport om RuCode och skickar den till T3-teamet om du godkänner den.",
   "e1243dba2445b8a0": "Agenter rapporterar även problem med RuCode som de själva stöter på, till exempel ett T3-verktyg som misslyckats.",
@@ -19374,6 +19645,9 @@
   "e9be5e698b7d57ed": "RuCode startar om och börjar köra en server på den här datorn igen.",
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
+  "4b9afe99117b1be2": ["Granska kontot på ", ["machine"]],
+  "32082c645a3e6577": "Inga konton",
+  "062fd011b893cd11": "Logga in ett konto…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19540,6 +19814,10 @@
   "dfabc4c20ab78d41": "Inga licenser matchar sökningen.",
   "a6f0345697704afa": "Läser in meddelanden om öppen källkod…",
   "b52370a0dcac31a2": "Spela upp förhandsvisningen av panelanimeringen igen",
+  "e7b371abd7ee2328": ["Öppna prognosen för ", ["pool"], " på användningssidan"],
+  "05985cca3a53d804": "Byte",
+  "8fb8602602fa51a3": "Prognos i Användning",
+  "1c8845254ed8c4e1": "RuCode grupperar konton i pooler efter organisation.",
   "1ecf552066a9867c": ["Skicka ", ["signal"]],
   "7048eb1a797cac72": [
     "Skicka ",
@@ -20688,7 +20966,6 @@
   "ee817488b5716bc0": "Ange 1Password-kontot.",
   "75302d75e5939d6a": "Det finns redan en hemlighetsleverantör med det här namnet.",
   "a6163bffd6001d73": "Lägg till en 1Password-leverantör",
-  "bb3d45845cb2f870": "Personlig",
   "bfea440b9c1f4c9d": "Spara ändringar",
   "8fce5b783b71ed3f": [
     "Leverantörsvariabler på ",
@@ -20817,7 +21094,6 @@
   "bb3c7c70d30c7891": "Varje stycke eller kodblock visas så snart det är klart.",
   "83690272e2be1308": "Senaste meddelande",
   "a5c1aee697204304": "Skapad",
-  "a0d235e2e38f9a13": "Manuell",
   "cf75eca753221a56": "12 timmar",
   "c9c17730fd1e34cc": "24 timmar",
   "b20f155f055c7bce": "Staplad",
@@ -21314,6 +21590,19 @@
   "fa7abddc6635a0c7": "Förhandsvisning",
   "25432b92f63341de": "Slumpa",
   "819b8358f449c6c2": "Radhöjd",
+  "d1fc9b0696400c3a": [
+    "Logga ut ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agenter som kör med det där stoppas."
+  ],
   "c29d5f2a4c4e6870": "Lägg till Simlock-värd",
   "7e36fa960692e061": "Redigera Simlock-värd",
   "f605747d4ffbc063": "Varje vald miljös server hyr enheter från din Simlock-gateway med sin egen agenttoken och släpper dem när de stängs.",
@@ -22049,6 +22338,38 @@
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
+  "54375711eee758c8": "Regler för byte",
+  "822f9bb031334713": "Stäng regler för byte",
+  "c316b28b9bf3fea6": "Läser in regler för byte",
+  "0f5c1c5d2840f6ce": "Anslut en maskin för att läsa in dem.",
+  "9d187fe58eee86d6": "Av stoppar automatiska flyttar och val för nya trådar. Fästningar gäller fortfarande.",
+  "20e96e366beaafe6": "Endast Codex-konton; Claude-konton flyttas när du fäster dem. Av stoppar automatiska flyttar och val för nya trådar.",
+  "6cd668adc41ae312": "5-timmarsfönster",
+  "2ada090bbe328cff": "Flytta när så här mycket återstår i 5-timmarsfönstret.",
+  "4047fc713c18607f": "Veckofönster",
+  "68cbc2add899451a": "Flytta när så här mycket återstår i veckofönstret.",
+  "8a2987a9a3e57842": "Vid inaktivitet",
+  "ee0f74c9ea8ca576": "En tråd som varit inaktiv så länge flyttas vid den här gränsen.",
+  "29453847c228bb88": "Vänta om återställning inom",
+  "643b6c338ec894aa": "Stanna kvar om fönstret återställs inom den här tiden.",
+  "4f29a2656eb065d9": "Extra utrymme som krävs",
+  "1d95d57405e73cbf": "Det andra kontot måste ha minst så här mycket mer kvar.",
+  "38472326ca04df5f": "Komprimera över",
+  "fbfbe53f57c8d6a3": "En större kontext komprimeras på det gamla kontot före flytten.",
+  "dab6572e157dd602": "% kvar",
+  "294c9d0e649e3fac": "Det gick inte att läsa in regler för byte",
+  "8b66b2b7ee81e7ad": "Inte ansluten. Anslut igen för att ändra reglerna.",
+  "94ff3b1d0a218443": "Så fungerar byten",
+  "7ddc39544317eb28": "Nya trådar går dit där kvoten annars skulle bli oanvänd",
+  "94c7f4d68ae692b2": "Pågående trådar flyttas mellan turer vid en bytesgräns",
+  "1f52e392faeb0bfe": "Fästa trådar väntar på återställningen",
+  "82359ca82dbdffcf": "Byt automatiskt",
+  "caeaa0244c88b5fe": "Flytta vid",
+  "7d386efbc7492653": "Före flytt",
+  "45364730b756553d": "min",
+  "1d913a055c6d28db": "tusen token",
+  "1730d6b8786f9dd9": "Återställ till standard",
+  "18ed00f55215e6c6": "Inte sparat än",
   "d359c0e820b71a1f": "Slutpunkt för spårningar",
   "e3c9ceb7fbf1f7e7": "Slutpunkt för mätvärden",
   "92331a279d905231": "Slutpunkt för loggar",
@@ -22719,11 +23040,6 @@
   "f679a90b37c71003": "Skapande",
   "c7dc5fc7033b8b8f": "Grenar",
   "b4e2508071ea7a6b": "Går snart ut",
-  "9052ec822facbcc8": "Inloggningen har gått ut",
-  "6ac112d1fd762a45": "Utloggad",
-  "e15cd61017247408": "Annan organisation",
-  "ebd138034bbee6f9": "Annat konto",
-  "da240aea90636e95": "Kunde inte kontrollera",
   "e1260998fdfd3dd5": "Går ut om mindre än en dag",
   "03620c7b7897054d": [
     [
@@ -22735,6 +23051,88 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Utloggad",
+  "e15cd61017247408": "Annan organisation",
+  "ebd138034bbee6f9": "Annat konto",
+  "da240aea90636e95": "Kunde inte kontrollera",
+  "d0dc9743595c7b5d": "5 timmar",
+  "b3f11f03195b5d6b": "Veckovis",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Används · ", ["count"], " agent."],
+        "other": ["Används · ", ["count"], " agenter."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "Nya trådar startar här.",
+  "5541f6d19dbfde0b": ["Lämnar över till ", ["account"], " vid ", ["percent"], "% kvar."],
+  "ccdecffb4bbad8f2": [
+    "Lämnar över till ",
+    ["account"],
+    " vid ",
+    ["percent"],
+    "% kvar, runt ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Fylls på igen ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Tar slut runt ", ["start"], ". Glapp till ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Tar över agenterna från ", ["account"], " vid ", ["percent"], "% kvar."],
+  "20a7e8b449a8e8cf": ["Tar över agenterna från ", ["account"], " runt ", ["time"], "."],
+  "11ab8e23fbe0596a": ["Byt vid ", ["percent"], " % kvar · komprimera över ", ["tokens"], "k"],
+  "7b5089e12166ee61": "Automatiskt byte är av",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Giltig i ", ["count"], " dag"],
+        "other": ["Giltig i ", ["count"], " dagar"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Gick ut ", ["when"]],
+  "cec6d08ea16f47a4": "Logga in här",
+  "0170ef76bdec88bb": "Inloggad · logga in igen",
+  "3eb81024eedea605": "Jobbmaskin · Logga in ändå…",
+  "5e794ed1f23b42cc": "Personlig maskin · Logga in ändå…",
+  "de8d7ea2b5903242": [
+    "Ta bort ",
+    ["account"],
+    " från RuCode? Det loggas ut på alla anslutna maskiner."
+  ],
+  "ee207dc239b3ee42": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Ta bort ",
+          ["account"],
+          " från RuCode? Det loggas ut på alla anslutna maskiner och dess ",
+          ["count"],
+          " körande agent stoppas."
+        ],
+        "other": [
+          "Ta bort ",
+          ["account"],
+          " från RuCode? Det loggas ut på alla anslutna maskiner och dess ",
+          ["count"],
+          " körande agenter stoppas."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " loggades inte ut. Försök igen."],
+  "624de479ecb3ad79": [
+    "Kunde inte nå ",
+    ["machines"],
+    ". En inloggning där finns kvar tills du loggar ut på den maskinen."
+  ],
+  "9052ec822facbcc8": "Inloggningen har gått ut",
   "c0805785fc913f83": "Inte inloggad på någon dator",
   "cf69e6aa254d5e70": [
     [
@@ -22764,9 +23162,10 @@
   "5e4f3d5303935140": [["machine"], " är inloggad med ett annat konto"],
   "5a8662f560def0a8": [["account"], " är utloggad på ", ["machine"]],
   "8c00c3ad5d82749c": ["Kunde inte kontrollera ", ["account"], " på ", ["machine"]],
-  "53f9c8e2d790a3a5": "Jobb",
-  "cab65567f044fa62": ["Jobb ", ["ordinal"]],
-  "88551498e6060c8b": ["Personlig ", ["ordinal"]],
+  "cc3ca0c6619d8bc9": "Personliga konton",
+  "d66086d9134cb0be": "Jobborganisation",
+  "36fc86777e2b1d76": ["Till ", ["account"], " · vid ", ["percent"], "% kvar"],
+  "9ae92489357f619a": ["Till ", ["account"], " · vid ", ["percent"], "% kvar · cirka ", ["time"]],
   "40a189972b572d80": "Personlig Codex",
   "f3ae68a986ee77fa": "Personlig Claude",
   "dbb737765d017d77": "Jobb-Codex",
@@ -23182,6 +23581,10 @@
       }
     ]
   ],
+  "b1cc9ea7314c821a": ["Ange ett heltal från ", ["min"], " till ", ["max"]],
+  "979c4605d6c968e9": ["Ange ett tal från ", ["min"], " till ", ["max"]],
+  "6046241833ed4f9f": ["Inaktiv över ", ["hours"], " h"],
+  "bb5eb715f80e8c0f": ["Inaktiv över ", ["minutes"], " min"],
   "9ca6dc8dd0127c29": "Uppdateringsspåret ändrades inte.",
   "62a91a077eb715c2": [
     "Appen hittade ",
@@ -24084,6 +24487,7 @@
   "542d2f130ef0b100": ["Vad använde ", ["account"], "s ", ["window"], "-fönster? ", ["percent"]],
   "86df1eb66c363a5b": "Ingen avläsning än",
   "9575aa48b3b1fdd7": ["Granska ", ["account"], " i inställningarna"],
+  "ca01a40b263ef580": "Nästa",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · har inte rapporterat"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · senast rapporterad ", ["when"]],
@@ -24101,6 +24505,7 @@
   "06a908c5a35c6f84": "Användningen kunde inte läsas.",
   "8f096e5f87d59e9e": "Okänt konto",
   "f6765fba335da2f8": ["Inte uppdaterad · avläsningar från ", ["time"]],
+  "4bcb2fc283f9a1de": "Slå på byte",
   "6cc72c6d77565861": "Öppna i tavlan",
   "b71eaf03454f3176": "Leverantörsfiltret döljer alla registrerade konton.",
   "f4bea0ec5b3f7c68": [
@@ -24374,6 +24779,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Byten på ", ["machines"], " kunde inte läsas."],
+  "53c02bbcd9ed5d2d": "Senaste byten",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " till"],
+        "other": [["count"], " till"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Tidigare byten",
+  "91ef5a791108fe89": "Byten i det här fönstret",
+  "e07560ae81afab1c": "Inga",
+  "9af30506fb3e6f7c": "Tid",
+  "e6ae9cf78840e65f": "Byte",
+  "f56965a6e4b84bff": "Byten den här veckan",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " byte"],
+        "other": [["count"], " byten"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " av ", ["total"], " datorer rapporterar"],
   "10f8c0146d6b1962": "Läser din historik…",
   "1970dd579f8318a4": "Bearbetade token",
@@ -24402,16 +24835,6 @@
   "5358338967bf07b2": "Kontext",
   "d2ab31a194e6bdba": "Cacheträff",
   "32bf681a6f915d10": "Komprimeringar",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " till"],
-        "other": [["count"], " till"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "Ingen användning den här dagen.",
   "5c7b778c245f9341": "Ingen användning de senaste 24 timmarna.",
   "d800db6a1b94f80c": ["Ingen användning de senaste ", ["days"], " dagarna."],
@@ -24470,6 +24893,15 @@
   "1ef7e3b4aa5c43b9": "Räcker förbi återställningen",
   "b2dda1d775455894": ["Lucka ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Täckt till veckoåterställningen · ", ["when"]],
+  "0f31ed992c5bf69e": ["Lämnar över till ", ["account"], " vid ", ["percent"], " % kvar"],
+  "9c4e1e8b52f5c52b": [
+    "Lämnar över till ",
+    ["account"],
+    " vid ",
+    ["percent"],
+    " % kvar, omkring ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24524,6 +24956,7 @@
   "e13121c85b52f04a": "Okänt projekt",
   "015b46f93bba0611": ["Öppna detaljer för ", ["name"]],
   "1c4f3c2e7bda2d12": ["Öppna detaljer för ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",

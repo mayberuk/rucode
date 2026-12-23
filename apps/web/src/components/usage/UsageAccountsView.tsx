@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import {
   ProviderDriverKind,
   type AccountKey,
+  type AccountSwitchingSettings,
   type EnvironmentId,
   type UsageAccountReading,
   type UsageActivityResult,
@@ -10,12 +11,7 @@ import {
   type UsageProviderKind,
 } from "@t3tools/contracts";
 import { mergeAccountFleet, type AccountFleet } from "@t3tools/shared/accountRegistry";
-import {
-  forecastPoolCoverage,
-  pickPauseCandidate,
-  poolLanes,
-  type PoolCoverage,
-} from "@t3tools/shared/usageInsights";
+import { pickPauseCandidate, poolLanes, type PoolCoverage } from "@t3tools/shared/usageInsights";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -25,9 +21,11 @@ import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useUpdateAccountSwitchingSettings } from "../../state/accountSwitching";
+import { refreshAccountSwitchList, useAccountSwitchList } from "../../state/accountSwitchList";
 import { accountEnvironment, useAccountFleet } from "../../state/accounts";
 import { environmentPresentations } from "../../state/presentation";
 import {
@@ -39,6 +37,7 @@ import {
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AddAccountDialog, type AddAccountMode } from "../settings/AddAccountDialog";
 import { poolGroups, type PoolGroup } from "../settings/accountsSettings.logic";
+import { useSwitchingRulesSource } from "../settings/accountsSettingsView";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -55,8 +54,10 @@ import {
   fleetPool,
   forecastLanes,
   gapWaitText,
+  handOffText,
   liveReadings,
   poolSentence,
+  poolSwitching,
   readingOf,
   selectedLoad,
   withLiveReadings,
@@ -66,14 +67,17 @@ import {
 import { UsageActivitySection, type ActivityAccountLook } from "./UsageActivitySection";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { UsagePoolLanes } from "./UsagePoolLanes";
+import { UsageRecentSwitches } from "./UsageRecentSwitches";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { ledgerWindow, neutralInk, type SelectedEnvironment } from "./usageSpend.logic";
 import {
   MachinesReporting,
   UnreadableEnvironments,
   useReadTimedOut,
+  useUsageSearch,
   type SpendFrame,
 } from "./UsageSpendView";
+import { recentSwitchesSince, SWITCH_LIST_LIMIT, switchesOfAccount } from "./usageSwitches.logic";
 
 export interface AccountsFrame {
   /** The selected environments that can be read. */
@@ -155,17 +159,40 @@ function PoolHeader({
   );
 }
 
+function TurnOnSwitching({
+  rules,
+  connected,
+}: {
+  readonly rules: AccountSwitchingSettings;
+  readonly connected: boolean;
+}) {
+  const update = useUpdateAccountSwitchingSettings();
+  // No local state: after a save whose outcome is unknown, the rules the server reports decide.
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={!connected}
+      onClick={() => update({ ...rules, automatic: true })}
+    >
+      <T>Turn on switching</T>
+    </Button>
+  );
+}
+
 function GapLine({
   waiting,
   candidate,
+  action,
 }: {
-  readonly waiting: string;
+  readonly waiting: string | null;
   readonly candidate: { readonly slug: string; readonly name: string } | null;
+  readonly action: ReactNode;
 }) {
   const gt = useGT();
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 pt-1 text-xs text-foreground/80">
-      <span>{waiting}</span>
+      {waiting === null ? <span>{gt`Switching is off`}</span> : <span>{waiting}</span>}
       {candidate === null ? null : (
         <>
           <span aria-hidden>·</span>
@@ -181,6 +208,7 @@ function GapLine({
           </Button>
         </>
       )}
+      {action}
     </p>
   );
 }
@@ -258,8 +286,16 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const m = useMessages();
   const locale = useLocale();
   const { fleet: wholeFleet, load, labelOf } = useAccountFleet();
+  const search = useUsageSearch();
+  // A link to one account or pool opens a row the provider filter would otherwise hide.
+  const linkedDrivers: ReadonlyArray<string | undefined> = [
+    wholeFleet.accounts.find((account) => account.key === search.account)?.provider,
+    wholeFleet.pools.find((pool) => pool.key === search.lanes)?.provider,
+  ];
   const hiddenDrivers = new Set<string>(
-    [...frame.hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
+    [...frame.hiddenProviders]
+      .map((provider) => PROVIDER_PRESENTATION[provider].driverKind)
+      .filter((driver) => !linkedDrivers.includes(driver)),
   );
   const registryLoad = selectedLoad(load, frame.selectedEnvironmentIds);
   const selectedFleet =
@@ -271,6 +307,9 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const timedOut = useReadTimedOut(accounts.pending);
   const registryTimedOut = useReadTimedOut(registryLoad.loading.length > 0);
   const refreshTimedOut = useReadTimedOut(accounts.pending || frame.refreshing);
+  const { settings: rules, connected: rulesConnected } = useSwitchingRulesSource();
+  const switchInput = { since: recentSwitchesSince(frame.now), limit: SWITCH_LIST_LIMIT };
+  const switchList = useAccountSwitchList(frame.environmentIds, switchInput);
   const [dialog, setDialog] = useState<{
     readonly open: boolean;
     readonly mode: AddAccountMode;
@@ -409,6 +448,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     labelOfEnvironment: labelOf,
     missingMachines,
     forecastsUnavailable,
+    nameOfAccount: (key) => lookOf(key).name,
   };
   const runningOn = (key: AccountKey) =>
     activity.value === null
@@ -419,10 +459,10 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const signInAgain = (target: SignInAgainTarget, accountKey: AccountKey) =>
     setDialog({ open: true, mode: { kind: "signInAgain", accountKey, ...target } });
 
-  const pools = poolGroups(fleet, m).map((group) => {
-    const coverage = forecastPoolCoverage(fleetPool(group, fleet), fleet, readings, now);
-    return { group, coverage };
-  });
+  const pools = poolGroups(fleet, m).map((group) => ({
+    group,
+    ...poolSwitching(fleetPool(group, fleet), fleet, readings, rules, now),
+  }));
   const pauseCandidates = new Set(
     pools.flatMap(({ coverage }) => {
       const candidate = candidateOf(coverage, activity, m);
@@ -454,20 +494,33 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
         onRetry={refreshTimedOut ? null : retry}
       />
       <div className="flex flex-col gap-6">
-        {pools.map(({ group, coverage }) => {
+        {pools.map(({ group, coverage, state: switchingState, next, moves }) => {
           const candidate = candidateOf(coverage, activity, m);
           const waiting = forecastsUnavailable
             ? null
             : gapWaitText(coverage, readings, (key) => lookOf(key).name, now, clock, m);
           const accountRows = group.accounts.map((account) => {
             const reading = readingOf(rowReadings, account.key);
+            const move = moves.find((entry) => entry.fromAccountKey === account.key);
             return {
               account,
               reading,
               name: accountDisplayLabel(account, wholeFleet, m),
               state: accountRowState(account, reading, now),
+              switching: {
+                next: account.key === next,
+                handOff:
+                  move === undefined
+                    ? null
+                    : handOffText(move, lookOf(move.toAccountKey).name, now, clock, m),
+                switches: switchesOfAccount(switchList.switches, account.key),
+              },
             };
           });
+          const turnOn =
+            switchingState === "off" && rules !== null ? (
+              <TurnOnSwitching rules={rules} connected={rulesConnected} />
+            ) : null;
           return (
             <section
               key={group.key}
@@ -481,7 +534,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                   forecastsUnavailable ? "unavailable" : poolSentence(coverage, now, clock, m)
                 }
               />
-              {accountRows.map(({ account, reading, name, state }) => (
+              {accountRows.map(({ account, reading, name, state, switching }) => (
                 <UsageAccountRow
                   key={account.key}
                   account={account}
@@ -492,14 +545,19 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                   resetCredits={accountResetCredits(account, machines)}
                   limits={accountLimitPresentations(account, presentations)}
                   context={rowContext}
+                  switching={switching}
+                  initiallyOpen={search.account === account.key}
                   onSignInAgain={(target) => signInAgain(target, account.key)}
                 />
               ))}
-              {waiting === null ? null : <GapLine waiting={waiting} candidate={candidate} />}
+              {waiting === null && turnOn === null ? null : (
+                <GapLine waiting={waiting} candidate={candidate} action={turnOn} />
+              )}
               {forecastsUnavailable ? null : (
                 <UsagePoolLanes
                   now={now}
                   clock={clock}
+                  initiallyOpen={search.lanes === group.key}
                   rows={forecastLanes(
                     poolLanes(fleetPool(group, fleet), fleet, rowReadings, now),
                     readings,
@@ -534,6 +592,16 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
         environmentIds={frame.environmentIds}
         lookOf={lookOf}
         pauseCandidates={pauseCandidates}
+        footer={
+          <UsageRecentSwitches
+            list={switchList}
+            nameOf={(key) => lookOf(key).name}
+            now={now}
+            clock={clock}
+            labelOfEnvironment={labelOf}
+            onRetry={() => refreshAccountSwitchList(switchList.failedEnvironments, switchInput)}
+          />
+        }
       />
       {dialog === null ? null : (
         <AddAccountDialog

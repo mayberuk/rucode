@@ -2661,8 +2661,10 @@
   "10205cfa484b5416": "Find out why the sidebar jumps when the window is resized in split view",
   "df4fdf30955a7955": "Compacting before the cache expires…",
   "01072a167f10eb08": "Compacting…",
+  "ad3e5c373d4853af": "Compacting before moving accounts…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "874b4df9cffe26b8": "Compacted before moving accounts",
   "b4dc01021faf4127": "Link this environment to T3 Connect for a public URL.",
   "c197c95f5ed66584": "Only this computer can call this address. Link T3 Connect for a public URL.",
   "656bc2938fa43ab7": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
@@ -5645,6 +5647,7 @@
   "499d4cb718be8538": "Usage limit reached",
   "257edec5a125ff6e": "Provider error",
   "dd4c9171aa1932db": "Context handed off",
+  "cb7aa5874cb14389": "Moved to another account",
   "93518930036bf744": "Thread forked",
   "680804065f42e3a9": "Thread created",
   "40a7e6fe2f6fce24": "Feedback for the T3 team",
@@ -9878,6 +9881,9 @@
   "890b662798f00182": "No output.",
   "346e42415ac6d374": "Earlier output not shown",
   "c1bd3baa29cca071": "More composer controls",
+  "29bb38599a7a80e3": "Account",
+  "69cf4697f41058d8": "Automatic",
+  "3af1236158aed2c0": "Pool status",
   "a13e3bbafd7c8946": "Attach files",
   "0ebf9046d78c81e0": "Attach files or a folder",
   "c0065b0031e19301": "Attach files or a note",
@@ -11892,6 +11898,152 @@
   "ca5397d714dca11e": [["name"], ", zoomable image"],
   "a94e7cc3467cdfec": "Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.",
   "9cdd66bcf2496b9b": [["percent"], "% zoom"],
+  "e805e889a6f54e2c": "Dismiss account switch notice",
+  "53f9c8e2d790a3a5": "Work",
+  "cab65567f044fa62": ["Work ", ["ordinal"]],
+  "bb3d45845cb2f870": "Personal",
+  "88551498e6060c8b": ["Personal ", ["ordinal"]],
+  "c98d1d558102c1bd": [["account"], " had ", ["percent"], "% left"],
+  "09f121b07ae896a3": [["account"], " ran out mid-turn"],
+  "de0ca7faf84faca9": [["account"], "'s sign-in ended"],
+  "fdbec0a84631eb6f": "pinned",
+  "2b46b04a91e601b7": [["account"], " reset"],
+  "41e7e322de48297e": ["Back on ", ["account"]],
+  "5cb7be8b952d5dc9": ["Back on ", ["account"], " at ", ["time"]],
+  "62344d58a809bb4d": ["Back on ", ["account"], " at ", ["time"], ". Why this thread moved"],
+  "4c70fd9ab6b9f177": ["Moved from ", ["from"], " to ", ["to"]],
+  "4f5d713968467dbe": ["Moved from ", ["from"], " to ", ["to"], " at ", ["time"]],
+  "9f55cb3e6ef92a22": [
+    "Moved from ",
+    ["from"],
+    " to ",
+    ["to"],
+    " at ",
+    ["time"],
+    ". Why this thread moved"
+  ],
+  "a46dbd0a4f51deed": [["account"], " was running low."],
+  "ad7dc81430fe7783": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "77105db70767720e": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "8cbd06f86a4aa154": ["The thread was idle and ", ["account"], " was low."],
+  "d24ab2d57bcf6085": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left."
+  ],
+  "cf2d0ba793b7fc50": [
+    "The thread was idle and ",
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left. It resets at ",
+    ["time"],
+    "."
+  ],
+  "9bd971ef353010a2": [["account"], " was on pace to run out."],
+  "c980e0221b93f433": [["account"], " was on pace to run out before its reset at ", ["time"], "."],
+  "86b0ed0ccb7f2f28": [["account"], " ran out mid-turn."],
+  "66ba2dbad7cb4409": [["account"], " ran out mid-turn. It resets at ", ["time"], "."],
+  "ce0d871976f9527f": [["account"], "'s sign-in ended."],
+  "7fce59fa7195d674": ["You pinned this thread to ", ["account"], "."],
+  "3a2dd9d039dc38d4": ["You chose to return to ", ["account"], " once it reset."],
+  "32206c38a761681d": [
+    "Compacted first, from ",
+    ["from"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "374e3ae4b2340a9c": ["Compacted first, from ", ["from"], "."],
+  "ec93412f4c70c740": [
+    "Compacted first, ",
+    ["from"],
+    " → ",
+    ["to"],
+    ", then moved as a summary because a native resume was not possible."
+  ],
+  "1b2a43105c498381": ["Compacted first, ", ["from"], " → ", ["to"], "."],
+  "adae77ab12213d89": "Moved as a summary because a native resume was not possible.",
+  "e1b50da8bca9e5a2": [
+    "Moved as a summary, ",
+    ["tokens"],
+    " tokens, because a native resume was not possible."
+  ],
+  "374b9bae9f85fb34": "Moved as is.",
+  "b0188faaed578c92": ["Moved as is, ", ["tokens"], " tokens."],
+  "f0462004befbf6e0": [["tokens"], " written to ", ["account"], "'s cache"],
+  "4c311ff8875a448a": "Not known yet",
+  "0f9994eb7d9ff15f": "Not known",
+  "ac23c52f695252e1": [["minutes"], " min of waiting for ", ["account"]],
+  "44d043e1c0fc01a7": [["hours"], " h of waiting for ", ["account"]],
+  "6bb9afa829088612": [["hours"], " h ", ["minutes"], " min of waiting for ", ["account"]],
+  "5ff3b7400335bdea": ["Stays on ", ["account"], " unless you choose."],
+  "391d21ccba2180a8": ["Stays on ", ["account"], " while pinned."],
+  "9444e90236de26c7": ["Returns to ", ["account"], " at ", ["time"], "."],
+  "33fb8c64a675ba9a": ["Now on ", ["account"], "."],
+  "4fb6fc142b65a75a": "Why",
+  "f49380ed314107d0": "Context",
+  "28ea21504aebff4a": "First turn",
+  "e5d36303a0b54615": "Saved",
+  "86e02e3cf64e29cf": "Next",
+  "65d42d9bbccd129d": ["Return to ", ["account"], " at ", ["time"]],
+  "a7daef0d0e9994bc": ["Pin to ", ["account"]],
   "79f4f5308329d5ec": "The previous request may have started. Open its thread to check before sending again.",
   "4cc80e7eebc431d7": ["Could not start ", ["model"]],
   "0c2408352fbf45df": "Failed to send message.",
@@ -11927,6 +12079,51 @@
   "8b12cec191057d09": "The selected text is still saved in your citation.",
   "0114626b2f60c7b9": ["Compacts automatically at about ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "Context compacts automatically when needed.",
+  "8346989c809ebccc": "Account",
+  "62f81e239c20ad50": "Automatic switching is not available for Claude accounts yet",
+  "f58c57aa3e838e78": "Switching is off",
+  "510ce1f52b12085b": "No other account in this pool",
+  "3b3a92528dd6d6de": ["Starts on ", ["account"]],
+  "653906b51a7e3437": ["On ", ["account"], " now; stays there unless you choose"],
+  "84cfac92889f0c74": [
+    ["account"],
+    " is out until ",
+    ["time"],
+    "; moves this thread to another account"
+  ],
+  "3a0a7d4cfcfe16f5": ["Moves this thread to another account near ", ["account"], "'s limit"],
+  "4b897ce40f0d200a": ["Moves this thread to ", ["destination"], " near ", ["account"], "'s limit"],
+  "8bc9635fdea302a8": [["percent"], "% left this week"],
+  "222867c216caaf7d": [["percent"], "% left in 5 h"],
+  "3a4bf729dbbfa0fe": "Not signed in on this machine",
+  "4b5923bd58f51f20": ["waits for ", ["time"]],
+  "a5687bd1f0568861": ["waits for ", ["time"], " when out"],
+  "4e5b4ac9d2f9c4d7": ["Returns to ", ["account"], " at ", ["time"]],
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "b8bfa97cca72befa": ["Account: ", ["account"], ", pinned"],
+  "56aa532137c758b6": ["Account: ", ["account"], ", pinned to ", ["pinned"]],
+  "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
+  "9725bbb975462f34": ["Next turn moves to ", ["destination"]],
+  "d1e3873ebcc9b8ba": [
+    "Next turn moves to ",
+    ["destination"],
+    ", which has ",
+    ["percent"],
+    "% left this week"
+  ],
+  "157023eb22a1a70d": [
+    "Next turn moves to ",
+    ["destination"],
+    ", which has ",
+    ["percent"],
+    "% left in 5 h"
+  ],
+  "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% left"],
+  "20c30f642c1ab015": [["account"], " is not signed in on this machine"],
+  "59443a48d8929f9b": "A new thread cannot start pinned to it",
+  "18d59891d450104e": "Use Automatic",
+  "122c44461d420374": "This machine's accounts could not be read",
+  "8e63a06ea19af37f": "A new thread still starts on the account you pinned",
   "599230b637e5b1a8": "Waiting for the server before file attachments can send",
   "68c7c2b2ff49a6a3": "This server does not accept file attachments right now. Remove the files to send.",
   "8c4abc09d27b4a86": "it is empty",
@@ -16822,6 +17019,35 @@
   "26880aa2e980d51a": "Color for the account",
   "14f378d42dca1e75": [["color"], ", used by ", ["account"]],
   "31a728cab4d3dc13": ["Used by ", ["account"]],
+  "113e20645a210a3e": ["Open ", ["account"], " on the Usage page"],
+  "50f11ab6570cf200": [["label"], ": ", ["percent"], "% left"],
+  "92c84260ef41e7aa": [["label"], ": ", ["percent"], "% left · resets ", ["time"]],
+  "0d2caea9e7668292": ["Actions for ", ["account"], " on ", ["machine"]],
+  "0c98d3155293914c": ["Sign in to ", ["account"], " on"],
+  "fc540a9dce858292": ["Sign in to ", ["account"], " on ", ["machine"], " anyway?"],
+  "3b6fa321347d14f2": [
+    "Its login would sit on a work machine, where work tools can read it. Work threads still never use ",
+    ["account"],
+    "."
+  ],
+  "03029b80dd09a636": [
+    "Its login would sit on a personal machine. Personal threads still never use ",
+    ["account"],
+    "."
+  ],
+  "080f091b98fdb3b0": [["machines"], " did not take the change."],
+  "1a8cf7a054ea7c82": "No usage reading yet",
+  "ef35149595066a71": "Open in Usage",
+  "89e8c3be7fa5627a": "Not signed in on any machine",
+  "32111e0efc4c768e": "Sign in again",
+  "78a1a02732fc74e8": "Sign out",
+  "30acc772bd65b287": "Link to machine…",
+  "bbbb1d67ba13c56f": "No machine connected",
+  "28c9510ff8e94893": "Sign in anyway",
+  "622a159ad0eabdcb": "Running",
+  "b67dfd6af7548dc9": "Pinned",
+  "12213bee093a9859": "Label",
+  "88ece39da5270cc6": "Remove account",
   "2ff57f87e8109ebd": "Provider sign-in failed. Try again.",
   "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
   "73395c448cbb9d95": "Could not copy to the clipboard.",
@@ -16902,17 +17128,73 @@
     },
     ". RuCode never sees your password."
   ],
+  "7649181bd2173f19": "Automatic",
+  "1139bcab5a0969ae": "Switching off",
+  "a0d235e2e38f9a13": "Manual",
+  "ec89520753822bc2": "One account",
+  "717e6a5f980a6fc6": ["Drop on a machine to sign in to ", ["account"], " there"],
+  "81cc91e981c9ad63": ["Sign in to ", ["account"], " on ", ["machine"]],
+  "303c69171465a529": ["Sign in to ", ["account"], " again on ", ["machine"]],
+  "82c292a215e760c5": "Can't sign in here",
+  "a108dd0be3f09fd9": [["machine"], " is a work machine. Personal accounts aren't offered there."],
+  "0f5d48792f47f0ce": [["machine"], " is a personal machine. Work accounts aren't offered there."],
+  "012ec9227b6e1f3a": "Drop to sign in",
+  "effa10e441241bfa": "Drop to sign in again",
+  "3590e89600f73e95": "Work accounts only",
+  "c68534b01324b1b4": "Personal accounts only",
+  "cd59489645d99ba7": "Canvas of machines and accounts",
+  "d689ed00c59a4157": "Lines are sign-ins. Each pool lists its accounts. Arrow keys move the focused card, Shift moves it further. Plus and minus zoom, zero fits. Escape clears the selection.",
+  "60c53bebdaf79848": ["At ", ["percent"], "% left"],
+  "79d6f24b752a8016": ["At ", ["percent"], "% left · about ", ["time"]],
+  "d9df1c86437f6f4a": [["from"], " moves to ", ["to"], ": ", ["when"], ". Open switching rules"],
+  "f20e67a8e715b9db": [["account"], ": ", ["status"]],
+  "4c60e49157d88978": "Canvas controls",
+  "355888dd870327db": "Fit to view",
+  "d9f260cc96022b2d": "Exit full window",
+  "147f4181eb7ead3b": "Expand canvas",
+  "56b0e64b1cf03345": "How to use the canvas",
+  "b9a07af86d5bc4a9": "Lines are sign-ins. A line with a label needs a look.",
+  "024841b850c71214": "Tagged accounts take new threads. Arrows show the next expected move.",
+  "31170060b3780026": "Drag an account's plus onto a machine to sign in there.",
+  "d5052ed14ac91b09": "Drag a card, or focus it and use the arrow keys, to move it.",
+  "b8f048d9ca82ccb9": "Drag empty space or scroll to pan. Plus and minus zoom, zero fits.",
+  "d28722845b0056e7": "Couldn't load accounts",
+  "5b4e100bf1ecb304": "Loading accounts…",
+  "039815311ae8bdbb": [
+    [
+      "count",
+      "plural",
+      {
+        "=0": "No agents",
+        "one": [["count"], " agent"],
+        "other": [["count"], " agents"]
+      }
+    ]
+  ],
+  "a7a55579e8f7abf1": ["Load accounts on ", ["machine"], " again"],
+  "cb298350eb4c2cba": ["5-hour: ", ["percent"], "% left"],
+  "d822e0a1cc449631": ["5-hour: ", ["percent"], "% left · resets ", ["time"]],
+  "253d6feac8b8221c": ["Sign in to ", ["account"], " on another machine"],
+  "289f9e106b00e160": [["account"], " can't sign in on ", ["machine"]],
+  "91b6e44a06862db8": ["Sign in to ", ["account"], " again on ", ["machine"], "?"],
+  "f37445c93f099886": "Reset layout",
+  "7227fa8bd55c5c1e": "New threads",
+  "ee30eb1ca80a2245": "Sign in anyway…",
+  "707751a55102e02d": [["account"], " on ", ["machine"]],
+  "41472813772e2baa": ["on ", ["machine"]],
+  "7943cecdc68ea462": ["Sign-in · ", ["plan"]],
+  "d0e591f300bfefff": "Sign-in",
+  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
+  "d87f14c8d9a1e099": "Overview",
+  "57886ae9c159ba86": "Needs attention",
   "d2e3935596086f7e": "Not changed on every machine",
-  "080f091b98fdb3b0": [["machines"], " did not take the change."],
+  "eba58f63e54a4b26": "Show accounts as",
   "99dc2bc33b72657d": "Accounts",
   "23dcf9b0aeab1d6b": "Loading accounts",
   "96276ed1e7c293e8": "Sign in to Claude or Codex on one of your machines.",
   "367280f294c12f25": "Connect a machine to see its Claude and Codex accounts.",
   "969c6dfdfacd5f51": "Needs attention",
   "ca4c9a2f87404e30": "Machines",
-  "2bfe5134101b5279": ["Threads there can't use ", ["account"], "."],
-  "c68534b01324b1b4": "Personal accounts only",
-  "3590e89600f73e95": "Work accounts only",
   "b60cc938ddd3c388": "Any account",
   "b0cee0ecb3b88d96": ["Couldn't load accounts: ", ["reason"]],
   "891c403933a23309": [
@@ -16927,40 +17209,26 @@
     ]
   ],
   "78bb6168707da8fb": ["Accounts allowed on ", ["machine"], ": ", ["scope"]],
-  "cc3ca0c6619d8bc9": "Personal accounts",
-  "d66086d9134cb0be": "Work org",
   "c984aef70c0ee594": ["Actions for ", ["pool"]],
   "3a43422d09cf215a": "Leave it empty to use the default name.",
   "69edf46f7754d190": ["Actions for ", ["account"]],
   "c70047f777e18919": ["Sign in again on ", ["machine"]],
   "a8afc13575606610": ["Sign out on ", ["machine"]],
-  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
-  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
+  "840b492eb56ca48e": "Work threads could then move onto this personal account, bringing a summary of the conversation with them.",
+  "3e79d965f570bb13": "Personal threads could then move onto this work account, bringing a summary of the conversation with them.",
   "8dfca7a51581ee93": ["Move to ", ["pool"], " anyway"],
+  "4fcd2d2de45a10e9": "Switching rules",
+  "03fddeaabe389f94": "Canvas",
+  "dc6de46021f4f9ec": "List",
   "6d8e4ebc889bace9": "Add account",
   "795b4237872c1386": "No accounts yet",
-  "bbbb1d67ba13c56f": "No machine connected",
-  "32111e0efc4c768e": "Sign in again",
+  "42a1cdfded79dbd2": "Nothing switches until a pool has a second account.",
   "e39a57514be028e9": "Review",
   "ce29e376510a40f0": "Registered",
   "2f1374c97bc95825": "Signed in now",
   "65f0cf7f5bb6f35d": "A different organization",
   "34f92dad67eaa32c": "A different account",
   "f868e5b3d0a59111": "Use as a new account",
-  "78a1a02732fc74e8": "Sign out",
-  "d1fc9b0696400c3a": [
-    "Sign out of ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " on ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "? Agents running on it there stop."
-  ],
   "f4c9ed38c1d2b868": "Loading accounts…",
   "1bffb4298d6653cb": "Accounts allowed here",
   "1874bdb4f9e4ea01": "Rename pool",
@@ -16970,7 +17238,6 @@
   "5d7213b6f0205d15": "Sign in on another machine…",
   "09f1dfae9e766719": "This is a personal account",
   "fc7acaa1ee7156a7": "This is a work account",
-  "12213bee093a9859": "Label",
   "9b43664a04147b5d": "The ACP could not be prepared.",
   "c1700d02d01e7577": "Search ACP Registry",
   "63d9d513f86087ec": "Search agents…",
@@ -17058,6 +17325,8 @@
   "a3481fb647e81589": ["Sign in on another machine · ", ["account"]],
   "cab8c3b895a146f4": "Each machine signs in on its own, into its own folder.",
   "783bc75769839629": "Add account",
+  "2f256507b47f3a54": "Work threads could then move onto this personal account, taking their history with them.",
+  "1da983651778a4f3": "Personal threads could then move onto this work account, taking their history with them.",
   "cb64bc22a9413bcb": [
     ["pool"],
     " only holds work accounts, so threads never move between work and personal sign-ins."
@@ -17112,7 +17381,6 @@
     },
     " is not connected."
   ],
-  "28c9510ff8e94893": "Sign in anyway",
   "7c56f79945b8c2fe": "Add anyway",
   "80bbda74ee500b82": "Machine",
   "2319644ed3463020": "No machine here can add accounts.",
@@ -17145,7 +17413,6 @@
     " anyway…"
   ],
   "f510356291976f4f": "Undo",
-  "ee30eb1ca80a2245": "Sign in anyway…",
   "89ae21822aa2dc7e": "Signed in just now",
   "0bc312b763816730": "Signed in to a different account",
   "858dcecbe8550cec": "Starting sign-in…",
@@ -19028,7 +19295,6 @@
   "d4345c90894a3220": "Open keybindings.json",
   "e56a8d51219efaa0": "No keybindings match your search.",
   "67b629d0f2dcabdb": "When I ask",
-  "7649181bd2173f19": "Automatic",
   "a0027242afc82925": "Agents send no feedback to the T3 team.",
   "c78934e1585176fc": "When you ask, agents show you a short report about RuCode and send it to the T3 team if you approve.",
   "e1243dba2445b8a0": "Agents also report RuCode problems they hit on their own, such as a T3 tool that failed.",
@@ -19245,6 +19511,9 @@
   "e9be5e698b7d57ed": "RuCode will restart and start running a server on this computer again.",
   "ad4c0dc7cb149010": "Restart and turn off",
   "6cf55bab5d92fa90": "Restart and turn on",
+  "4b9afe99117b1be2": ["Review the account on ", ["machine"]],
+  "32082c645a3e6577": "No accounts",
+  "062fd011b893cd11": "Sign in an account…",
   "d42a10ec9085c71b": "macOS",
   "7c89d695976b50a1": "Linux",
   "f615e0f760d3aeef": "Windows",
@@ -19411,6 +19680,10 @@
   "dfabc4c20ab78d41": "No licenses match that search.",
   "a6f0345697704afa": "Loading open-source notices…",
   "b52370a0dcac31a2": "Replay panel animation preview",
+  "e7b371abd7ee2328": ["Open the ", ["pool"], " forecast on the Usage page"],
+  "05985cca3a53d804": "Switching",
+  "8fb8602602fa51a3": "Forecast in Usage",
+  "1c8845254ed8c4e1": "RuCode groups accounts into pools by organization.",
   "1ecf552066a9867c": ["Send ", ["signal"]],
   "7048eb1a797cac72": [
     "Send ",
@@ -20560,7 +20833,6 @@
   "ee817488b5716bc0": "Enter the 1Password account.",
   "75302d75e5939d6a": "A secret provider with this name exists.",
   "a6163bffd6001d73": "Add a 1Password provider",
-  "bb3d45845cb2f870": "Personal",
   "bfea440b9c1f4c9d": "Save changes",
   "8fce5b783b71ed3f": [
     "Provider variables on ",
@@ -20689,7 +20961,6 @@
   "bb3c7c70d30c7891": "Each paragraph or code block appears as soon as it is complete.",
   "83690272e2be1308": "Last user message",
   "a5c1aee697204304": "Created at",
-  "a0d235e2e38f9a13": "Manual",
   "cf75eca753221a56": "12-hour",
   "c9c17730fd1e34cc": "24-hour",
   "b20f155f055c7bce": "Stacked",
@@ -21186,6 +21457,19 @@
   "fa7abddc6635a0c7": "Preview",
   "25432b92f63341de": "Randomize",
   "819b8358f449c6c2": "Row height",
+  "d1fc9b0696400c3a": [
+    "Sign out of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "? Agents running on it there stop."
+  ],
   "c29d5f2a4c4e6870": "Add Simlock host",
   "7e36fa960692e061": "Edit Simlock host",
   "f605747d4ffbc063": "Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.",
@@ -21914,6 +22198,38 @@
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
+  "54375711eee758c8": "Switching rules",
+  "822f9bb031334713": "Close switching rules",
+  "c316b28b9bf3fea6": "Loading switching rules",
+  "0f5c1c5d2840f6ce": "Connect a machine to load them.",
+  "9d187fe58eee86d6": "Off stops automatic moves and new-thread picks. Pins still apply.",
+  "20e96e366beaafe6": "Codex accounts only; Claude accounts move when you pin them. Off stops automatic moves and new-thread picks.",
+  "6cd668adc41ae312": "5-hour window",
+  "2ada090bbe328cff": "Move when the 5-hour window has this much left.",
+  "4047fc713c18607f": "Weekly window",
+  "68cbc2add899451a": "Move when the weekly window has this much left.",
+  "8a2987a9a3e57842": "When idle",
+  "ee0f74c9ea8ca576": "A thread idle this long moves at this point.",
+  "29453847c228bb88": "Wait if reset within",
+  "643b6c338ec894aa": "Stay when the window resets within this time.",
+  "4f29a2656eb065d9": "Extra room needed",
+  "1d95d57405e73cbf": "The other account needs at least this much more left.",
+  "38472326ca04df5f": "Compact over",
+  "fbfbe53f57c8d6a3": "A larger context is compacted on the old account before it moves.",
+  "dab6572e157dd602": "% left",
+  "294c9d0e649e3fac": "Couldn't load switching rules",
+  "8b66b2b7ee81e7ad": "Not connected. Reconnect to change these rules.",
+  "94ff3b1d0a218443": "How switching works",
+  "7ddc39544317eb28": "New threads go where allowance would otherwise go unused",
+  "94c7f4d68ae692b2": "Running threads move between turns at a switch point",
+  "1f52e392faeb0bfe": "Pinned threads wait for the reset",
+  "82359ca82dbdffcf": "Switch automatically",
+  "caeaa0244c88b5fe": "Move at",
+  "7d386efbc7492653": "Before moving",
+  "45364730b756553d": "min",
+  "1d913a055c6d28db": "k tokens",
+  "1730d6b8786f9dd9": "Reset to defaults",
+  "18ed00f55215e6c6": "Not saved yet",
   "d359c0e820b71a1f": "Traces endpoint",
   "e3c9ceb7fbf1f7e7": "Metrics endpoint",
   "92331a279d905231": "Logs endpoint",
@@ -22561,11 +22877,6 @@
   "f679a90b37c71003": "Creation",
   "c7dc5fc7033b8b8f": "Branches",
   "b4e2508071ea7a6b": "Expires soon",
-  "9052ec822facbcc8": "Sign-in expired",
-  "6ac112d1fd762a45": "Signed out",
-  "e15cd61017247408": "Different organization",
-  "ebd138034bbee6f9": "Different account",
-  "da240aea90636e95": "Couldn't check",
   "e1260998fdfd3dd5": "Expires in less than a day",
   "03620c7b7897054d": [
     [
@@ -22577,6 +22888,88 @@
       }
     ]
   ],
+  "6ac112d1fd762a45": "Signed out",
+  "e15cd61017247408": "Different organization",
+  "ebd138034bbee6f9": "Different account",
+  "da240aea90636e95": "Couldn't check",
+  "d0dc9743595c7b5d": "5-hour",
+  "b3f11f03195b5d6b": "Weekly",
+  "0d74ba72b6ef5fec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["In use · ", ["count"], " agent."],
+        "other": ["In use · ", ["count"], " agents."]
+      }
+    ]
+  ],
+  "b17c4922b92e1dd5": "New threads start here.",
+  "5541f6d19dbfde0b": ["Hands off to ", ["account"], " at ", ["percent"], "% left."],
+  "ccdecffb4bbad8f2": [
+    "Hands off to ",
+    ["account"],
+    " at ",
+    ["percent"],
+    "% left, about ",
+    ["time"],
+    "."
+  ],
+  "7bbb483b94cfd338": ["Refills ", ["time"], "."],
+  "16c6f0dbc3dc4e96": ["Runs out about ", ["start"], ". Gap until ", ["end"], "."],
+  "427bb5d6d0e2ab21": ["Takes ", ["account"], "'s agents at ", ["percent"], "% left."],
+  "20a7e8b449a8e8cf": ["Takes ", ["account"], "'s agents about ", ["time"], "."],
+  "11ab8e23fbe0596a": ["Move at ", ["percent"], "% left · compact over ", ["tokens"], "k"],
+  "7b5089e12166ee61": "Automatic switching is off",
+  "7f99a7fb0adf8a27": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Good for ", ["count"], " day"],
+        "other": ["Good for ", ["count"], " days"]
+      }
+    ]
+  ],
+  "c071cea5fa4514a7": ["Expired ", ["when"]],
+  "cec6d08ea16f47a4": "Sign in here",
+  "0170ef76bdec88bb": "Signed in · sign in again",
+  "3eb81024eedea605": "Work machine · Sign in anyway…",
+  "5e794ed1f23b42cc": "Personal machine · Sign in anyway…",
+  "de8d7ea2b5903242": [
+    "Remove ",
+    ["account"],
+    " from RuCode? It signs out on every connected machine."
+  ],
+  "ee207dc239b3ee42": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Remove ",
+          ["account"],
+          " from RuCode? It signs out on every connected machine and its ",
+          ["count"],
+          " running agent stops."
+        ],
+        "other": [
+          "Remove ",
+          ["account"],
+          " from RuCode? It signs out on every connected machine and its ",
+          ["count"],
+          " running agents stop."
+        ]
+      }
+    ]
+  ],
+  "d4751a8fefc04078": [["machines"], " did not sign out. Try again."],
+  "624de479ecb3ad79": [
+    "Couldn't reach ",
+    ["machines"],
+    ". A sign-in there stays until you sign out on that machine."
+  ],
+  "9052ec822facbcc8": "Sign-in expired",
   "c0805785fc913f83": "Not signed in on any machine",
   "cf69e6aa254d5e70": [
     [
@@ -22606,9 +22999,10 @@
   "5e4f3d5303935140": [["machine"], " signed in to a different account"],
   "5a8662f560def0a8": [["account"], " signed out on ", ["machine"]],
   "8c00c3ad5d82749c": ["Couldn't check ", ["account"], " on ", ["machine"]],
-  "53f9c8e2d790a3a5": "Work",
-  "cab65567f044fa62": ["Work ", ["ordinal"]],
-  "88551498e6060c8b": ["Personal ", ["ordinal"]],
+  "cc3ca0c6619d8bc9": "Personal accounts",
+  "d66086d9134cb0be": "Work org",
+  "36fc86777e2b1d76": ["To ", ["account"], " · at ", ["percent"], "% left"],
+  "9ae92489357f619a": ["To ", ["account"], " · at ", ["percent"], "% left · about ", ["time"]],
   "40a189972b572d80": "Personal Codex",
   "f3ae68a986ee77fa": "Personal Claude",
   "dbb737765d017d77": "Work Codex",
@@ -23012,6 +23406,10 @@
       }
     ]
   ],
+  "b1cc9ea7314c821a": ["Enter a whole number from ", ["min"], " to ", ["max"]],
+  "979c4605d6c968e9": ["Enter a number from ", ["min"], " to ", ["max"]],
+  "6046241833ed4f9f": ["Idle over ", ["hours"], " h"],
+  "bb5eb715f80e8c0f": ["Idle over ", ["minutes"], " min"],
   "9ca6dc8dd0127c29": "The update track did not change.",
   "62a91a077eb715c2": [
     "This app found ",
@@ -23913,6 +24311,7 @@
   "542d2f130ef0b100": ["What used ", ["account"], "'s ", ["window"], " window? ", ["percent"]],
   "86df1eb66c363a5b": "No reading yet",
   "9575aa48b3b1fdd7": ["Review ", ["account"], " in Settings"],
+  "ca01a40b263ef580": "Next",
   "fb13d9427d966327": [["machine"], " · ", ["state"]],
   "747ab9682f93749d": [["machine"], " · ", ["state"], " · has not reported"],
   "8dab054734ead079": [["machine"], " · ", ["state"], " · last reported ", ["when"]],
@@ -23930,6 +24329,7 @@
   "06a908c5a35c6f84": "Usage could not be read.",
   "8f096e5f87d59e9e": "Unknown account",
   "f6765fba335da2f8": ["Not refreshed · readings from ", ["time"]],
+  "4bcb2fc283f9a1de": "Turn on switching",
   "6cc72c6d77565861": "Open in Board",
   "b71eaf03454f3176": "Every registered account is hidden by the provider filter.",
   "f4bea0ec5b3f7c68": [
@@ -24196,6 +24596,34 @@
       "v": "v"
     }
   ],
+  "14d8efef2e4c932d": ["Switches on ", ["machines"], " could not be read."],
+  "53c02bbcd9ed5d2d": "Recent switches",
+  "c36c0b68d4e02e87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
+  "9cd76f85882fb866": "Earlier switches",
+  "91ef5a791108fe89": "Switches in this window",
+  "e07560ae81afab1c": "None",
+  "9af30506fb3e6f7c": "Time",
+  "e6ae9cf78840e65f": "Move",
+  "f56965a6e4b84bff": "Switches this week",
+  "ca0b251415e11130": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " switch"],
+        "other": [["count"], " switches"]
+      }
+    ]
+  ],
   "bd59fd32435b3b09": [["answered"], " of ", ["total"], " machines reporting"],
   "10f8c0146d6b1962": "Reading your history…",
   "1970dd579f8318a4": "Processed tokens",
@@ -24224,16 +24652,6 @@
   "5358338967bf07b2": "Context",
   "d2ab31a194e6bdba": "Cache hit",
   "32bf681a6f915d10": "Compactions",
-  "c36c0b68d4e02e87": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " more"],
-        "other": [["count"], " more"]
-      }
-    ]
-  ],
   "f616f2d3f50fa9ab": "No usage on this day.",
   "5c7b778c245f9341": "No usage in the past 24 hours.",
   "d800db6a1b94f80c": ["No usage in the past ", ["days"], " days."],
@@ -24292,6 +24710,15 @@
   "1ef7e3b4aa5c43b9": "Lasts past reset",
   "b2dda1d775455894": ["Gap ", ["start"], "–", ["end"], " · ", ["duration"]],
   "d056a5f0f1c93b5d": ["Covered until the weekly reset · ", ["when"]],
+  "0f31ed992c5bf69e": ["Hands off to ", ["account"], " at ", ["percent"], "% left"],
+  "9c4e1e8b52f5c52b": [
+    "Hands off to ",
+    ["account"],
+    " at ",
+    ["percent"],
+    "% left, about ",
+    ["time"]
+  ],
   "67fac554d2c6d42e": [
     [
       "count",
@@ -24346,6 +24773,7 @@
   "e13121c85b52f04a": "Unknown project",
   "015b46f93bba0611": ["Open ", ["name"], "'s insights"],
   "1c4f3c2e7bda2d12": ["Open insights for ", ["name"]],
+  "d3957087806d24d4": [["from"], " → ", ["to"]],
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",

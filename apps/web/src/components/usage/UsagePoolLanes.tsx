@@ -3,7 +3,7 @@ import { USAGE_LANES_HOURS, type PoolLane } from "@t3tools/shared/usageInsights"
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useLocale } from "gt-react";
 import { ChevronRightIcon, GaugeIcon } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -31,14 +31,22 @@ export function UsagePoolLanes({
   rows,
   now,
   clock,
+  initiallyOpen = false,
 }: {
   readonly rows: ReadonlyArray<PoolLaneRow>;
   readonly now: DateTime.Utc;
   readonly clock: ClockContext;
+  /** Opens and scrolls into view, for a link to this pool's forecast. */
+  readonly initiallyOpen?: boolean;
 }) {
   const gt = useGT();
   const locale = useLocale();
   const panelId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to the forecast a link opened, once, after it mounts
+  useEffect(() => {
+    if (initiallyOpen) triggerRef.current?.scrollIntoView({ block: "start" });
+  }, [initiallyOpen]);
   const context = { ...clock, locale };
   const start = DateTime.toEpochMillis(now);
   const span = USAGE_LANES_HOURS * HOUR_MS;
@@ -55,10 +63,11 @@ export function UsagePoolLanes({
       : [],
   );
   return (
-    <Collapsible>
+    <Collapsible defaultOpen={initiallyOpen}>
       <CollapsibleTrigger
+        ref={triggerRef}
         aria-controls={panelId}
-        className="group/lanes mt-1 inline-flex h-7 w-fit items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="group/lanes mt-1 inline-flex scroll-mt-4 h-7 w-fit items-center gap-2 rounded-md px-2 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronRightIcon
           aria-hidden

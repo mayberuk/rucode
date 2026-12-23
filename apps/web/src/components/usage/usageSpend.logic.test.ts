@@ -1,7 +1,12 @@
 import {
   AccountKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  ProviderInstanceId,
   type AccountColor,
+  type UsageAccountReading,
+  type UsageActivityResult,
+  type UsageWindowForecast,
   type UsageLedgerGroup,
   type UsageLedgerResult,
   type UsageMachine,
@@ -18,6 +23,7 @@ import {
   itemSelection,
   ledgerWindow,
   machineCoverage,
+  pauseCandidateFor,
   previousChange,
   rankGroups,
   remainder,
@@ -352,5 +358,156 @@ describe("machine coverage", () => {
     expect(
       machineCoverage(read([machine(devbox, "answered"), machine(macbook, "offline")]), selected),
     ).toMatchObject({ reporting: 1, total: 2, missing: [{ label: "macbook", cause: "silent" }] });
+  });
+});
+
+describe("pauseCandidateFor", () => {
+  // Thursday 14:05 on a Codex pool, the provider that switches: Main runs out at 15:10 and
+  // refills at 15:40, unless its agents move to idle Spare at 5% left.
+  const now = DateTime.makeUnsafe("2026-12-17T14:05:00Z");
+  const codex = (key: string, label: string): AccountFleetAccount => ({
+    ...account(key, label, "#1597a6"),
+    provider: "codex",
+    signIns: [
+      {
+        environmentId: EnvironmentId.make("devbox-biruk"),
+        instanceId: ProviderInstanceId.make(`codex-${key}`),
+        accountKey: AccountKey.make(key),
+        origin: "addAccount",
+        status: "signedIn",
+        mismatchKind: null,
+        observedAccountKey: null,
+        loginExpiresAt: null,
+        boundaryOverride: false,
+        eligibleForAutomatic: true,
+        checkedAt: null,
+      },
+    ],
+  });
+  // No machine has named the pool, so it is known only from its accounts.
+  const codexFleet: AccountFleet = {
+    machines: [],
+    accounts: [codex("acct-main", "Main"), codex("acct-spare", "Spare")],
+    pools: [],
+  };
+  const window = (
+    kind: "session" | "weekly",
+    patch: Partial<UsageWindowForecast>,
+  ): UsageWindowForecast => ({
+    windowId: kind === "session" ? "five_hour" : "seven_day",
+    kind,
+    label: kind === "session" ? "5-hour" : "Weekly",
+    usedPercent: 0,
+    resetsAt: null,
+    windowDurationMins: kind === "session" ? 300 : 10_080,
+    observedAt: DateTime.makeUnsafe("2026-12-17T14:04:00Z"),
+    stale: false,
+    pointsPerHour: null,
+    pace: null,
+    runsOutAt: null,
+    unusedAtResetPercent: null,
+    ...patch,
+  });
+  const reading = (
+    key: string,
+    windows: ReadonlyArray<UsageWindowForecast>,
+    activeSessions: number,
+  ): UsageAccountReading => ({
+    accountKey: AccountKey.make(key),
+    providerInstanceIds: [],
+    windows,
+    limitedUntil: null,
+    activeSessions,
+    lastReadingAt: DateTime.makeUnsafe("2026-12-17T14:04:00Z"),
+  });
+  const readings = [
+    reading(
+      "acct-main",
+      [
+        window("session", {
+          usedPercent: 88,
+          resetsAt: DateTime.makeUnsafe("2026-12-17T15:40:00Z"),
+          pointsPerHour: 10.5,
+          runsOutAt: DateTime.makeUnsafe("2026-12-17T15:10:00Z"),
+        }),
+        window("weekly", {
+          usedPercent: 71,
+          resetsAt: DateTime.makeUnsafe("2026-12-18T09:00:00Z"),
+          pointsPerHour: 1,
+          unusedAtResetPercent: 10,
+        }),
+      ],
+      9,
+    ),
+    reading(
+      "acct-spare",
+      [
+        window("session", {
+          usedPercent: 12,
+          resetsAt: DateTime.makeUnsafe("2026-12-17T18:10:00Z"),
+          pointsPerHour: 0,
+        }),
+        window("weekly", {
+          usedPercent: 38,
+          resetsAt: DateTime.makeUnsafe("2026-12-21T11:00:00Z"),
+          pointsPerHour: 0,
+          unusedAtResetPercent: 20,
+        }),
+      ],
+      0,
+    ),
+  ];
+  const activity: UsageActivityResult = {
+    windows: [],
+    rows: [
+      {
+        consumer: {
+          kind: "initiative",
+          key: "account-fleet",
+          label: null,
+          threadId: null,
+          initiative: null,
+        },
+        accounts: [
+          { accountKey: AccountKey.make("acct-main"), windowCostUsd: 41, costPerHourUsd: 9.8 },
+        ],
+        activeSessions: 6,
+      },
+    ],
+  };
+  const mainGap = {
+    pool: {
+      key: "codex:personal",
+      provider: "codex",
+      scope: "personal",
+      organizationId: null,
+      name: null,
+      nameUpdatedAt: null,
+      accountKeys: [],
+    },
+    gap: {
+      start: DateTime.makeUnsafe("2026-12-17T15:10:00Z"),
+      end: DateTime.makeUnsafe("2026-12-17T15:40:00Z"),
+    },
+  };
+
+  it.each([
+    ["switching is off", { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false }, mainGap],
+    ["no machine has sent its rules yet", null, mainGap],
+    [
+      "switching moves Main's agents to Spare before the gap",
+      DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+      null,
+    ],
+  ] as const)("names the gap only while it stands: %s", (_name, rules, expected) => {
+    expect(pauseCandidateFor("account-fleet", codexFleet, readings, activity, now, rules)).toEqual(
+      expected,
+    );
+  });
+
+  it("names nothing for an initiative that is not the one to pause", () => {
+    expect(
+      pauseCandidateFor("checkout-retries", codexFleet, readings, activity, now, null),
+    ).toBeNull();
   });
 });

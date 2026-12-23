@@ -280,6 +280,54 @@ describe("usage.read scope", () => {
   );
 });
 
+describe("switching.listSwitches scope", () => {
+  const tested = [WS_METHODS.switchingListSwitches] as const;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+        !(tested as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+
+  it.effect.each([
+    { scopes: [AuthDiagnosticsReadScope], allowed: false },
+    { scopes: [AuthOrchestrationReadScope], allowed: true },
+  ])("lists switches only with the orchestration read scope", ({ scopes, allowed }) =>
+    Effect.gen(function* () {
+      expect(RPC_REQUIRED_SCOPES[WS_METHODS.switchingListSwitches]).toBe(
+        AuthOrchestrationReadScope,
+      );
+      const handled: Array<string> = [];
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.switchingListSwitches, () =>
+              Effect.sync(() => handled.push("list")).pipe(Effect.as({ switches: [] })),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+      const result = yield* client[WS_METHODS.switchingListSwitches]({
+        since: DateTime.makeUnsafe("2026-12-15T00:00:00.000Z"),
+      }).pipe(Effect.result);
+      if (allowed) {
+        expect(result).toMatchObject({ _tag: "Success", success: { switches: [] } });
+        expect(handled).toEqual(["list"]);
+      } else {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: {
+            _tag: "EnvironmentAuthorizationError",
+            requiredPermission: AuthOrchestrationReadScope,
+          },
+        });
+        expect(handled).toEqual([]);
+      }
+    }),
+  );
+});
+
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
     const tested = [WS_METHODS.issuesList, WS_METHODS.issuesComment] as const;

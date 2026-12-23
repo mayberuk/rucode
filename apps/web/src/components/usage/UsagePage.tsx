@@ -4,7 +4,7 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useNavigate } from "@tanstack/react-router";
-import type { EnvironmentId, UsageProviderKind } from "@t3tools/contracts";
+import { AccountKey, type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
 import { ChevronDownIcon, CircleAlertIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -60,6 +60,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
 import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
+import { UsageAccountSwitches } from "./UsageRecentSwitches";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { parseUsageItemRef, type UsageView } from "./usageSearch";
 import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
@@ -151,7 +152,10 @@ export function UsagePage() {
   };
   const windowDays = preferences.windowDays;
   const [window, setWindow] = useState(() => ledgerWindow(windowDays, Date.now()));
-  const view = search.view ?? preferences.metric;
+  // A link to an account's row or a pool's forecast means the Accounts view.
+  const view =
+    search.view ??
+    (search.account !== undefined || search.lanes !== undefined ? "accounts" : preferences.metric);
   const showingLimits = view === "accounts";
   const detailRef = showingLimits ? null : parseUsageItemRef(search.detail);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -564,7 +568,21 @@ export function UsagePage() {
             ) : frame.environmentIds.length === 0 ? (
               <UnreadableEnvironments frame={frame} />
             ) : detailRef !== null ? (
-              <UsageDetailView frame={frame} itemRef={detailRef} />
+              <UsageDetailView
+                frame={frame}
+                itemRef={detailRef}
+                afterSections={
+                  detailRef.groupBy === "account" ? (
+                    <UsageAccountSwitches
+                      environmentIds={frame.environmentIds}
+                      accountKey={AccountKey.make(detailRef.key)}
+                      now={frame.window.end}
+                      timeZone={frame.timeZone}
+                      hour12={frame.hour12}
+                    />
+                  ) : null
+                }
+              />
             ) : (
               <UsageSpendView frame={frame} />
             )}

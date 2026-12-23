@@ -41,6 +41,7 @@ import {
   type ChatImageAttachment,
   type ScopedThreadRef,
   type ThreadContextRecord,
+  type ThreadAccountMode,
   type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -275,6 +276,8 @@ interface ComposerSendInput {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
+  /** The pin a new thread launches with; absent leaves the account to the pool. */
+  readonly draftAccountMode?: ThreadAccountMode | undefined;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
@@ -380,6 +383,7 @@ export function useComposerSend(input: ComposerSendInput) {
     currentRouteThreadKeyRef,
     draftId,
     draftThread,
+    draftAccountMode,
     activeThread,
     activeThreadKey,
     activeThreadBranch,
@@ -1899,6 +1903,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(draftAccountMode ? { accountMode: draftAccountMode } : {}),
                     },
                   }
                 : {

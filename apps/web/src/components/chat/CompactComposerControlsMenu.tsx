@@ -1,8 +1,9 @@
 import type { RuntimeMode } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { ComposerAccountMenuItems, type ComposerAccount } from "./ComposerAccountChip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
 import { useComposerMenuState } from "./useComposerMenuState";
@@ -12,6 +13,8 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   showPermissions: boolean;
+  /** Set while the account chip is in the overflow. */
+  account?: ComposerAccount | null;
   size?: "sm" | "xs";
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
@@ -22,6 +25,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   const size = props.size ?? "sm";
   const [open, setOpen] = useComposerMenuState(props.hidden);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const account = props.account ?? null;
 
   return (
     <Menu
@@ -43,6 +47,15 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
         <ComposerControlIcon icon={EllipsisIcon} size={size} />
       </MenuTrigger>
       <MenuPopup align="start" {...composerFloatingLayerProps}>
+        {account === null ? null : (
+          <MenuGroup>
+            <MenuGroupLabel>
+              <T context="the composer's account chip, moved into the overflow menu">Account</T>
+            </MenuGroupLabel>
+            <ComposerAccountMenuItems account={account} />
+          </MenuGroup>
+        )}
+        {account !== null && props.showPermissions ? <MenuSeparator /> : null}
         {props.showPermissions ? (
           <ComposerPermissionsSection
             runtimeMode={props.runtimeMode}

@@ -2192,6 +2192,239 @@ it("keeps an unchanged attempt fold stable", () => {
   expect(computeStableMessagesTimelineRows([{ ...row }], previous)).toBe(previous);
 });
 
+describe("account switch rows", () => {
+  const at = (second: number) =>
+    DateTime.makeUnsafe(`2026-12-17T14:45:${String(second).padStart(2, "0")}.000Z`);
+  const threadId = ThreadId.make("switch-thread");
+  const before = RunId.make("run-before");
+  const after = RunId.make("run-after");
+  const base = (id: string, runId: RunId, second: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: second,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(second),
+    completedAt: at(second),
+    updatedAt: at(second),
+  });
+  const handoff = (id: string, runId: RunId, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, runId, second),
+    type: "handoff",
+    contextHandoffId: `${id}-context` as never,
+    fromProviderThreadIds: [],
+    toProviderThreadId: `${id}-provider-thread` as never,
+    fromProviderInstanceIds: [ProviderInstanceId.make("codex-main")],
+    toProviderInstanceId: ProviderInstanceId.make("codex-spare"),
+    strategy: "full_thread_summary",
+  });
+  const user = (id: string, runId: RunId, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, runId, second),
+    type: "user_message",
+    messageId: MessageId.make(id),
+    inputIntent: "turn_start",
+    text: id,
+    createdBy: "user",
+    creationSource: "server",
+    attachments: [],
+  });
+  const accountSwitch = (id: string, runId: RunId, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, runId, second),
+    type: "account_switch",
+    switch: {
+      switchId: id,
+      threadId,
+      environmentId: "devbox" as never,
+      runId,
+      threadTitle: null,
+      provider: "codex",
+      poolKey: "codex:personal" as never,
+      fromAccountKey: "codex:main" as never,
+      toAccountKey: "codex:spare" as never,
+      fromInstanceId: ProviderInstanceId.make("codex-main"),
+      toInstanceId: ProviderInstanceId.make("codex-spare"),
+      at: at(second),
+      reason: "fiveHourLow",
+      trigger: { windowKind: "session", leftPercent: 5, resetsAt: at(59) },
+      method: "summaryHandoff",
+      contextTokens: 84_000,
+      compactedFromTokens: null,
+      savedMinutes: 55,
+      firstTurnCacheWriteTokens: null,
+      settledAt: null,
+    },
+  });
+  const visible = (item: OrchestrationV2TurnItem): OrchestrationV2ProjectedTurnItem => ({
+    position: item.ordinal,
+    visibility: "local",
+    sourceThreadId: item.threadId,
+    sourceItemId: item.id,
+    item,
+  });
+  const rowsOf = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map(visible),
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: after,
+        status: "completed",
+        startedAt: DateTime.formatIso(at(3)),
+        completedAt: DateTime.formatIso(at(6)),
+      },
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+  it("draws the switch as an event row and drops the handoff divider of its own run only", () => {
+    const rows = rowsOf([
+      handoff("handoff-before", before, 0),
+      user("user-before", before, 1),
+      accountSwitch("switch-after", after, 3),
+      handoff("handoff-after", after, 4),
+      user("user-after", after, 5),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual([
+      "handoff-before",
+      "user-before",
+      "switch-after",
+      "user-after",
+    ]);
+    const switchRow = rows.find((row) => row.id === "switch-after");
+    expect(switchRow?.kind).toBe("event");
+    expect(switchRow?.kind === "event" && switchRow.projectedItem.item.type).toBe("account_switch");
+  });
+
+  it("keeps every move and drops the handoff divider of each moved run", () => {
+    const third = RunId.make("run-third");
+    const rows = rowsOf([
+      handoff("handoff-before", before, 0),
+      accountSwitch("switch-before", before, 1),
+      user("user-before", before, 2),
+      handoff("handoff-after", after, 3),
+      accountSwitch("switch-after", after, 4),
+      user("user-after", after, 5),
+      handoff("handoff-third", third, 6),
+      user("user-third", third, 7),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual([
+      "switch-before",
+      "user-before",
+      "switch-after",
+      "user-after",
+      "handoff-third",
+      "user-third",
+    ]);
+  });
+
+  it("shows a settled switch in place of the pending row that has the same id", () => {
+    const pending = rowsOf([accountSwitch("switch-after", after, 3)]);
+    const item = accountSwitch("switch-after", after, 3);
+    if (item.type !== "account_switch") throw new Error("expected an account switch");
+    const settled = rowsOf([
+      { ...item, switch: { ...item.switch, firstTurnCacheWriteTokens: 96_000, settledAt: at(40) } },
+    ]);
+    const stable = computeStableMessagesTimelineRows(settled, {
+      result: pending,
+      byId: new Map(pending.map((row) => [row.id, row])),
+    });
+    const [row] = stable.result;
+    expect(row).toBe(settled[0]);
+    const shown = row?.kind === "event" ? row.projectedItem.item : null;
+    expect(shown?.type === "account_switch" && shown.switch.firstTurnCacheWriteTokens).toBe(96_000);
+  });
+
+  it("drops the run's handoff divider also when it comes before the switch", () => {
+    expect(
+      rowsOf([
+        handoff("handoff-after", after, 3),
+        accountSwitch("switch-after", after, 4),
+        user("user-after", after, 5),
+      ]).map((row) => row.id),
+    ).toEqual(["switch-after", "user-after"]);
+  });
+
+  it("keeps the switch divider visible when its attempt is superseded and folded", () => {
+    const supersededAttempt = {
+      id: RunAttemptId.make("attempt-1"),
+      runId: after,
+      attemptOrdinal: 1,
+      rootNodeId: NodeId.make("node-1"),
+      status: "superseded" as const,
+      completedAt: null,
+    };
+    const activeAttempt = {
+      ...supersededAttempt,
+      id: RunAttemptId.make("attempt-2"),
+      attemptOrdinal: 2,
+      rootNodeId: NodeId.make("node-2"),
+      status: "running" as const,
+    };
+    const switchItem = accountSwitch("switch-after", after, 0);
+    const timelineEntries: TimelineEntry[] = [
+      {
+        id: "switch-after",
+        kind: "event",
+        createdAt: "2026-12-17T14:45:00.000Z",
+        attempt: supersededAttempt,
+        projectedItem: visible(switchItem),
+      },
+      {
+        id: "old-reply",
+        kind: "message",
+        createdAt: "2026-12-17T14:45:02.000Z",
+        attempt: supersededAttempt,
+        message: {
+          id: MessageId.make("old-reply"),
+          role: "assistant",
+          text: "Partial old response",
+          runId: after,
+          createdAt: "2026-12-17T14:45:02.000Z",
+          updatedAt: "2026-12-17T14:45:03.000Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "steer",
+        kind: "message",
+        createdAt: "2026-12-17T14:45:05.000Z",
+        attempt: activeAttempt,
+        message: {
+          id: MessageId.make("steer"),
+          role: "user",
+          text: "Change direction",
+          runId: after,
+          inputIntent: "steer",
+          createdAt: "2026-12-17T14:45:05.000Z",
+          updatedAt: "2026-12-17T14:45:05.000Z",
+          streaming: false,
+        },
+      },
+    ];
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries,
+      latestRun: {
+        runId: after,
+        status: "running",
+        startedAt: "2026-12-17T14:45:00.000Z",
+        completedAt: null,
+      },
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.map((row) => row.id)).toEqual(["switch-after", "attempt-fold:attempt-1", "steer"]);
+  });
+});
+
 describe("streaming v2 row projection", () => {
   function fixture(text = "") {
     const source = makeStreamingTimelineFixture(text);
