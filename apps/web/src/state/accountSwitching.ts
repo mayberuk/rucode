@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
   AuthDiagnosticsReadScope,
   EnvironmentId,
@@ -15,7 +16,11 @@ import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useEffect, useRef } from "react";
 
-import { accountChipView, type AccountChip } from "../components/chat/composerAccountChip.logic";
+import {
+  accountChipView,
+  typicalTurnMinutes,
+  type AccountChip,
+} from "../components/chat/composerAccountChip.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../hooks/useSettings";
@@ -25,6 +30,7 @@ import { useAccountFleet } from "./accounts";
 import { useQuietThreadShell } from "./entities";
 import { serverEnvironment } from "./server";
 import { useEnvironmentsWithScope } from "./session";
+import { environmentThreadDetails } from "./threads";
 import { refreshUsageRead, useUsageAccounts } from "./usageInsights";
 
 /** @public */
@@ -116,6 +122,13 @@ export type AccountChipTarget =
     };
 
 const NO_SETTINGS = Atom.make<ServerSettings | null>(null);
+const NO_TURN_MINUTES = Atom.make<number | null>(null);
+
+// The shell holds only the latest run and no message, so it cannot leave compaction out. Selecting
+// the number keeps a reader from re-rendering on every thread event.
+const turnMinutesAtom = Atom.family((thread: Atom.Atom<EnvironmentThreadStructure | null>) =>
+  Atom.map(thread, (value) => (value === null ? null : typicalTurnMinutes(value.projection))),
+);
 
 function withDisplayLabels(
   chip: AccountChip,
@@ -145,6 +158,11 @@ function withDisplayLabels(
 export function useThreadAccountChip(target: AccountChipTarget | null): AccountChip | null {
   const messages = useMessages();
   const shell = useQuietThreadShell(target?.kind === "thread" ? target.threadRef : null);
+  const turnMinutes = useAtomValue(
+    target?.kind === "thread"
+      ? turnMinutesAtom(environmentThreadDetails.quietThreadAtom(target.threadRef))
+      : NO_TURN_MINUTES,
+  );
   const environmentId =
     target === null
       ? null
@@ -186,6 +204,7 @@ export function useThreadAccountChip(target: AccountChipTarget | null): AccountC
             readings,
             settings: environmentSettings?.accountSwitching ?? primarySettings,
             now: DateTime.makeUnsafe(`${minute}:00.000Z`),
+            expectedTurnMinutes: turnMinutes,
           },
           messages,
         );

@@ -12204,6 +12204,7 @@
   "53f9c8e2d790a3a5": "Arbeit",
   "bb3d45845cb2f870": "Persönlich",
   "c98d1d558102c1bd": [["account"], " hatte noch ", ["percent"], " % übrig"],
+  "3400d8cad7020420": [["account"], " wäre mitten in der Runde aufgebraucht gewesen"],
   "09f121b07ae896a3": [["account"], " war mitten in der Runde aufgebraucht"],
   "de0ca7faf84faca9": ["Anmeldung bei ", ["account"], " beendet"],
   "fdbec0a84631eb6f": "festgelegt",
@@ -12307,11 +12308,43 @@
     " zurückgesetzt."
   ],
   "9bd971ef353010a2": [["account"], " hätte beim aktuellen Tempo nicht gereicht."],
-  "c980e0221b93f433": [
+  "b3cfd018b8fe7a9b": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
     ["account"],
-    " hätte beim aktuellen Tempo nicht bis zum Zurücksetzen um ",
+    " hatte noch ",
+    ["percent"],
+    " % übrig und leerte sich schneller, als die Runden dieses Threads dauern."
+  ],
+  "21329b38e9d88821": [
+    "Das ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Monats",
+        "other": "Nutzungs",
+        "session": "5-Stunden",
+        "weekly": "Wochen"
+      }
+    ],
+    "-Fenster von ",
+    ["account"],
+    " hatte noch ",
+    ["percent"],
+    " % übrig und leerte sich schneller, als die Runden dieses Threads dauern. Es wird um ",
     ["time"],
-    " gereicht."
+    " zurückgesetzt."
   ],
   "86b0ed0ccb7f2f28": [["account"], " war mitten in der Runde aufgebraucht."],
   "66ba2dbad7cb4409": [
@@ -12440,8 +12473,8 @@
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
   "b8bfa97cca72befa": ["Konto: ", ["account"], ", festgelegt"],
   "56aa532137c758b6": ["Konto: ", ["account"], ", festgelegt auf ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
   "9725bbb975462f34": ["Nächste Runde wechselt zu ", ["destination"]],
+  "4a23a071ba4adb8e": ["Wechselt bei ", ["percent"], " % übrig zu ", ["destination"]],
   "d1e3873ebcc9b8ba": [
     "Nächste Runde wechselt zu ",
     ["destination"],
@@ -12456,6 +12489,7 @@
     ["percent"],
     " % übrig"
   ],
+  "916cd503a97ccf15": [["account"], " wäre während der nächsten Runde aufgebraucht"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % übrig"],
   "20c30f642c1ab015": [["account"], " ist auf diesem Rechner nicht angemeldet"],
   "59443a48d8929f9b": "Ein neuer Thread kann nicht darauf festgelegt starten",
@@ -23819,6 +23853,8 @@
   "979c4605d6c968e9": ["Geben Sie eine Zahl von ", ["min"], " bis ", ["max"], " ein"],
   "6046241833ed4f9f": ["Inaktiv über ", ["hours"], " Std."],
   "bb5eb715f80e8c0f": ["Inaktiv über ", ["minutes"], " Min."],
+  "f6579434df93940a": "Früher wechseln, wenn eine Runde das Limit aufbrauchen würde",
+  "12eea495f22f3de1": "Wechselt vor Beginn einer Runde, wenn dieses Konto beim aktuellen Tempo während der Runde seinen Wechselpunkt erreichen würde",
   "9ca6dc8dd0127c29": "Der Update-Kanal hat sich nicht geändert.",
   "62a91a077eb715c2": [
     "Diese App hat ",

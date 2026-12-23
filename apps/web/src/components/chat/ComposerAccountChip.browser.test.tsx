@@ -26,6 +26,7 @@ import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfi
 
 const state = vi.hoisted(() => ({
   shell: null as unknown,
+  detail: null as unknown,
   fleet: null as unknown,
   accounts: { value: null, pending: true } as { value: unknown; pending: boolean },
   automatic: true,
@@ -57,6 +58,17 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useQuietThreadShell: (() => state.shell) as never,
 }));
+vi.mock(import("../../state/threads"), async (original) => {
+  const actual = await original();
+  const detail = Atom.make(() => state.detail).pipe(Atom.setIdleTTL(0));
+  return {
+    ...actual,
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      quietThreadAtom: () => detail,
+    } as never,
+  };
+});
 vi.mock(import("../../hooks/useNowMinute"), () => ({ useNowMinute: () => state.minute }));
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
@@ -190,6 +202,20 @@ function readings(mainSessionLeft: number, mainLimitedUntil: DateTime.Utc | null
   ] satisfies ReadonlyArray<UsageAccountReading>;
 }
 
+// 12% left at 20 points an hour lasts 36 minutes.
+function runningOut(): ReadonlyArray<UsageAccountReading> {
+  const [main, spare] = readings(12);
+  return [
+    {
+      ...main!,
+      windows: main!.windows.map((entry) =>
+        entry.kind === "session" ? { ...entry, pointsPerHour: 20 } : entry,
+      ),
+    },
+    spare!,
+  ];
+}
+
 function setup(options: {
   readonly at?: DateTime.Utc;
   readonly instanceId?: ProviderInstanceId;
@@ -200,6 +226,8 @@ function setup(options: {
   readonly automatic?: boolean;
   readonly mainLabel?: string;
   readonly provider?: AccountRegistryEntry["provider"];
+  /** The message of each completed run in the thread's history, and how many minutes it ran. */
+  readonly turns?: ReadonlyArray<readonly [text: string, minutes: number]>;
 }) {
   const at = options.at ?? BEFORE;
   state.minute = DateTime.formatIso(at).slice(0, 16);
@@ -208,6 +236,19 @@ function setup(options: {
     accountMode: options.mode,
     latestRun: null,
     source: { tags: options.tags ?? [] },
+  };
+  const turns = options.turns ?? [];
+  state.detail = {
+    environmentId: DEVBOX,
+    projection: {
+      runs: turns.map(([, minutes], index) => ({
+        status: "completed",
+        startedAt: local(10 + index, 0),
+        completedAt: local(10 + index, minutes),
+        userMessageId: `message-${index}`,
+      })),
+      messages: turns.map(([text], index) => ({ id: `message-${index}`, role: "user", text })),
+    },
   };
   state.fleet = fleet(options.withSpare ?? true, options.mainLabel, options.provider);
   state.accounts =
@@ -618,6 +659,35 @@ describe("account switch banner", () => {
     state.accounts = { value: readings(5), pending: false };
     await screen.rerender(<Composer onModeChange={() => {}} />);
     await expect.element(page.getByText("Main · 5% left", { exact: true })).toBeVisible();
+  });
+
+  it("says Main would run out when the thread's turns outlast what is left of it", async () => {
+    // Counting the compaction would halve the typical turn, and Main would last through that.
+    setup({
+      readings: runningOut(),
+      turns: [
+        ["Fix the build.", 40],
+        ["/compact", 1],
+      ],
+    });
+    await using _screen = await render(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByText("Main would run out during the next turn", { exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText("Next turn moves to Spare", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Pin to Main", exact: true }))
+      .toBeVisible();
+  });
+
+  it("shows no early move for a thread with no turn history", async () => {
+    setup({ readings: runningOut() });
+    await using _screen = await render(<Composer onModeChange={() => {}} />);
+    await expect
+      .element(page.getByRole("button", { name: "Account: Main", exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
+    await expect.element(page.getByText(/would run out/)).not.toBeInTheDocument();
   });
 
   it("stays hidden on a pinned thread", async () => {

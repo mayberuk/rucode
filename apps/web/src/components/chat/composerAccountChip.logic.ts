@@ -1,18 +1,24 @@
-import type {
-  AccountColor,
-  AccountIconName,
-  AccountKey,
-  ThreadAccountMode,
+import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
+import {
+  isCompactionCommandMessage,
+  type AccountColor,
+  type AccountIconName,
+  type AccountKey,
+  type ThreadAccountMode,
 } from "@t3tools/contracts";
 import {
+  expectedTurnMinutes,
   threadAccountChipData,
   type ThreadAccountChipData,
 } from "@t3tools/shared/accountSwitching";
-import type * as DateTime from "effect/DateTime";
+import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
 import type { DraftAccountMode } from "../../composerDraftStore";
 import { m, type MessageResolver } from "../../i18n/messages";
+
+type ThreadRun = ThreadStructure["runs"][number];
+type ThreadMessage = ThreadStructure["messages"][number];
 
 /** The usage window a figure is read from. */
 export type AccountLeftWindow = "session" | "weekly";
@@ -226,6 +232,33 @@ export function accountChipName(chip: AccountChip, resolve: MessageResolver = m)
   return resolve(msg`Account: ${{ account }}, pinned to ${{ pinned }}`);
 }
 
+/**
+ * The turn length the thread's loaded history expects next, by the server's rule: the median of its
+ * latest completed runs, compaction left out.
+ */
+export function typicalTurnMinutes({
+  runs,
+  messages,
+}: {
+  readonly runs: ReadonlyArray<
+    Pick<ThreadRun, "status" | "startedAt" | "completedAt" | "userMessageId">
+  >;
+  readonly messages: ReadonlyArray<Pick<ThreadMessage, "id" | "role" | "text" | "attachments">>;
+}): number | null {
+  const compactions = new Set(
+    messages.filter(isCompactionCommandMessage).map((message) => message.id),
+  );
+  const completed = runs.flatMap(({ status, startedAt, completedAt, userMessageId }) => {
+    if (status !== "completed" || compactions.has(userMessageId)) return [];
+    if (startedAt === null || completedAt === null) return [];
+    const endedAt = DateTime.toEpochMillis(completedAt);
+    return [{ endedAt, minutes: (endedAt - DateTime.toEpochMillis(startedAt)) / 60_000 }];
+  });
+  return expectedTurnMinutes(
+    completed.toSorted((left, right) => left.endedAt - right.endedAt).map((run) => run.minutes),
+  );
+}
+
 export interface AccountSwitchNotice {
   readonly variant: "info" | "warning";
   readonly title: string;
@@ -248,24 +281,30 @@ export function accountSwitchNotice(
     (option) => option.accountKey === announcement.toAccountKey,
   );
   const destinationLeft = destinationOption?.leftPercent ?? null;
-  const description = !announcement.imminent
-    ? resolve(
-        msg`Moves to ${{ destination }} at ${{ percent: percent(announcement.moveAtLeftPercent) }}% left`,
-      )
-    : destinationLeft === null
-      ? resolve(msg`Next turn moves to ${{ destination }}`)
-      : destinationOption?.leftWindow === "weekly"
-        ? resolve(
-            msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left this week`,
-          )
-        : resolve(
-            msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left in 5 h`,
-          );
+  // A forecast that only comes within the margin moves nothing on the next turn.
+  const runsOutNext = announcement.imminent && announcement.reason === "forecastLow";
+  const description = runsOutNext
+    ? resolve(msg`Next turn moves to ${{ destination }}`)
+    : !announcement.imminent
+      ? resolve(
+          msg`Moves to ${{ destination }} at ${{ percent: percent(announcement.moveAtLeftPercent) }}% left`,
+        )
+      : destinationLeft === null
+        ? resolve(msg`Next turn moves to ${{ destination }}`)
+        : destinationOption?.leftWindow === "weekly"
+          ? resolve(
+              msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left this week`,
+            )
+          : resolve(
+              msg`Next turn moves to ${{ destination }}, which has ${{ percent: percent(destinationLeft) }}% left in 5 h`,
+            );
   return {
     variant: "info",
-    title: resolve(
-      msg`${{ account: from }} · ${{ percent: percent(announcement.fromLeftPercent) }}% left`,
-    ),
+    title: runsOutNext
+      ? resolve(msg`${{ account: from }} would run out during the next turn`)
+      : resolve(
+          msg`${{ account: from }} · ${{ percent: percent(announcement.fromLeftPercent) }}% left`,
+        ),
     description,
     actionLabel: resolve(msg`Pin to ${{ account: from }}`),
     actionMode: { _tag: "pinned", accountKey: announcement.fromAccountKey },

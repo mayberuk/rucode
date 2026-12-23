@@ -11900,6 +11900,7 @@
   "53f9c8e2d790a3a5": "Work",
   "bb3d45845cb2f870": "Personal",
   "c98d1d558102c1bd": [["account"], " had ", ["percent"], "% left"],
+  "3400d8cad7020420": [["account"], " would have run out mid-turn"],
   "09f121b07ae896a3": [["account"], " ran out mid-turn"],
   "de0ca7faf84faca9": [["account"], "'s sign-in ended"],
   "fdbec0a84631eb6f": "pinned",
@@ -11995,7 +11996,42 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " was on pace to run out."],
-  "c980e0221b93f433": [["account"], " was on pace to run out before its reset at ", ["time"], "."],
+  "b3cfd018b8fe7a9b": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left and was running out faster than this thread's turns take."
+  ],
+  "21329b38e9d88821": [
+    ["account"],
+    "'s ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "monthly",
+        "other": "usage",
+        "session": "5-hour",
+        "weekly": "weekly"
+      }
+    ],
+    " window had ",
+    ["percent"],
+    "% left and was running out faster than this thread's turns take. It resets at ",
+    ["time"],
+    "."
+  ],
   "86b0ed0ccb7f2f28": [["account"], " ran out mid-turn."],
   "66ba2dbad7cb4409": [["account"], " ran out mid-turn. It resets at ", ["time"], "."],
   "ce0d871976f9527f": [["account"], "'s sign-in ended."],
@@ -12105,8 +12141,8 @@
   "b7f3c003eea8fe03": ["Account: ", ["account"]],
   "b8bfa97cca72befa": ["Account: ", ["account"], ", pinned"],
   "56aa532137c758b6": ["Account: ", ["account"], ", pinned to ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
   "9725bbb975462f34": ["Next turn moves to ", ["destination"]],
+  "4a23a071ba4adb8e": ["Moves to ", ["destination"], " at ", ["percent"], "% left"],
   "d1e3873ebcc9b8ba": [
     "Next turn moves to ",
     ["destination"],
@@ -12121,6 +12157,7 @@
     ["percent"],
     "% left in 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " would run out during the next turn"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% left"],
   "20c30f642c1ab015": [["account"], " is not signed in on this machine"],
   "59443a48d8929f9b": "A new thread cannot start pinned to it",
@@ -23402,6 +23439,8 @@
   "979c4605d6c968e9": ["Enter a number from ", ["min"], " to ", ["max"]],
   "6046241833ed4f9f": ["Idle over ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Idle over ", ["minutes"], " min"],
+  "f6579434df93940a": "Move early when a turn would run out",
+  "12eea495f22f3de1": "Moves before a turn starts if this account, at its current pace, would reach its move point during that turn",
   "9ca6dc8dd0127c29": "The update track did not change.",
   "62a91a077eb715c2": [
     "This app found ",

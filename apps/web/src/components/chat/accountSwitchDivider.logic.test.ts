@@ -89,6 +89,13 @@ const RECORD: AccountSwitchRecord = {
   settledAt: utc(14, 52),
 };
 
+// Main had 12% of its 5-hour window left when the thread moved ahead of the turn.
+const FORECAST: AccountSwitchRecord = {
+  ...RECORD,
+  reason: "forecastLow",
+  trigger: { windowKind: "session", leftPercent: 12, resetsAt: utc(15, 40) },
+};
+
 const AUTOMATIC: ThreadAccountMode = { _tag: "automatic" };
 const ON_SPARE: AccountSwitchThreadState = {
   accountKey: SPARE,
@@ -130,6 +137,24 @@ describe("accountSwitchPill", () => {
       record: { ...RECORD, reason: "limited" },
       label: "Moved from Main to Spare",
       detail: "Main ran out mid-turn",
+    },
+    {
+      name: "forecast low",
+      record: FORECAST,
+      label: "Moved from Main to Spare",
+      detail: "Main would have run out mid-turn",
+    },
+    {
+      name: "forecast low with no reading",
+      record: { ...FORECAST, trigger: null },
+      label: "Moved from Main to Spare",
+      detail: "Main would have run out mid-turn",
+    },
+    {
+      name: "forecast low in the other direction",
+      record: { ...FORECAST, fromAccountKey: SPARE, toAccountKey: MAIN },
+      label: "Moved from Spare to Main",
+      detail: "Spare would have run out mid-turn",
     },
     {
       name: "sign-in lost",
@@ -224,6 +249,25 @@ describe("accountSwitchRows", () => {
     ]);
   });
 
+  it("explains an early move and counts what it saved", () => {
+    expect(rowsFor(FORECAST)).toEqual([
+      {
+        key: "why",
+        label: "Why",
+        value:
+          "Main's 5-hour window had 12% left and was running out faster than this thread's turns take. It resets at 15:40.",
+      },
+      {
+        key: "context",
+        label: "Context",
+        value: "Moved as is, 84k tokens. Under the 200k line, so nothing was compacted.",
+      },
+      { key: "firstTurn", label: "First turn", value: "96k written to Spare's cache" },
+      { key: "saved", label: "Saved", value: "55 min of waiting for Main" },
+      { key: "next", label: "Next", value: "Stays on Spare unless you choose." },
+    ]);
+  });
+
   it.each([
     {
       name: "weekly window",
@@ -238,6 +282,27 @@ describe("accountSwitchRows", () => {
       name: "a window with no known reset",
       record: { ...RECORD, trigger: { windowKind: "session", leftPercent: 5, resetsAt: null } },
       why: "Main's 5-hour window had 5% left.",
+    },
+    {
+      name: "an early move on the weekly window",
+      record: {
+        ...FORECAST,
+        trigger: { windowKind: "weekly", leftPercent: 6.4, resetsAt: utc(9, 0) },
+      },
+      why: "Main's weekly window had 6% left and was running out faster than this thread's turns take. It resets at 09:00.",
+    },
+    {
+      name: "an early move with no known reset",
+      record: {
+        ...FORECAST,
+        trigger: { windowKind: "session", leftPercent: 12, resetsAt: null },
+      },
+      why: "Main's 5-hour window had 12% left and was running out faster than this thread's turns take.",
+    },
+    {
+      name: "an early move with no reading",
+      record: { ...FORECAST, trigger: null },
+      why: "Main was on pace to run out.",
     },
     {
       name: "idle",

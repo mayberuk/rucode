@@ -261,6 +261,7 @@ const ui = () => (
 
 const field = (name: string) => page.getByRole("textbox", { name });
 const automatic = () => page.getByRole("switch", { name: "Switch automatically" });
+const moveEarly = () => page.getByRole("switch", { name: "Move early when a turn would run out" });
 const reset = () => page.getByRole("button", { name: "Reset to defaults" });
 const notSaved = () => page.getByText("Not saved yet");
 const enter = async (name: string, value: string) => {
@@ -278,6 +279,10 @@ const FIELDS = [
   ["5-hour window", "Move when the 5-hour window has this much left."],
   ["Weekly window", "Move when the weekly window has this much left."],
   ["Idle over 1 h", "A thread idle this long moves at this point."],
+  [
+    "Move early when a turn would run out",
+    "Moves before a turn starts if this account, at its current pace, would reach its move point during that turn",
+  ],
   ["Wait if reset within", "Stay when the window resets within this time."],
   ["Extra room needed", "The other account needs at least this much more left."],
   ["Compact over", "A larger context is compacted on the old account before it moves."],
@@ -296,6 +301,7 @@ const CHANGED: AccountSwitchingSettings = {
   waitIfResetWithinMinutes: 30,
   extraRoomPercent: 25,
   compactOverTokens: 350_000,
+  moveOnForecast: false,
 };
 
 describe("SwitchingRulesPanel", () => {
@@ -314,6 +320,12 @@ describe("SwitchingRulesPanel", () => {
     ] as const) {
       await expect.element(field(name)).toHaveValue(value);
     }
+    await expect.element(moveEarly()).toBeChecked();
+    const moveAt = page.getByRole("group", { name: "Move at" }).element();
+    expect(moveAt.contains(moveEarly().element())).toBe(true);
+    expect(field("Idle over 1 h").element().compareDocumentPosition(moveEarly().element())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     const closed = () => screen.container.textContent ?? "";
     for (const step of STEPS) expect(closed()).not.toContain(step);
     for (const [, hint] of FIELDS) expect(document.body.textContent).not.toContain(hint);
@@ -330,6 +342,10 @@ describe("SwitchingRulesPanel", () => {
     await userEvent.hover(page.getByText("Wait if reset within", { exact: true }));
     await expect
       .element(page.getByText("Stay when the window resets within this time."))
+      .toBeVisible();
+    await userEvent.hover(page.getByText("Move early when a turn would run out", { exact: true }));
+    await expect
+      .element(page.getByText(/^Moves before a turn starts if this account/))
       .toBeVisible();
     await userEvent.hover(page.getByText("Switch automatically", { exact: true }));
     await expect
@@ -353,6 +369,9 @@ describe("SwitchingRulesPanel", () => {
     await using _screen = await render(ui(), { router: "/settings/accounts" });
 
     await expect.element(automatic()).not.toBeChecked();
+    await expect.element(moveEarly()).not.toBeChecked();
+    // Switching off leaves the move points editable, and Move early with them.
+    await expect.element(moveEarly()).not.toHaveAttribute("aria-disabled", "true");
     for (const [name, value, unit] of [
       ["5-hour window", "7", "% left"],
       ["Weekly window", "4", "% left"],
@@ -380,6 +399,23 @@ describe("SwitchingRulesPanel", () => {
     await expect.element(page.getByText("Personal accounts · Switching off")).toBeVisible();
     await expect.element(page.getByText("Personal accounts · Automatic")).not.toBeInTheDocument();
     await expect.element(page.getByText("New threads", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("turns Move early off on every machine and keeps it off through later saves", async () => {
+    const { saved } = setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(moveEarly());
+    const off = { ...defaults, moveOnForecast: false };
+    await expect.poll(() => saved).toEqual(everyMachine(off));
+    await expect.element(moveEarly()).not.toBeChecked();
+    await expect.element(notSaved()).not.toBeInTheDocument();
+
+    appAtomRegistry.set(environmentsAtom, machines(off));
+    saved.length = 0;
+    await userEvent.click(automatic());
+    await expect.poll(() => saved).toEqual(everyMachine({ ...off, automatic: false }));
+    await expect.element(moveEarly()).not.toBeChecked();
   });
 
   it("saves a field on blur, not while it is typed in or stepped", async () => {
@@ -425,9 +461,12 @@ describe("SwitchingRulesPanel", () => {
     await using _screen = await render(ui(), { router: "/settings/accounts" });
 
     await userEvent.click(reset());
-    await expect.poll(() => saved).toEqual(everyMachine(defaults));
-    appAtomRegistry.set(environmentsAtom, machines(defaults));
+    const restored = { ...defaults, moveOnForecast: true };
+    await expect.poll(() => saved).toEqual(everyMachine(restored));
+    await expect.element(moveEarly()).toBeChecked();
+    appAtomRegistry.set(environmentsAtom, machines(restored));
     await expect.element(automatic()).toBeChecked();
+    await expect.element(moveEarly()).toBeChecked();
     for (const [name, value] of [
       ["5-hour window", "5"],
       ["Weekly window", "2"],
@@ -458,6 +497,26 @@ describe("SwitchingRulesPanel", () => {
     await expect
       .poll(() => saved)
       .toEqual(everyMachine({ ...defaults, moveAtFiveHourLeftPercent: 8 }));
+    await expect.element(notSaved()).not.toBeInTheDocument();
+    toast.mockRestore();
+  });
+
+  it("keeps Move early where it was put after a failed save and sends it again", async () => {
+    const toast = vi.spyOn(toastManager, "add");
+    const { saved, failed } = setup({ failing: ids });
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(moveEarly());
+    await expect
+      .poll(() => toast.mock.calls.map(([call]) => call.title))
+      .toContain("Setting not saved");
+    await expect.element(moveEarly()).not.toBeChecked();
+    await expect.element(notSaved()).toBeVisible();
+
+    saved.length = 0;
+    failed.clear();
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
+    await expect.poll(() => saved).toEqual(everyMachine({ ...defaults, moveOnForecast: false }));
     await expect.element(notSaved()).not.toBeInTheDocument();
     toast.mockRestore();
   });
@@ -506,6 +565,20 @@ describe("SwitchingRulesPanel", () => {
     await expect.element(notSaved()).not.toBeInTheDocument();
   });
 
+  it("shows the server's Move early after the connection drops mid-save", async () => {
+    setup();
+    await using _screen = await render(ui(), { router: "/settings/accounts" });
+
+    await userEvent.click(moveEarly());
+    await expect.element(moveEarly()).not.toBeChecked();
+    appAtomRegistry.set(environmentsAtom, machines(defaults, "reconnecting"));
+    await expect.element(moveEarly()).toHaveAttribute("aria-disabled", "true");
+    appAtomRegistry.set(environmentsAtom, machines(defaults));
+
+    await expect.element(moveEarly()).toBeChecked();
+    await expect.element(notSaved()).not.toBeInTheDocument();
+  });
+
   it("shows the server's value when the machine shown drops while another stays connected", async () => {
     setup({ hosted: true });
     await using _screen = await render(ui(), { router: "/settings/accounts" });
@@ -544,9 +617,15 @@ describe("SwitchingRulesPanel", () => {
       await expect.element(field(name)).toBeDisabled();
     }
     await expect.element(automatic()).toHaveAttribute("aria-disabled", "true");
+    await expect.element(moveEarly()).toHaveAttribute("aria-disabled", "true");
     await expect.element(reset()).toBeDisabled();
 
-    appAtomRegistry.set(environmentsAtom, machines({ ...defaults, extraRoomPercent: 40 }));
+    appAtomRegistry.set(
+      environmentsAtom,
+      machines({ ...defaults, extraRoomPercent: 40, moveOnForecast: false }),
+    );
+    await expect.element(moveEarly()).not.toBeChecked();
+    await expect.element(moveEarly()).not.toHaveAttribute("aria-disabled", "true");
     await expect.element(field("Extra room needed")).toHaveValue("40");
     await expect.element(field("Extra room needed")).toBeEnabled();
     await expect.element(loading()).not.toBeInTheDocument();
@@ -586,5 +665,6 @@ describe("SwitchingRulesPanel", () => {
       .toBeVisible();
     await expect.element(page.getByText("Personal accounts · One account")).toBeVisible();
     await expect.element(field("5-hour window")).toHaveValue("5");
+    await expect.element(moveEarly()).toBeChecked();
   });
 });

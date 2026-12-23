@@ -16,6 +16,9 @@ import { useSwitchingRulesSource } from "./accountsSettingsView";
 import {
   editRules,
   idleRuleLabel,
+  moveEarlyHint,
+  moveEarlyLabel,
+  movesEarly,
   parseRuleValue,
   resetRules,
   ruleRangeError,
@@ -45,6 +48,7 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
   const { settings: stored, sourceId, connected, loading, error } = useSwitchingRulesSource();
   const update = useUpdatePrimarySettings();
   const switchId = useId();
+  const moveEarlyId = useId();
   const [pending, setPending] = useState<PendingRules>({});
   const [drafts, setDrafts] = useState<Partial<Record<RuleField, Draft>>>({});
   const [failed, setFailed] = useState<FailedSave | null>(null);
@@ -232,6 +236,19 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
             gt`A thread idle this long moves at this point.`,
             percentLeft,
           )}
+          <div className="flex items-center justify-between gap-3">
+            <HintLabel htmlFor={moveEarlyId} hint={moveEarlyHint(resolve)}>
+              {moveEarlyLabel(resolve)}
+            </HintLabel>
+            <Switch
+              id={moveEarlyId}
+              disabled={disabled}
+              checked={current !== null && movesEarly(current)}
+              onCheckedChange={(moveOnForecast) => {
+                if (stored !== null) send(editRules(stored, pending, { moveOnForecast }));
+              }}
+            />
+          </div>
         </fieldset>
 
         <fieldset className="flex flex-col gap-2">

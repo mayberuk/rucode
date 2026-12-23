@@ -12149,6 +12149,7 @@
   "53f9c8e2d790a3a5": "Pro",
   "bb3d45845cb2f870": "Personnel",
   "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
+  "3400d8cad7020420": [["account"], " se serait épuisé en plein tour"],
   "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
   "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
   "fdbec0a84631eb6f": "épinglé",
@@ -12252,9 +12253,41 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " allait s’épuiser au rythme actuel."],
-  "c980e0221b93f433": [
+  "b3cfd018b8fe7a9b": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
     ["account"],
-    " allait s’épuiser avant sa réinitialisation à ",
+    ", qui se vidait plus vite que ne durent les tours de ce fil."
+  ],
+  "21329b38e9d88821": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ", qui se vidait plus vite que ne durent les tours de ce fil. Elle se réinitialise à ",
     ["time"],
     "."
   ],
@@ -12385,8 +12418,8 @@
   "b7f3c003eea8fe03": ["Compte : ", ["account"]],
   "b8bfa97cca72befa": ["Compte : ", ["account"], ", épinglé"],
   "56aa532137c758b6": ["Compte : ", ["account"], ", épinglé sur ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
   "9725bbb975462f34": ["Le prochain tour passe sur ", ["destination"]],
+  "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
   "d1e3873ebcc9b8ba": [
     "Le prochain tour passe sur ",
     ["destination"],
@@ -12401,6 +12434,7 @@
     ["percent"],
     " % restant sur 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " s’épuiserait pendant le prochain tour"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % restant"],
   "20c30f642c1ab015": [["account"], " n’est pas connecté sur cette machine"],
   "59443a48d8929f9b": "Un nouveau fil ne peut pas démarrer épinglé dessus",
@@ -23868,6 +23902,8 @@
   "979c4605d6c968e9": ["Saisissez un nombre de ", ["min"], " à ", ["max"]],
   "6046241833ed4f9f": ["Inactif depuis plus de ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Inactif depuis plus de ", ["minutes"], " min"],
+  "f6579434df93940a": "Basculer plus tôt si un tour allait l’épuiser",
+  "12eea495f22f3de1": "Bascule avant le début d’un tour si ce compte, à son rythme actuel, atteignait son seuil de bascule pendant ce tour",
   "9ca6dc8dd0127c29": "Le canal de mise à jour n’a pas changé.",
   "62a91a077eb715c2": [
     "Cette app a trouvé ",

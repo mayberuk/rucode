@@ -270,6 +270,8 @@ const runReactor = (input: {
   readonly ledger?: Layer.Layer<UsageLedgerStore.UsageLedgerStore>;
   readonly ingested?: Effect.Effect<void>;
   readonly coordinator?: boolean;
+  /** Every run the store holds; the reactor's own read keeps only the latest executed one. */
+  readonly storedRuns?: ReadonlyArray<ReturnType<typeof run>>;
 }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(nowMs);
@@ -300,8 +302,21 @@ const runReactor = (input: {
       }),
       refresh: () => Effect.die("The reactor never asks the state to refresh."),
     });
+    const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      getThread: () => Effect.succeed(input.data.thread as never),
+      getThreadRecords: (_threadId, fields) =>
+        Effect.succeed(
+          (fields.join() === "runs"
+            ? { runs: input.storedRuns ?? input.data.records.runs }
+            : input.data.records) as never,
+        ),
+    });
     const dependencies = Layer.mergeAll(
-      AccountTurnPlanner.layer.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
+      AccountTurnPlanner.layer.pipe(
+        Layer.provide(SecureRandom.layerWebCrypto),
+        Layer.provide(projections),
+      ),
+      projections,
       Layer.mock(Orchestrator.OrchestratorV2)({
         streamDomainEvents: Stream.make({
           id: EventId.make(`updated-${completed.id}`),
@@ -316,10 +331,6 @@ const runReactor = (input: {
             dispatched.push(command);
             return { sequence: dispatched.length, storedEvents: [] };
           }),
-      }),
-      Layer.mock(ProjectionStore.ProjectionStoreV2)({
-        getThread: () => Effect.succeed(input.data.thread as never),
-        getThreadRecords: () => Effect.succeed(input.data.records as never),
       }),
       Layer.mock(ServerSettings.ServerSettingsService)({
         getSettings: Effect.succeed(settingsWithAccounts),
@@ -360,6 +371,29 @@ const compactCommand = {
   idleCompaction: "beforeAccountSwitch",
   dispatchMode: { type: "start_immediately" },
 };
+
+it.effect("compacts before a move forecast from the thread's earlier turns", () =>
+  Effect.gen(function* () {
+    const data = threadData({});
+    // 12% left and 20 points an hour: a 30-minute turn reaches the 5% move point, the 10-minute
+    // one the reactor's own read holds does not.
+    const burning = {
+      ...reading(mainKey, 88, 30),
+      windows: [{ ...window("session", 88), pointsPerHour: 20 }, window("weekly", 30)],
+    };
+    const earlier = (ordinal: number) => ({
+      ...run(RunId.make(`run:earlier:${ordinal}`), ordinal),
+      startedAt: at(-90 * MINUTE),
+      completedAt: at(-60 * MINUTE),
+    });
+    const dispatched = yield* runReactor({
+      data,
+      readings: [burning, reading(spareKey, 10, 10)],
+      storedRuns: [earlier(1), earlier(2), data.completed],
+    });
+    assert.deepEqual(dispatched as ReadonlyArray<unknown>, [compactCommand]);
+  }),
+);
 
 it.effect.each([
   {
