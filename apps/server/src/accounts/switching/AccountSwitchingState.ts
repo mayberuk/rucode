@@ -17,6 +17,7 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -122,6 +123,7 @@ const make = Effect.gen(function* () {
   // A Claude driver computes its continuation key when it is built, so a home linked just now
   // still hands off by summary until its instance is rebuilt.
   const linkTranscripts = Effect.fn("AccountSwitchingState.linkTranscripts")(function* () {
+    if (!CLAUDE_ACCOUNT_SWITCH_NATIVE) return;
     const pools = yield* overlay.ensure();
     const newlyLinked = pools.flatMap((pool) => pool.newlyLinkedInstanceIds);
     if (newlyLinked.length > 0) yield* mutator.rebuild(newlyLinked);

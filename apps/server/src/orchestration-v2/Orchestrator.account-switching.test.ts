@@ -1,4 +1,5 @@
-import { assert, it } from "@effect/vitest";
+import { afterEach, assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   AccountKey,
   AccountPoolKey,
@@ -38,6 +39,19 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+
+const nativeSwitch = vi.hoisted(() => ({ codex: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+}));
+
+afterEach(() => {
+  nativeSwitch.codex = false;
+});
 
 const projectId = ProjectId.make("project:account-switching");
 const mainInstanceId = ProviderInstanceId.make("codex");
@@ -785,6 +799,7 @@ it.effect.each([
 ])("while the session runs background work, $name", ({ queued, canStay }) => {
   const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, { ...moveToSpare, canStay }] });
   return Effect.gen(function* () {
+    nativeSwitch.codex = true;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     yield* orchestrator.dispatch(create(dueReturn));
@@ -839,6 +854,60 @@ it.effect.each([
     assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
   }).pipe(withPlanner(planner, layerSharedHistory));
 });
+
+it.effect(
+  "a Claude move on a shared continuation key still hands the conversation over by summary",
+  () => {
+    const planner = stubPlanner({
+      turnStarts: [
+        { _tag: "stay" },
+        { ...moveToSpare, record: { ...switchRecord, provider: "claudeAgent" } },
+      ],
+    });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      yield* orchestrator.dispatch(create(dueReturn));
+      yield* orchestrator.dispatch(send);
+      const started = yield* orchestrator.getThreadProjection(threadId);
+      const [first] = started.runs;
+      yield* sessions.open({
+        threadId,
+        providerSessionId: started.providerThreads[0]!.providerSessionId!,
+        modelSelection: mainSelection,
+        runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+      });
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt:first"),
+        threadId,
+        runId: first!.id,
+      });
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make("send:second"),
+        messageId: MessageId.make("message:second"),
+        text: "And now this",
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const second = projection.runs.find((run) => run.id !== first!.id)!;
+      assert.strictEqual(second.providerInstanceId, spareInstanceId);
+      const runItems = projection.turnItems
+        .filter((item) => item.runId === second.id)
+        .toSorted((left, right) => left.ordinal - right.ordinal);
+      assert.deepEqual(
+        runItems.map((item) => item.type),
+        ["account_switch", "handoff", "user_message"],
+      );
+      const switchItem = runItems[0]!;
+      assert.strictEqual(
+        switchItem.type === "account_switch" && switchItem.switch.method,
+        "summaryHandoff",
+      );
+    }).pipe(withPlanner(planner, layerSharedHistory));
+  },
+);
 
 it.effect.each([
   { name: "an immediate wake", queued: false },

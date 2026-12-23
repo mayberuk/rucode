@@ -1,4 +1,5 @@
-import { assert, it } from "@effect/vitest";
+import { afterEach, assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   AccountKey,
   AccountPoolKey,
@@ -32,6 +33,18 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
+
+const nativeSwitch = vi.hoisted(() => ({ codex: false, claude: false }));
+
+vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/shared/accountSwitching")>()),
+  get CODEX_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.codex;
+  },
+  get CLAUDE_ACCOUNT_SWITCH_NATIVE() {
+    return nativeSwitch.claude;
+  },
+}));
 
 const environmentId = EnvironmentId.make("environment:devbox");
 const poolKey = AccountPoolKey.make("codex:personal");
@@ -516,47 +529,58 @@ const item = (
 const mainAtMovePoint = [reading(mainKey, 95, 30), reading(spareKey, 10, 10)];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-it.effect("turn start moves a thread at 5% left to Spare with a filled switch record", () =>
-  withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
-    Effect.gen(function* () {
-      const decision = yield* planner.planTurnStart({
-        isInstanceDisabled: noneDisabled,
-        thread: turnThread({}),
-        run: turnRun(),
-      });
-      if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
-      assert.match(decision.record.switchId, UUID);
-      assert.deepEqual(decision, {
-        _tag: "move",
-        modelSelection: selection(spareInstance),
-        clearsMode: false,
-        canStay: true,
-        record: {
-          switchId: decision.record.switchId,
-          threadId,
-          environmentId,
-          runId,
-          threadTitle: "Fix the flaky test",
-          provider: "codex",
-          poolKey,
-          fromAccountKey: mainKey,
-          toAccountKey: spareKey,
-          fromInstanceId: mainInstance,
-          toInstanceId: spareInstance,
-          at: now,
-          reason: "fiveHourLow",
-          trigger: { windowKind: "session", leftPercent: 5, resetsAt: sessionReset },
-          method: "nativeResume",
-          contextTokens: 120_000,
-          compactedFromTokens: null,
-          // 10:00 to 11:30:30 is 90 whole minutes.
-          savedMinutes: 90,
-          firstTurnCacheWriteTokens: null,
-          settledAt: null,
-        },
-      });
-    }),
-  ),
+afterEach(() => {
+  nativeSwitch.codex = false;
+  nativeSwitch.claude = false;
+});
+
+it.effect.each([
+  { name: "a summary handoff", native: false, method: "summaryHandoff" },
+  { name: "a native resume once its probe passes", native: true, method: "nativeResume" },
+] as const)(
+  "turn start moves a Codex thread at 5% left to Spare with a filled switch record planned as $name",
+  ({ native, method }) =>
+    withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
+      Effect.gen(function* () {
+        nativeSwitch.codex = native;
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: turnThread({}),
+          run: turnRun(),
+        });
+        if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+        assert.match(decision.record.switchId, UUID);
+        assert.deepEqual(decision, {
+          _tag: "move",
+          modelSelection: selection(spareInstance),
+          clearsMode: false,
+          canStay: true,
+          record: {
+            switchId: decision.record.switchId,
+            threadId,
+            environmentId,
+            runId,
+            threadTitle: "Fix the flaky test",
+            provider: "codex",
+            poolKey,
+            fromAccountKey: mainKey,
+            toAccountKey: spareKey,
+            fromInstanceId: mainInstance,
+            toInstanceId: spareInstance,
+            at: now,
+            reason: "fiveHourLow",
+            trigger: { windowKind: "session", leftPercent: 5, resetsAt: sessionReset },
+            method,
+            contextTokens: 120_000,
+            compactedFromTokens: null,
+            // 10:00 to 11:30:30 is 90 whole minutes.
+            savedMinutes: 90,
+            firstTurnCacheWriteTokens: null,
+            settledAt: null,
+          },
+        });
+      }),
+    ),
 );
 
 const asClaude = (snapshot: AccountRegistrySnapshot): AccountRegistrySnapshot => ({
@@ -568,6 +592,25 @@ const asClaude = (snapshot: AccountRegistrySnapshot): AccountRegistrySnapshot =>
     key: AccountPoolKey.make(pool.key.replace("codex:", "claudeAgent:")),
   })),
 });
+
+it.effect.each([
+  { name: "a summary handoff", native: false, method: "summaryHandoff" },
+  { name: "a native resume once its probe passes", native: true, method: "nativeResume" },
+] as const)("a Claude move at 5% left is planned as $name", ({ native, method }) =>
+  withPlanner(layerFor({ registry: asClaude(registry()), readings: mainAtMovePoint }), (planner) =>
+    Effect.gen(function* () {
+      nativeSwitch.claude = native;
+      const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread({ mode: { _tag: "pinned", accountKey: spareKey } }),
+        run: turnRun(),
+      });
+      if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+      assert.strictEqual(decision.record.provider, "claudeAgent");
+      assert.strictEqual(decision.record.method, method);
+    }),
+  ),
+);
 
 it.effect.each([
   { name: "stays at 5% left with no pin", mode: undefined, expected: "stay" },

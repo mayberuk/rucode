@@ -23,6 +23,7 @@ import {
   attentionTarget,
   canvasFocusOf,
   linkTargets,
+  notConnectedText,
   notSignedOutText,
   pinnedThreadIds,
   poolStateText,
@@ -30,6 +31,7 @@ import {
   runningRows,
   signInAction,
   signInStatusText,
+  unreachableMachines,
 } from "./accountsInspector.logic";
 
 const devboxBiruk = EnvironmentId.make("devbox-biruk");
@@ -148,6 +150,25 @@ describe("accountStatusSentence", () => {
         moves: [mainToSpare],
       }),
     ).toBe("In use · 9 agents. Hands off to Spare at 5% left, about 14:45. Refills 15:40.");
+  });
+
+  it("refills at the weekly reset when the weekly window is the tighter one that hands off", () => {
+    const weeklyTight = reading(
+      mainKey,
+      [
+        window("five_hour", "session", 50, DateTime.makeUnsafe("2026-12-17T15:40:00Z")),
+        window("seven_day", "weekly", 90, DateTime.makeUnsafe("2026-12-18T09:00:00Z")),
+      ],
+      3,
+    );
+    expect(
+      accountStatusSentence({
+        ...base,
+        accountKey: mainKey,
+        reading: weeklyTight,
+        moves: [mainToSpare],
+      }),
+    ).toBe("In use · 3 agents. Hands off to Spare at 5% left, about 14:45. Refills 09:00.");
   });
 
   it("says new threads start on the account and which account's agents it takes", () => {
@@ -417,6 +438,14 @@ describe("running", () => {
         1,
       ),
       row(consumer("terminal", "homebase", null), [mainKey], 1),
+      {
+        consumer: consumer("thread", "thread-moved", "Moved to Spare an hour ago", "thread-moved"),
+        accounts: [
+          { accountKey: mainKey, windowCostUsd: 2, costPerHourUsd: 0 },
+          { accountKey: spareKey, windowCostUsd: 1, costPerHourUsd: 3 },
+        ],
+        activeSessions: 2,
+      },
       row(
         consumer("thread", "thread-work", "Retry policy for card declines", "thread-work"),
         [workKey],
@@ -458,11 +487,34 @@ describe("running", () => {
 
 describe("Remove account", () => {
   it.each([
-    [9, "Remove Main from RuCode? It signs out on every machine and its 9 running agents stop."],
-    [1, "Remove Main from RuCode? It signs out on every machine and its 1 running agent stops."],
-    [0, "Remove Main from RuCode? It signs out on every machine."],
+    [
+      9,
+      "Remove Main from RuCode? It signs out on every connected machine and its 9 running agents stop.",
+    ],
+    [
+      1,
+      "Remove Main from RuCode? It signs out on every connected machine and its 1 running agent stops.",
+    ],
+    [0, "Remove Main from RuCode? It signs out on every connected machine."],
   ])("names what happens to %i running agents", (agents, text) => {
     expect(removeAccountConfirmText("Main", agents)).toBe(text);
+  });
+
+  it("names the machines it cannot reach, since a sign-in there stays", () => {
+    const machines = [
+      { label: "devbox · biruk", load: { kind: "ready" } },
+      { label: "MacBook", load: { kind: "disconnected" } },
+      { label: "devbox · work", load: { kind: "failed" } },
+      { label: "Studio", load: { kind: "loading" } },
+    ];
+    expect(unreachableMachines(machines)).toEqual(["MacBook", "devbox · work", "Studio"]);
+    expect(notConnectedText(["MacBook"], "en")).toBe(
+      "Couldn't reach MacBook. A sign-in there stays until you sign out on that machine.",
+    );
+    expect(notConnectedText(["MacBook", "Studio"], "en")).toBe(
+      "Couldn't reach MacBook and Studio. A sign-in there stays until you sign out on that machine.",
+    );
+    expect(notConnectedText([], "en")).toBeNull();
   });
 
   it("names every machine that did not sign out", () => {

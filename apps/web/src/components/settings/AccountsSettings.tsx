@@ -268,7 +268,8 @@ export function AccountsSettings() {
           rules={rules}
           now={now}
           when={when}
-          selection={canvasFocusOf(selection)}
+          selection={rulesOpen ? null : canvasFocusOf(selection)}
+          selectionIsLine={selection?.kind === "signIn"}
           onSelect={(next) => {
             setSelection(next);
             if (next !== null) setRulesOpen(false);
@@ -1125,8 +1126,8 @@ function AccountRow({
             <AlertDescription>
               <span>
                 {poolScopeOf(derivedPoolKey(account)) === "personal"
-                  ? gt`Work threads could then move onto this personal account, taking their history with them.`
-                  : gt`Personal threads could then move onto this work account, taking their history with them.`}
+                  ? gt`Work threads could then move onto this personal account, bringing a summary of the conversation with them.`
+                  : gt`Personal threads could then move onto this work account, bringing a summary of the conversation with them.`}
               </span>
               <span className="flex flex-wrap gap-2">
                 <Button size="xs" variant="ghost" onClick={() => setPanel(null)}>

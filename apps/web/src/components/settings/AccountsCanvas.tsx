@@ -180,6 +180,7 @@ export function AccountsCanvas({
   now,
   when,
   selection,
+  selectionIsLine = false,
   onSelect,
   rulesOpen,
   onOpenRules,
@@ -199,6 +200,8 @@ export function AccountsCanvas({
   readonly now: DateTime.Utc;
   readonly when: (at: DateTime.Utc) => string;
   readonly selection: CanvasFocus | null;
+  /** The selection is a sign-in line shown through its account; the account card is not selected. */
+  readonly selectionIsLine?: boolean;
   readonly onSelect: (focus: CanvasFocus | null) => void;
   readonly rulesOpen: boolean;
   readonly onOpenRules: () => void;
@@ -281,7 +284,8 @@ export function AccountsCanvas({
           manageable: manageable.has(environmentId),
         });
   };
-  const isSelected = (target: CanvasFocus) => selection !== null && sameFocus(selection, target);
+  const isSelected = (target: CanvasFocus) =>
+    !selectionIsLine && selection !== null && sameFocus(selection, target);
 
   const zoom = (factor: number, anchor?: CanvasPoint) => {
     if (view === null || size === null || fitted === null) return;

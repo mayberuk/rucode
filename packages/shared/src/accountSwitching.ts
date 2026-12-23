@@ -40,10 +40,17 @@ import {
  */
 export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = ["codex"];
 /**
- * False only if the codex-cross-home-resume probe fails; Codex moves then use a summary handoff.
+ * While false, Codex moves hand the conversation over as a summary. Set it back to true once the
+ * codex-cross-home-resume probe passes.
  * @public
  */
-export const CODEX_ACCOUNT_SWITCH_NATIVE: boolean = true;
+export const CODEX_ACCOUNT_SWITCH_NATIVE: boolean = false;
+/**
+ * While false, Claude moves hand the conversation over as a summary and no home links its
+ * transcripts to another. Set it back to true once the claude-sdk-shared-projects-resume probe passes.
+ * @public
+ */
+export const CLAUDE_ACCOUNT_SWITCH_NATIVE: boolean = false;
 /** @public */
 export const SWITCH_ANNOUNCE_MARGIN_PERCENT = 3;
 /** @public */

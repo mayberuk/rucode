@@ -97,7 +97,10 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { CODEX_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
+import {
+  CLAUDE_ACCOUNT_SWITCH_NATIVE,
+  CODEX_ACCOUNT_SWITCH_NATIVE,
+} from "@t3tools/shared/accountSwitching";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -1279,8 +1282,9 @@ interface AccountRefusalHolder {
 function forcesAccountHandoff(decision: TurnStartDecision | null): boolean {
   return (
     decision?._tag === "move" &&
-    decision.record.provider === "codex" &&
-    !CODEX_ACCOUNT_SWITCH_NATIVE
+    !(decision.record.provider === "codex"
+      ? CODEX_ACCOUNT_SWITCH_NATIVE
+      : CLAUDE_ACCOUNT_SWITCH_NATIVE)
   );
 }
 

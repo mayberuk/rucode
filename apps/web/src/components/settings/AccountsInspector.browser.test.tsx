@@ -540,7 +540,7 @@ describe("Accounts inspector", () => {
     await expect
       .element(
         panel("Main").getByText(
-          "Remove Main from RuCode? It signs out on every machine and its 9 running agents stop.",
+          "Remove Main from RuCode? It signs out on every connected machine and its 9 running agents stop.",
         ),
       )
       .toBeVisible();
@@ -562,7 +562,7 @@ describe("Accounts inspector", () => {
     await expect
       .element(
         panel("Work").getByText(
-          "Remove Work from RuCode? It signs out on every machine and its 7 running agents stop.",
+          "Remove Work from RuCode? It signs out on every connected machine and its 7 running agents stop.",
         ),
       )
       .toBeVisible();
@@ -578,6 +578,39 @@ describe("Accounts inspector", () => {
       ]),
     );
     expect(harness.calls("signOut")).toHaveLength(2);
+  });
+
+  it("names a machine it cannot reach before removing an account", async () => {
+    const harness = setup();
+    appAtomRegistry.set(environmentsAtom, [
+      ...allMachines,
+      {
+        ...machine(EnvironmentId.make("old-laptop"), "Old laptop"),
+        connection: { phase: "disconnected" },
+      },
+    ]);
+    await using _page = await openPage();
+    await selectAccount(mainKey);
+    await userEvent.click(panel("Main").getByRole("button", { name: "Remove account" }));
+    await expect
+      .element(
+        panel("Main").getByText(
+          "Couldn't reach Old laptop. A sign-in there stays until you sign out on that machine.",
+        ),
+      )
+      .toBeVisible();
+    expect(harness.calls("signOut")).toEqual([]);
+  });
+
+  it("selects an account's card when its sign-in line is open instead of clearing the selection", async () => {
+    setup();
+    await using _page = await openPage();
+    const overview = page.getByRole("complementary", { name: "Overview" });
+    await userEvent.click(overview.getByRole("button", { name: /^Work expires in 2 days/ }));
+    await expect.element(panel("Work on devbox · work")).toBeVisible();
+
+    await selectAccount(workKey);
+    await expect.element(panel("Work")).toBeVisible();
   });
 
   it("shows a pool's name, whether it switches, the rules and its forecast link", async () => {
