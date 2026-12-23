@@ -379,6 +379,8 @@ function setup(
       const back = readBacks.get(refKey(call.environmentId, call.input.instanceId as string));
       if (!back || back.identity.accountKey !== call.input.accountKey)
         return failure("identityChanged", "The login changed.");
+      if (back.machineVerdict === "outsideBoundary" && !call.input.boundaryOverride)
+        return failure("outsideMachineBoundary", "This machine does not hold that account.");
       return success(
         entry({
           key: back.identity.accountKey,
@@ -528,6 +530,18 @@ function setup(
       const key = refKey(environmentId, instanceId);
       return act(() => setAuth(key, { phase: "succeeded", flowId: flows.get(key)!.flowId }));
     },
+    fail: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) => {
+      const key = refKey(environmentId, instanceId);
+      return act(() =>
+        setAuth(key, {
+          phase: "failed",
+          flowId: flows.get(key)!.flowId,
+          message: "The sign-in did not finish.",
+        }),
+      );
+    },
+    resetAuth: (instanceId: string, environmentId: EnvironmentId = devboxBiruk) =>
+      act(() => setAuth(refKey(environmentId, instanceId), {})),
     disconnect: (environmentId: EnvironmentId) =>
       act(() =>
         appAtomRegistry.set(
@@ -945,6 +959,57 @@ describe("AddAccountDialog", () => {
     expect(harness.calls("cancel")).toEqual([]);
   });
 
+  it("stops saying personal threads never use a work account once it is also put in a personal pool", async () => {
+    using harness = setup();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toConfirm(
+      harness,
+      readBackFor(instance, newWorkKey, { machineVerdict: "outsideBoundary" }),
+    );
+
+    await userEvent.click(button("Sign in anyway…"));
+    await expect
+      .element(
+        dialog().getByText(
+          "Its login would sit in your personal home folder. Personal threads still never use it.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog().getByRole("combobox", { name: "Pool" }));
+    await userEvent.click(page.getByRole("option", { name: "Personal Claude" }));
+    await userEvent.click(button("Add to Personal Claude anyway…"));
+
+    await expect
+      .element(
+        dialog().getByText("Its login would sit in your personal home folder.", { exact: true }),
+      )
+      .toBeVisible();
+    await expect
+      .element(dialog().getByText(/Personal threads still never use it/))
+      .not.toBeInTheDocument();
+  });
+
+  it("reads the account again and asks for the override when Add account finds the machine now outside the boundary", async () => {
+    using harness = setup();
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+    await toConfirm(harness, readBackFor(instance, newWorkKey));
+    harness.setReadBack(
+      instance,
+      readBackFor(instance, newWorkKey, { machineVerdict: "outsideBoundary" }),
+    );
+
+    await userEvent.click(button("Add account"));
+    await expect
+      .element(dialog().getByText("This machine does not hold that account."))
+      .toBeVisible();
+    await userEvent.click(button("Try again"));
+
+    await expect.element(button("Sign in anyway…")).toBeVisible();
+    await expect.element(button("Add account")).toBeDisabled();
+    expect(harness.calls("readBack")).toHaveLength(2);
+  });
+
   it("adds a work account on a personal machine only after Sign in anyway, then signs in elsewhere", async () => {
     using harness = setup();
     await using _screen = await render(<Owner mode={{ kind: "add" }} />);
@@ -1174,6 +1239,28 @@ describe("AddAccountDialog", () => {
     expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
       "client",
       "server",
+    ]);
+  });
+
+  it("offers the paste-address switch and the code label again when a failed paste attempt is retried", async () => {
+    using harness = setup({ claudeRedirect: "none" });
+    using _bridge = stubGlobal("desktopBridge", {});
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
+
+    await toSignIn();
+    await userEvent.click(button("Browser ended on localhost? Paste the address instead"));
+    await expect.element(dialog().getByLabelText("Address the browser ended on")).toBeVisible();
+    await harness.fail(instance);
+    await userEvent.click(button("Try again"));
+
+    await expect.element(dialog().getByLabelText("Paste the code", { exact: true })).toBeVisible();
+    await expect
+      .element(button("Browser ended on localhost? Paste the address instead"))
+      .toBeVisible();
+    expect(harness.calls("start").map((call) => call.input.callbackMode)).toEqual([
+      "client",
+      "server",
+      "client",
     ]);
   });
 
@@ -1511,6 +1598,30 @@ describe("AddAccountDialog", () => {
     await harness.succeed(workInstance, macBook);
     await expect.element(dialog().getByText("Signed in again")).toBeVisible();
     expect(harness.calls("start")).toEqual([]);
+  });
+
+  it("offers Try again when an adopted flow disappears because the provider was rebuilt", async () => {
+    using harness = setup();
+    const workInstance = "claudeAgent";
+    await harness.startElsewhere(workInstance, macBook);
+    await using _screen = await render(
+      <Owner
+        mode={{
+          kind: "signInAgain",
+          environmentId: macBook,
+          instanceId: ProviderInstanceId.make(workInstance),
+          accountKey: workKey,
+        }}
+      />,
+    );
+
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    await harness.resetAuth(workInstance, macBook);
+    await expect.element(button("Try again")).toBeVisible();
+    expect(harness.calls("start")).toEqual([]);
+    await userEvent.click(button("Try again"));
+    await expect.element(button("Open claude.ai")).toBeVisible();
+    expect(harness.calls("start")).toHaveLength(1);
   });
 
   it("never cancels a flow Sign in again did not start", async () => {

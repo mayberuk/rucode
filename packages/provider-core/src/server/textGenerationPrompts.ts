@@ -613,12 +613,13 @@ export function buildThreadRecapPrompt(
   const delimiter = delimiterAbsentFrom("CONVERSATION", input.context);
   const prompt = [
     "Summarize this coding-agent conversation for a returning user. Use plain language.",
+    "ANOTHER AGENT messages were not written by the user.",
     "Return a JSON object with these fields:",
     "- about: One or two sentences on what the thread is for.",
     "- decided: Up to three settled choices.",
     "- open: Up to three unresolved questions or things waiting on the user.",
-    "- lastAsk: One line summarizing the user's latest ask.",
-    "- lastReply: One line naming what the agent's latest reply covered, such as the change, its tests or its pull request, without the outcome the agent reported.",
+    '- lastAsk: One line summarizing the latest USER message. Use an empty string ("") when there is no USER message.',
+    '- lastReply: One line on what the ASSISTANT (LATEST REPLY) message covered, even if it answered ANOTHER AGENT. Use an empty string ("") when there is no ASSISTANT (LATEST REPLY) message. Leave out the outcome the assistant reported.',
     "Use an empty list or string when the conversation has no relevant information for a field.",
     'Never state or imply whether work is done, fixed, working, passing, failing, merged, deployed or shipped, even when attributing the claim to the agent or user. The app provides status. Write "The agent reported on the retry change, its tests and its pull request", not "The agent reported that the tests passed and the pull request was merged".',
     ...(input.includedMessageCount < input.totalMessageCount

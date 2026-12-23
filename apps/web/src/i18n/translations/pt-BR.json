@@ -11577,11 +11577,34 @@
   "9145a516edab8a43": "Agora não",
   "8d5ef40f11556e4c": "Resumo da thread",
   "4063f6adcbf2dd66": "uma execução terminou desde então",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Atualizando com ", ["count"], " nova mensagem…"],
+        "other": ["Atualizando com ", ["count"], " novas mensagens…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nova mensagem desde então"],
+        "other": [["age"], ", ", ["count"], " novas mensagens desde então"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Resumo atualizado",
   "634eb93a5118e176": "Escrever de novo",
   "43f4c9d9aa5c8aa8": "Fechar o resumo",
   "394cbd505b1672f6": "Resumo",
+  "0fbd56b30138556b": "Atualizar",
+  "dec8ad2837e5eb99": ["Não foi possível atualizar. Este resumo foi escrito ", ["age"], "."],
+  "cf7fc396a3345959": "Escolher um modelo nas Configurações",
   "37c043761e678270": "Estado atual da thread",
-  "a9f8856a80cad2be": "A thread tem mensagens novas desde este resumo.",
   "67d2a63f7e9cb961": "Em execução",
   "88fce8f2c6539650": ["Em execução · ", ["duration"]],
   "896813f56d959f03": ["A última execução falhou ", ["age"]],
@@ -11618,7 +11641,6 @@
   "01179d2aa5c52a02": "Ainda não há nada para resumir.",
   "de3ee7c848cfbe16": "Não foi possível escrever um resumo: nenhum modelo de texto está disponível.",
   "c8346b2f2a799251": "Não foi possível escrever um resumo.",
-  "cf7fc396a3345959": "Escolher um modelo nas Configurações",
   "850caedf0da1b88a": "Decidido",
   "6211d05a4af6b790": "Em aberto",
   "daae57d051e8c38a": "Você pediu",
@@ -12104,6 +12126,7 @@
   "bb3d45845cb2f870": "Pessoal",
   "88551498e6060c8b": ["Pessoal ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " tinha ", ["percent"], "% restante"],
+  "3400d8cad7020420": [["account"], " teria esgotado no meio do turno"],
   "09f121b07ae896a3": [["account"], " esgotou no meio do turno"],
   "de0ca7faf84faca9": ["O login de ", ["account"], " terminou"],
   "fdbec0a84631eb6f": "fixado",
@@ -12201,7 +12224,44 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " ia esgotar no ritmo atual."],
-  "c980e0221b93f433": [["account"], " ia esgotar antes de reiniciar às ", ["time"], "."],
+  "b3cfd018b8fe7a9b": [
+    "A janela ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensal",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " tinha ",
+    ["percent"],
+    "% restante e estava acabando mais rápido do que duram os turnos desta thread."
+  ],
+  "21329b38e9d88821": [
+    "A janela ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensal",
+        "other": "de uso",
+        "session": "de 5 horas",
+        "weekly": "semanal"
+      }
+    ],
+    " de ",
+    ["account"],
+    " tinha ",
+    ["percent"],
+    "% restante e estava acabando mais rápido do que duram os turnos desta thread. Ela reinicia às ",
+    ["time"],
+    "."
+  ],
   "86b0ed0ccb7f2f28": [["account"], " esgotou no meio do turno."],
   "66ba2dbad7cb4409": [["account"], " esgotou no meio do turno. Ele reinicia às ", ["time"], "."],
   "ce0d871976f9527f": ["O login de ", ["account"], " terminou."],
@@ -12309,8 +12369,8 @@
   "b7f3c003eea8fe03": ["Conta: ", ["account"]],
   "b8bfa97cca72befa": ["Conta: ", ["account"], ", fixada"],
   "56aa532137c758b6": ["Conta: ", ["account"], ", fixada em ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Passa para ", ["destination"], " com ", ["percent"], "% restante"],
   "9725bbb975462f34": ["O próximo turno passa para ", ["destination"]],
+  "4a23a071ba4adb8e": ["Passa para ", ["destination"], " com ", ["percent"], "% restante"],
   "d1e3873ebcc9b8ba": [
     "O próximo turno passa para ",
     ["destination"],
@@ -12325,6 +12385,7 @@
     ["percent"],
     "% restante em 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " esgotaria durante o próximo turno"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], "% restante"],
   "20c30f642c1ab015": [["account"], " não tem login nesta máquina"],
   "59443a48d8929f9b": "Uma nova thread não pode começar fixada nela",
@@ -13154,6 +13215,8 @@
   "8d600704222f3812": "Sem perguntar",
   "fb18e92310c91f3c": "usado hoje",
   "945ec3df2517ea06": "Continua com você",
+  "ee6f67f95be3d867": "Trabalhando",
+  "36743842218d51e1": "Ocioso",
   "6c92c8fe776322a2": [
     "O coordenador gastou ",
     ["used"],
@@ -13258,7 +13321,7 @@
   "bb1f098a74d6e250": [["used"], " de ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Driver ", ["driver"], " · auxiliares ", ["helpers"]],
   "2a5a8df8e48a6371": "Progresso",
-  "adb51f596c450a88": "Auxiliares",
+  "5792d3ede96e577b": "Auxiliares em execução",
   "76761b7ac7ebd970": "Decisões",
   "2ae162803828606a": "Estado",
   "e4ac64819a613085": "Último sinal",
@@ -13306,6 +13369,16 @@
   "cb782f162c9ae22f": [["stage"], ", etapa ", ["position"], " de ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", etapa ", ["position"], " de ", ["of"]],
   "d2ff8cad7bd144d8": ["Sem notícias de ", ["source"], " desde ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " auxiliar"],
+        "other": [["count"], " auxiliares"]
+      }
+    ]
+  ],
   "96317644be335581": "Explorando",
   "1044822d22f38efa": "Planejando",
   "6020967ae69ea237": "Construindo",
@@ -13317,6 +13390,7 @@
   "7304df3e4e579ead": "Bloqueado",
   "1b0a8853ca4e72b2": "Pausada",
   "b2cf43fa5aa33b0f": "Concluída",
+  "86ddfbb652b53b54": "Parte mesclada",
   "987fce259a969f97": "Precisa de você",
   "9fd5b4a6d5e7f6c0": "Monitorando",
   "443ca7f4c1a24183": "No prazo",
@@ -17263,6 +17337,22 @@
   "e747678bca485d48": ["Copiar versão ", ["version"]],
   "18040c4f55f3b533": "Versão",
   "fd1d2853467e6195": "Copiar versão",
+  "90bff8818512f21f": "Casa",
+  "f32fe011fe2760b5": "Folha",
+  "41dc33f876d7b99d": "Maleta",
+  "fdbb151f67ce8d10": "Raio",
+  "162c72524cde0d96": "Pena",
+  "fd997d340f3bcf1f": "Estrela",
+  "64b418778f4eb45c": "Chama",
+  "a5a027cb28fe9186": "Sol",
+  "28fd5c8e59d7525c": "Lua",
+  "d2689d1be3344e99": "Nuvem",
+  "53ae2a50944385bc": "Montanha",
+  "931ab17141883bb0": "Âncora",
+  "2a29c44d0518a694": "Foguete",
+  "17d90ffdba1b1369": "Gema",
+  "6e472b7fde74017e": "Coração",
+  "d70a12c41804e630": "Escudo",
   "b647f53a6b1b9128": "Ícone",
   "1c3c6cba83fa1fa9": "Ícone da conta",
   "42c550438a206e01": "Cor",
@@ -17593,7 +17683,9 @@
   ],
   "793ab4af60d82148": [["machine"], " só aceita contas de trabalho"],
   "726f02a495a57855": [["machine"], " só aceita contas pessoais"],
+  "705dde73a2560fad": "O login ficaria em máquinas de trabalho, onde seu empregador pode conseguir lê-lo.",
   "4d2a5aef3f647bd0": "O login ficaria em máquinas de trabalho, onde seu empregador pode conseguir lê-lo. Threads de trabalho continuam nunca usando esta conta.",
+  "25b0c8211364933c": "O login ficaria na sua pasta pessoal.",
   "e2fdcab8d506a8de": "O login ficaria na sua pasta pessoal. Threads pessoais continuam nunca usando esta conta.",
   "5b24e9f6f1efa5e8": "Esta conta pessoal não é adicionada lá.",
   "e95fc060d8bb5f3a": "Esta conta de trabalho não é adicionada lá.",
@@ -23741,6 +23833,8 @@
   "979c4605d6c968e9": ["Digite um número de ", ["min"], " a ", ["max"]],
   "6046241833ed4f9f": ["Ocioso há mais de ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Ocioso há mais de ", ["minutes"], " min"],
+  "f6579434df93940a": "Mudar antes se um turno fosse esgotar",
+  "12eea495f22f3de1": "Muda antes de um turno começar se esta conta, no ritmo atual, fosse atingir o ponto de troca durante esse turno",
   "9ca6dc8dd0127c29": "O canal de atualização não mudou.",
   "62a91a077eb715c2": [
     "Este app encontrou ",

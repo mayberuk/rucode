@@ -12591,11 +12591,38 @@
   "9145a516edab8a43": "Nie teraz",
   "8d5ef40f11556e4c": "Podsumowanie wątku",
   "4063f6adcbf2dd66": "od tego czasu zakończył się przebieg",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Aktualizowanie o ", ["count"], " nową wiadomość…"],
+        "few": ["Aktualizowanie o ", ["count"], " nowe wiadomości…"],
+        "many": ["Aktualizowanie o ", ["count"], " nowych wiadomości…"],
+        "other": ["Aktualizowanie o ", ["count"], " nowej wiadomości…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", od tego czasu ", ["count"], " nowa wiadomość"],
+        "few": [["age"], ", od tego czasu ", ["count"], " nowe wiadomości"],
+        "many": [["age"], ", od tego czasu ", ["count"], " nowych wiadomości"],
+        "other": [["age"], ", od tego czasu ", ["count"], " nowej wiadomości"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Podsumowanie zaktualizowane",
   "634eb93a5118e176": "Napisz ponownie",
   "43f4c9d9aa5c8aa8": "Zamknij podsumowanie",
   "394cbd505b1672f6": "Podsumowanie",
+  "0fbd56b30138556b": "Zaktualizuj",
+  "dec8ad2837e5eb99": ["Nie udało się zaktualizować. To podsumowanie powstało ", ["age"], "."],
+  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
   "37c043761e678270": "Aktualny stan wątku",
-  "a9f8856a80cad2be": "W wątku są nowe wiadomości od tego podsumowania.",
   "67d2a63f7e9cb961": "Działa teraz",
   "88fce8f2c6539650": ["Trwa teraz · ", ["duration"]],
   "896813f56d959f03": ["Ostatni przebieg zakończył się błędem ", ["age"]],
@@ -12636,7 +12663,6 @@
   "01179d2aa5c52a02": "Nie ma jeszcze czego podsumowywać.",
   "de3ee7c848cfbe16": "Nie udało się napisać podsumowania: brak dostępnego modelu tekstowego.",
   "c8346b2f2a799251": "Nie udało się napisać podsumowania.",
-  "cf7fc396a3345959": "Wybierz model w Ustawieniach",
   "850caedf0da1b88a": "Ustalone",
   "6211d05a4af6b790": "Otwarte",
   "daae57d051e8c38a": "Twoja prośba",
@@ -13122,6 +13148,7 @@
   "bb3d45845cb2f870": "Osobiste",
   "88551498e6060c8b": ["Prywatne ", ["ordinal"]],
   "c98d1d558102c1bd": ["Na ", ["account"], " zostało ", ["percent"], "%"],
+  "3400d8cad7020420": ["Limit ", ["account"], " wyczerpałby się w trakcie tury"],
   "09f121b07ae896a3": ["Limit ", ["account"], " wyczerpał się w trakcie tury"],
   "de0ca7faf84faca9": ["Logowanie do ", ["account"], " wygasło"],
   "fdbec0a84631eb6f": "przypięty",
@@ -13225,10 +13252,41 @@
     "."
   ],
   "9bd971ef353010a2": ["Przy obecnym tempie limit ", ["account"], " by się wyczerpał."],
-  "c980e0221b93f433": [
-    "Przy obecnym tempie limit ",
+  "b3cfd018b8fe7a9b": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
     ["account"],
-    " wyczerpałby się przed resetem o ",
+    " zostało ",
+    ["percent"],
+    "% i ubywało go szybciej, niż trwają tury tego wątku."
+  ],
+  "21329b38e9d88821": [
+    "W oknie ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "miesięcznym",
+        "other": "użycia",
+        "session": "5-godzinnym",
+        "weekly": "tygodniowym"
+      }
+    ],
+    " konta ",
+    ["account"],
+    " zostało ",
+    ["percent"],
+    "% i ubywało go szybciej, niż trwają tury tego wątku. Reset nastąpi o ",
     ["time"],
     "."
   ],
@@ -13358,8 +13416,8 @@
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
   "b8bfa97cca72befa": ["Konto: ", ["account"], ", przypięte"],
   "56aa532137c758b6": ["Konto: ", ["account"], ", przypięte do ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Przechodzi na ", ["destination"], ", gdy zostanie ", ["percent"], "%"],
   "9725bbb975462f34": ["Następna tura przejdzie na ", ["destination"]],
+  "4a23a071ba4adb8e": ["Przechodzi na ", ["destination"], ", gdy zostanie ", ["percent"], "%"],
   "d1e3873ebcc9b8ba": [
     "Następna tura przejdzie na ",
     ["destination"],
@@ -13374,6 +13432,7 @@
     ["percent"],
     "%"
   ],
+  "916cd503a97ccf15": ["Limit ", ["account"], " wyczerpie się w trakcie następnej tury"],
   "c59f6fbc7f1534ba": [["account"], " · pozostało ", ["percent"], "%"],
   "20c30f642c1ab015": [["account"], " nie jest zalogowane na tym komputerze"],
   "59443a48d8929f9b": "Nowy wątek nie może zacząć się przypięty do tego konta",
@@ -14257,6 +14316,8 @@
   "8d600704222f3812": "Bez pytania",
   "fb18e92310c91f3c": "użyte dziś",
   "945ec3df2517ea06": "Nadal twoje",
+  "ee6f67f95be3d867": "Pracuje",
+  "36743842218d51e1": "Bezczynny",
   "6c92c8fe776322a2": ["Koordynator wydał ", ["used"], " z dziennego budżetu ", ["budget"]],
   "162bfddbfab84465": ["Workery: ", ["count"]],
   "42b4fdba7b68d2d6": ["Rdzenie: ", ["count"]],
@@ -14360,7 +14421,7 @@
   "bb1f098a74d6e250": [["used"], " z ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Sterownik ", ["driver"], " · pomocnicy ", ["helpers"]],
   "2a5a8df8e48a6371": "Postęp",
-  "adb51f596c450a88": "Pomocnicy",
+  "5792d3ede96e577b": "Działający pomocnicy",
   "76761b7ac7ebd970": "Decyzje",
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Ostatni sygnał",
@@ -14408,6 +14469,18 @@
   "cb782f162c9ae22f": [["stage"], ", etap ", ["position"], " z ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", etap ", ["position"], " z ", ["of"]],
   "d2ff8cad7bd144d8": ["Brak wiadomości od ", ["source"], " od ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pomocnik"],
+        "few": [["count"], " pomocników"],
+        "many": [["count"], " pomocników"],
+        "other": [["count"], " pomocnika"]
+      }
+    ]
+  ],
   "96317644be335581": "Eksploracja",
   "1044822d22f38efa": "Planowanie",
   "6020967ae69ea237": "Budowanie",
@@ -14419,6 +14492,7 @@
   "7304df3e4e579ead": "Zablokowane",
   "1b0a8853ca4e72b2": "Wstrzymane",
   "b2cf43fa5aa33b0f": "Gotowe",
+  "86ddfbb652b53b54": "Część scalona",
   "987fce259a969f97": "Wymaga ciebie",
   "9fd5b4a6d5e7f6c0": "Obserwowane",
   "443ca7f4c1a24183": "Zgodnie z planem",
@@ -18659,6 +18733,22 @@
   "e747678bca485d48": ["Kopiuj wersję ", ["version"]],
   "18040c4f55f3b533": "Wersja",
   "fd1d2853467e6195": "Kopiuj wersję",
+  "90bff8818512f21f": "Dom",
+  "f32fe011fe2760b5": "Liść",
+  "41dc33f876d7b99d": "Aktówka",
+  "fdbb151f67ce8d10": "Błyskawica",
+  "162c72524cde0d96": "Pióro",
+  "fd997d340f3bcf1f": "Gwiazda",
+  "64b418778f4eb45c": "Płomień",
+  "a5a027cb28fe9186": "Słońce",
+  "28fd5c8e59d7525c": "Księżyc",
+  "d2689d1be3344e99": "Chmura",
+  "53ae2a50944385bc": "Góra",
+  "931ab17141883bb0": "Kotwica",
+  "2a29c44d0518a694": "Rakieta",
+  "17d90ffdba1b1369": "Klejnot",
+  "6e472b7fde74017e": "Serce",
+  "d70a12c41804e630": "Tarcza",
   "b647f53a6b1b9128": "Ikona",
   "1c3c6cba83fa1fa9": "Ikona konta",
   "42c550438a206e01": "Kolor",
@@ -18996,7 +19086,9 @@
   ],
   "793ab4af60d82148": [["machine"], " przyjmuje tylko konta służbowe"],
   "726f02a495a57855": [["machine"], " przyjmuje tylko konta prywatne"],
+  "705dde73a2560fad": "Jego dane logowania trafiłyby na komputery służbowe, gdzie pracodawca może mieć do nich wgląd.",
   "4d2a5aef3f647bd0": "Jego dane logowania trafiłyby na komputery służbowe, gdzie pracodawca może mieć do nich wgląd. Wątki służbowe i tak nigdy z niego nie korzystają.",
+  "25b0c8211364933c": "Jego dane logowania trafiłyby do Twojego prywatnego folderu domowego.",
   "e2fdcab8d506a8de": "Jego dane logowania trafiłyby do Twojego prywatnego folderu domowego. Wątki prywatne i tak nigdy z niego nie korzystają.",
   "5b24e9f6f1efa5e8": "To konto prywatne nie jest tam dodawane.",
   "e95fc060d8bb5f3a": "To konto służbowe nie jest tam dodawane.",
@@ -25378,6 +25470,8 @@
   "979c4605d6c968e9": ["Wpisz liczbę od ", ["min"], " do ", ["max"]],
   "6046241833ed4f9f": ["Bezczynny ponad ", ["hours"], " godz."],
   "bb5eb715f80e8c0f": ["Bezczynny ponad ", ["minutes"], " min"],
+  "f6579434df93940a": "Przenieś wcześniej, gdy tura wyczerpałaby limit",
+  "12eea495f22f3de1": "Przenosi przed rozpoczęciem tury, jeśli to konto w obecnym tempie osiągnęłoby w jej trakcie punkt przełączenia",
   "9ca6dc8dd0127c29": "Ścieżka aktualizacji nie została zmieniona.",
   "62a91a077eb715c2": [
     "Ta aplikacja znalazła ",

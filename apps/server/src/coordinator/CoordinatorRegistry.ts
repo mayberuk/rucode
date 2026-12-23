@@ -2,6 +2,7 @@ import {
   CoordinatorError,
   CoordinatorThreadRecord,
   IsoDateTime,
+  isOrchestrationV2WorkActive,
   OrchestrationV2ProviderFailureClass,
   RunId,
   type CoordinatorPullRequest,
@@ -14,6 +15,7 @@ import {
   type MessageId,
   type NextExpectedEvent,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
   type OverseenLink,
   type OverseenReason,
   type ReportStatusParameters,
@@ -287,10 +289,9 @@ const stageSourceOf = (stage: StageValue): CoordinatorSource =>
 const sameDir = (left: string, right: string) =>
   left.replace(/\/+$/, "") === right.replace(/\/+$/, "");
 
-function providerFamily(
-  thread: Pick<OrchestrationV2AppThread, "providerInstanceId" | "modelSelection">,
-) {
-  const name = `${thread.providerInstanceId} ${thread.modelSelection.model}`.toLowerCase();
+function providerFamily(helper: OrchestrationV2Subagent) {
+  const model = helper.executedModel ?? helper.modelSelection?.model ?? helper.model ?? "";
+  const name = `${helper.driver} ${helper.providerInstanceId} ${model}`.toLowerCase();
   if (name.includes("codex") || name.includes("gpt")) return "codex" as const;
   if (name.includes("claude")) return "claude" as const;
   return null;
@@ -325,11 +326,47 @@ interface StageResolution {
   readonly evidence: Parameters<typeof acceptStage>[1];
 }
 
+const REPORTED_STAGE_KEYS = ["stage.status-tool", "stage.coordinator"] as const;
+
+/** When the person last reopened the thread, by unsettling it or writing to it. */
+export const reopenedAt = Effect.fnUntraced(function* (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  thread: OrchestrationV2AppThread | null,
+  facts: ReadonlyMap<string, StoredFact>,
+) {
+  if (thread === null) return null;
+  // The shell is a costly read and this runs for every linked thread, so read it only for an open done one.
+  const shell =
+    thread.settledOverride !== "settled" &&
+    thread.archivedAt === null &&
+    thread.deletedAt === null &&
+    REPORTED_STAGE_KEYS.some((key) => decodeFact(key, facts.get(key))?.value?.stage === "done")
+      ? yield* projections.getThreadShell(thread.id)
+      : null;
+  const written = shell?.latestUserAuthoredMessageAt;
+  // A queued run shares its message's timestamp; agent and wake runs are requested at another time.
+  const answered =
+    written != null && shell?.latestRunRequestedAt?.epochMilliseconds === written.epochMilliseconds
+      ? shell.latestRunStartedAt
+      : null;
+  const times = [thread.unsettledAt, written, answered].flatMap((at) =>
+    at == null ? [] : [at.epochMilliseconds],
+  );
+  return times.length === 0 ? null : Math.max(...times);
+});
+
+export const isDoneBeforeReopen = (
+  stage: StageValue,
+  observedAt: IsoDateTime,
+  reopened: number | null,
+) => stage.stage === "done" && reopened !== null && Date.parse(observedAt) < reopened;
+
 function resolveStage(
   facts: ReadonlyMap<string, StoredFact>,
   runs: ReadonlyArray<StoredRun>,
   fallbackObservedAt: IsoDateTime,
   now: Date,
+  reopened: number | null,
 ): StageResolution {
   const candidates: Array<Fact<StageValue>> = [];
   for (const { view } of runs) {
@@ -343,9 +380,12 @@ function resolveStage(
     });
     break;
   }
-  for (const key of ["stage.status-tool", "stage.coordinator"] as const) {
+  for (const key of REPORTED_STAGE_KEYS) {
     const fact = decodeFact(key, facts.get(key));
-    if (fact?.value != null) candidates.push({ ...fact, value: fact.value });
+    if (fact?.value == null) continue;
+    if (!isDoneBeforeReopen(fact.value, fact.observedAt, reopened)) {
+      candidates.push({ ...fact, value: fact.value });
+    }
   }
   const fresh = candidates.find((fact) => readFact(fact, [], now).kind === "known");
   const newest = candidates.toSorted(
@@ -474,6 +514,10 @@ const make = Effect.gen(function* () {
     const facts = yield* factsOf(threadId);
     const runs = yield* store.listDispatchRuns().pipe(Effect.mapError(storeFailed));
     const link = links.get(threadId);
+    const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unreadable));
+    const reopened = yield* reopenedAt(projections, thread, facts).pipe(
+      Effect.mapError(unreadable),
+    );
     const now = yield* DateTime.nowAsDate;
     return {
       facts,
@@ -482,6 +526,7 @@ const make = Effect.gen(function* () {
         runsFor(link, runs),
         link?.createdAt ?? now.toISOString(),
         now,
+        reopened,
       ),
     };
   });
@@ -545,13 +590,33 @@ const make = Effect.gen(function* () {
 
   const helperCounts = Effect.fnUntraced(function* (threadId: ThreadId) {
     const counts = { claude: 0, codex: 0 };
-    for (const childId of yield* projections.listAppOwnedChildThreadIds(threadId)) {
-      const child = yield* projections.findThread(childId);
-      const family = child === null ? null : providerFamily(child);
+    const { subagents } = yield* projections
+      .getThreadRecords(threadId, ["subagents"], { omitSettledSubagents: true })
+      .pipe(
+        Effect.catchTags({
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed({ subagents: [] }),
+        }),
+        Effect.mapError(unreadable),
+      );
+    for (const helper of subagents) {
+      if (helper.origin !== "app_owned" || !isOrchestrationV2WorkActive(helper.status)) continue;
+      const family = providerFamily(helper);
       if (family !== null) counts[family] += 1;
     }
     return counts;
   });
+
+  const refreshHelpers = Effect.fn("CoordinatorRegistry.refreshHelpers")(function* (
+    threadId: ThreadId,
+  ) {
+    if (activeLink(threadId) === undefined) return;
+    const next = yield* helperCounts(threadId);
+    const facts = yield* factsOf(threadId);
+    const current = decodeFact("helpers", facts.get("helpers"))?.value;
+    if (current?.claude === next.claude && current.codex === next.codex) return;
+    yield* putFact(threadId, "helpers", next, "rucode-events", null, yield* nowIso);
+    yield* emit({ kind: "record-changed", threadId });
+  }, writeLock.withPermit);
 
   /** The facts a new link starts from; later events keep them current. */
   const seedLinkFacts = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
@@ -564,7 +629,7 @@ const make = Effect.gen(function* () {
       null,
       now,
     );
-    const helpers = yield* helperCounts(thread.id).pipe(Effect.mapError(unreadable));
+    const helpers = yield* helperCounts(thread.id);
     yield* putFact(thread.id, "helpers", helpers, "rucode-events", null, now);
     yield* putFact(
       thread.id,
@@ -763,23 +828,7 @@ const make = Effect.gen(function* () {
           now,
         ),
       ),
-    countHelper: Effect.fn("CoordinatorRegistry.countHelper")(function* (threadId, child) {
-      const family = providerFamily(child);
-      if (family === null) return;
-      const facts = yield* factsOf(threadId);
-      const current = decodeFact("helpers", facts.get("helpers"))?.value ?? {
-        claude: 0,
-        codex: 0,
-      };
-      yield* putFact(
-        threadId,
-        "helpers",
-        { ...current, [family]: current[family] + 1 },
-        "rucode-events",
-        null,
-        yield* nowIso,
-      );
-    }),
+    refreshHelpers,
     setPullRequest: Effect.fn("CoordinatorRegistry.setPullRequest")(function* (threadId, link) {
       const entry = pullRequestFact(link);
       yield* storePullRequests(
@@ -901,14 +950,14 @@ const make = Effect.gen(function* () {
     setHealth: (next) => Ref.set(health, next),
   };
 
-  const buildRecord = (input: {
+  const buildRecord = Effect.fnUntraced(function* (input: {
     readonly link: StoredLink;
     readonly thread: OrchestrationV2AppThread;
     readonly facts: ReadonlyMap<string, StoredFact>;
     readonly runs: ReadonlyArray<StoredRun>;
     readonly sources: ReadonlyArray<SourceHealth>;
     readonly now: Date;
-  }): CoordinatorThreadRecord => {
+  }) {
     const { link, thread, facts, runs, sources, now } = input;
     const fresh = <A>(fact: Fact<A>): Fact<A> =>
       readFact(fact, sources, now).kind === "known" ? fact : { ...fact, value: null };
@@ -927,7 +976,8 @@ const make = Effect.gen(function* () {
         : { ...stored, value: stored.value };
     };
 
-    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now);
+    const reopened = yield* reopenedAt(projections, thread, facts);
+    const { stage, stale } = resolveStage(facts, runs, link.createdAt, now, reopened);
     const latestRun = runs[0];
     const runFact: Fact<NonNullable<CoordinatorThreadRecord["run"]["value"]>> =
       latestRun === undefined
@@ -984,6 +1034,19 @@ const make = Effect.gen(function* () {
                 ? "attention"
                 : "ok";
 
+    const closedAt =
+      thread.archivedAt ??
+      (thread.settledOverride === "settled" ? (thread.settledAt ?? thread.updatedAt) : null);
+    const { parentThreadId, relationshipToParent } = thread.lineage;
+    const helper =
+      relationshipToParent === "subagent" && parentThreadId !== null
+        ? {
+            parentThreadId,
+            running:
+              closedAt === null &&
+              (yield* projections.getThreadShell(thread.id))?.activeRunId != null,
+          }
+        : null;
     const built: CoordinatorThreadRecord = {
       threadId: link.threadId,
       projectId: thread.projectId,
@@ -996,6 +1059,8 @@ const make = Effect.gen(function* () {
         createdBy: link.createdBy,
         releasedAt: link.releasedAt,
       },
+      settledAt: closedAt === null ? null : DateTime.formatIso(closedAt),
+      helper,
       provider: fresh(factOf("provider", "rucode-events")),
       helpers: fresh(factOf("helpers", "rucode-events")),
       status,
@@ -1013,7 +1078,7 @@ const make = Effect.gen(function* () {
       lastHeardAt: decodeFact("lastHeardAt", facts.get("lastHeardAt"))?.value ?? null,
     };
     return { ...built, group: threadGroup(built, now) };
-  };
+  }, Effect.mapError(unreadable));
 
   const buildRecords = Effect.fnUntraced(function* (only?: ThreadId) {
     const nowDate = yield* DateTime.nowAsDate;
@@ -1025,11 +1090,11 @@ const make = Effect.gen(function* () {
     for (const link of links.values()) {
       if (link.releasedAt !== null || (only !== undefined && link.threadId !== only)) continue;
       const thread = yield* projections.findThread(link.threadId).pipe(Effect.mapError(unreadable));
-      if (thread === null) continue;
+      if (thread === null || thread.deletedAt !== null) continue;
       const facts = new Map(
         allFacts.filter((row) => row.threadId === link.threadId).map((row) => [row.factKey, row]),
       );
-      const built = buildRecord({
+      const built = yield* buildRecord({
         link,
         thread,
         facts,
@@ -1109,6 +1174,14 @@ const make = Effect.gen(function* () {
 
   return CoordinatorRegistry.of({
     start: Effect.fn("CoordinatorRegistry.start")(function* () {
+      for (const { threadId, releasedAt } of links.values()) {
+        if (releasedAt !== null) continue;
+        yield* refreshHelpers(threadId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Refreshing coordinator helper counts failed", { threadId, error }),
+          ),
+        );
+      }
       yield* runDomainEventIngest(host).pipe(Effect.provide(ingestContext));
     }),
     records: buildRecords(),

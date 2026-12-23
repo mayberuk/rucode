@@ -333,6 +333,30 @@ it.effect.each(["claudeAgent", "codex"] as const)(
 );
 
 it.effect(
+  "prepares a codex sign-in on the home the default instance sets through its environment",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start([], {
+        [codexId]: {
+          driver: ProviderDriverKind.make("codex"),
+          config: {},
+          environment: [
+            {
+              name: ProviderInstanceEnvironmentVariableName.make("CODEX_HOME"),
+              value: "/env-home",
+              sensitive: false,
+            },
+          ],
+        },
+      });
+      const prepared = yield* t.registry.prepareSignIn({ provider: "codex" });
+      expect(
+        (yield* t.settings.getSettings).providerInstances[prepared.instanceId]?.config,
+      ).toEqual({ homePath: "/env-home", shadowHomePath: prepared.homePath });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
   "publishes the saved binding and pool once, mirrors edits and drops the last signed-out entry",
   () =>
     Effect.gen(function* () {
@@ -646,6 +670,82 @@ it.effect.each(["config change", "removal"] as const)(
       if (change === "removal") expect(current).toBeUndefined();
       else expect(current?.config).toEqual(config);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("mirrors an account edit onto an instance whose config changed concurrently", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { providerInstances } = yield* t.settings.getSettings;
+    const config = { homePath: "/changed-home" };
+    const updateProviderInstance = t.settings.updateProviderInstance;
+    using _update = vi
+      .spyOn(t.settings, "updateProviderInstance")
+      .mockImplementationOnce((...args) =>
+        updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: { ...providerInstances[instanceId]!, config },
+        }).pipe(Effect.andThen(updateProviderInstance(...args))),
+      );
+
+    yield* t.registry.update({ accountKey, label: "Work", color: "#4f7ee0" });
+
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]).toMatchObject({
+      displayName: "Work",
+      accentColor: "#4f7ee0",
+      config,
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses an account edit whose instance mirror keeps losing to concurrent changes", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { providerInstances } = yield* t.settings.getSettings;
+    const updateProviderInstance = t.settings.updateProviderInstance;
+    let changes = 0;
+    using _update = vi.spyOn(t.settings, "updateProviderInstance").mockImplementation((...args) =>
+      updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: {
+          ...providerInstances[instanceId]!,
+          config: { homePath: `/changed-home-${++changes}` },
+        },
+      }).pipe(Effect.andThen(updateProviderInstance(...args))),
+    );
+
+    const result = yield* Effect.result(
+      t.registry.update({ accountKey, label: "Work", color: "#4f7ee0" }),
+    );
+
+    expect(result).toMatchObject({ _tag: "Failure", failure: { reason: "probeFailed" } });
+    expect((yield* t.disk).accounts[accountKey]?.label).toBe("Main");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("records a changed plan when a bound account is observed again", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    t.results.set(instanceId, { ...login, plan: "team" });
+
+    yield* t.registry.recheck({ instanceId });
+
+    expect((yield* t.snapshot()).accounts[0]).toMatchObject({
+      plan: "team",
+      planKind: "organization",
+    });
+    expect((yield* t.disk).accounts[accountKey]).toMatchObject({
+      plan: "team",
+      planKind: "organization",
+    });
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("mirrors account appearance when the stored instance environment is redacted", () =>
@@ -1031,12 +1131,44 @@ it.effect.each(preparedHomes)("discard cleans up a $provider sign-in through a h
     t.results.set(row.id, { _tag: "signedOut" });
     yield* t.registry
       .discardSignIn({ instanceId: row.id })
-      .pipe(Effect.provideService(HostProcess.HomeDirectory, t.stateDir));
+      .pipe(
+        Effect.provideService(HostProcess.HomeDirectory, t.stateDir),
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
 
     expect(t.calls).toEqual(["logout"]);
     expect((yield* t.settings.getSettings).providerInstances[row.id]).toBeUndefined();
     expect((yield* t.disk).pending).toEqual({});
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "discard leaves a claude home alias alone on macOS, where the login follows the literal path",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      const prepared = yield* t.prepare;
+      const alias = t.path.join(t.stateDir, "prepared-home-alias");
+      yield* t.fs.symlink(prepared.homePath, alias);
+      const aliased = {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        config: { homePath: alias },
+      };
+      yield* t.settings.updateProviderInstance({
+        operation: "upsert",
+        instanceId,
+        instance: aliased,
+      });
+
+      yield* t.registry
+        .discardSignIn({ instanceId })
+        .pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+
+      expect(t.calls).toEqual([]);
+      expect((yield* t.settings.getSettings).providerInstances[instanceId]).toEqual(aliased);
+      expect((yield* t.disk).pending).toEqual({});
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("discard leaves an instance of another driver alone", () =>

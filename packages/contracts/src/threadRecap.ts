@@ -15,6 +15,7 @@ export const ThreadRecap = Schema.Struct({
   lastAsk: Schema.String,
   lastReply: Schema.String,
   newestMessageId: Schema.String,
+  newestMessageAt: Schema.optionalKey(IsoDateTime),
   includedMessageCount: NonNegativeInt,
   totalMessageCount: NonNegativeInt,
   modelSelection: ModelSelection,

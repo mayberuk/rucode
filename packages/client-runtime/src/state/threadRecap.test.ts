@@ -1,16 +1,12 @@
 // @effect-diagnostics globalDate:off -- The rule under test reads ISO watermarks relative to a fixed epoch.
-import {
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { ProviderInstanceId, RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "./models.ts";
 import {
   deriveThreadRecapFacts,
-  newestRecapMessageId,
+  newRecapMessageCount,
   recapAwayLabelInput,
   shouldOfferThreadRecap,
   type ThreadRecapFactsInput,
@@ -83,10 +79,10 @@ describe("recapAwayLabelInput", () => {
 });
 
 const message = (
-  id: string,
-  fields: Partial<Omit<ThreadRecapMessage, "id">> = {},
+  createdAt: string,
+  fields: Partial<Omit<ThreadRecapMessage, "createdAt">> = {},
 ): ThreadRecapMessage => ({
-  id: MessageId.make(id),
+  createdAt: DateTime.makeUnsafe(createdAt),
   role: "assistant",
   text: "Done.",
   attachments: [],
@@ -94,29 +90,44 @@ const message = (
   ...fields,
 });
 
-describe("newestRecapMessageId", () => {
-  it("is the newest finished user or assistant message with text or attachments", () => {
-    const image = {
-      type: "image",
-      id: "image-1",
-      name: "screen.png",
-      mimeType: "image/png",
-      sizeBytes: 10,
-    } as const;
-    expect(
-      newestRecapMessageId([
-        message("message-1", { role: "user" }),
-        message("message-2", { role: "user", text: "", attachments: [image] }),
-        message("message-3", { role: "system" }),
-        message("message-4", { text: "  " }),
-        message("message-5", { streaming: true }),
-      ]),
-    ).toBe("message-2");
-  });
+describe("newRecapMessageCount", () => {
+  const since = before(HOUR);
+  const newer = before(MINUTE);
 
-  it("is null when no message could be recapped", () => {
-    expect(newestRecapMessageId([])).toBeNull();
-    expect(newestRecapMessageId([message("message-1", { streaming: true })])).toBeNull();
+  it.each([
+    { name: "finished user text", messages: [message(newer, { role: "user" })], expected: 1 },
+    { name: "finished assistant text", messages: [message(newer)], expected: 1 },
+    {
+      name: "attachment-only message",
+      messages: [
+        message(newer, {
+          role: "user",
+          text: "",
+          attachments: [
+            {
+              type: "image",
+              id: "image-1",
+              name: "screen.png",
+              mimeType: "image/png",
+              sizeBytes: 10,
+            },
+          ],
+        }),
+      ],
+      expected: 1,
+    },
+    { name: "system message", messages: [message(newer, { role: "system" })], expected: 0 },
+    { name: "blank text", messages: [message(newer, { text: "  " })], expected: 0 },
+    { name: "streaming reply", messages: [message(newer, { streaming: true })], expected: 0 },
+    { name: "same timestamp", messages: [message(since)], expected: 0 },
+    { name: "empty thread", messages: [], expected: 0 },
+    {
+      name: "out-of-order history with two newer messages",
+      messages: [message(newer), message(before(2 * HOUR)), message(before(2 * MINUTE))],
+      expected: 2,
+    },
+  ])("counts $name", ({ messages, expected }) => {
+    expect(newRecapMessageCount(messages, since)).toBe(expected);
   });
 });
 

@@ -98,12 +98,13 @@ function pillDetail(
     case "fiveHourLow":
     case "weeklyLow":
     case "idleLow":
-    case "forecastLow":
       return record.trigger === null
         ? null
         : resolve(
             msg`${{ account: from }} had ${{ percent: percent(record.trigger.leftPercent) }}% left`,
           );
+    case "forecastLow":
+      return resolve(msg`${{ account: from }} would have run out mid-turn`);
     case "limited":
       return resolve(msg`${{ account: from }} ran out mid-turn`);
     case "signInLost":
@@ -225,10 +226,23 @@ function whyValue(
             )} window had ${{ percent: left }}% left. It resets at ${{ time }}.`,
           );
     }
-    case "forecastLow":
+    case "forecastLow": {
+      if (trigger === null) return resolve(msg`${{ account }} was on pace to run out.`);
+      const left = percent(trigger.leftPercent);
       return time === null
-        ? resolve(msg`${{ account }} was on pace to run out.`)
-        : resolve(msg`${{ account }} was on pace to run out before its reset at ${{ time }}.`);
+        ? resolve(
+            msg`${{ account }}'s ${select(
+              { window: trigger.windowKind },
+              { session: "5-hour", weekly: "weekly", monthly: "monthly", other: "usage" },
+            )} window had ${{ percent: left }}% left and was running out faster than this thread's turns take.`,
+          )
+        : resolve(
+            msg`${{ account }}'s ${select(
+              { window: trigger.windowKind },
+              { session: "5-hour", weekly: "weekly", monthly: "monthly", other: "usage" },
+            )} window had ${{ percent: left }}% left and was running out faster than this thread's turns take. It resets at ${{ time }}.`,
+          );
+    }
     case "limited":
       return time === null
         ? resolve(msg`${{ account }} ran out mid-turn.`)

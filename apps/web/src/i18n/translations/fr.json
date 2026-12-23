@@ -11626,11 +11626,34 @@
   "9145a516edab8a43": "Pas maintenant",
   "8d5ef40f11556e4c": "Récapitulatif du fil",
   "4063f6adcbf2dd66": "une exécution s’est terminée depuis",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mise à jour avec ", ["count"], " nouveau message…"],
+        "other": ["Mise à jour avec ", ["count"], " nouveaux messages…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nouveau message depuis"],
+        "other": [["age"], ", ", ["count"], " nouveaux messages depuis"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Récapitulatif mis à jour",
   "634eb93a5118e176": "Le réécrire",
   "43f4c9d9aa5c8aa8": "Fermer le récapitulatif",
   "394cbd505b1672f6": "Récapitulatif",
+  "0fbd56b30138556b": "Mettre à jour",
+  "dec8ad2837e5eb99": ["Mise à jour impossible. Voici le récapitulatif rédigé ", ["age"], "."],
+  "cf7fc396a3345959": "Choisir un modèle dans les réglages",
   "37c043761e678270": "État actuel du fil",
-  "a9f8856a80cad2be": "Le fil contient de nouveaux messages depuis ce récapitulatif.",
   "67d2a63f7e9cb961": "En cours",
   "88fce8f2c6539650": ["En cours · ", ["duration"]],
   "896813f56d959f03": ["Dernière exécution échouée ", ["age"]],
@@ -11667,7 +11690,6 @@
   "01179d2aa5c52a02": "Il n’y a encore rien à récapituler.",
   "de3ee7c848cfbe16": "Impossible de rédiger un récapitulatif : aucun modèle de texte n’est disponible.",
   "c8346b2f2a799251": "Impossible de rédiger un récapitulatif.",
-  "cf7fc396a3345959": "Choisir un modèle dans les réglages",
   "850caedf0da1b88a": "Décidé",
   "6211d05a4af6b790": "En suspens",
   "daae57d051e8c38a": "Vous avez demandé",
@@ -12153,6 +12175,7 @@
   "bb3d45845cb2f870": "Personnel",
   "88551498e6060c8b": ["Personnel ", ["ordinal"]],
   "c98d1d558102c1bd": ["Il restait ", ["percent"], " % à ", ["account"]],
+  "3400d8cad7020420": [["account"], " se serait épuisé en plein tour"],
   "09f121b07ae896a3": [["account"], " s’est épuisé en plein tour"],
   "de0ca7faf84faca9": ["La connexion à ", ["account"], " a pris fin"],
   "fdbec0a84631eb6f": "épinglé",
@@ -12256,9 +12279,41 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " allait s’épuiser au rythme actuel."],
-  "c980e0221b93f433": [
+  "b3cfd018b8fe7a9b": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
     ["account"],
-    " allait s’épuiser avant sa réinitialisation à ",
+    ", qui se vidait plus vite que ne durent les tours de ce fil."
+  ],
+  "21329b38e9d88821": [
+    "Il restait ",
+    ["percent"],
+    " % dans la fenêtre ",
+    [
+      "window",
+      "select",
+      {
+        "monthly": "mensuelle",
+        "other": "d’utilisation",
+        "session": "de 5 h",
+        "weekly": "hebdomadaire"
+      }
+    ],
+    " de ",
+    ["account"],
+    ", qui se vidait plus vite que ne durent les tours de ce fil. Elle se réinitialise à ",
     ["time"],
     "."
   ],
@@ -12382,8 +12437,8 @@
   "b7f3c003eea8fe03": ["Compte : ", ["account"]],
   "b8bfa97cca72befa": ["Compte : ", ["account"], ", épinglé"],
   "56aa532137c758b6": ["Compte : ", ["account"], ", épinglé sur ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
   "9725bbb975462f34": ["Le prochain tour passe sur ", ["destination"]],
+  "4a23a071ba4adb8e": ["Passe sur ", ["destination"], " à ", ["percent"], " % restant"],
   "d1e3873ebcc9b8ba": [
     "Le prochain tour passe sur ",
     ["destination"],
@@ -12398,6 +12453,7 @@
     ["percent"],
     " % restant sur 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " s’épuiserait pendant le prochain tour"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % restant"],
   "20c30f642c1ab015": [["account"], " n’est pas connecté sur cette machine"],
   "59443a48d8929f9b": "Un nouveau fil ne peut pas démarrer épinglé dessus",
@@ -13234,6 +13290,8 @@
   "8d600704222f3812": "Sans demander",
   "fb18e92310c91f3c": "utilisé aujourd’hui",
   "945ec3df2517ea06": "Reste à vous",
+  "ee6f67f95be3d867": "En cours",
+  "36743842218d51e1": "Inactif",
   "6c92c8fe776322a2": [
     "Le coordinateur a dépensé ",
     ["used"],
@@ -13338,7 +13396,7 @@
   "bb1f098a74d6e250": [["used"], " sur ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Pilote ", ["driver"], " · assistants ", ["helpers"]],
   "2a5a8df8e48a6371": "Progression",
-  "adb51f596c450a88": "Assistants",
+  "5792d3ede96e577b": "Assistants en cours",
   "76761b7ac7ebd970": "Décisions",
   "2ae162803828606a": "Statut",
   "e4ac64819a613085": "Dernier signal",
@@ -13386,6 +13444,16 @@
   "cb782f162c9ae22f": [["stage"], ", étape ", ["position"], " sur ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", étape ", ["position"], " sur ", ["of"]],
   "d2ff8cad7bd144d8": ["Aucune nouvelle de ", ["source"], " depuis ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " assistant"],
+        "other": [["count"], " assistants"]
+      }
+    ]
+  ],
   "96317644be335581": "Exploration",
   "1044822d22f38efa": "Planification",
   "6020967ae69ea237": "Construction",
@@ -13397,6 +13465,7 @@
   "7304df3e4e579ead": "Bloqué",
   "1b0a8853ca4e72b2": "En pause",
   "b2cf43fa5aa33b0f": "Terminée",
+  "86ddfbb652b53b54": "Partie fusionnée",
   "987fce259a969f97": "Attend votre action",
   "9fd5b4a6d5e7f6c0": "Surveillé",
   "443ca7f4c1a24183": "Dans les temps",
@@ -17338,6 +17407,22 @@
   "e747678bca485d48": ["Copier la version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copier la version",
+  "90bff8818512f21f": "Maison",
+  "f32fe011fe2760b5": "Feuille",
+  "41dc33f876d7b99d": "Mallette",
+  "fdbb151f67ce8d10": "Éclair",
+  "162c72524cde0d96": "Plume",
+  "fd997d340f3bcf1f": "Étoile",
+  "64b418778f4eb45c": "Flamme",
+  "a5a027cb28fe9186": "Soleil",
+  "28fd5c8e59d7525c": "Lune",
+  "d2689d1be3344e99": "Nuage",
+  "53ae2a50944385bc": "Montagne",
+  "931ab17141883bb0": "Ancre",
+  "2a29c44d0518a694": "Fusée",
+  "17d90ffdba1b1369": "Gemme",
+  "6e472b7fde74017e": "Cœur",
+  "d70a12c41804e630": "Bouclier",
   "b647f53a6b1b9128": "Icône",
   "1c3c6cba83fa1fa9": "Icône du compte",
   "42c550438a206e01": "Couleur",
@@ -17675,7 +17760,9 @@
   ],
   "793ab4af60d82148": [["machine"], " n’accepte que des comptes professionnels"],
   "726f02a495a57855": [["machine"], " n’accepte que des comptes personnels"],
+  "705dde73a2560fad": "Sa connexion se trouverait sur des machines professionnelles, où votre employeur pourrait la lire.",
   "4d2a5aef3f647bd0": "Sa connexion se trouverait sur des machines professionnelles, où votre employeur pourrait la lire. Les fils professionnels ne l’utilisent toujours jamais.",
+  "25b0c8211364933c": "Sa connexion se trouverait dans votre dossier personnel.",
   "e2fdcab8d506a8de": "Sa connexion se trouverait dans votre dossier personnel. Les fils personnels ne l’utilisent toujours jamais.",
   "5b24e9f6f1efa5e8": "Ce compte personnel n’y est pas ajouté.",
   "e95fc060d8bb5f3a": "Ce compte professionnel n’y est pas ajouté.",
@@ -23872,6 +23959,8 @@
   "979c4605d6c968e9": ["Saisissez un nombre de ", ["min"], " à ", ["max"]],
   "6046241833ed4f9f": ["Inactif depuis plus de ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Inactif depuis plus de ", ["minutes"], " min"],
+  "f6579434df93940a": "Basculer plus tôt si un tour allait l’épuiser",
+  "12eea495f22f3de1": "Bascule avant le début d’un tour si ce compte, à son rythme actuel, atteignait son seuil de bascule pendant ce tour",
   "9ca6dc8dd0127c29": "Le canal de mise à jour n’a pas changé.",
   "62a91a077eb715c2": [
     "Cette app a trouvé ",

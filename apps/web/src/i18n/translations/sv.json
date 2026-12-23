@@ -11505,11 +11505,38 @@
   "9145a516edab8a43": "Inte nu",
   "8d5ef40f11556e4c": "Trådsammanfattning",
   "4063f6adcbf2dd66": "en körning har avslutats sedan dess",
+  "d7c3bc4489a33ca1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Uppdaterar med ", ["count"], " nytt meddelande…"],
+        "other": ["Uppdaterar med ", ["count"], " nya meddelanden…"]
+      }
+    ]
+  ],
+  "ca3efb41c9bc43ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["age"], ", ", ["count"], " nytt meddelande sedan dess"],
+        "other": [["age"], ", ", ["count"], " nya meddelanden sedan dess"]
+      }
+    ]
+  ],
+  "34dbe2a370de7982": "Sammanfattningen har uppdaterats",
   "634eb93a5118e176": "Skriv om",
   "43f4c9d9aa5c8aa8": "Stäng sammanfattningen",
   "394cbd505b1672f6": "Sammanfattning",
+  "0fbd56b30138556b": "Uppdatera",
+  "dec8ad2837e5eb99": [
+    "Det gick inte att uppdatera. Det här är sammanfattningen från ",
+    ["age"],
+    "."
+  ],
+  "cf7fc396a3345959": "Välj en modell i Inställningar",
   "37c043761e678270": "Trådens nuvarande läge",
-  "a9f8856a80cad2be": "Tråden har nya meddelanden sedan den här sammanfattningen.",
   "67d2a63f7e9cb961": "Körs just nu",
   "88fce8f2c6539650": ["Körs nu · ", ["duration"]],
   "896813f56d959f03": ["Senaste körningen misslyckades ", ["age"]],
@@ -11546,7 +11573,6 @@
   "01179d2aa5c52a02": "Det finns inget att sammanfatta än.",
   "de3ee7c848cfbe16": "Kunde inte skriva en sammanfattning: ingen textmodell är tillgänglig.",
   "c8346b2f2a799251": "Kunde inte skriva en sammanfattning.",
-  "cf7fc396a3345959": "Välj en modell i Inställningar",
   "850caedf0da1b88a": "Beslutat",
   "6211d05a4af6b790": "Öppet",
   "daae57d051e8c38a": "Du frågade",
@@ -12032,6 +12058,7 @@
   "bb3d45845cb2f870": "Personlig",
   "88551498e6060c8b": ["Personlig ", ["ordinal"]],
   "c98d1d558102c1bd": [["account"], " hade ", ["percent"], " % kvar"],
+  "3400d8cad7020420": [["account"], " skulle ha tagit slut mitt i omgången"],
   "09f121b07ae896a3": [["account"], " tog slut mitt i omgången"],
   "de0ca7faf84faca9": ["Inloggningen för ", ["account"], " upphörde"],
   "fdbec0a84631eb6f": "fäst",
@@ -12127,7 +12154,42 @@
     "."
   ],
   "9bd971ef353010a2": [["account"], " skulle ta slut i nuvarande takt."],
-  "c980e0221b93f433": [["account"], " skulle ta slut före återställningen kl. ", ["time"], "."],
+  "b3cfd018b8fe7a9b": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar och tog slut snabbare än omgångarna i den här tråden tar."
+  ],
+  "21329b38e9d88821": [
+    [
+      "window",
+      "select",
+      {
+        "monthly": "Månadsfönstret",
+        "other": "Användningsfönstret",
+        "session": "5-timmarsfönstret",
+        "weekly": "Veckofönstret"
+      }
+    ],
+    " för ",
+    ["account"],
+    " hade ",
+    ["percent"],
+    " % kvar och tog slut snabbare än omgångarna i den här tråden tar. Det återställs kl. ",
+    ["time"],
+    "."
+  ],
   "86b0ed0ccb7f2f28": [["account"], " tog slut mitt i omgången."],
   "66ba2dbad7cb4409": [
     ["account"],
@@ -12235,8 +12297,8 @@
   "b7f3c003eea8fe03": ["Konto: ", ["account"]],
   "b8bfa97cca72befa": ["Konto: ", ["account"], ", fäst"],
   "56aa532137c758b6": ["Konto: ", ["account"], ", fäst vid ", ["pinned"]],
-  "4a23a071ba4adb8e": ["Flyttar till ", ["destination"], " vid ", ["percent"], " % kvar"],
   "9725bbb975462f34": ["Nästa omgång flyttar till ", ["destination"]],
+  "4a23a071ba4adb8e": ["Flyttar till ", ["destination"], " vid ", ["percent"], " % kvar"],
   "d1e3873ebcc9b8ba": [
     "Nästa omgång flyttar till ",
     ["destination"],
@@ -12251,6 +12313,7 @@
     ["percent"],
     " % kvar på 5 h"
   ],
+  "916cd503a97ccf15": [["account"], " skulle ta slut under nästa omgång"],
   "c59f6fbc7f1534ba": [["account"], " · ", ["percent"], " % kvar"],
   "20c30f642c1ab015": [["account"], " är inte inloggat på den här datorn"],
   "59443a48d8929f9b": "En ny tråd kan inte starta fäst vid det",
@@ -13067,6 +13130,8 @@
   "8d600704222f3812": "Utan att fråga",
   "fb18e92310c91f3c": "använd idag",
   "945ec3df2517ea06": "Fortfarande ditt",
+  "ee6f67f95be3d867": "Arbetar",
+  "36743842218d51e1": "Inaktiv",
   "6c92c8fe776322a2": [
     "Koordinatorn har använt ",
     ["used"],
@@ -13171,7 +13236,7 @@
   "bb1f098a74d6e250": [["used"], " av ", ["ceiling"]],
   "f7da46f69e7c0c46": ["Drivrutin ", ["driver"], " · hjälpare ", ["helpers"]],
   "2a5a8df8e48a6371": "Framsteg",
-  "adb51f596c450a88": "Hjälpare",
+  "5792d3ede96e577b": "Körande hjälpare",
   "76761b7ac7ebd970": "Beslut",
   "2ae162803828606a": "Status",
   "e4ac64819a613085": "Senast hörd",
@@ -13219,6 +13284,16 @@
   "cb782f162c9ae22f": [["stage"], ", steg ", ["position"], " av ", ["of"]],
   "0907d92125f483c9": [["stage"], ", ", ["step"], ", steg ", ["position"], " av ", ["of"]],
   "d2ff8cad7bd144d8": ["Inget från ", ["source"], " sedan ", ["time"]],
+  "39ca429594006f6c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hjälpare"],
+        "other": [["count"], " hjälpare"]
+      }
+    ]
+  ],
   "96317644be335581": "Utforskning",
   "1044822d22f38efa": "Planering",
   "6020967ae69ea237": "Bygger",
@@ -13230,6 +13305,7 @@
   "7304df3e4e579ead": "Blockerad",
   "1b0a8853ca4e72b2": "Pausad",
   "b2cf43fa5aa33b0f": "Klar",
+  "86ddfbb652b53b54": "Del sammanslagen",
   "987fce259a969f97": "Behöver dig",
   "9fd5b4a6d5e7f6c0": "Bevakas",
   "443ca7f4c1a24183": "I fas",
@@ -17148,6 +17224,22 @@
   "e747678bca485d48": ["Kopiera version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Kopiera version",
+  "90bff8818512f21f": "Hus",
+  "f32fe011fe2760b5": "Löv",
+  "41dc33f876d7b99d": "Portfölj",
+  "fdbb151f67ce8d10": "Blixt",
+  "162c72524cde0d96": "Fjäder",
+  "fd997d340f3bcf1f": "Stjärna",
+  "64b418778f4eb45c": "Låga",
+  "a5a027cb28fe9186": "Sol",
+  "28fd5c8e59d7525c": "Måne",
+  "d2689d1be3344e99": "Moln",
+  "53ae2a50944385bc": "Berg",
+  "931ab17141883bb0": "Ankare",
+  "2a29c44d0518a694": "Raket",
+  "17d90ffdba1b1369": "Ädelsten",
+  "6e472b7fde74017e": "Hjärta",
+  "d70a12c41804e630": "Sköld",
   "b647f53a6b1b9128": "Ikon",
   "1c3c6cba83fa1fa9": "Ikon för kontot",
   "42c550438a206e01": "Färg",
@@ -17472,7 +17564,9 @@
   ],
   "793ab4af60d82148": [["machine"], " tar bara emot jobbkonton"],
   "726f02a495a57855": [["machine"], " tar bara emot personliga konton"],
+  "705dde73a2560fad": "Inloggningen skulle ligga på jobbdatorer, där din arbetsgivare kanske kan läsa den.",
   "4d2a5aef3f647bd0": "Inloggningen skulle ligga på jobbdatorer, där din arbetsgivare kanske kan läsa den. Jobbtrådar använder den ändå aldrig.",
+  "25b0c8211364933c": "Inloggningen skulle ligga i din personliga hemmapp.",
   "e2fdcab8d506a8de": "Inloggningen skulle ligga i din personliga hemmapp. Personliga trådar använder den ändå aldrig.",
   "5b24e9f6f1efa5e8": "Det här personliga kontot läggs inte till där.",
   "e95fc060d8bb5f3a": "Det här jobbkontot läggs inte till där.",
@@ -23585,6 +23679,8 @@
   "979c4605d6c968e9": ["Ange ett tal från ", ["min"], " till ", ["max"]],
   "6046241833ed4f9f": ["Inaktiv över ", ["hours"], " h"],
   "bb5eb715f80e8c0f": ["Inaktiv över ", ["minutes"], " min"],
+  "f6579434df93940a": "Flytta i förväg om en omgång skulle tömma kontot",
+  "12eea495f22f3de1": "Flyttar innan en omgång börjar om det här kontot i nuvarande takt skulle nå sin bytesgräns under omgången",
   "9ca6dc8dd0127c29": "Uppdateringsspåret ändrades inte.",
   "62a91a077eb715c2": [
     "Appen hittade ",

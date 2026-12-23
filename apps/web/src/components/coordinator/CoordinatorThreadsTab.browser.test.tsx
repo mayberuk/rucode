@@ -423,7 +423,7 @@ describe("Desk thread expanded row", () => {
       "Driver",
       "Spend",
       "Progress",
-      "Helpers",
+      "Helpers running",
       "Decisions",
       "Status",
       "Last heard",
@@ -500,7 +500,7 @@ describe("Desk thread expanded row", () => {
     await using screen = await renderTab(live(snapshot([rich])));
     await expand("Recall installer");
 
-    const helpers = detail(screen, "thread-rich", "Helpers");
+    const helpers = detail(screen, "thread-rich", "Helpers running");
     expect(
       Array.from(
         helpers?.querySelectorAll<HTMLElement>("[data-monogram]") ?? [],
@@ -538,7 +538,7 @@ describe("Desk thread expanded row", () => {
       { provider: stale({ providerKind: "codex", model: "gpt-5.5" }, local(13, 2)) },
       "since 13:02",
     ],
-    ["Helpers", { helpers: stale({ claude: 1, codex: 2 }, local(13, 3)) }, "since 13:03"],
+    ["Helpers running", { helpers: stale({ claude: 1, codex: 2 }, local(13, 3)) }, "since 13:03"],
     [
       "Progress",
       { progress: stale([{ kind: "fixes" as const, done: 3, total: 5 }], local(13, 4)) },

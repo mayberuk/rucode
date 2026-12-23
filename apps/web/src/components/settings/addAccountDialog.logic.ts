@@ -171,6 +171,8 @@ export type AddAccountAction =
       readonly type: "confirmed";
       readonly entry: AccountRegistryEntry;
       readonly signIn: SignInRef;
+      readonly poolOverride: boolean;
+      readonly boundaryOverride: boolean;
     }
   | { readonly type: "confirmFailed"; readonly message: string }
   | { readonly type: "revealOtherMachines" }
@@ -539,9 +541,7 @@ export function addAccountReducer(
       return confirmPlan(state).canConfirm
         ? { ...state, confirming: { status: "running" } }
         : state;
-    case "confirmed": {
-      if (state.environmentId === null) return state;
-      const plan = confirmPlan(state);
+    case "confirmed":
       return {
         ...state,
         step: ADD_ACCOUNT_STEPS.otherMachines,
@@ -551,12 +551,11 @@ export function addAccountReducer(
           : [...state.confirmedInstances, sameRef(action.signIn)],
         confirmed: {
           entry: action.entry,
-          environmentId: state.environmentId,
-          poolOverride: plan.poolMismatch && state.poolOverride,
-          boundaryOverride: plan.outsideMachine && state.boundaryOverride,
+          environmentId: action.signIn.environmentId,
+          poolOverride: action.poolOverride,
+          boundaryOverride: action.boundaryOverride,
         },
       };
-    }
     case "confirmFailed":
       return state.confirming?.status === "running"
         ? { ...state, confirming: { status: "failed", message: action.message } }
