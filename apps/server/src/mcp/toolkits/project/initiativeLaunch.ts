@@ -95,8 +95,8 @@ export const recordInitiativeLaunch = Effect.fn("mcp.recordInitiativeLaunch")(fu
     launcherThreadId: input.launcherThreadId,
     orchestratorSession: initiative.orchestratorSession ?? null,
     providerInstance: thread.modelSelection.instanceId,
-    // A repeat writes a record only when the first write failed; the launch was when the thread began.
-    recordedAt: DateTime.formatIso(input.fresh ? yield* DateTime.now : thread.createdAt),
+    // Not now: a repeat can write first, or be the only one to write, and must give the same time.
+    recordedAt: DateTime.formatIso(thread.createdAt),
   };
   const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
   let recorded = false;

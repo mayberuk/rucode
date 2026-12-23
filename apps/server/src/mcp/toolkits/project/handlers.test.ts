@@ -922,11 +922,15 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
   }),
 );
 
-it.effect("a repeat that backfills a missing record dates it from the thread's start", () =>
+// A repeat overlapping the first call can write before it, so both have to agree on the time.
+it.effect.each([
+  { call: "the launching call", fresh: true },
+  { call: "a repeat backfilling a missing record", fresh: false },
+])("$call dates the launch record from the thread's start", ({ fresh }) =>
   Effect.gen(function* () {
     const driverId = ThreadId.make("driver-unrecorded");
     yield* recordInitiativeLaunch({
-      scope: { threadGroups: true } as McpInvocationContext.McpInvocationScope,
+      scope: { threadGroups: false } as McpInvocationContext.McpInvocationScope,
       threads: {} as ThreadManagement.ThreadManagementService["Service"],
       thread: {
         id: driverId,
@@ -936,7 +940,7 @@ it.effect("a repeat that backfills a missing record dates it from the thread's s
       },
       initiative: { initiativeId: "rucode-small-fixes" },
       launcherThreadId: null,
-      fresh: false,
+      fresh,
     });
     const store = yield* CoordinatorStore.CoordinatorStore;
     expect((yield* readLaunch(store, driverId))?.recordedAt).toBe("2026-01-01T00:00:00.000Z");
