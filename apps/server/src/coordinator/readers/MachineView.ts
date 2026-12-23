@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import { ProcessRunner } from "../../processRunner.ts";
 import { HostResources } from "../../resourceTelemetry/HostResources.ts";
+import { truncate } from "../CoordinatorGrant.ts";
 
 /** A fact plus the health of every source that fed it, so a failure is never read as an empty value. */
 export type Measured<A> = Fact<A> & { readonly sources: ReadonlyArray<SourceHealth> };
@@ -48,7 +49,7 @@ function startedAt(value: unknown): string | null {
 function jobName(job: Record<string, unknown>): string {
   const step = [text(job["gate"]), text(job["step"])].filter((part) => part !== "").join(" ");
   const program = Array.isArray(job["argv"]) ? text(job["argv"][0]).split("/").at(-1) : "";
-  return oneLine(step || text(job["label"]) || program || text(job["kind"]), 80);
+  return truncate(oneLine(step || text(job["label"]) || program || text(job["kind"])), 80);
 }
 
 /**

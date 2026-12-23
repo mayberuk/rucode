@@ -84,6 +84,8 @@ describe("parseAirspaceJobs", () => {
     [{ label: null }, "runner"],
     [{ label: "", argv: ["make", "private-argument"] }, "make"],
     [{ label: null, argv: [] }, "run"],
+    [{ label: "x".repeat(80) }, "x".repeat(80)],
+    [{ label: "x".repeat(81) }, `${"x".repeat(79)}…`],
   ])("names a job %j as %j", (fields, expected) => {
     assert.strictEqual(parseAirspaceJobs(status([job(fields)]))?.[0]?.label, expected);
   });

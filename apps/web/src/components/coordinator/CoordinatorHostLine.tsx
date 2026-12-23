@@ -147,13 +147,13 @@ function JobsTable({
   if (source?.state !== "live") {
     const reason = source?.detail;
     return (
-      <p className="px-2.5 py-1 text-xs text-muted-foreground">
+      <p className="py-1 text-xs text-muted-foreground">
         {reason === undefined ? gt`Job list unavailable` : gt`Job list unavailable: ${{ reason }}`}
       </p>
     );
   }
   if (jobs.length === 0) {
-    return <p className="px-2.5 py-1 text-xs text-muted-foreground">{gt`No jobs running`}</p>;
+    return <p className="py-1 text-xs text-muted-foreground">{gt`No jobs running`}</p>;
   }
   return (
     <table className="w-full border-collapse text-xs tabular-nums">
