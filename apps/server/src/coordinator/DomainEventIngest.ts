@@ -220,6 +220,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   const seenMessages = new Set<MessageId>();
   const seenQuestions = new Set<string>();
   const idleGeneration = new Map<ThreadId, number>();
+  const idleReported = new Map<ThreadId, IsoDateTime>();
 
   const reportFailure = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
     const shell = yield* projections
@@ -313,14 +314,17 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       }
       const generation = (idleGeneration.get(run.threadId) ?? 0) + 1;
       idleGeneration.set(run.threadId, generation);
-      const since = DateTime.formatIso(run.completedAt ?? (yield* DateTime.now));
+      // An earlier run can still be updated after a newer one ended, which is not a new stop.
+      const stoppedAt = shell.latestRunCompletedAt ?? run.completedAt ?? (yield* DateTime.now);
+      const since = DateTime.formatIso(stoppedAt);
       yield* later(
         IDLE_AFTER,
-        Effect.suspend(() =>
-          idleGeneration.get(run.threadId) === generation
-            ? host.emit({ kind: "thread-idle", threadId: run.threadId, since })
-            : Effect.void,
-        ),
+        Effect.suspend(() => {
+          if (idleGeneration.get(run.threadId) !== generation) return Effect.void;
+          if (idleReported.get(run.threadId) === since) return Effect.void;
+          idleReported.set(run.threadId, since);
+          return host.emit({ kind: "thread-idle", threadId: run.threadId, since });
+        }),
       );
     }
   });
