@@ -6,6 +6,7 @@ import {
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type CoordinatorPullRequest,
+  type DispatchRunView,
   type Fact,
   type RemoteThread,
 } from "@t3tools/contracts";
@@ -146,7 +147,25 @@ const remote: RemoteThread = {
   spendUsd: null,
   reportedAt: at,
 };
+const runView: DispatchRunView = {
+  run: "run-1",
+  part: "part-1",
+  initiative: null,
+  wave: 1,
+  dir: "/runs/run-1",
+  role: "wave-run",
+  state: "open",
+  phases: { total: 2, passed: 1, failed: 0 },
+  lastRowAt: at,
+  everySeconds: 60,
+  outcome: null,
+  gate: null,
+  openDecisions: [],
+  resolvedDecisions: [],
+  silenceConfirmed: null,
+};
 const empty = {
+  lineage: [],
   needsYou: [],
   decided: [],
   shipping: [],
@@ -407,4 +426,75 @@ it("lists a run that settled after the clock last ticked, up to the snapshot's t
   expect(
     groupDesk(snapshot({ generatedAt, threads: [settled], remoteThreads: [peer] }), now),
   ).toEqual({ ...empty, done: [row(settled), row(peer)] });
+});
+
+const driver = (id: string, over: Partial<CoordinatorThreadRecord> = {}) =>
+  named(id, { run: fact(runView), ...over });
+
+it("moves supervised drivers out of Shipping and Building into Lineage, once each", () => {
+  const request = pullRequest({ number: 1 });
+  const building = driver("building");
+  const shipping = driver("shipping", {
+    pullRequests: fact([request, pullRequest({ state: "merged", mergedAt: at })]),
+    hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
+  });
+  const several = driver("several", {
+    pullRequests: fact([pullRequest({ number: 2 }), pullRequest({ number: 3 })]),
+  });
+  const helper = helperOf("helper", "several");
+  const plainShipping = named("plain-shipping", { pullRequests: fact([request]) });
+  const plainBuilding = named("plain-building");
+  const peer = { ...remote, pullRequests: [request] };
+  expect(
+    groupDesk(
+      snapshot({
+        threads: [building, shipping, several, helper, plainShipping, plainBuilding],
+        remoteThreads: [peer, remote],
+      }),
+      now,
+    ),
+  ).toEqual({
+    ...empty,
+    lineage: [row(building), row(shipping, request), row(several, null, [helper])],
+    shipping: [row(plainShipping, request), row(peer, request)],
+    building: [row(plainBuilding), row(remote)],
+  });
+});
+it("lists a driver with an open request from a silent source without the request", () => {
+  const thread = driver("silent", { pullRequests: fact([pullRequest({})]) });
+  expect(
+    groupDesk(
+      snapshot({
+        threads: [thread],
+        sources: [{ source: "rucode-events", state: "silent", lastHeardAt: at, budgetSeconds: 60 }],
+      }),
+      now,
+    ),
+  ).toEqual({ ...empty, lineage: [row(thread)] });
+});
+it.each([
+  [
+    "paused",
+    { stage: fact({ stage: "paused" as const, step: null, stageSource: "dispatch" as const }) },
+    "parked",
+  ],
+  [
+    "blocked",
+    { stage: fact({ stage: "blocked" as const, step: null, stageSource: "dispatch" as const }) },
+    "parked",
+  ],
+  [
+    "held",
+    {
+      hold: { until: new Date(now.getTime() + 1).toISOString(), reason: "wait", setBy: "person" },
+    },
+    "parked",
+  ],
+  ["settled today", { settledAt: at }, "done"],
+] as const)("leaves a %s driver in its group", (_name, over, group) => {
+  const thread = driver("still", over);
+  expect(groupDesk(snapshot({ threads: [thread] }), now)).toEqual({
+    ...empty,
+    [group]: [row(thread)],
+  });
 });

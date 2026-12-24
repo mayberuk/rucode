@@ -7,6 +7,7 @@ import {
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type CoordinatorPullRequest,
+  type DispatchRunView,
   type Fact,
   type RemoteThread,
 } from "@t3tools/contracts";
@@ -153,6 +154,23 @@ const remote: RemoteThread = {
   spendUsd: null,
   reportedAt: at,
 };
+const runView: DispatchRunView = {
+  run: "run-1",
+  part: "part-1",
+  initiative: null,
+  wave: 1,
+  dir: "/runs/run-1",
+  role: "wave-run",
+  state: "open",
+  phases: { total: 2, passed: 1, failed: 0 },
+  lastRowAt: at,
+  everySeconds: 60,
+  outcome: null,
+  gate: null,
+  openDecisions: [],
+  resolvedDecisions: [],
+  silenceConfirmed: null,
+};
 const env = EnvironmentId.make("desk");
 const rpc = vi.hoisted(() => ({ decide: vi.fn(), feed: vi.fn() }));
 vi.mock("./useCoordinator", () => ({
@@ -204,7 +222,17 @@ const calls = {
   ],
 };
 
-it("renders all six counts and expands the three folded groups", async () => {
+it("lists a supervised driver under Lineage, and shows no Lineage heading without one", async () => {
+  const thread = record({ title: "Build scheduler", pullRequests: fact([pullRequest({})]) });
+  await using screen = await render(desk({ threads: [{ ...thread, run: fact(runView) }] }));
+  expect(headers(screen.container)).toEqual(["Lineage1"]);
+  expect(screen.container.querySelectorAll("[data-thread-row]")).toHaveLength(1);
+  expect(screen.container.querySelector('[data-pull-request="231"]')).not.toBeNull();
+  expect(screen.container.textContent).not.toContain("Nothing to coordinate");
+  await screen.rerender(desk({ threads: [thread] }));
+  expect(headers(screen.container)).toEqual(["Shipping1"]);
+});
+it("renders all seven counts and expands the three folded groups", async () => {
   const done = { ...remote, stage: "done" as const };
   await using screen = await render(
     desk({
@@ -212,6 +240,7 @@ it("renders all six counts and expands the three folded groups", async () => {
       threads: [
         record({ threadId: ThreadId.make("ship"), pullRequests: fact([pullRequest({})]) }),
         record(),
+        record({ threadId: ThreadId.make("driver"), run: fact(runView) }),
         record({
           title: "Held",
           threadId: ThreadId.make("park"),
@@ -226,6 +255,7 @@ it("renders all six counts and expands the three folded groups", async () => {
     }),
   );
   expect(headers(screen.container)).toEqual([
+    "Lineage1",
     "Needs you1",
     "Decided for you1",
     "Shipping1",

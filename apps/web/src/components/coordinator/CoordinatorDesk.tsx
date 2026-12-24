@@ -186,7 +186,7 @@ export function CoordinatorDesk({
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const readOnly = useCoordinatorReadOnly();
   const groups = groupDesk(feed.snapshot, now);
-  const { needsYou, decided, shipping, building, parked, done, reviewed } = groups;
+  const { lineage, needsYou, decided, shipping, building, parked, done, reviewed } = groups;
   const callCard = (call: CoordinatorCall) => (
     <CoordinatorCallCard
       key={call.id}
@@ -219,11 +219,17 @@ export function CoordinatorDesk({
       >
         <ScrollArea scrollFade>
           <div className="flex flex-col gap-1 px-1.5 pt-2 pb-1">
-            {[needsYou, decided, shipping, building, parked, reviewed].every(
+            {[lineage, needsYou, decided, shipping, building, parked, reviewed].every(
               (group) => group.length === 0,
             ) ? (
               <p className="p-4 text-center text-sm text-muted-foreground">{gt`Nothing to coordinate`}</p>
             ) : null}
+            <Group
+              label={gt({ context: "thread details section: parent and child agents" })`Lineage`}
+              count={lineage.length}
+            >
+              {lineage.map(threadRow)}
+            </Group>
             <Group label={gt`Needs you`} count={needsYou.length} attention>
               {needsYou.map(callCard)}
             </Group>

@@ -53,6 +53,7 @@ import {
   BotIcon,
   ChevronDownIcon,
   CornerLeftUpIcon,
+  OrbitIcon,
   GitForkIcon,
   MessagesSquareIcon,
   MoreHorizontalIcon,
@@ -593,6 +594,71 @@ function HandoffLinkRow(props: {
   );
 }
 
+function OverseerRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly anyInstanceBadge: boolean;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const overseerRef = scopeThreadRef(props.environmentId, props.threadId);
+  const shellTitle = useQuietThreadShellSelector(overseerRef, selectShellTitle);
+  const readThread = useAtomCommand(threadTitlesRead);
+  const [opening, setOpening] = useState(false);
+  const title = gt`Overseen by ${{ coordinator: shellTitle ?? gt`Coordinator` }}`;
+  // Without a shell the coordinator may be still loading or deleted, so ask its environment.
+  const open = async () => {
+    if (shellTitle === null) {
+      if (opening) return;
+      setOpening(true);
+      const location = router.latestLocation;
+      const result = await readThread({
+        environmentId: props.environmentId,
+        input: { threadIds: [props.threadId] },
+      });
+      setOpening(false);
+      // A late answer must not pull back a user who has moved on.
+      if (router.latestLocation !== location) return;
+      if (result._tag === "Failure" || result.value[props.threadId] === undefined) {
+        toastManager.add({ type: "error", title: gt`Could not open the thread` });
+        return;
+      }
+    }
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(overseerRef),
+    });
+  };
+  return (
+    <li className="group relative flex h-8 items-center rounded-lg">
+      <Tooltip>
+        <TooltipTrigger
+          delay={200}
+          render={
+            <ThreadDetailsControl
+              size="sm"
+              variant="ghost"
+              part="row"
+              onClick={() => void open()}
+            />
+          }
+        >
+          <ThreadRelationshipIcon
+            anyInstanceBadge={props.anyInstanceBadge}
+            fallbackIcon={OrbitIcon}
+            status={null}
+          />
+          <RelationshipRowTitle title={title} />
+        </TooltipTrigger>
+        <TooltipPopup side="left">
+          <LineageTooltipContent title={title} hint={gt`Open the coordinator's chat`} />
+        </TooltipPopup>
+      </Tooltip>
+    </li>
+  );
+}
+
 // Memoized: ancestors re-render on every environment config push, and its props are all primitives.
 export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(props: {
   readonly environmentId: EnvironmentId;
@@ -902,6 +968,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         (row.direction === "to" && !graph.nodes.get(row.link.threadId)?.thread)),
   );
   const hasSeparateRelationships = delegatedFrom !== undefined || separateHandoffLinks.length > 0;
+  const overseenBy = currentThread?.overseenByThreadId ?? null;
+  const overseerId = overseenBy !== null && !isHiddenRelation(overseenBy) ? overseenBy : null;
   const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
 
   const lineageVisible =
@@ -914,6 +982,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       remotePrevious.length > 0 ||
       hasProjectionSubagents ||
       hasSeparateRelationships ||
+      overseerId !== null ||
       // Disconnect lives in this heading, so a thread with only side chats still shows it.
       (canDetach && sideChats.length > 0));
   const sideChatsVisible = props.showSideChats && sideChats.length > 0;
@@ -1327,7 +1396,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             related.length > 0 ||
             active.length > 0 ||
             remoteActive.length > 0 ||
-            hasSeparateRelationships
+            hasSeparateRelationships ||
+            overseerId !== null
           }
           data-thread-relationships-panel
           actions={
@@ -1379,8 +1449,16 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             ) : null
           }
         >
-          {hasSeparateRelationships ? (
+          {hasSeparateRelationships || overseerId !== null ? (
             <ThreadLineageRowList hiddenCount={0} onShowMore={() => {}}>
+              {overseerId === null ? null : (
+                <OverseerRow
+                  key={overseerId}
+                  environmentId={props.environmentId}
+                  threadId={overseerId}
+                  anyInstanceBadge={hasInstanceBadge(providerEntries)}
+                />
+              )}
               {delegatedFrom === undefined ? null : (
                 <LinkedRelationshipRow
                   childRef={ref}
