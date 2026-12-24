@@ -15,7 +15,7 @@ Permission modes never stop an agent from asking clarifying questions. Subagent 
 
 ## RuCode tools in Supervised and Plan mode
 
-Claude asks before a built-in RuCode tool that can change something outside its thread, such as messaging another thread or driving the browser. In **Plan** mode, Claude's plan rules decide. Reads, messages to you, reports to a coordinator, and secret requests don't ask. Codex also asks in **Plan** mode on a thread in **Full access**.
+Claude asks before a built-in RuCode tool that can change something outside its thread, such as messaging another thread or driving the browser. In **Plan** mode, Claude's plan rules decide. Messages to you, reports to a coordinator, secret requests, and reads such as listing threads or projects don't ask. Some other read-only tools do, such as reading an issue, a pull request or CI logs. Codex also asks in **Plan** mode on a thread in **Full access**.
 
 If you switch a Claude thread to **Plan** while it has background work running, the work keeps running, but whatever it wakes or leaves behind can only read until you leave Plan mode. A command that is already running is not stopped.
 
