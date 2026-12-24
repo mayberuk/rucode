@@ -1,18 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   arrangeWorkspace,
+  type WaitingThread,
   type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
 import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import {
   partitionThreadList,
   splitThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
@@ -23,14 +30,18 @@ import {
   type SidebarProfile,
   type ThreadId,
 } from "@t3tools/contracts";
+import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../../connection/catalog";
+import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
+import { useEnvironments } from "../../../state/environments";
 import { environmentPresentations } from "../../../state/presentation";
 import { readEnvironmentScope } from "../../../state/session";
 import { environmentShell } from "../../../state/shell";
@@ -46,10 +57,12 @@ import {
   resolveSidebarDecisionRowKeys,
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
+  type SidebarSection,
   useSnoozeWakeClock,
   withoutNestedPairSeats,
 } from "../../Sidebar.logic";
 import { joinMenuGroups } from "../../threadActionMenu.logic";
+import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
 import type { SidebarRouteReveal } from "../routeReveal";
 import { readActiveProfileState } from "./activeProfile";
@@ -113,7 +126,27 @@ export interface WorkspaceArrangementState {
     thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">,
     moveId: WorkspaceMoveId,
   ) => Promise<boolean>;
+  /** The arrangement's rows that pass the project and machine filters, which no count follows. */
+  readonly rowsIn: (scopedProjectKeys: ReadonlySet<string> | null) => WorkspaceRows | null;
+  /** What the overseeing coordinator last said about the thread. */
+  readonly recordOf: (thread: ThreadRef) => CoordinatorThreadRecord | null;
+  readonly isLost: (environmentId: EnvironmentId) => boolean;
+  /** Machine and login, as in "devbox · biruk". */
+  readonly loginLabel: (environmentId: EnvironmentId) => string;
+  /** The same, or null where the open workspace has only one login and naming it says nothing. */
+  readonly rowLogin: (environmentId: EnvironmentId) => string | null;
+  readonly dismissQuestion: (thread: EnvironmentThreadShell) => Promise<void>;
+  readonly driversOpen: boolean;
+  readonly toggleDrivers: () => void;
+  readonly openShelves: ReadonlyArray<string>;
 }
+
+type ThreadRef = Pick<EnvironmentThreadShell, "environmentId" | "id">;
+
+type WorkspaceRows = Pick<
+  WorkspaceArrangement,
+  "waiting" | "quiet" | "inProgress" | "snoozed" | "settled"
+>;
 
 type MenuPlacement =
   Parameters<LocalApi["contextMenu"]["show"]> extends readonly [unknown, ...infer Rest]
@@ -137,6 +170,11 @@ interface LoginContact {
 }
 
 const NO_THREADS: ThreadShells = [];
+const NO_WAITING: ReadonlyArray<WaitingThread> = [];
+const NONE_OPEN: ReadonlyArray<string> = [];
+// `DockedShelves` owns this key and writes it.
+const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
+const OpenShelves = Schema.Array(Schema.String);
 const MOVE_PREFIX = "workspace:";
 
 export const isWorkspaceMoveId = (id: string | null): id is WorkspaceMoveId =>
@@ -208,6 +246,7 @@ export function useWorkspaceArrangement(
 ): WorkspaceArrangementState {
   const { allThreads, contentRef, excludedEnvironmentIds, routeReveal } = input;
   const gt = useGT();
+  const messages = useMessages();
   const { profiles, active, threadProfiles, ...sidebar } = useSidebarProfiles();
   const lostLogins = useAtomValue(lostLoginsAtom);
   const listStates = useAtomValue(loginListStatesAtom);
@@ -215,7 +254,10 @@ export function useWorkspaceArrangement(
   const homes = useCoordinatorHomes();
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const snoozeClock = useSnoozeWakeClock(profiles.length === 0 ? NO_THREADS : allThreads);
+  const { environments } = useEnvironments();
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
+  const openShelves = useOpenShelves();
+  const [unfoldedIds, setUnfoldedIds] = useState<ReadonlyArray<string>>([]);
   const retryNow = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const [returning, setReturning] = useState<{
     readonly from: string | null;
@@ -247,6 +289,15 @@ export function useWorkspaceArrangement(
     return () => viewport.removeEventListener("scroll", remember);
   }, [activeId, contentRef, rememberScroll]);
 
+  const records = new Map(
+    homes.flatMap(({ environmentId, feed }) =>
+      feed.kind === "live" || feed.kind === "lost"
+        ? feed.snapshot.threads.map(
+            (record) => [keyOf({ environmentId, id: record.threadId }), record] as const,
+          )
+        : [],
+    ),
+  );
   const workspaces = arrangeWorkspaces({
     ...input,
     profiles,
@@ -254,7 +305,9 @@ export function useWorkspaceArrangement(
     lostLogins,
     listStates,
     serverConfigs,
-    homes,
+    records,
+    // A feed that failed or lost permission is no longer among the homes.
+    readableLogins: new Set(homes.map(({ environmentId }) => environmentId)),
     lastVisitedAtById,
     clockKey: snoozeClock,
   });
@@ -266,6 +319,24 @@ export function useWorkspaceArrangement(
       ? [{ environmentId, state }]
       : [],
   );
+
+  const showsLogin = (environmentId: EnvironmentId) =>
+    active === null ||
+    profileForEnvironment(environmentId, profiles).id === activeId ||
+    allThreads.some(
+      (thread) =>
+        thread.environmentId === environmentId && threadProfiles.get(keyOf(thread)) === activeId,
+    );
+  const namesLogins = [...listStates.keys()].filter(showsLogin).length > 1;
+  const loginLabel = (environmentId: EnvironmentId) => {
+    const environment = environments.find((entry) => entry.environmentId === environmentId);
+    const machine =
+      environment?.serverConfig?.environment.host?.machineLabel ??
+      environment?.label ??
+      gt`Unknown machine`;
+    const login = environment?.serverConfig?.host?.login;
+    return login ? `${machine} · ${login}` : machine;
+  };
 
   const isElsewhere = (threadKey: string) => {
     const profileId = threadProfiles.get(threadKey);
@@ -308,13 +379,7 @@ export function useWorkspaceArrangement(
           },
     withoutElsewhere: (byThread) =>
       active === null ? byThread : new Map([...byThread].filter(([key]) => !isElsewhere(key))),
-    showsLogin: (environmentId) =>
-      active === null ||
-      profileForEnvironment(environmentId, profiles).id === activeId ||
-      allThreads.some(
-        (thread) =>
-          thread.environmentId === environmentId && threadProfiles.get(keyOf(thread)) === activeId,
-      ),
+    showsLogin,
     countsOlderSettled: (environmentId) =>
       active === null || profileForEnvironment(environmentId, profiles).id === activeId,
     listState: homeStates.some(({ state }) => state === "loading")
@@ -338,7 +403,189 @@ export function useWorkspaceArrangement(
     }),
     moveThread: (thread, moveId) =>
       moveThreadToProfile({ thread, profileId: moveId.slice(MOVE_PREFIX.length), setTag }),
+    rowsIn: (scopedProjectKeys) => {
+      if (shown === undefined) return null;
+      const { waiting, quiet, inProgress, snoozed, settled } = shown.arrangement;
+      const isListed = ({ environmentId, projectId }: EnvironmentThreadShell) =>
+        !excludedEnvironmentIds.has(environmentId) &&
+        (scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${projectId}`));
+      return {
+        waiting: waiting.filter(({ thread }) => isListed(thread)),
+        quiet: quiet.filter(isListed),
+        inProgress: inProgress.filter(isListed),
+        snoozed: snoozed.filter(isListed),
+        settled: settled.filter(isListed),
+      };
+    },
+    recordOf: (thread) => records.get(keyOf(thread)) ?? null,
+    isLost: (environmentId) => lostLogins.has(environmentId),
+    loginLabel,
+    rowLogin: (environmentId) => (namesLogins ? loginLabel(environmentId) : null),
+    dismissQuestion: async ({ environmentId, id: threadId, source }) => {
+      if (source.latestRunCompletedAt == null) return;
+      const tag = questionDismissedTag(source.latestRunCompletedAt);
+      const saved = await setTag({ environmentId, input: { threadId, tag, tagged: true } });
+      if (saved._tag === "Failure") {
+        if (isAtomCommandInterrupted(saved)) return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Failed to dismiss question`,
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(saved), messages) ??
+              gt`An error occurred.`,
+          }),
+        );
+        return;
+      }
+      for (const older of source.tags ?? []) {
+        if (older === tag || !isQuestionDismissedTag(older)) continue;
+        await setTag({ environmentId, input: { threadId, tag: older, tagged: false } });
+      }
+    },
+    driversOpen: activeId !== null && unfoldedIds.includes(activeId),
+    toggleDrivers: () => {
+      if (activeId === null) return;
+      setUnfoldedIds((ids) =>
+        ids.includes(activeId) ? ids.filter((id) => id !== activeId) : [...ids, activeId],
+      );
+    },
+    openShelves,
   };
+}
+
+interface SidebarSections {
+  readonly pinnedThreads: ThreadShells;
+  readonly activeThreads: ThreadShells;
+  readonly workingThreads: ThreadShells;
+  readonly snoozedThreads: ThreadShells;
+  readonly settledThreads: ThreadShells;
+  readonly visibleWorkingThreads: ThreadShells;
+  readonly visibleSnoozedThreads: ThreadShells;
+  readonly renderedSettledThreads: ThreadShells;
+  readonly settledCount: number;
+  readonly hiddenSettledCount: number;
+  readonly settledVisibleCount: number;
+  readonly olderSettledShelf: {
+    readonly isListed: (thread: EnvironmentThreadShell) => boolean;
+  };
+  readonly projectFolders: ReadonlyArray<{ readonly threads: ThreadShells }> | null;
+  readonly sectionByThreadKey: ReadonlyMap<string, SidebarSection>;
+}
+
+const useOpenShelves = () => useLocalStorage(OPEN_SHELVES_KEY, NONE_OPEN, OpenShelves)[0];
+
+/**
+ * The sidebar's sections, filled from the open workspace's rows, so selection, jumps, dragging and
+ * row motion follow what is drawn. Without a workspace the sections come back as they are.
+ */
+export function useWorkspaceSections<T extends SidebarSections>(
+  base: T,
+  rows: WorkspaceRows | null,
+) {
+  const openShelves = useOpenShelves();
+  if (rows === null) return { ...base, waitingRows: NO_WAITING };
+  const isPinned = (thread: EnvironmentThreadShell) =>
+    thread.pinnedAt !== null || base.sectionByThreadKey.get(keyOf(thread)) === "pinned";
+  const waitingThreads = rows.waiting.map(({ thread }) => thread);
+  const pinnedThreads = adjacentGroupMembers(rows.quiet.filter(isPinned));
+  const activeThreads = adjacentGroupMembers(rows.quiet.filter((thread) => !isPinned(thread)));
+  const shownIn = (shelf: string, threads: ThreadShells) =>
+    openShelves.includes(shelf) ? threads : NO_THREADS;
+  const settledPage = rows.settled
+    .filter(base.olderSettledShelf.isListed)
+    .slice(0, base.settledVisibleCount);
+  const settledCount = rows.settled.length + base.settledCount - base.settledThreads.length;
+  const visibleWorkingThreads = shownIn("working", rows.inProgress);
+  const visibleSnoozedThreads = shownIn("snoozed", rows.snoozed);
+  const renderedSettledThreads = shownIn("settled", settledPage);
+  const orderedThreads = [
+    ...waitingThreads,
+    ...pinnedThreads,
+    ...(base.projectFolders?.flatMap((folder) => folder.threads) ?? activeThreads),
+    ...visibleWorkingThreads,
+    ...visibleSnoozedThreads,
+    ...renderedSettledThreads,
+  ];
+  const sections: ReadonlyArray<readonly [SidebarSection, ThreadShells]> = [
+    ["active", waitingThreads],
+    ["pinned", pinnedThreads],
+    ["active", activeThreads],
+    ["working", rows.inProgress],
+    ["snoozed", rows.snoozed],
+    ["settled", rows.settled],
+  ];
+  return {
+    ...base,
+    waitingRows: rows.waiting,
+    pinnedThreads,
+    activeThreads,
+    workingThreads: rows.inProgress,
+    snoozedThreads: rows.snoozed,
+    settledThreads: rows.settled,
+    visibleWorkingThreads,
+    visibleSnoozedThreads,
+    renderedSettledThreads,
+    settledCount,
+    hiddenSettledCount: Math.max(0, settledCount - settledPage.length),
+    // The docked shelves draw their own headings and list a group's threads one by one.
+    workingShelfExpanded: false,
+    snoozedShelfExpanded: false,
+    settledShelfExpanded: false,
+    orderedThreadKeys: orderedThreads.map(keyOf),
+    threadByKey: new Map(orderedThreads.map((thread) => [keyOf(thread), thread])),
+    settledThreadKeys: new Set(rows.settled.map(keyOf)),
+    snoozedThreadKeys: new Set(rows.snoozed.map(keyOf)),
+    sectionByThreadKey: new Map(
+      sections.flatMap(([section, threads]) =>
+        threads.map((thread) => [keyOf(thread), section] as const),
+      ),
+    ),
+    pinnedKeys: pinnedThreads.map(keyOf),
+    activeKeys: activeThreads.map(keyOf),
+  };
+}
+
+const ROW = "[data-sidebar-row]";
+
+/**
+ * Lets the arrow keys, Home and End cross between the list and the dock below it. Each has its own
+ * `installSidebarTree`, because one over the whole frame would also take the header's focus as its own.
+ */
+export function joinSidebarDock(frame: HTMLElement): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
+    const row = event.target;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !(row instanceof HTMLElement) ||
+      !row.matches(ROW)
+    ) {
+      return;
+    }
+    const rows = [...frame.querySelectorAll<HTMLElement>(ROW)].filter(
+      (candidate) => candidate.closest('[hidden], [inert], [aria-hidden="true"]') === null,
+    );
+    const index = rows.indexOf(row);
+    if (index === -1) return;
+    let target: HTMLElement | undefined;
+    if (event.key === "ArrowDown") target = rows[index + 1];
+    else if (event.key === "ArrowUp") target = rows[index - 1];
+    else if (event.key === "Home") target = rows[0];
+    else if (event.key === "End") target = rows.at(-1);
+    const dockOf = (element: HTMLElement) => element.closest("[data-sidebar-dock]");
+    if (target === undefined || dockOf(target) === dockOf(row)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    target.scrollIntoView({ block: "nearest" });
+    target.focus({ preventScroll: true });
+  };
+  frame.addEventListener("keydown", onKeyDown, true);
+  return () => frame.removeEventListener("keydown", onKeyDown, true);
 }
 
 const viewportOf = (content: HTMLElement | null) =>
@@ -350,7 +597,8 @@ interface ArrangeWorkspacesInput extends WorkspaceArrangementInput {
   readonly lostLogins: ReadonlyMap<EnvironmentId, LostLogin>;
   readonly listStates: ReadonlyMap<EnvironmentId, ListState>;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
-  readonly homes: ReturnType<typeof useCoordinatorHomes>;
+  readonly records: ReadonlyMap<string, CoordinatorThreadRecord>;
+  readonly readableLogins: ReadonlySet<EnvironmentId>;
   readonly lastVisitedAtById: Readonly<Record<string, string>>;
   /** Changes when a snooze ends, which is when the time read below must be read again. */
   readonly clockKey: number;
@@ -360,7 +608,7 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
   readonly item: ProfileSwitcherItem;
   readonly arrangement: WorkspaceArrangement;
 }> {
-  const { profiles, lostLogins, listStates, pairSeatKeys, homes } = input;
+  const { profiles, lostLogins, listStates, pairSeatKeys, records } = input;
   if (profiles.length === 0) return [];
   const now = new Date().toISOString();
   const all = [
@@ -417,17 +665,9 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     decisionThreadKeys: input.decisionThreadKeys,
     isListed: (key) => rowKeys.has(key),
   });
-  const records = new Map<string, CoordinatorThreadRecord>(
-    homes.flatMap(({ environmentId, feed }) =>
-      feed.kind === "live" || feed.kind === "lost"
-        ? feed.snapshot.threads
-            .filter(isOpenRecord)
-            .map((record) => [keyOf({ environmentId, id: record.threadId }), record] as const)
-        : [],
-    ),
-  );
   const askOf = (thread: EnvironmentThreadShell) => {
     const key = keyOf(thread);
+    const record = records.get(key);
     return resolveThreadAsk({
       thread,
       status: resolveSidebarRowStatus({
@@ -439,28 +679,39 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
         hasDispatchDecision: decisionRowKeys.has(key),
         pairWaiting: input.pairWaitingKeys.get(key) ?? null,
       }),
-      record: records.get(key),
+      record: record !== undefined && isOpenRecord(record) ? record : null,
     });
   };
 
   return profiles.map((profile) => {
     const own = (list: ThreadShells) => list.filter((thread) => profileOf(thread) === profile.id);
     const coordinated = own(split.coordinatedThreads);
-    const arrangement = arrangeWorkspace({
+    const coordinator =
+      own(coordinators).find(
+        ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,
+      ) ?? null;
+    // Without its feed the tile has no fold, so drivers must be listed; its own question still counts.
+    const unread = coordinator !== null && !input.readableLogins.has(coordinator.environmentId);
+    const arranged = arrangeWorkspace({
       pinnedThreads: own(partition.pinnedThreads),
       activeThreads: own(partition.activeThreads),
       workingThreads: own(partition.workingThreads),
       snoozedThreads: [...own(partition.snoozedThreads), ...coordinated.filter(heldSnoozed)],
       settledThreads: own(partition.settledThreads),
       coordinatedThreads: coordinated.filter((thread) => !heldSnoozed(thread)),
-      coordinator:
-        own(coordinators).find(
-          ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,
-        ) ?? null,
+      coordinator: unread ? null : coordinator,
       askOf,
       projectKeyOf: ({ environmentId, projectId }) => `${environmentId}:${projectId}`,
       now,
     });
+    const unreadAsk = unread ? askOf(coordinator) : null;
+    const arrangement = unread
+      ? {
+          ...arranged,
+          coordinator: { thread: coordinator, ask: unreadAsk },
+          waitingCount: arranged.waitingCount + (unreadAsk === null ? 0 : 1),
+        }
+      : arranged;
     const logins = [...listStates.keys()].filter(
       (environmentId) =>
         environmentId === profile.coordinatorEnvironmentId ||

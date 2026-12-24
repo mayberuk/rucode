@@ -1,0 +1,1166 @@
+import type { CoordinatorSnapshot, CoordinatorThreadRecord } from "@t3tools/contracts";
+import {
+  CoordinatorError,
+  EnvironmentAuthorizationError,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  type SidebarProfile,
+  ThreadId,
+  type ThreadPullRequestLink,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { expect, it, vi } from "vite-plus/test";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { useUiStateStore } from "~/uiStateStore";
+import {
+  addSecondEnvironment,
+  answerRpc,
+  dispatchedCommands,
+  dropConnection,
+  ENVIRONMENT_ID,
+  type FakeThread,
+  installFakeDriver,
+  installFakeEnvironment,
+  PROJECT_ID,
+  rejectPendingCommand,
+  threadWithHistory,
+} from "../../../../test/fakeEnvironment";
+import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "../../threadSidebarWidth";
+import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
+
+await installFakeDriver();
+const { openApp } = await import("../../../../test/openApp");
+const { environmentCatalog } = await import("~/connection/catalog");
+const { __setClientSettingsForTests, getClientSettings } = await import("~/hooks/useSettings");
+const { refreshCoordinatorFeed } = await import("../../coordinator/useCoordinator");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+
+type Shell = NonNullable<FakeThread["shell"]>;
+
+const NOW = new Date(2026, 11, 14, 12, 50).getTime();
+const MINUTE = 60_000;
+const HOUR = 60;
+const DAY = 24 * HOUR;
+const at = (minutesAgo: number) => DateTime.makeUnsafe(NOW - minutesAgo * MINUTE);
+const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * MINUTE).toISOString();
+
+const MACBOOK = EnvironmentId.make("environment-macbook");
+const COORDINATOR = ThreadId.make("coordinator");
+const PROJECTS = ["cc-plugins", "rucode", "homelab", "reviewdesk"].map((title) => ({
+  id: ProjectId.make(title),
+  title,
+}));
+
+const PERSONAL: SidebarProfile = {
+  id: "personal",
+  name: "Personal",
+  icon: "house",
+  iconColor: "violet",
+  theme: null,
+  environmentIds: [ENVIRONMENT_ID, MACBOOK],
+  coordinatorEnvironmentId: ENVIRONMENT_ID,
+};
+const WORK: SidebarProfile = {
+  id: "work",
+  name: "Work",
+  icon: "briefcase",
+  iconColor: "teal",
+  theme: null,
+  environmentIds: [EnvironmentId.make("environment-work")],
+  coordinatorEnvironmentId: null,
+};
+
+/** A thread whose last message and answer were `minutesAgo`. */
+const chat = (
+  id: string,
+  title: string,
+  project: string,
+  minutesAgo: number,
+  shell: Shell = {},
+): FakeThread => ({
+  ...threadWithHistory(id, 1),
+  title,
+  shell: {
+    projectId: ProjectId.make(project),
+    createdAt: at(minutesAgo),
+    updatedAt: at(minutesAgo),
+    latestUserMessageAt: at(minutesAgo),
+    latestRunRequestedAt: at(minutesAgo),
+    latestRunStartedAt: at(minutesAgo),
+    latestRunCompletedAt: at(minutesAgo),
+    lastVisitedAt: at(0),
+    ...shell,
+  },
+});
+const withShell = (thread: FakeThread, extra: Shell): FakeThread => ({
+  ...thread,
+  shell: { ...thread.shell, ...extra },
+});
+const driver = (...args: Parameters<typeof chat>) =>
+  withShell(chat(...args), { overseenByThreadId: COORDINATOR });
+
+/** Recorded questions, as an agent asks them: the thread waits for an ordinary message. */
+const asks = (
+  thread: FakeThread,
+  ...questions: ReadonlyArray<readonly [summary: string, minutesAgo: number]>
+) =>
+  withShell(thread, {
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(`question:${thread.id}:1`),
+      kind: "user_input",
+      createdAt: at(Math.max(...questions.map(([, minutesAgo]) => minutesAgo))),
+    },
+    openQuestions: questions.map(([summary, minutesAgo], index) => ({
+      key: `q${index}`,
+      summary,
+      text: summary,
+      kind: "needs-your-call" as const,
+      firstAskedAt: at(minutesAgo),
+    })),
+  });
+const running = (thread: FakeThread) =>
+  withShell(thread, {
+    status: "running",
+    activeRunId: RunId.make(`${thread.id}-run-0`),
+    latestRunCompletedAt: null,
+  });
+const snoozed = (thread: FakeThread, until: Date) =>
+  withShell(thread, { snoozedAt: at(30), snoozedUntil: DateTime.makeUnsafe(until) });
+const settled = (thread: FakeThread, minutesAgo: number) =>
+  withShell(thread, { settledOverride: "settled", settledAt: at(minutesAgo) });
+const underCi = (thread: FakeThread, minutesAgo: number): FakeThread => ({
+  ...thread,
+  pullRequests: [
+    {
+      host: "github.com",
+      repository: "biruk/cc-plugins",
+      number: 214,
+      url: "https://github.com/biruk/cc-plugins/pull/214",
+      source: "agent",
+      linkedAt: iso(minutesAgo),
+      snapshot: null,
+      stack: null,
+      watch: {
+        startedAt: iso(minutesAgo),
+        headSha: null,
+        failedChecks: [],
+        passed: false,
+        passedChecks: [],
+        remarksThrough: iso(minutesAgo),
+        remarkIds: [],
+        conflicting: false,
+        wakes: 0,
+        checksPending: true,
+      },
+    } satisfies ThreadPullRequestLink,
+  ],
+});
+
+const fact = <Value,>(value: Value) => ({
+  value,
+  source: "rucode-events" as const,
+  observedAt: iso(0),
+  budgetSeconds: null,
+});
+const record = (
+  id: string,
+  known: Partial<{
+    waitingOn: NonNullable<CoordinatorThreadRecord["waitingOn"]["value"]>;
+    step: string;
+    gate: true;
+    usd: number;
+  }>,
+): CoordinatorThreadRecord => ({
+  threadId: ThreadId.make(id),
+  projectId: ProjectId.make("cc-plugins"),
+  title: id,
+  link: {
+    threadId: ThreadId.make(id),
+    overseerThreadId: COORDINATOR,
+    reason: "dispatch-driver",
+    createdAt: iso(DAY),
+    createdBy: "auto",
+    releasedAt: null,
+  },
+  provider: fact({ providerKind: "codex", model: null }),
+  helpers: fact({ claude: 0, codex: 0 }),
+  status: fact({ threadStatus: "completed", update: null, needs: "nothing" as const }),
+  stage: fact({ stage: "building", step: known.step ?? null, stageSource: "dispatch" }),
+  health: "ok",
+  group: "on-track",
+  waitingOn: fact(known.waitingOn ?? null),
+  nextExpected: fact(null),
+  spend: fact(
+    known.usd === undefined
+      ? null
+      : {
+          usd: known.usd,
+          ceilingUsd: null,
+          ceilingSource: null,
+          driverUsd: known.usd,
+          helpersUsd: 0,
+          unpricedTurns: 1,
+        },
+  ),
+  run: fact(
+    known.gate
+      ? {
+          run: "gate-1",
+          part: "release",
+          initiative: null,
+          wave: 1,
+          dir: "/workspace/cc-plugins",
+          role: "gate",
+          state: "open",
+          phases: { total: 38, passed: 31, failed: 0 },
+          lastRowAt: iso(0),
+          everySeconds: 60,
+          outcome: null,
+          gate: null,
+          openDecisions: [],
+          resolvedDecisions: [],
+          silenceConfirmed: null,
+        }
+      : null,
+  ),
+  progress: fact([]),
+  pullRequests: fact([]),
+  stageClaim: null,
+  hold: null,
+  lastHeardAt: iso(0),
+});
+const forPerson = (label: string, minutesAgo: number) => ({
+  waitingOn: { kind: "person" as const, label, since: iso(minutesAgo) },
+});
+
+const snapshot = (threads: ReadonlyArray<CoordinatorThreadRecord>): CoordinatorSnapshot => ({
+  generatedAt: iso(0),
+  coordinatorThreadId: COORDINATOR,
+  profile: null,
+  sources: [],
+  threads,
+  calls: {
+    open: [],
+    reviewedToday: [],
+    implementationToday: [],
+    counts: { waitsForYou: 0, toReview: 0 },
+  },
+  rules: [],
+  cacheWindow: { ...fact(null), source: "host" },
+  nextBatchAt: null,
+  pendingBatch: 0,
+  watches: [],
+  grant: [],
+  standingOrders: [],
+  host: { ...fact(null), source: "host" },
+  spend: { ...fact(null), source: "coordinator" },
+  modelMix: { ...fact(null), source: "coordinator" },
+  flags: { open: 0, latest: [] },
+  lastWake: null,
+  delegate: { ...fact(null), source: "coordinator" },
+});
+
+interface Scene {
+  readonly threads: ReadonlyArray<FakeThread>;
+  readonly records: ReadonlyArray<CoordinatorThreadRecord>;
+}
+
+const coordinator = asks(chat("coordinator", "Coordinator", "cc-plugins", 2), [
+  "Merge the 1.5.0 release?",
+  25,
+]);
+const scheduler = underCi(driver("scheduler", "Build airspace scheduler", "cc-plugins", 72), 14);
+const sync = driver("sync", "Sync with upstream", "rucode", 22);
+const groups = driver("groups", "Build sidebar thread groups", "rucode", 38);
+const plant = driver("plant", "Ship planted-bug check", "cc-plugins", 50);
+const spendChat = chat("spend", "Spend and friction ideas", "cc-plugins", 3);
+const probe = chat("probe", "Livecheck flaky probe notes", "cc-plugins", 3 * HOUR);
+const sort = chat("sort", "Port sidebar sort from T3", "rucode", 5 * HOUR);
+const router = chat("router", "Router speed check", PROJECT_ID, 2 * DAY);
+const SHELVED = [
+  running(chat("gemini", "Try Gemini on diff review", "cc-plugins", 4)),
+  running(chat("recall", "Recall index audit", "cc-plugins", 11)),
+  running(chat("dotfiles", "Dotfiles cleanup", "rucode", 1)),
+  snoozed(chat("docs", "Livecheck docs pass", "cc-plugins", 90), new Date(2026, 11, 14, 18, 0)),
+  snoozed(chat("plan", "Plan airspace scheduler", "cc-plugins", 95), new Date(2026, 11, 15, 9, 0)),
+  snoozed(chat("dns", "Homelab DNS move", "homelab", 99), new Date(2026, 11, 16, 9, 0)),
+  settled(chat("allow", "Livecheck allow-list", "cc-plugins", 60), 60),
+  settled(chat("release", "Release dispatch 1.4.4", "cc-plugins", DAY), DAY),
+  settled(chat("hook", "Fix recall deploy hook", "cc-plugins", 2 * DAY), 2 * DAY),
+  ...Array.from({ length: 48 }, (_, index) =>
+    settled(
+      chat(`old-${index}`, `Old thread ${index}`, "cc-plugins", (4 + index) * DAY),
+      (4 + index) * DAY,
+    ),
+  ),
+];
+const plantRecord = record("plant", {
+  step: "Install pending · MacBook",
+  usd: 12.8,
+});
+const groupsRecord = record("groups", { usd: 3.1 });
+const syncRecord = record("sync", forPerson("Renumber our migrations?", 22));
+const docsRecord = record("docs", {
+  waitingOn: { kind: "background-work", label: "Waiting on GitHub review", since: iso(90) },
+});
+
+const BACK: Scene = {
+  threads: [
+    coordinator,
+    asks(scheduler, ["Fuzz suite nightly?", 48], ["2 or 4 cores per job?", 72]),
+    asks(sync, ["Renumber our migrations?", 22]),
+    groups,
+    plant,
+    spendChat,
+    probe,
+    sort,
+    ...SHELVED,
+  ],
+  records: [
+    record("coordinator", { gate: true }),
+    record("scheduler", { ...forPerson("2 or 4 cores per job?", 72), usd: 8.4 }),
+    syncRecord,
+    groupsRecord,
+    plantRecord,
+    docsRecord,
+  ],
+};
+/** The person answered the scheduler's two questions, so it is back at work under the coordinator. */
+const ANSWERED: Scene = {
+  threads: BACK.threads.map((thread) => (thread.id === scheduler.id ? scheduler : thread)),
+  records: BACK.records.map((entry) =>
+    entry.threadId === scheduler.id
+      ? record("scheduler", { step: "2 of 5 parts merged", usd: 8.4 })
+      : entry,
+  ),
+};
+
+type FeedError = CoordinatorError | EnvironmentAuthorizationError;
+
+async function openScene(
+  scene: Scene,
+  options: {
+    readonly width?: number;
+    readonly height?: number;
+    readonly path?: string;
+    readonly profiles?: ReadonlyArray<SidebarProfile>;
+    readonly macbook?: ReadonlyArray<FakeThread>;
+    readonly openShelves?: ReadonlyArray<string>;
+    readonly holdCommand?: (command: { readonly type: string }) => boolean;
+    readonly settings?: Record<string, unknown>;
+    readonly clientSettings?: Partial<ClientSettings>;
+  } = {},
+) {
+  await using stack = new AsyncDisposableStack();
+  stack.defer(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(NOW);
+  localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY);
+  localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, String(options.width ?? 300));
+  localStorage.setItem(OPEN_SHELVES_KEY, JSON.stringify(options.openShelves ?? []));
+  stack.defer(() => {
+    localStorage.removeItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
+    localStorage.removeItem(OPEN_SHELVES_KEY);
+  });
+  const drafts = useComposerDraftStore.getState();
+  stack.defer(() => {
+    useComposerDraftStore.setState(drafts, true);
+  });
+  const uiState = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(uiState));
+  useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [], sidebarProjectScopeKeys: [] });
+
+  const subscribers = new Set<Queue.Queue<CoordinatorSnapshot, FeedError>>();
+  let records = scene.records;
+  stack.use(
+    answerRpc(WS_METHODS.coordinatorSubscribe, () =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const queue = yield* Queue.unbounded<CoordinatorSnapshot, FeedError>();
+          yield* Queue.offer(queue, snapshot(records));
+          subscribers.add(queue);
+          yield* Effect.addFinalizer(() => Effect.sync(() => subscribers.delete(queue)));
+          return Stream.fromQueue(queue);
+        }),
+      ),
+    ),
+  );
+  const install = (threads: ReadonlyArray<FakeThread>) =>
+    installFakeEnvironment(threads, {
+      acceptCommands: true,
+      applyTagCommands: true,
+      extraProjects: PROJECTS,
+      settings: { sidebarProfiles: options.profiles ?? [PERSONAL, WORK], ...options.settings },
+      ...(options.holdCommand ? { holdCommand: options.holdCommand } : {}),
+    });
+  stack.use(install(scene.threads));
+  stack.use(
+    await addSecondEnvironment(options.macbook ?? [router], {
+      environmentId: MACBOOK,
+      label: "MacBook · biruk",
+    }),
+  );
+  await page.viewport(1400, options.height ?? 900);
+  // The subscription outlives a test, and would still hold the last one's snapshot.
+  refreshCoordinatorFeed(ENVIRONMENT_ID);
+  const app = stack.use(
+    await openApp(options.path ?? `/${ENVIRONMENT_ID}/spend`, () => {
+      if (options.clientSettings) {
+        __setClientSettingsForTests({ ...getClientSettings(), ...options.clientSettings });
+      }
+    }),
+  );
+  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow).toBe("live"));
+  return {
+    disposal: stack.move(),
+    failFeed: (error: FeedError) => {
+      for (const queue of subscribers) Queue.failCauseUnsafe(queue, Cause.fail(error));
+    },
+    path: () => app.router.state.location.pathname,
+    publish: (next: Scene) => {
+      records = next.records;
+      install(next.threads);
+      for (const queue of subscribers) Queue.offerUnsafe(queue, snapshot(records));
+    },
+  };
+}
+
+const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
+const tile = () => document.querySelector<HTMLElement>("[data-coordinator-row]");
+const rowElements = () => [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")];
+const idOf = (row: Element | null) =>
+  row instanceof HTMLElement ? row.dataset.sidebarRow?.replace(/^environment-\w+:/, "") : undefined;
+const listed = () => rowElements().map(idOf);
+/** The pieces of text an element shows, without its project icon's letters and its hover action. */
+const words = (element: Element | null | undefined) => {
+  if (!element) return null;
+  const copy = element.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  while (walker.nextNode()) parts.push(walker.currentNode.textContent!.trim());
+  return parts.filter((part) => !["", "Settle", "CP", "HO", "MB", "RE"].includes(part));
+};
+const row = (id: string) => rowElements().find((element) => idOf(element) === id)!;
+const rowWords = (id: string) => words(row(id));
+const expectRows = (ids: ReadonlyArray<string>) => vi.waitFor(() => expect(listed()).toEqual(ids));
+const button = (name: string | RegExp) => page.getByRole("button", { name });
+const workspace = (name: string) =>
+  page.getByRole("group", { name: "Workspace" }).getByRole("button", { name, exact: true });
+const pills = (element: Element | null) =>
+  [...(element?.querySelectorAll("[data-live-pill]") ?? [])].map((pill) => pill.textContent);
+
+const QUIET = ["spend", "probe", "sort", "router"];
+const SHELVES = ["shelf:working", "shelf:snoozed", "shelf:settled"];
+
+const WIDTHS = [
+  { width: 300, compact: false },
+  { width: 248, compact: true },
+];
+
+it.each(WIDTHS)("Back after 2 hours, at $width px", async ({ width, compact }) => {
+  const scene = await openScene(BACK, { width });
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
+  await expect.element(workspace("Work")).toBeVisible();
+  expect(words(tile())).toEqual([
+    "Render scenarios",
+    "Gate",
+    "Coordinator",
+    compact ? "2 drivers" : "2 more drivers",
+    "Merge the 1.5.0 release?",
+    "25m",
+  ]);
+  expect(rowWords("scheduler")).toEqual([
+    "cc-plugins",
+    "·",
+    "Driver",
+    compact ? "CI" : "CI · 14m",
+    "Build airspace scheduler",
+    "2 or 4 cores per job?",
+    compact ? "+1" : "+1 more",
+    "1h",
+  ]);
+  expect(rowWords("sync")).toEqual([
+    "rucode",
+    "·",
+    "Driver",
+    "Sync with upstream",
+    "Renumber our migrations?",
+    "22m",
+  ]);
+  expect(rowWords("probe")).toEqual([
+    "cc-plugins",
+    "3h",
+    "Livecheck flaky probe notes",
+    "Render scenarios",
+  ]);
+  expect(rowWords("router")).toEqual([
+    "MacBook · biruk",
+    "2d",
+    "Router speed check",
+    "MacBook · biruk",
+  ]);
+  expect(SHELVES.map(rowWords)).toEqual([
+    ["In progress", "3"],
+    ["Snoozed", "3"],
+    ["Settled", "51"],
+  ]);
+});
+
+it.each(WIDTHS)("Answered, at $width px", async ({ width, compact }) => {
+  const scene = await openScene(BACK, { width });
+  await using _scene = scene.disposal;
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
+  const composer = page.getByRole("textbox").element();
+  (composer as HTMLElement).focus();
+  const path = scene.path();
+
+  scene.publish(ANSWERED);
+  await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
+  await expectRows(["coordinator", "sync", ...QUIET, ...SHELVES]);
+  const fold = button(compact ? "3 drivers" : "3 more drivers");
+  await expect.element(fold).toHaveAttribute("aria-expanded", "false");
+  expect(document.activeElement).toBe(composer);
+  expect(scene.path()).toBe(path);
+
+  await fold.click();
+  await vi.waitFor(() =>
+    expect(rowWords("scheduler")).toEqual([
+      "Build airspace scheduler",
+      ...(compact ? ["CI", "2 of 5 parts merged"] : ["CI · 14m", "2 of 5 parts merged", "~$8.40"]),
+    ]),
+  );
+});
+
+it.each(WIDTHS)("Live, one gate pill where a gate and CI both run, at $width px", async (at) => {
+  const scene = await openScene(
+    {
+      ...BACK,
+      records: [
+        record("scheduler", { ...forPerson("2 or 4 cores per job?", 72), gate: true }),
+        syncRecord,
+        groupsRecord,
+        plantRecord,
+      ],
+    },
+    { width: at.width },
+  );
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(pills(row("scheduler"))).toEqual(["Gate"]));
+  // Its own gate has passed and no folded driver has one, so the tile is back to its age.
+  expect(words(tile())!.slice(0, 2)).toEqual(["Render scenarios", "2m"]);
+});
+
+it.each(WIDTHS)("Coordinator open, at $width px", async ({ width, compact }) => {
+  const scene = await openScene(BACK, { width });
+  await using _scene = scene.disposal;
+  const fold = button(compact ? "2 drivers" : "2 more drivers");
+  await fold.click();
+  await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+  await expectRows(["coordinator", "scheduler", "sync", "groups", "plant", ...QUIET, ...SHELVES]);
+  expect(rowWords("groups")).toEqual([
+    "Build sidebar thread groups",
+    "Draft · idle 38m",
+    ...(compact ? [] : ["~$3.10"]),
+  ]);
+  expect(rowWords("plant")).toEqual([
+    "Ship planted-bug check",
+    "Install pending · MacBook",
+    ...(compact ? [] : ["~$12.80"]),
+  ]);
+});
+
+it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
+  const scene = await openScene(BACK, { width });
+  await using _scene = scene.disposal;
+  await button("Edit workspace").click();
+  const editor = page.getByRole("dialog", { name: "Edit workspace" });
+  await expect.element(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Personal");
+  for (const label of ["Icon", "Icon colour"]) {
+    await expect.element(editor.getByRole("group", { name: label, exact: true })).toBeVisible();
+  }
+  for (const label of ["Theme", "Coordinator runs on"]) {
+    await expect.element(editor.getByRole("combobox", { name: label })).toBeVisible();
+  }
+  await expect.element(editor.getByRole("button", { name: "Add machine" })).toBeVisible();
+  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+});
+
+const shepherd = driver("shepherd", "Shepherd review desk notifier", "reviewdesk", 47);
+const WORK_SCENE: Scene = {
+  threads: [
+    chat("coordinator", "Coordinator", "reviewdesk", 47),
+    shepherd,
+    chat("copy", "Notifier copy review", "reviewdesk", 60),
+    snoozed(
+      chat("wdocs", "Review desk notifier docs", "reviewdesk", 90),
+      new Date(2026, 11, 15, 9, 0),
+    ),
+    ...Array.from({ length: 12 }, (_, index) =>
+      settled(
+        chat(`old-${index}`, `Old thread ${index}`, "reviewdesk", (3 + index) * DAY),
+        (3 + index) * DAY,
+      ),
+    ),
+  ],
+  records: [
+    record("shepherd", { step: "2 approvals left", usd: 5.7 }),
+    record("wdocs", {
+      waitingOn: { kind: "background-work", label: "Waiting on GitLab review", since: iso(90) },
+    }),
+  ],
+};
+
+it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
+  const scene = await openScene(WORK_SCENE, {
+    width,
+    path: `/${ENVIRONMENT_ID}/copy`,
+    openShelves: ["snoozed"],
+    profiles: [
+      { ...WORK, environmentIds: [ENVIRONMENT_ID], coordinatorEnvironmentId: ENVIRONMENT_ID },
+      { ...PERSONAL, environmentIds: [MACBOOK], coordinatorEnvironmentId: null },
+    ],
+  });
+  await using _scene = scene.disposal;
+  const rows = ["coordinator", "copy", "wdocs", "shelf:snoozed", "shelf:settled"];
+  await expectRows(rows);
+  // 12:03 in the viewer's time zone.
+  vi.setSystemTime(NOW - 47 * MINUTE);
+  using connection = await dropConnection();
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(async () => {
+    connection.restore();
+    await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID);
+  });
+  const time = formatDayAwareTimestamp(
+    iso(47),
+    DEFAULT_CLIENT_SETTINGS.timestampFormat,
+    NOW - 47 * MINUTE,
+  );
+  await expect.element(workspace(`Work, last heard ${time}`)).toBeVisible();
+  await vi.waitFor(() => expect(tile()!.dataset.coordinatorRow).toBe("lost"));
+  expect(words(tile())!.slice(0, 4)).toEqual([
+    "Render scenarios",
+    `as of ${time}`,
+    "Coordinator",
+    "1 driver",
+  ]);
+  await expectRows(rows);
+  expect(rowWords("copy")).toContain("Notifier copy review");
+  expect(document.querySelector("[data-snooze-blocker]")?.textContent).toBe(
+    "Waiting on GitLab review",
+  );
+  expect(rowWords("shelf:settled")).toEqual(["Settled", "12"]);
+
+  connection.restore();
+  await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID);
+  await vi.waitFor(() => expect(tile()!.dataset.coordinatorRow).toBe("live"));
+  await expect.element(workspace("Work")).toBeVisible();
+  scene.publish({
+    ...WORK_SCENE,
+    threads: WORK_SCENE.threads.map((thread) =>
+      thread.id === shepherd.id ? asks(shepherd, ["Post it to the channel?", 1]) : thread,
+    ),
+    records: [record("shepherd", forPerson("Post it to the channel?", 1))],
+  });
+  await expect.element(workspace("Work, 1 waiting")).toBeVisible();
+  await vi.waitFor(() => expect(listed().slice(0, 3)).toEqual(["coordinator", "shepherd", "copy"]));
+});
+
+const filler = Array.from({ length: 20 }, (_, index) =>
+  chat(`filler-${index}`, `Filler ${index}`, "homelab", (3 + index) * DAY),
+);
+const viewport = () =>
+  row("coordinator").closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+const topOf = (id: string) => row(id).getBoundingClientRect().top;
+
+it("workspaces keep their switcher, coordinator, waiting rows and docked shelves", async () => {
+  const scene = await openScene({ ...BACK, threads: [...BACK.threads, ...filler] });
+  await using _scene = scene.disposal;
+  await expectRows([
+    "coordinator",
+    "scheduler",
+    "sync",
+    ...QUIET,
+    ...filler.map(({ id }) => id),
+    ...SHELVES,
+  ]);
+  const held = ["coordinator", ...SHELVES];
+  const tops = held.map(topOf);
+  viewport().scrollTop = 700;
+  await vi.waitFor(() => expect(viewport().scrollTop).toBe(700));
+  expect(held.map(topOf)).toEqual(tops);
+  for (const id of held) await expect.element(row(id)).toBeInViewport();
+  await expect.element(row("scheduler")).not.toBeInViewport();
+  // The list ends where the first shelf starts, so no row runs behind the shelves.
+  expect(viewport().getBoundingClientRect().bottom).toBeLessThanOrEqual(topOf("shelf:working"));
+  await expect.element(workspace("Personal, 3 waiting")).toBeInViewport();
+
+  // Going back up, no row the keyboard reaches stops behind the pinned tile.
+  row("filler-6").focus();
+  const tileBottom = tile()!.getBoundingClientRect().bottom;
+  for (const id of ["filler-5", "filler-4", "filler-3", "filler-2", "filler-1", "filler-0"]) {
+    await userEvent.keyboard("{ArrowUp}");
+    expect(idOf(document.activeElement)).toBe(id);
+    expect(topOf(id)).toBeGreaterThanOrEqual(tileBottom);
+  }
+});
+
+it("counts exactly the rows that ask, with everything folded", async () => {
+  const approval = withShell(chat("deploy", "Deploy homelab", "homelab", 5), {
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make("deploy-approval"),
+      kind: "command",
+      createdAt: at(5),
+    },
+  });
+  const failed = withShell(chat("broken", "Broken nightly", "homelab", 9), {
+    status: "failed",
+    lastVisitedAt: at(20),
+  });
+  const scene = await openScene(
+    { ...BACK, threads: [...BACK.threads, approval, failed] },
+    { macbook: [asks(router, ["Which channel?", 40])] },
+  );
+  await using _scene = scene.disposal;
+  // The coordinator's own question, then oldest first: 72, 40, 22, 9 and 5 minutes ago.
+  await vi.waitFor(() =>
+    expect(listed().slice(0, 7)).toEqual([
+      "coordinator",
+      "scheduler",
+      "router",
+      "sync",
+      "broken",
+      "deploy",
+      "spend",
+    ]),
+  );
+  await expect.element(workspace("Personal, 6 waiting")).toBeVisible();
+});
+
+it("keeps nine of ten drivers folded and counts the one that asks", async () => {
+  const drivers = Array.from({ length: 10 }, (_, index) =>
+    driver(`driver-${index}`, `Driver ${index}`, "rucode", 10 + index),
+  );
+  const quiet = {
+    threads: [chat("coordinator", "Coordinator", "rucode", 2), spendChat, ...drivers],
+    records: [],
+  };
+  const scene = await openScene(quiet);
+  await using _scene = scene.disposal;
+  await expect.element(button("10 drivers")).toBeVisible();
+  await expectRows(["coordinator", "spend", "router"]);
+
+  scene.publish({
+    threads: quiet.threads.map((thread) =>
+      thread.id === "driver-7" ? asks(drivers[7]!, ["Keep the old index?", 1]) : thread,
+    ),
+    records: [record("driver-7", forPerson("Keep the old index?", 1))],
+  });
+  await expect.element(button("9 more drivers")).toBeVisible();
+  await expectRows(["coordinator", "driver-7", "spend", "router"]);
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+
+  await button("9 more drivers").click();
+  await expectRows([
+    "coordinator",
+    "driver-7",
+    "driver-0",
+    "driver-1",
+    "driver-2",
+    "driver-3",
+    "driver-4",
+    "coordinator-drivers-more",
+    "spend",
+    "router",
+  ]);
+  expect(rowWords("coordinator-drivers-more")).toEqual(["+4 more"]);
+});
+
+it("names the folded driver a live check belongs to on hover and on focus", async () => {
+  const scene = await openScene({
+    threads: BACK.threads,
+    records: [
+      record("scheduler", forPerson("2 or 4 cores per job?", 72)),
+      syncRecord,
+      groupsRecord,
+      record("plant", { gate: true }),
+    ],
+  });
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(pills(tile())).toEqual(["Gate"]));
+  const source = page.getByText("Gate running on Ship planted-bug check");
+  await userEvent.hover(tile()!);
+  await expect.element(source).toBeVisible();
+  await userEvent.unhover(tile()!);
+  await expect.element(source).not.toBeInTheDocument();
+  row("scheduler").focus();
+  await userEvent.keyboard("{ArrowUp}");
+  expect(idOf(document.activeElement)).toBe("coordinator");
+  await expect.element(source).toBeVisible();
+
+  // Open, each driver shows its own pill, and the tile only the coordinator's.
+  await button("2 more drivers").click();
+  await vi.waitFor(() => expect(pills(row("plant"))).toEqual(["Gate"]));
+  expect(pills(tile())).toEqual([]);
+});
+
+it("moves with the arrow keys through the tile, the rows and the shelves as drawn", async () => {
+  const scene = await openScene(BACK, { openShelves: ["snoozed"] });
+  await using _scene = scene.disposal;
+  await button("2 more drivers").click();
+  const order = [
+    "coordinator",
+    "scheduler",
+    "sync",
+    "groups",
+    "plant",
+    ...QUIET,
+    "shelf:working",
+    "docs",
+    "plan",
+    "dns",
+    "shelf:snoozed",
+    "shelf:settled",
+  ];
+  await expectRows(order);
+  const walk = async (key: string) => {
+    const visited = [idOf(document.activeElement)];
+    for (let step = 1; step < order.length; step += 1) {
+      await userEvent.keyboard(key);
+      visited.push(idOf(document.activeElement));
+    }
+    return visited;
+  };
+  row("coordinator").focus();
+  expect(await walk("{ArrowDown}")).toEqual(order);
+  expect(await walk("{ArrowUp}")).toEqual([...order].reverse());
+  await userEvent.keyboard("{End}");
+  expect(idOf(document.activeElement)).toBe("shelf:settled");
+  await userEvent.keyboard("{Home}");
+  expect(idOf(document.activeElement)).toBe("coordinator");
+});
+
+it("says when a snoozed thread wakes, what it waits on, and what was proven finished today", async () => {
+  const merged: FakeThread = {
+    ...settled(chat("allow", "Livecheck allow-list", "cc-plugins", 60), 60),
+    pullRequests: [
+      {
+        ...underCi(scheduler, 14).pullRequests![0]!,
+        watch: undefined,
+        snapshot: {
+          state: "merged",
+          title: "Allow-list",
+          headBranch: "allow-list",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: iso(60),
+          syncedAt: iso(60),
+        },
+      },
+    ],
+  };
+  const aside = settled(chat("aside", "Try a new font", "rucode", 70), 70);
+  const scene = await openScene(
+    {
+      ...BACK,
+      threads: [...BACK.threads.filter(({ id }) => id !== merged.id), merged, aside],
+    },
+    { openShelves: ["snoozed", "settled"], height: 1400 },
+  );
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(rowWords("docs")).toEqual(["Livecheck docs pass", "6h"]));
+  expect(rowWords("plan")).toEqual(["Plan airspace scheduler", "21h"]);
+  expect(
+    [...document.querySelectorAll("[data-snooze-blocker]")].map((blocker) => blocker.textContent),
+  ).toEqual(["Waiting on GitHub review"]);
+
+  const settledList = row("allow").closest("ul")!;
+  expect(
+    [...settledList.children]
+      .slice(0, 6)
+      .map((item) => idOf(item.querySelector("[data-sidebar-row]")) ?? item.textContent),
+  ).toEqual(["Today", "allow", "Put away today", "aside", "Earlier", "release"]);
+  expect(rowWords("settled:more")).toEqual(["Show 25 more"]);
+  await userEvent.click(row("settled:more"));
+  await vi.waitFor(() => expect(rowWords("settled:more")).toEqual(["Show 17 more"]));
+});
+
+it("draws the shelves after the quiet rows where a short window cannot dock them", async () => {
+  const scene = await openScene(BACK, { height: 420 });
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
+  await vi.waitFor(() => expect(viewport().contains(row("shelf:settled"))).toBe(true));
+  await expect.element(row("shelf:settled")).not.toBeInViewport();
+  row("coordinator").focus();
+  await userEvent.keyboard("{End}");
+  expect(idOf(document.activeElement)).toBe("shelf:settled");
+  await expect.element(row("shelf:settled")).toBeInViewport();
+
+  await page.viewport(1400, 900);
+  await vi.waitFor(() => expect(viewport().contains(row("shelf:settled"))).toBe(false));
+});
+
+it("leaves the quiet rows and the scroll position alone when background work arrives", async () => {
+  const threads = [...BACK.threads, ...filler];
+  const scene = await openScene({ ...BACK, threads });
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(listed()).toContain("filler-19"));
+  const before = listed();
+  viewport().scrollTop = 700;
+  await vi.waitFor(() => expect(viewport().scrollTop).toBe(700));
+  await vi.waitFor(() => expect(row("filler-8").closest("li")!.getAnimations()).toEqual([]));
+  const top = topOf("filler-8");
+
+  // The agent, not the person, was last heard from, in the oldest thread of the list.
+  const busy = chat("filler-19", "Filler 19, answered", "homelab", 22 * DAY, {
+    updatedAt: at(0),
+    latestRunStartedAt: at(1),
+    latestRunCompletedAt: at(0),
+  });
+  scene.publish({
+    ...BACK,
+    threads: threads.map((thread) => (thread.id === busy.id ? busy : thread)),
+  });
+  await vi.waitFor(() => expect(rowWords("filler-19")).toContain("Filler 19, answered"));
+  expect(listed()).toEqual(before);
+  expect(viewport().scrollTop).toBe(700);
+  expect(topOf("filler-8")).toBe(top);
+});
+
+it.each([
+  { motion: "the row motion", reduced: false },
+  { motion: "no motion while it is reduced", reduced: true },
+])("moves an answered chat down with $motion, focus included", async ({ reduced }) => {
+  await using stack = new AsyncDisposableStack();
+  if (reduced) {
+    stack.defer(async () => {
+      await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+    });
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+  }
+  const question = asks(probe, ["Keep the old probe?", 4]);
+  const scene = await openScene({
+    ...BACK,
+    threads: BACK.threads.map((thread) => (thread.id === probe.id ? question : thread)),
+  });
+  stack.use(scene.disposal);
+  await expectRows([
+    "coordinator",
+    "scheduler",
+    "sync",
+    "probe",
+    "spend",
+    "sort",
+    "router",
+    ...SHELVES,
+  ]);
+  const element = row("probe");
+  element.focus();
+  const motion = () => element.closest("li")!.getAnimations();
+  await vi.waitFor(() => expect(motion()).toEqual([]));
+
+  scene.publish(BACK);
+  // The motion starts with the move and lasts 150 ms, so it is read as soon as the order changes.
+  await vi.waitFor(
+    () =>
+      expect(listed().slice(0, 5)).toEqual(["coordinator", "scheduler", "sync", "spend", "probe"]),
+    { interval: 5 },
+  );
+  expect(motion()).toHaveLength(reduced ? 0 : 1);
+  expect(row("probe")).toBe(element);
+  expect(document.activeElement).toBe(element);
+});
+
+const maybeAsking = (tags: ReadonlyArray<string>): FakeThread => ({
+  ...withShell(sort, {
+    possibleQuestionAt: at(300),
+    latestVisibleMessage: {
+      id: MessageId.make("sort-assistant-0"),
+      role: "assistant",
+      updatedAt: at(300),
+      text: "Sorted it.\n\nShould I port the tests too?",
+    },
+  }),
+  tags,
+});
+const dismissedAt = (minutesAgo: number) => `question-dismissed:${iso(minutesAgo)}`;
+const tagCommands = () =>
+  dispatchedCommands().flatMap((command) =>
+    command.type === "thread.tag.set" ? [[command.threadId, command.tag, command.tagged]] : [],
+  );
+
+it("dismisses a possible question for this answer only, and keeps one dismissal", async () => {
+  const scene = await openScene({
+    threads: [coordinator, spendChat, maybeAsking([dismissedAt(900), "keep-me", dismissedAt(800)])],
+    records: [],
+  });
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "sort", "spend", "router"]);
+  expect(rowWords("sort")).toContain("Should I port the tests too?");
+  await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
+
+  const dismiss = button("Dismiss possible question");
+  (dismiss.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expectRows(["coordinator", "spend", "sort", "router"]);
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  expect(idOf(document.activeElement)).toBe("sort");
+  await vi.waitFor(() =>
+    expect(tagCommands()).toEqual([
+      ["sort", dismissedAt(300), true],
+      ["sort", dismissedAt(900), false],
+      ["sort", dismissedAt(800), false],
+    ]),
+  );
+});
+
+it("keeps the question and the older dismissal when dismissing cannot be saved", async () => {
+  const scene = await openScene(
+    { threads: [coordinator, spendChat, maybeAsking([dismissedAt(900)])], records: [] },
+    { holdCommand: ({ type }) => type === "thread.tag.set" },
+  );
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "sort", "spend", "router"]);
+  (button("Dismiss possible question").element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => rejectPendingCommand("The disk is full."));
+  await expect.element(page.getByText("Failed to dismiss question")).toBeVisible();
+  await expect.element(page.getByText("The disk is full.")).toBeVisible();
+  await expectRows(["coordinator", "sort", "spend", "router"]);
+  expect(tagCommands()).toEqual([["sort", dismissedAt(300), true]]);
+});
+
+it.each([
+  {
+    state: "no coordinator",
+    error: new CoordinatorError({ reason: "not_configured", detail: "No coordinator." }),
+    words: "No coordinator",
+  },
+  {
+    state: "a failed feed",
+    error: new CoordinatorError({ reason: "store_failed", detail: "The store failed." }),
+    words: "Waiting for first report",
+  },
+  {
+    state: "lost permission",
+    error: new EnvironmentAuthorizationError({
+      message: "Needs the read scope.",
+      requiredScope: "orchestration:read",
+    }),
+    words: "Waiting for first report",
+  },
+])("lists the drivers as threads labelled Driver on $state", async ({ error, words: shown }) => {
+  const scene = await openScene(BACK);
+  await using _scene = scene.disposal;
+  await expect.element(button("2 more drivers")).toBeVisible();
+  scene.failFeed(error);
+  await expect.element(page.getByText(shown)).toBeVisible();
+  // A row that leaves stays behind as an inert copy while it animates out.
+  const staying = (id: string) =>
+    rowElements().find((element) => idOf(element) === id && !element.closest("[inert]"));
+  await vi.waitFor(() => {
+    for (const { id } of [scheduler, sync, groups, plant]) {
+      expect(words(staying(id))?.slice(1, 3)).toEqual(["·", "Driver"]);
+    }
+  });
+});
+
+it("keeps the folders for quiet threads in project-folder mode", async () => {
+  const scene = await openScene(BACK, { clientSettings: { boringSidebarEnabled: true } });
+  await using _scene = scene.disposal;
+  const inFolders = () => {
+    const folders: Record<string, Array<string | undefined>> = {};
+    let open: string | null = null;
+    for (const element of rowElements()) {
+      const id = idOf(element);
+      if (id?.startsWith("folder:")) folders[(open = words(element)![0]!)] = [];
+      else if (id?.startsWith("shelf:")) open = null;
+      else if (open !== null) folders[open]!.push(id);
+    }
+    return folders;
+  };
+  await vi.waitFor(() =>
+    expect(inFolders()).toEqual({
+      "cc-plugins": ["spend", "probe"],
+      rucode: ["sort"],
+      "MacBook · biruk": ["router"],
+    }),
+  );
+  expect(listed().slice(0, 3)).toEqual(["coordinator", "scheduler", "sync"]);
+  expect(listed().slice(-3)).toEqual(SHELVES);
+  await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
+});
+
+it("keeps a group's heading for its quiet members and lifts out the one that asks", async () => {
+  const group = { id: "probes", name: "Probe work" };
+  const scene = await openScene(
+    {
+      ...BACK,
+      threads: [
+        ...BACK.threads.filter(({ id }) => id !== probe.id && id !== sort.id),
+        withShell(probe, { group }),
+        withShell(sort, { group }),
+        asks(chat("asker", "Probe budget", "cc-plugins", 6, { group }), ["Raise the budget?", 6]),
+      ],
+    },
+    { settings: { threadGroupsEnabled: true } },
+  );
+  await using _scene = scene.disposal;
+  await expectRows([
+    "coordinator",
+    "scheduler",
+    "sync",
+    "asker",
+    "spend",
+    "group:active:probes",
+    "probe",
+    "sort",
+    "router",
+    ...SHELVES,
+  ]);
+});
+
+it("does not sort rows by dragging, and still drops one into the composer", async () => {
+  // Beside a pinned row, a sortable one would be pinned by the drop.
+  const pinned = withShell(spendChat, { pinnedAt: at(3) });
+  const scene = await openScene({
+    ...BACK,
+    threads: BACK.threads.map((thread) => (thread.id === pinned.id ? pinned : thread)),
+  });
+  await using _scene = scene.disposal;
+  const order = ["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES];
+  await expectRows(order);
+  await expect.element(page.getByText("Answer 0 for spend.")).toBeVisible();
+  await userEvent.dragAndDrop(row("sort"), row("spend"), { steps: 12 });
+  await expectRows(order);
+  // Letting go over another row may open it, which marks it visited, and must do nothing else.
+  expect(dispatchedCommands().filter(({ type }) => type !== "thread.visit")).toEqual([]);
+
+  const composer = page.getByRole("textbox").element();
+  await userEvent.dragAndDrop(row("probe"), composer, { steps: 12 });
+  await expect
+    .element(page.getByRole("link", { name: "Thread, Livecheck flaky probe notes" }))
+    .toBeVisible();
+  await expectRows(order);
+});

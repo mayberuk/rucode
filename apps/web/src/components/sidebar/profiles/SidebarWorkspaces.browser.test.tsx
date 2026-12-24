@@ -152,7 +152,7 @@ it("lists only the open workspace's threads, with every workspace's count on the
     .not.toBeInTheDocument();
 
   await workspace("Work, 1 waiting").click();
-  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);
   await expect.element(workspace("Work, 1 waiting")).toHaveAttribute("aria-pressed", "true");
   await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
 });
@@ -190,14 +190,14 @@ it("keeps every count through a project filter, a machine filter and a search", 
   await expectCounts();
 });
 
-it("searches the open workspace, folded drivers included, and nothing outside it", async () => {
+it("searches the open workspace, drivers included, and nothing outside it", async () => {
   const { app } = await openWorkspaces({
     home: [plain("home-billing")],
     work: [plain("work-billing"), drivenBy("work-billing-driver", "work-lead")],
   });
   await using _app = app;
   await workspace("Work").click();
-  await expectRows([workRow("work-billing")]);
+  await expectRows([workRow("work-billing"), workRow("work-billing-driver")]);
 
   await userEvent.fill(page.getByRole("combobox", { name: "Search threads" }), "billing");
   const results = page.getByRole("listbox", { name: "Thread search results" }).getByRole("option");
@@ -224,7 +224,12 @@ it("moves a thread to another workspace and updates both counts", async () => {
   ]);
 
   await workspace("Work, 2 waiting").click();
-  await expectRows([homeRow("home-question"), workRow("work-audit"), workRow("work-question")]);
+  await expectRows([
+    homeRow("home-question"),
+    workRow("work-audit"),
+    workRow("work-driver"),
+    workRow("work-question"),
+  ]);
 });
 
 it("leaves the thread where it was and says so when the move cannot be saved", async () => {
@@ -245,15 +250,26 @@ it("leaves the thread where it was and says so when the move cannot be saved", a
   await expect.element(workspace("Work, 1 waiting")).toBeVisible();
 });
 
-it("does not offer the move where this client may only read", async () => {
+it("offers neither the move nor a dismissal where this client may only read", async () => {
   const readOnly = EnvironmentId.make("environment-read-only");
   const { app, second } = await openWorkspaces({
     profiles: [PERSONAL, { ...WORK, environmentIds: [readOnly] }],
+    work: [
+      plain("work-audit"),
+      plain("work-maybe", {
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+        possibleQuestionAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+      }),
+    ],
     second: { environmentId: readOnly, scopes: [AuthOrchestrationReadScope] },
   });
   await using _app = app;
   await workspace("Work, 1 waiting").click();
-  await expectRows([`${readOnly}:work-audit`, `${readOnly}:work-question`]);
+  await expectRows(["work-audit", "work-maybe"].map((name) => `${readOnly}:${name}`));
+  await expect.element(page.getByText("Has a question")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Dismiss possible question" }))
+    .not.toBeInTheDocument();
   await page
     .getByTestId("sidebar-row-card")
     .filter({ hasText: "work-audit" })
@@ -272,7 +288,7 @@ it("shows loading rows until the open workspace's threads arrive", async () => {
   await expect.element(page.getByText("No threads yet")).not.toBeInTheDocument();
 
   second.sendThreads();
-  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);
   await expect
     .element(page.getByRole("status", { name: "Loading threads" }))
     .not.toBeInTheDocument();
@@ -290,7 +306,7 @@ it("says so and offers to try again when the open workspace's threads cannot loa
   second.allowReconnect();
   second.sendThreads();
   await page.getByRole("button", { name: "Try again" }).click();
-  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);
 });
 
 it("says an empty workspace has no threads yet and offers a new one", async () => {
@@ -466,7 +482,7 @@ it("puts the list back where the workspace left it", async () => {
   viewport.scrollTop = 600;
   await vi.waitFor(() => expect(viewport.scrollTop).toBe(600));
   await workspace("Work, 1 waiting").click();
-  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);
   await workspace("Personal").click();
   await vi.waitFor(() => expect(listedRows()).toHaveLength(40));
   await vi.waitFor(() => expect(viewport.scrollTop).toBe(600));
