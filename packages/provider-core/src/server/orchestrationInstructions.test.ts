@@ -28,7 +28,7 @@ describe("T3 orchestration instructions", () => {
     for (const nativeSubagents of [true, false]) {
       assert.include(
         t3CodeOrchestrationSections(nativeSubagents)[0],
-        "Every `delegate_task` names `target.model`, even your own.",
+        "Every `delegate_task` names `target.model`, even your own, unless a listed delegate profile covers the child: then pass `target.profile` or `role` alone, no model.",
       );
     }
   });

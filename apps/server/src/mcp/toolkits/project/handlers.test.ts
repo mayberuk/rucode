@@ -32,6 +32,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as LaunchFence from "../../../launchFence/LaunchFence.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -358,8 +359,17 @@ const clientLaunchHarness = (input: {
             ),
           ).pipe(Layer.provide(layerCoordinatorStore));
 
+  const layerLaunchFence =
+    input.fenceHold === undefined
+      ? Layer.empty
+      : Layer.succeed(LaunchFence.LaunchFence, {
+          enforced: false,
+          read: Effect.succeed(input.fenceHold),
+        });
+
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    layerLaunchFence,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -845,6 +855,28 @@ const launcherThread: OrchestrationV2ThreadShell = {
   providerInstanceId: ProviderInstanceId.make("claudeAgent"),
   group: launcherGroup,
 };
+
+it.effect("a held launch from a thread that names no model is told the server is held", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const hold = { state: "stale" } as const;
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        fenceHold: hold,
+        callerThread: launcherThread,
+      });
+      const result = yield* call("t3_thread_launch", { projectId, title: "Worker" });
+
+      expect(result.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: new LaunchFenceHeldError({ hold }).message,
+      });
+      expect(launched).toHaveLength(0);
+    }),
+  ),
+);
 
 const initiativeGroup = { id: "init-rucode-small-fixes", name: "rucode-small-fixes" };
 

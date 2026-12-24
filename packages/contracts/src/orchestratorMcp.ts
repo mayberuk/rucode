@@ -1118,6 +1118,15 @@ export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
 export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
+export const OrchestratorMcpDelegateProfile = Schema.Struct({
+  name: Schema.String,
+  roles: Schema.Array(OrchestratorMcpTaskRole),
+  providerInstanceId: ProviderInstanceId,
+  model: Schema.String,
+  enabledForProject: Schema.Boolean,
+});
+export type OrchestratorMcpDelegateProfile = typeof OrchestratorMcpDelegateProfile.Type;
+
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
@@ -1126,6 +1135,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  /** Absent when none is configured, or for a caller that is no thread here and so cannot use one. */
+  delegateProfiles: Schema.optionalKey(Schema.Array(OrchestratorMcpDelegateProfile)),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
     asyncPolling: Schema.Boolean,

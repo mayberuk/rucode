@@ -66,6 +66,7 @@ import {
   loadCaller,
   newCommandId,
   readCaller,
+  refuseUnnamedModel,
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
@@ -444,10 +445,9 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       // Inheriting would spend the caller's model on work nobody picked it for.
       if (!replaying && caller !== undefined && input.modelSelection === undefined)
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: `Pass modelSelection. This thread's own is ${encodeJson(caller.modelSelection)}. No thread was created.`,
-        });
+        return yield* refuseUnnamedModel(
+          `Pass modelSelection. This thread's own is ${encodeJson(caller.modelSelection)}. No thread was created.`,
+        );
       const project =
         replaying && input.workspaceStrategy?.type !== "existing_worktree"
           ? undefined

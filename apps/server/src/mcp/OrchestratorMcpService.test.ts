@@ -5513,6 +5513,58 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
     it.effect.each([
       {
+        name: "lists each configured profile and whether the project may use it",
+        settings: {
+          ...configured,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [spareId]: { enabled: false } } },
+          },
+        },
+        caller: scope,
+        expected: [
+          {
+            name: "reviewer",
+            roles: ["review", "design"],
+            providerInstanceId: reviewId,
+            model: "opus",
+            enabledForProject: true,
+          },
+          {
+            name: "tester",
+            roles: ["test"],
+            providerInstanceId: spareId,
+            model: "sonnet",
+            enabledForProject: false,
+          },
+        ],
+      },
+      { name: "omits profiles when none is configured", settings: {}, caller: scope },
+      {
+        name: "omits profiles for a caller that is no thread here",
+        settings: configured,
+        caller: {
+          ...scope,
+          thread: undefined,
+          client: { sessionId: "peer", label: "peer", access: "auto", linked: true },
+        },
+      },
+    ] as const)("$name", ({ settings, caller, ...rest }) =>
+      Effect.gen(function* () {
+        const { outcome } = yield* run((service) => service.capabilities(caller, {}), {
+          settings,
+        });
+        assert.isTrue(Result.isSuccess(outcome));
+        if (Result.isSuccess(outcome)) {
+          assert.deepEqual(
+            outcome.success.delegateProfiles,
+            "expected" in rest ? [...rest.expected] : undefined,
+          );
+        }
+      }),
+    );
+
+    it.effect.each([
+      {
         name: "a profile name picks its instance, model and options",
         input: { target: { profile: "reviewer" } },
         expected: reviewerSelection,
@@ -5785,7 +5837,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         name: "a driver alone, after the child moved to another driver",
         slug: "moved-driver",
         input: { target: { driverKind: claude, model: "sonnet" } },
-        // Only a delegation accepted before models were required names a driver alone.
+        // A retry may name a driver without a model.
         retry: { target: { driverKind: claude } },
         change: "move",
       },
@@ -5952,6 +6004,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     it.effect("create_threads reads a named profile, has no role default, and still retries", () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-profile-threads");
+        const providers = [codexSnapshot, claudeSnapshot(reviewId)];
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -6099,6 +6152,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             },
           });
           assert.deepEqual(yield* service.createThreads(scope, request), created);
+          providers.splice(1, 1);
+          assert.deepEqual(yield* service.createThreads(scope, request), created);
           assert.equal((yield* service.delegateTask(scope, delegation)).taskId, delegated.taskId);
           assert.equal(
             (yield* service.delegateTask(scope, profileOnly)).taskId,
@@ -6125,7 +6180,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 makeStubAdapter(reviewId, claude),
               ],
               settings: configured,
-              providers: [codexSnapshot, claudeSnapshot(reviewId)],
+              providers,
             }),
           ),
         );

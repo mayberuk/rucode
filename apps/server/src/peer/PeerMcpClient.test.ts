@@ -8,6 +8,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -426,15 +427,28 @@ it.effect.each([
     code: "orchestration_error",
     reason: "version_skew",
   },
-] as const)("records why a call failed: $name", ({ answers, code, reason }) =>
+] as const)("records and logs why a call failed: $name", ({ answers, code, reason }) =>
   Effect.gen(function* () {
     const outcomes: Array<Outcome> = [];
+    const logged: Array<unknown> = [];
+    const logger = Logger.make(({ logLevel, message }) => logged.push({ logLevel, message }));
     const probe = yield* probeThrough(answering(answers), {
       recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome)),
     });
-    const failed = yield* Effect.flip(probe);
+    const failed = yield* Effect.flip(probe).pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+    );
     expect(failed.code).toBe(code);
     expect(outcomes).toEqual([{ error: failed.message, reason }]);
+    expect(logged).toEqual([
+      {
+        logLevel: "Warn",
+        message: [
+          "peer link refused a call",
+          { environmentId: EnvironmentId.make("environment-box"), reason },
+        ],
+      },
+    ]);
   }),
 );
 

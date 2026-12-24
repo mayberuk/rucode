@@ -479,11 +479,19 @@ const make = Effect.gen(function* () {
         Effect.tap(() => links.recordOutcome(input.environmentId, { error: null })),
         Effect.mapError(classify),
         Effect.tapError(({ failure, reason, transient }) =>
-          links.recordOutcome(input.environmentId, {
-            error: failure.message,
-            ...(reason === undefined ? {} : { reason }),
-            ...(transient === true ? { transient } : {}),
-          }),
+          Effect.andThen(
+            reason === undefined
+              ? Effect.void
+              : Effect.logWarning("peer link refused a call", {
+                  environmentId: input.environmentId,
+                  reason,
+                }),
+            links.recordOutcome(input.environmentId, {
+              error: failure.message,
+              ...(reason === undefined ? {} : { reason }),
+              ...(transient === true ? { transient } : {}),
+            }),
+          ),
         ),
         Effect.mapError(({ failure }) => failure),
         Effect.flatMap(Effect.fromResult),

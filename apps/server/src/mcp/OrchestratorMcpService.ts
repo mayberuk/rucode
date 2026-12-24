@@ -77,6 +77,7 @@ import {
   orchestratorMcpThreadMovedTo,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
+  type ServerSettings as ServerSettingsValue,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
@@ -171,6 +172,7 @@ import {
   MAX_WAIT_TIMEOUT_MS,
   assertTargetWithinLimits,
   dispatchFailure,
+  refuseUnnamedModel,
   isLiveCallerShell,
   launchCommandId,
   readableDelegatedTaskId,
@@ -1669,10 +1671,6 @@ const make = Effect.gen(function* () {
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
   const launchFence = yield* LaunchFence.LaunchFence;
-  const refuseFencedLaunch = LaunchFence.refuseLaunch.pipe(
-    Effect.provideService(LaunchFence.LaunchFence, launchFence),
-    Effect.mapError(dispatchFailure),
-  );
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -2030,6 +2028,12 @@ const make = Effect.gen(function* () {
           ),
         );
 
+  const configuredDelegateProfiles = (settings: ServerSettingsValue) =>
+    Object.entries(settings.providerInstances).flatMap(
+      ([instanceId, { delegateProfile: profile }]) =>
+        profile === undefined ? [] : [{ instanceId: ProviderInstanceId.make(instanceId), profile }],
+    );
+
   /** Fills in the provider, model and options of the delegate profile this launch selects, if any. */
   const applyDelegateProfile = Effect.fn("OrchestratorMcpService.applyDelegateProfile")(
     function* (input: {
@@ -2045,12 +2049,7 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
-      const configured = Object.entries(settings.providerInstances).flatMap(
-        ([instanceId, { delegateProfile: profile }]) =>
-          profile === undefined
-            ? []
-            : [{ instanceId: ProviderInstanceId.make(instanceId), profile }],
-      );
+      const configured = configuredDelegateProfiles(settings);
       if (name !== undefined && !configured.some(({ profile }) => profile.name === name)) {
         const names = [...new Set(configured.map(({ profile }) => profile.name))];
         return yield* failure(
@@ -2122,16 +2121,13 @@ const make = Effect.gen(function* () {
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
     fields: ReadonlyArray<string>,
   ) {
-    // Dispatch checks the fence too late: a held launch must hear that it can retry, not this.
-    yield* refuseFencedLaunch;
-    return yield* failure(
-      "invalid_request",
+    return yield* refuseUnnamedModel(
       orchestratorMcpModelRequired({
         fields,
         callerModel: parent.thread.modelSelection.model,
         onLinkedEnvironment: false,
       }),
-    );
+    ).pipe(Effect.provideService(LaunchFence.LaunchFence, launchFence));
   });
 
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
@@ -3459,6 +3455,20 @@ const make = Effect.gen(function* () {
         .split(/\s+/)
         .filter(Boolean);
       const now = yield* DateTime.now;
+      const delegateProfiles =
+        parent === undefined
+          ? []
+          : configuredDelegateProfiles(settings).map(({ instanceId, profile }) => ({
+              name: profile.name,
+              roles: profile.roles ?? [],
+              providerInstanceId: instanceId,
+              model: profile.model,
+              enabledForProject: resolveProjectProviderInstanceEnabled(
+                settings,
+                parent.thread.projectId,
+                instanceId,
+              ),
+            }));
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3523,6 +3533,7 @@ const make = Effect.gen(function* () {
             ),
           };
         }),
+        ...(delegateProfiles.length === 0 ? {} : { delegateProfiles }),
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -4021,15 +4032,35 @@ const make = Effect.gen(function* () {
         const createCommandId = (index: number) =>
           stableCommandId({ scope, requestKey: key, operation: "create-thread", index });
         const missingModels: Array<string> = [];
-        const profiledTargets: Array<ProfiledTarget> = [];
+        const createThreadId = (index: number) => stableThreadId({ scope, requestKey: key, index });
+        const launches: Array<
+          | { readonly isRetry: true; readonly replayed: ResolvedTarget }
+          | (ProfiledTarget & { readonly isRetry: boolean })
+        > = [];
         for (const [index, request] of input.threads.entries()) {
           const isRetry = yield* threadManagement.hasReceipt(createCommandId(index));
+          const committedThread = isRetry
+            ? yield* threadManagement
+                .getThreadShell(createThreadId(index))
+                .pipe(Effect.mapError(threadManagementFailure))
+            : null;
+          // Dispatch replays the stored command, so resolving an accepted retry could only refuse it.
+          if (committedThread !== null) {
+            launches.push({
+              isRetry: true,
+              replayed: {
+                modelSelection: committedThread.modelSelection,
+                supportedRuntimeModes: undefined,
+              },
+            });
+            continue;
+          }
           const profiled = yield* (isRetry ? applyDelegateProfileOnRetry : applyDelegateProfile)({
             scope,
             projectId: parent.thread.projectId,
             target: request.target,
           });
-          profiledTargets.push(profiled);
+          launches.push({ ...profiled, isRetry });
           if (!isRetry && profiled.target?.model === undefined)
             missingModels.push(`threads[${index}].target.model`);
         }
@@ -4039,32 +4070,19 @@ const make = Effect.gen(function* () {
           (request, index) =>
             Effect.gen(function* () {
               const commandId = createCommandId(index);
-              const threadId = stableThreadId({
-                scope,
-                requestKey: key,
-                index,
-              });
-              const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
-              const committedThread = isRetryOfAcceptedCreation
-                ? yield* threadManagement
-                    .getThreadShell(threadId)
-                    .pipe(Effect.mapError(threadManagementFailure))
-                : null;
-              const target = yield* resolveTargetRechecking({
-                parent,
-                ...(committedThread === null
-                  ? profiledTargets[index]!
-                  : {
-                      target: {
-                        ...request.target,
-                        providerInstanceId: committedThread.modelSelection.instanceId,
-                      },
-                    }),
-                providers,
-                cwd,
-                skipProjectEnablementFilter: isRetryOfAcceptedCreation,
-                skipAgentModeRefusal: isRetryOfAcceptedCreation,
-              });
+              const threadId = createThreadId(index);
+              const launch = launches[index]!;
+              const target =
+                "replayed" in launch
+                  ? launch.replayed
+                  : yield* resolveTargetRechecking({
+                      parent,
+                      ...launch,
+                      providers,
+                      cwd,
+                      skipProjectEnablementFilter: launch.isRetry,
+                      skipAgentModeRefusal: launch.isRetry,
+                    });
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
                 request.runtimeMode,
@@ -4213,7 +4231,7 @@ const make = Effect.gen(function* () {
                 );
               // A retry leaves the thread's group to the user. One that raced the first call
               // only shows as a replay.
-              if (!isRetryOfAcceptedCreation && !created.replayed)
+              if (!launch.isRetry && !created.replayed)
                 yield* SpawnGroup.groupSpawnedThread(
                   scope,
                   threadManagement,

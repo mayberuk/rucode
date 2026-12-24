@@ -47,7 +47,7 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
-import { dispatchFailure } from "../mcp/threadAccess.ts";
+import { refuseUnnamedModel } from "../mcp/threadAccess.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -324,19 +324,13 @@ const make = Effect.gen(function* () {
       const inherited = parent.thread.modelSelection;
       // A retry of a recorded task may name no model; it still resolves to that task.
       if (target.model === undefined && !(yield* threads.hasReceipt(commandId))) {
-        // A held launch must hear that it can retry, not that it named no model.
-        yield* LaunchFence.refuseLaunch.pipe(
-          Effect.provideService(LaunchFence.LaunchFence, launchFence),
-          Effect.mapError(dispatchFailure),
-        );
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: orchestratorMcpModelRequired({
+        return yield* refuseUnnamedModel(
+          orchestratorMcpModelRequired({
             fields: ["target.model"],
             callerModel: inherited.model,
             onLinkedEnvironment: true,
           }),
-        });
+        ).pipe(Effect.provideService(LaunchFence.LaunchFence, launchFence));
       }
       const instanceId =
         target.driverKind === undefined

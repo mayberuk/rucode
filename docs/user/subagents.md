@@ -33,6 +33,8 @@ Give a provider instance a **delegate profile** and an agent can delegate to it 
 
 If the instance is already listed, add only `delegateProfile` and keep its other fields.
 
+Agents see the configured profiles before they delegate. When one covers the work they use it; otherwise they name a model.
+
 - **By name**: Ask for the profile ("have the reviewer check this"). This works for delegated tasks and for new threads an agent creates in a batch.
 - **By role**: A delegated task whose role is in `roles`, and that names no provider, model, or profile, uses the profile. Roles are `implementation`, `research`, `review`, `design`, `test`, and `general`. `roles` and `options` are optional.
 - **What wins**: A provider and model named in the request always win. Naming another model with a profile keeps the profile's provider and drops its options.
