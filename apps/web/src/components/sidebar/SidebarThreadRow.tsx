@@ -81,6 +81,7 @@ import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-
 import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
 import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
 import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
+import { AsOfStamp } from "./profiles/AsOfStamp";
 
 import type { MessageResolver } from "../../i18n/messages";
 import type { PairWaitingKind } from "../chat/pair/pairState";
@@ -892,6 +893,8 @@ type SidebarThreadRowProps = {
   roleLabel?: string | undefined;
   /** Card rows: takes the status' place, and the row's own CI, shell and watch label with it. */
   statusPill?: ReactNode;
+  /** Card rows with no status pill: when contact with the login ended, stamped in its place. */
+  lostSinceMs?: number | null;
   /** Card rows: drawn instead of the bottom line, whatever the layout puts there. */
   askLine?: ReactNode;
 };
@@ -901,16 +904,20 @@ function withWorkspaceDetails(props: SidebarThreadRowProps): SidebarThreadRowPro
     return { ...props, roleLabel: undefined, statusPill: undefined, askLine: undefined };
   }
   if (props.variant !== "card") return { ...props, statusPill: undefined, askLine: undefined };
-  if (props.askLine == null) return props;
+  const card =
+    props.statusPill == null && props.lostSinceMs != null
+      ? { ...props, statusPill: <AsOfStamp since={new Date(props.lostSinceMs)} /> }
+      : props;
+  if (card.askLine == null) return card;
   // A title or time arranged on the bottom line moves up rather than vanish under the ask.
-  let layout = props.layout;
+  let layout = card.layout;
   if (layout.bottom.some((token) => token.id === "title")) {
     layout = moveSidebarRowToken(layout, "title", "middle", layout.middle.length);
   }
   if (layout.bottom.some((token) => token.id === "time")) {
     layout = moveSidebarRowToken(layout, "time", "top", layout.top.length);
   }
-  return { ...props, layout };
+  return { ...card, layout };
 }
 
 // Mounted only while renaming, so each rename starts uncommitted.

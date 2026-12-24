@@ -311,7 +311,6 @@ import {
   useWorkspaceArrangement,
   useWorkspaceSections,
 } from "./sidebar/profiles/useWorkspaceArrangement";
-import { AsOfStamp } from "./sidebar/profiles/AsOfStamp";
 import { WorkspaceList, type WorkspaceRowDetails } from "./sidebar/profiles/WorkspaceList";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -4745,10 +4744,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : undefined
                           }
                           askLine={details?.askLine}
-                          statusPill={
-                            details?.statusPill ??
-                            (lostSince === null ? undefined : <AsOfStamp since={lostSince} />)
-                          }
+                          statusPill={details?.statusPill}
+                          // A number, so the memoized row can skip.
+                          lostSinceMs={lostSince?.getTime() ?? null}
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }
