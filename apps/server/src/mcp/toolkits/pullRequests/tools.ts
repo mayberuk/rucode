@@ -843,11 +843,12 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     confirmRepository: Schema.optional(TrimmedNonEmptyString).pipe(
       Schema.annotateEncoded({
         description:
-          "Destination path (group/subgroup/repo). After a refusal, set only if the user names that repository; else report it and ask.",
+          "Destination path (group/subgroup/repo). After a refusal, set only if the user names that repository; else report and ask.",
       }),
     ),
     private: Schema.optional(Schema.Boolean).annotate({
-      description: "Writers only; the branch skips origin. Fails if the host has no private PRs.",
+      description:
+        "Writers only; origin never gets the branch. Fails on hosts without private PRs.",
     }),
     labels: Schema.optional(UpdateNames),
     stack: Schema.optional(Schema.Boolean).annotate({
