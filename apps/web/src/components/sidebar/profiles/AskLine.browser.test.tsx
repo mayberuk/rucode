@@ -178,7 +178,43 @@ describe("AskLine", () => {
   });
 });
 
+// Forced through the CSS rather than CDP touch emulation, which leaves the shared page unable to hover.
+function forceCoarsePointer(): Disposable {
+  const restore: Array<() => void> = [];
+  const visit = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule && rule.media.mediaText === "(any-pointer: coarse)") {
+        rule.media.mediaText = "all";
+        restore.push(() => (rule.media.mediaText = "(any-pointer: coarse)"));
+      }
+      if ("cssRules" in rule) visit(rule.cssRules as CSSRuleList);
+    }
+  };
+  for (const sheet of document.styleSheets) visit(sheet.cssRules);
+  return { [Symbol.dispose]: () => restore.forEach((undo) => undo()) };
+}
+
 describe("a waiting row", () => {
+  it("shows Dismiss without hover where a touch screen is present", async () => {
+    await using screen = await render(
+      <Row
+        askLine={
+          <AskLine
+            ask={ask({ kind: "possible-question" })}
+            nowMs={NOW_MS}
+            compact={false}
+            onDismiss={noop}
+          />
+        }
+      />,
+    );
+    const width = () =>
+      dismissButton(screen.container)!.parentElement!.getBoundingClientRect().width;
+    expect(width()).toBeLessThanOrEqual(1);
+    using _coarse = forceCoarsePointer();
+    expect(width()).toBeGreaterThan(20);
+  });
+
   it("dismisses by pointer and by keyboard without opening the thread", async () => {
     const onDismiss = vi.fn();
     const onThreadClick = vi.fn();

@@ -55,7 +55,7 @@ export function AskLine({
       ) : null}
       {ask.kind === "possible-question" && onDismiss ? (
         // Screen-reader-only rather than hidden, so it stays a keyboard stop while out of sight.
-        <span className="sr-only shrink-0 focus-within:not-sr-only group-hover/ask:not-sr-only group-focus-visible/sidebar-row:not-sr-only group-has-[:focus-visible]/sidebar-row:not-sr-only group-any-hover/sidebar-row:not-sr-only">
+        <span className="sr-only shrink-0 focus-within:not-sr-only group-hover/ask:not-sr-only group-focus-visible/sidebar-row:not-sr-only group-has-[:focus-visible]/sidebar-row:not-sr-only group-any-hover/sidebar-row:not-sr-only any-pointer-coarse:not-sr-only">
           <InlineButton
             tone="muted"
             aria-label={gt`Dismiss possible question`}
