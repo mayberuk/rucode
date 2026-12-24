@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import { ServerActivation } from "../../serverActivation.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as UsageInsights from "../../usage/ledger/UsageInsights.ts";
 import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
@@ -115,7 +116,7 @@ const makeHarness = Effect.gen(function* () {
   const registry = yield* SubscriptionRef.make(snapshotWith([mainKey]));
   const readResults = yield* Ref.make<ReadonlyArray<ReadResult>>([]);
   const reads = yield* Queue.unbounded<"read">();
-  const ensures = yield* Queue.unbounded<"ensure">();
+  const ensures = yield* Queue.unbounded<"startup" | "running">();
   const rebuilds = yield* Queue.unbounded<ReadonlyArray<ProviderInstanceId>>();
   const overlays = yield* Ref.make<
     ReadonlyArray<ReadonlyArray<ClaudeTranscriptOverlay.ClaudeTranscriptPoolOverlay>>
@@ -157,11 +158,11 @@ const makeHarness = Effect.gen(function* () {
           streamChanges: Stream.fromPubSub(providers),
         }),
         Layer.mock(ClaudeTranscriptOverlay.ClaudeTranscriptOverlay)({
-          ensure: () =>
+          ensure: (when) =>
             Effect.gen(function* () {
               const [next = [], ...rest] = yield* Ref.get(overlays);
               yield* Ref.set(overlays, rest);
-              yield* Queue.offer(ensures, "ensure");
+              yield* Queue.offer(ensures, when);
               return next;
             }),
         }),
@@ -205,7 +206,7 @@ const run = <A, E>(
     }).pipe(Effect.provide(harness.layer));
   });
 
-// The start refresh runs in the background: links transcripts, then reads.
+// The start refresh reads in the background, after the homes are linked.
 const awaitStart = (harness: Harness) =>
   Queue.take(harness.ensures).pipe(Effect.andThen(Queue.take(harness.reads)));
 
@@ -216,12 +217,13 @@ it.effect("reads at start and again when the registry or the switching rules cha
     (harness) => Ref.set(harness.readResults, [[reading(mainKey, 20)], [reading(mainKey, 30)]]),
     (harness, state) =>
       Effect.gen(function* () {
-        yield* awaitStart(harness);
+        assert.strictEqual(yield* Queue.take(harness.ensures), "startup");
+        yield* Queue.take(harness.reads);
         assert.deepEqual((yield* state.snapshot).readings, [reading(mainKey, 20)]);
 
         const next = snapshotWith([mainKey, spareKey]);
         yield* SubscriptionRef.set(harness.registry, next);
-        yield* Queue.take(harness.ensures);
+        assert.strictEqual(yield* Queue.take(harness.ensures), "running");
         yield* Queue.take(harness.reads);
         const afterRegistry = yield* state.snapshot;
         assert.strictEqual(afterRegistry.registry, next);
@@ -351,14 +353,14 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
             poolKey: pool,
             anchorInstanceId: mainInstance,
             linkedInstanceIds: [spareInstance, workInstance],
-            newlyLinkedInstanceIds: [workInstance],
+            changedInstanceIds: [workInstance],
             unlinkedInstanceIds: [],
           },
           {
             poolKey: AccountPoolKey.make("claudeAgent:org:1"),
             anchorInstanceId: ProviderInstanceId.make("claudeAgent_account_3"),
             linkedInstanceIds: [ProviderInstanceId.make("claudeAgent_account_4")],
-            newlyLinkedInstanceIds: [ProviderInstanceId.make("claudeAgent_account_4")],
+            changedInstanceIds: [ProviderInstanceId.make("claudeAgent_account_4")],
             unlinkedInstanceIds: [ProviderInstanceId.make("claudeAgent_account_5")],
           },
         ],
@@ -367,7 +369,7 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
             poolKey: pool,
             anchorInstanceId: mainInstance,
             linkedInstanceIds: [spareInstance, workInstance],
-            newlyLinkedInstanceIds: [],
+            changedInstanceIds: [],
             unlinkedInstanceIds: [],
           },
         ],
@@ -388,6 +390,17 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
   ),
 );
 
+it.effect("settles account homes before the server activates and its sessions start", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Effect.gen(function* () {
+      yield* AccountSwitchingState.AccountSwitchingState;
+      assert.strictEqual(yield* Queue.size(harness.ensures), 1);
+      assert.strictEqual(yield* pendingReads(harness), 0);
+    }).pipe(Effect.provide(harness.layer), Effect.provideService(ServerActivation, Effect.never));
+  }),
+);
+
 it.effect("creates no transcript link while Claude moves hand over by summary", () =>
   run(
     (harness) =>
@@ -400,7 +413,7 @@ it.effect("creates no transcript link while Claude moves hand over by summary", 
               poolKey: pool,
               anchorInstanceId: mainInstance,
               linkedInstanceIds: [spareInstance],
-              newlyLinkedInstanceIds: [spareInstance],
+              changedInstanceIds: [spareInstance],
               unlinkedInstanceIds: [],
             },
           ],

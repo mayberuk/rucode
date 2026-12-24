@@ -259,6 +259,31 @@ const removeShadowSymlink = Effect.fn("CodexHomeLayout.removeShadowSymlink")(fun
   }
 });
 
+// Windows refuses symlinks without Developer Mode, but a junction needs no privilege.
+// Junctions only link directories on local volumes, so they are only a fallback.
+export const symlinkOrJunction = (
+  fileSystem: FileSystem.FileSystem,
+  target: string,
+  link: string,
+) =>
+  fileSystem.symlink(target, link).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        const isDirectory =
+          (yield* HostProcess.isWindows) &&
+          (yield* fileSystem.stat(target).pipe(
+            Effect.map((info) => info.type === "Directory"),
+            Effect.orElseSucceed(() => false),
+          ));
+        if (!isDirectory) return yield* error;
+        return yield* Effect.tryPromise({
+          try: () => NodeFSP.symlink(target, link, "junction"),
+          catch: () => error,
+        });
+      }),
+    ),
+  );
+
 const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (input: {
   readonly fileSystem: FileSystem.FileSystem;
   readonly sharedHomePath: string;
@@ -273,7 +298,7 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
     linkPath: link,
   });
 
-  const createLink = input.fileSystem.symlink(target, link).pipe(
+  const createLink = symlinkOrJunction(input.fileSystem, target, link).pipe(
     Effect.catchTags({
       PlatformError: (cause) =>
         new CodexShadowHomeFileSystemError({
@@ -286,23 +311,6 @@ const ensureSymlink = Effect.fn("CodexHomeLayout.ensureSymlink")(function* (inpu
           cause,
         }),
     }),
-    // Windows refuses symlinks without Developer Mode, but a junction needs no privilege.
-    // Junctions only link directories on local volumes, so they are only a fallback.
-    Effect.catch((error) =>
-      Effect.gen(function* () {
-        const isDirectory =
-          (yield* HostProcess.isWindows) &&
-          (yield* input.fileSystem.stat(target).pipe(
-            Effect.map((info) => info.type === "Directory"),
-            Effect.orElseSucceed(() => false),
-          ));
-        if (!isDirectory) return yield* error;
-        return yield* Effect.tryPromise({
-          try: () => NodeFSP.symlink(target, link, "junction"),
-          catch: () => error,
-        });
-      }),
-    ),
   );
 
   if (state._tag === "NotSymlink") {

@@ -345,6 +345,7 @@ function makeThreadCreatedEvent(input: {
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly launchInstanceId?: ProviderInstanceId;
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -386,6 +387,7 @@ function makeThreadCreatedEvent(input: {
       lastVisitedAt: null,
       deletedAt: null,
       ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
+      ...(input.launchInstanceId && { launchInstanceId: input.launchInstanceId }),
     };
     return {
       id: yield* input.idAllocator.allocate.event({ threadId: input.threadId }),
@@ -739,6 +741,7 @@ function layerTest(input: {
   readonly runtime?: Partial<ProviderAdapter.ProviderAdapterSessionRuntime>;
   readonly retired?: Deferred.Deferred<void>;
   readonly superseded?: Deferred.Deferred<void>;
+  readonly launches?: Array<readonly [ProviderInstanceId, ProviderInstanceId]>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
   readonly pauseReleaseStatusWrite?: {
     readonly paused: Deferred.Deferred<void>;
@@ -818,11 +821,24 @@ function layerTest(input: {
       ...(input.runtime && { runtime: input.runtime }),
     }).pipe(
       Effect.map((adapter) =>
-        ProviderAdapterRegistry.layerSingle({
-          ...adapter,
-          ...(input.retired && { retired: Deferred.await(input.retired) }),
-          ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
-        }),
+        Layer.effect(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          Effect.map(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) => ({
+            ...registry,
+            get: (instanceId, launchInstanceId) => {
+              if (launchInstanceId) input.launches?.push([instanceId, launchInstanceId]);
+              return registry.get(instanceId, launchInstanceId);
+            },
+          })),
+        ).pipe(
+          Layer.provide(
+            ProviderAdapterRegistry.layerSingle({
+              ...adapter,
+              ...(input.retired && { retired: Deferred.await(input.retired) }),
+              ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
+            }),
+          ),
+        ),
       ),
     ),
   );
@@ -1513,6 +1529,93 @@ it.effect.each([false, true])(
         ),
       );
     }),
+);
+
+const presetInstanceId = ProviderInstanceId.make("driver");
+const presetSettings = {
+  driver: ProviderDriverKind.make("claudeAgent"),
+  config: { launchArgs: "--verbose" },
+};
+it.effect.each<{
+  readonly name: string;
+  readonly providerInstances: ServerSettingsType["providerInstances"];
+  readonly opensWith: ProviderInstanceId;
+}>([
+  {
+    name: "uses the remembered instance's",
+    providerInstances: { [presetInstanceId]: presetSettings },
+    opensWith: presetInstanceId,
+  },
+  {
+    name: "falls back once that instance was deleted",
+    providerInstances: {},
+    opensWith: modelSelection.instanceId,
+  },
+  {
+    name: "keeps the remembered instance's while it is turned off",
+    providerInstances: { [presetInstanceId]: { ...presetSettings, enabled: false } },
+    opensWith: presetInstanceId,
+  },
+  {
+    name: "keeps the remembered instance's when its environment signs in",
+    providerInstances: {
+      [presetInstanceId]: {
+        ...presetSettings,
+        environment: [{ name: "CLAUDE_CODE_OAUTH_TOKEN", value: "preset-login", sensitive: true }],
+      },
+    },
+    opensWith: presetInstanceId,
+  },
+])("a moved thread's launch settings: $name", ({ providerInstances, opensWith }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const launches: Array<readonly [ProviderInstanceId, ProviderInstanceId]> = [];
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = ThreadId.make("thread-provider-session-manager-launch");
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const created = yield* makeThreadCreatedEvent({
+        idAllocator,
+        threadId,
+        now: yield* DateTime.now,
+        launchInstanceId: presetInstanceId,
+      });
+      yield* eventSink.write({ events: [created] });
+      const input = { threadId, providerSessionId, modelSelection, runtimePolicy };
+      const moved = yield* manager.open(input);
+      assert.deepEqual(launches, [[modelSelection.instanceId, opensWith]]);
+      assert.strictEqual(moved.providerSession.providerInstanceId, modelSelection.instanceId);
+      assert.strictEqual(yield* manager.open(input), moved);
+
+      const { launchInstanceId: _cleared, ...own } = created.payload;
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "thread.model-selection-updated",
+            payload: own,
+          },
+        ],
+      });
+      const reopened = yield* manager.open(input);
+      assert.strictEqual(reopened === moved, opensWith === modelSelection.instanceId);
+      assert.deepEqual(launches.at(-1), [modelSelection.instanceId, modelSelection.instanceId]);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          launches,
+          serverSettingsLayer: ServerSettings.layerTest({ providerInstances }),
+        }),
+      ),
+    );
+  }),
 );
 
 const NO_MAC = "00:00:00:00:00:00";

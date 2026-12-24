@@ -24,7 +24,7 @@ CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
 
 Add a second Claude instance in **Settings → Providers** (or **Add Claude account** on mobile) pointing **CLAUDE_CONFIG_DIR path** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
 
-- RuCode moves a thread to another Claude account in the same pool when its own runs low, and the new account continues from a summary of the conversation. You can pin a thread to an account to stop that. See [Accounts](./accounts.md#switching-between-accounts).
+- RuCode moves a thread to another Claude account in the same pool when its own runs low, and the thread keeps its conversation and its launch settings. You can pin a thread to an account to stop that. See [Accounts](./accounts.md#switching-between-accounts).
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
 - Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
 

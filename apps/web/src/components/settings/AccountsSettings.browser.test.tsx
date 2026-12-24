@@ -528,7 +528,7 @@ describe("AccountsSettings", () => {
     await expect
       .element(
         page.getByText(
-          "Work threads could then move onto this personal account, bringing a summary of the conversation with them.",
+          "Work threads could then move onto this personal account, bringing their conversation with them.",
         ),
       )
       .toBeVisible();
