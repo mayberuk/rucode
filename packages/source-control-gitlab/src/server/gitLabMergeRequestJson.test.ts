@@ -265,6 +265,77 @@ describe("decodePipelineStageChecksJson", () => {
     ]);
     expect(checks?.[0]?.description).toBe("passed");
   });
+
+  it("keeps the trigger job's row wherever its child's jobs do not explain the child's status", () => {
+    const read = (child: Record<string, unknown>, allowFailure = false) =>
+      expectSuccess(
+        decodePipelineStageChecksJson(
+          stagesJson([
+            {
+              name: "test",
+              jobs: {
+                nodes: [
+                  { name: "tests", status: "SUCCESS", allowFailure, downstreamPipeline: child },
+                ],
+              },
+            },
+          ]),
+          "https://gitlab.example.com",
+        ),
+      )?.map((check) => [check.name, check.status]);
+    const unit = { name: "unit", status: "FAILED" };
+    const lint = { name: "lint", status: "SUCCESS" };
+
+    expect(read({ status: "FAILED", jobs: { nodes: [lint, unit] } })).toEqual([
+      ["test / tests / lint", "success"],
+      ["test / tests / unit", "failure"],
+    ]);
+    // A child can fail on its configuration, before it has a job.
+    expect(read({ status: "FAILED", jobs: { nodes: [] } })).toEqual([["test / tests", "failure"]]);
+    expect(read({ status: "CREATED", jobs: { nodes: [] } })).toEqual([["test / tests", "pending"]]);
+    expect(
+      read({
+        status: "RUNNING",
+        jobs: { nodes: [lint], pageInfo: { hasNextPage: true } },
+        failed: { nodes: [unit] },
+      }),
+    ).toEqual([
+      ["test / tests", "pending"],
+      ["test / tests / unit", "failure"],
+    ]);
+    expect(read({ status: "FAILED", jobs: { nodes: [unit] } }, true)).toEqual([
+      ["test / tests / unit", "neutral"],
+    ]);
+    // A child stopped at a manual gate is done until someone plays it, and so are the jobs behind it.
+    const gate = { name: "approve", status: "MANUAL" };
+    const deploy = { name: "deploy", status: "CREATED" };
+    expect(read({ status: "MANUAL", jobs: { nodes: [lint, gate, deploy] } })).toEqual([
+      ["test / tests / lint", "success"],
+      ["test / tests / approve", "neutral"],
+      ["test / tests / deploy", "neutral"],
+    ]);
+  });
+
+  it("marks pending jobs that nothing is running as idle", () => {
+    const nodes = [
+      { name: "unit", status: "RUNNING" },
+      { name: "e2e", status: "PENDING" },
+      { name: "deploy", status: "CREATED" },
+      { id: "gid://gitlab/GenericCommitStatus/9", name: "review bot", status: "PENDING" },
+    ];
+    const checks = expectSuccess(
+      decodePipelineStageChecksJson(
+        stagesJson([{ name: "test", jobs: { nodes } }]),
+        "https://gitlab.example.com",
+      ),
+    );
+    expect(checks?.map((check) => [check.status, check.idle])).toEqual([
+      ["pending", undefined],
+      ["pending", undefined],
+      ["pending", true],
+      ["pending", true],
+    ]);
+  });
 });
 
 describe("decodeNotesJson", () => {

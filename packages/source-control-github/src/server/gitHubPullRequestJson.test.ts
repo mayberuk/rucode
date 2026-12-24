@@ -511,6 +511,17 @@ describe("pull request detail decoding", () => {
     expect(detail.checksState).toBe("pending");
   });
 
+  it("marks a job waiting for an environment's approval as idle", () => {
+    const { checks } = detailOf([
+      check({ name: "unit", status: "IN_PROGRESS", conclusion: null }),
+      check({ name: "deploy", status: "WAITING", conclusion: null }),
+    ]);
+    expect(checks.map((entry) => [entry.name, entry.status, entry.idle])).toEqual([
+      ["unit", "pending", undefined],
+      ["deploy", "pending", true],
+    ]);
+  });
+
   it("keeps a check pending while another run of it on the same commit is still going", () => {
     const finished = {
       name: "check",
