@@ -782,11 +782,13 @@ it("fetches newer channel messages every 30 seconds while the window is focused"
 it("runs no refresh timer while the window is not focused", async () => {
   const { registry } = setup();
   using _timers = fakeTimers();
+  using setIntervalSpy = vi.spyOn(window, "setInterval");
   using _focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
   await using screen = await render(reader(registry));
   await expect.element(screen.getByText("Message 4")).toBeVisible();
-  expect(vi.getTimerCount()).toBe(0);
   await act(() => vi.advanceTimersByTime(60_000));
+  // Not getTimerCount(), which counts every fake timer, not only the refresh interval.
+  expect(setIntervalSpy).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
   expect(state.read).not.toHaveBeenCalled();
 });
 
