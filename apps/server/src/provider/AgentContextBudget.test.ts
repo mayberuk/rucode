@@ -82,6 +82,7 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as SafeRestart from "../restart/SafeRestart.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SlackService from "../slack/SlackService.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -313,6 +314,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerUncalledToolServices = Layer.mergeAll(
   Layer.mock(AccountRegistry.AccountRegistry)({}),
   Layer.mock(PluginCards.PluginCards)({}),
+  Layer.mock(SafeRestart.SafeRestart)({}),
   Layer.mock(SlackService.SlackService)({}),
   Layer.mock(UsageFederation.UsageFederation)({}),
 );

@@ -3313,6 +3313,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_environment_read",
   "mcp__t3-code__t3_environment_links",
   "mcp__t3-code__t3_mcp_servers_read",
+  "mcp__t3-code__t3_environment_diagnose",
+  "mcp__t3-code__t3_provider_status",
   "mcp__t3-code__t3_theme_read",
   "mcp__t3-code__t3_widget_list",
   "mcp__t3-code__html_preview",
@@ -3330,11 +3332,17 @@ export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 const CLAUDE_JARVIS_MCP_SERVER = "jarvis";
 const CLAUDE_JARVIS_MCP_TOOL_PREFIX = `mcp__${CLAUDE_JARVIS_MCP_SERVER}__`;
 
-// t3_mcp_servers_read shows the environment's MCP server commands, URLs and variable names to an
-// agent that reads untrusted Slack and merge-request text, and Jarvis needs no MCP configuration.
+// A Jarvis agent reads untrusted Slack and merge-request text and needs no machine configuration.
+// These would show it MCP server commands and URLs, a linked machine's address, and login accounts.
+const CLAUDE_JARVIS_DENIED_READS: ReadonlyArray<string> = [
+  "mcp__t3-code__t3_mcp_servers_read",
+  "mcp__t3-code__t3_environment_diagnose",
+  "mcp__t3-code__t3_provider_status",
+];
+
 const CLAUDE_JARVIS_ALLOWED_TOOLS: ReadonlyArray<string> = [
   ...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS.filter(
-    (tool) => tool !== "mcp__t3-code__t3_mcp_servers_read",
+    (tool) => !CLAUDE_JARVIS_DENIED_READS.includes(tool),
   ),
   `${CLAUDE_JARVIS_MCP_TOOL_PREFIX}*`,
 ];
@@ -4466,7 +4474,8 @@ const CLAUDE_JARVIS_QUERY_POLICY: ClaudeRuntimeQueryPolicy = {
     "Workflow",
     "Task",
     "mcp__t3-code__t3_thread_send",
-    "mcp__t3-code__t3_mcp_servers_read",
+    "mcp__t3-code__t3_environment_restart",
+    ...CLAUDE_JARVIS_DENIED_READS,
   ],
   settingSources: [],
   installPermissionCallback: false,

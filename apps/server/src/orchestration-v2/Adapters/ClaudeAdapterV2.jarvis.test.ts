@@ -80,12 +80,19 @@ const JARVIS_THREAD_DISALLOWED = [
   "Agent",
   "Workflow",
   "mcp__t3-code__t3_thread_send",
+  "mcp__t3-code__t3_environment_restart",
+];
+const MACHINE_READ_TOOLS = [
+  "mcp__t3-code__t3_mcp_servers_read",
+  "mcp__t3-code__t3_environment_diagnose",
+  "mcp__t3-code__t3_provider_status",
 ];
 const OVERHAUL_WRITE_TOOLS = [
   "mcp__t3-code__t3_thread_handoff",
   "mcp__t3-code__t3_thread_import",
   "mcp__t3-code__t3_workflow",
   "mcp__t3-code__t3_mcp_server_update",
+  "mcp__t3-code__t3_environment_restart",
   "mcp__t3-code__t3_feedback",
 ];
 const T3_MCP_ENDPOINT = "http://127.0.0.1:43123/mcp";
@@ -210,7 +217,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
       }).allowedTools ?? [];
     const readOnly = readOnlyToolkitToolNames();
 
-    for (const tool of [...OVERHAUL_WRITE_TOOLS, "mcp__t3-code__t3_mcp_servers_read"]) {
+    for (const tool of [...OVERHAUL_WRITE_TOOLS, ...MACHINE_READ_TOOLS]) {
       assert.notInclude(allowedTools, tool);
     }
     const t3Tools = allowedTools.filter((tool) => tool.startsWith("mcp__t3-code__"));
@@ -218,7 +225,7 @@ describe("ClaudeAdapterV2 Jarvis MCP query overrides", () => {
     for (const tool of t3Tools) assert.include(readOnly, tool);
     assert.deepEqual(
       [...t3Tools].sort(),
-      readOnly.filter((tool) => tool !== "mcp__t3-code__t3_mcp_servers_read").sort(),
+      readOnly.filter((tool) => !MACHINE_READ_TOOLS.includes(tool)).sort(),
     );
   });
 
@@ -469,11 +476,11 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
     assert.deepEqual(options.tools, []);
     assert.deepEqual(options.settingSources, []);
     assert.isUndefined(options.allowDangerouslySkipPermissions);
-    for (const tool of JARVIS_THREAD_DISALLOWED) {
+    for (const tool of [...JARVIS_THREAD_DISALLOWED, ...MACHINE_READ_TOOLS]) {
       assert.include(options.disallowedTools ?? [], tool);
     }
     assert.notInclude(options.allowedTools ?? [], "mcp__t3-code__*");
-    assert.notInclude(options.allowedTools ?? [], "mcp__t3-code__t3_mcp_servers_read");
+    for (const tool of MACHINE_READ_TOOLS) assert.notInclude(options.allowedTools ?? [], tool);
   };
 
   it.effect(
@@ -641,7 +648,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
   );
 
   it.effect(
-    "denies thread send and MCP server reads on a Jarvis thread without asking, and allows its tools",
+    "denies thread send, server restarts and machine reads on a Jarvis thread without asking, and allows its tools",
     () =>
       Effect.gen(function* () {
         const harness = yield* makeHarness({ jarvisCli: stubJarvisCli("server").service });
@@ -649,7 +656,8 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
 
         for (const tool of [
           "mcp__t3-code__t3_thread_send",
-          "mcp__t3-code__t3_mcp_servers_read",
+          "mcp__t3-code__t3_environment_restart",
+          ...MACHINE_READ_TOOLS,
           "Bash",
           "mcp__supabase__query",
         ]) {

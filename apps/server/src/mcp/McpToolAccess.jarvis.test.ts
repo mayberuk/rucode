@@ -36,6 +36,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
@@ -44,6 +45,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as SafeRestart from "../restart/SafeRestart.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as Settings from "../serverSettings.ts";
@@ -190,6 +192,8 @@ const withServer = Effect.fn("McpToolAccessJarvisTest.withServer")(function* <A,
     Layer.mock(PeerForwarding.PeerForwarding)({ call: () => unexpected("forwarded call") }),
     Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
     Layer.mock(PeerLinks.PeerLinks)({}),
+    Layer.mock(PeerMcpClient.PeerMcpClient)({}),
+    Layer.mock(SafeRestart.SafeRestart)({ request: () => unexpected("server restart") }),
     Layer.mock(RemoteDelegation.RemoteDelegation)({}),
     Layer.mock(ThreadHandoff.ThreadHandoff)({ propose: () => unexpected("handoff proposal") }),
     Layer.mock(ThreadImport.ThreadImportService)({
@@ -329,6 +333,7 @@ it.effect.each([
     { ...scope, client: linkedClient },
   ],
   ["t3_mcp_server_update", { name: "local", server: { command: "local-tool" } }, scope],
+  ["t3_environment_restart", { action: "start" }, scope],
   [
     "t3_feedback",
     { kind: "bug", subject: "general", expected: "A", actual: "B", workaround: "" },
