@@ -48,7 +48,7 @@ import { switchTheme } from "./switchTheme";
 
 type ScrollViewport = Pick<Element, "scrollTop">;
 
-export interface SidebarProfilesState {
+interface SidebarProfilesState {
   readonly profiles: ReadonlyArray<SidebarProfile>;
   /** Null only while no workspace is set up. */
   readonly active: SidebarProfile | null;
@@ -63,7 +63,7 @@ export interface SidebarProfilesState {
   readonly restoreScroll: (viewport: ScrollViewport) => void;
 }
 
-export interface MoveThreadInput {
+interface MoveThreadInput {
   readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">;
   readonly profileId: string;
   /** `threadEnvironment.setTag`, run without its own failure report. */

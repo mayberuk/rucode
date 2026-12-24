@@ -7,7 +7,7 @@ import {
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "../models.ts";
 
-export interface SeedEnvironment {
+interface SeedEnvironment {
   readonly environmentId: EnvironmentId;
   /** Null when the server does not report one. */
   readonly login: string | null;
