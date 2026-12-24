@@ -34,7 +34,7 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
 ```
 
 - Set `driver.config.launchArgs` from the driver row in dispatch's startup-profile table (`plugins/dispatch/references/startup-profiles.json` in cc-plugins). Set `lean-worker.config.launchArgs` from the hand-spawned worker row. Each `launchArgs` value is one string. Leave the coordinator without profile flags.
-- Keep `--mcp-config` out of the launch arguments. RuCode sends Model Context Protocol (MCP) servers to Claude over standard input. RuCode handles `--settings`, `--add-dir`, `--plugin-dir`, `--permission-mode`, `--append-system-prompt`, `--append-system-prompt-file`, and `--dangerously-skip-permissions`. Other flags are passed to Claude Code unchanged and unvalidated on ordinary launches. [Launch argument handling](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts#L2845)
+- Keep `--mcp-config` out of the launch arguments. RuCode sends Model Context Protocol (MCP) servers to Claude over standard input. RuCode handles `--settings`, `--add-dir`, `--plugin-dir`, `--permission-mode`, `--append-system-prompt`, `--append-system-prompt-file`, and `--dangerously-skip-permissions`. Other flags are passed to Claude Code unchanged and unvalidated on ordinary launches. Launch arguments that set permissions apply only to threads in Full access, where they can narrow it. Stricter threads drop `--permission-mode`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--allowedTools`, `--permission-prompt-tool`, `--agents`, `--add-dir` and the permission grants in `--settings`. [Launch argument handling](../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts#L2845)
 
 ## Route threads and check rotation
 

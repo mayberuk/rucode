@@ -2970,6 +2970,35 @@ const subagentInstructions =
       },
     });
 
+// Each grants approval, replaces who is asked, or defines agents with their own permission mode.
+const CLAUDE_WIDENING_LAUNCH_FLAGS = [
+  "allow-dangerously-skip-permissions",
+  "allowedTools",
+  "allowed-tools",
+  "permission-prompt-tool",
+  "agents",
+];
+
+// --settings arrives in the flag settings layer, so its grants are launch arguments too. Hooks
+// stay, because one may be the guard that denies a call.
+function withoutClaudePermissionGrants(settings: ClaudeSdkSettings): ClaudeSdkSettings {
+  const { permissions, sandbox, autoMode, ...rest } = settings;
+  const {
+    allow: _allow,
+    defaultMode: _defaultMode,
+    additionalDirectories: _additionalDirectories,
+    ...limits
+  } = permissions ?? {};
+  const { allow: _autoAllow, environment: _environment, ...autoLimits } = autoMode ?? {};
+  return {
+    ...rest,
+    ...(permissions === undefined ? {} : { permissions: limits }),
+    // Claude Code runs sandboxed Bash without asking unless this is off.
+    ...(sandbox === undefined ? {} : { sandbox: { ...sandbox, autoAllowBashIfSandboxed: false } }),
+    ...(autoMode === undefined ? {} : { autoMode: autoLimits }),
+  };
+}
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -3027,7 +3056,8 @@ export function makeClaudeQueryOptions(input: {
     // claudeLaunchArgPluginDirectories reads every --plugin-dir into plugins.
     "plugin-dir": launchArgPluginDir,
     "permission-mode": launchArgPermissionMode,
-    "dangerously-skip-permissions": launchArgSkipPermissions,
+    // Full access bypasses without it, and no other thread may.
+    "dangerously-skip-permissions": _launchArgSkipPermissions,
     "append-system-prompt": launchArgAppendSystemPrompt,
     "append-system-prompt-file": _launchArgAppendSystemPromptFile,
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
@@ -3037,11 +3067,18 @@ export function makeClaudeQueryOptions(input: {
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
   const restrictedLaunch = input.restrictedLaunch === true;
+  // Launch arguments may narrow a full-access thread, never widen a stricter one.
+  const fullAccess = input.permissionMode === "bypassPermissions";
   const extraArgs: Record<string, string | null> = restrictedLaunch
     ? launchExtraArgs["thinking-display"] === undefined
       ? {}
       : { "thinking-display": launchExtraArgs["thinking-display"] }
     : launchExtraArgs;
+  if (!fullAccess) {
+    for (const flag of CLAUDE_WIDENING_LAUNCH_FLAGS) delete extraArgs[flag];
+    // A list means the sandbox cut the tool set down, which --tools would undo.
+    if (Array.isArray(input.tools)) delete extraArgs.tools;
+  }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -3079,11 +3116,15 @@ export function makeClaudeQueryOptions(input: {
     Object.keys(compiledSelection.settings).length === 0
       ? undefined
       : (compiledSelection.settings as ClaudeSdkSettings);
+  const sdkSettings =
+    fullAccess || typeof input.sdkSettings !== "object"
+      ? input.sdkSettings
+      : withoutClaudePermissionGrants(input.sdkSettings);
   const querySettings =
     selectionSettings === undefined
-      ? input.sdkSettings
-      : typeof input.sdkSettings === "object" && input.sdkSettings !== null
-        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
+      ? sdkSettings
+      : typeof sdkSettings === "object" && sdkSettings !== null
+        ? ({ ...sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   const autoCompactWindow =
     input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
@@ -3139,12 +3180,10 @@ export function makeClaudeQueryOptions(input: {
     // T3 names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode: restrictedLaunch
-      ? (input.permissionMode ?? "default")
-      : ((launchArgPermissionMode as PermissionMode | null | undefined) ??
-        (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-          ? "bypassPermissions"
-          : (input.permissionMode ?? "default"))),
+    permissionMode:
+      restrictedLaunch || !fullAccess
+        ? (input.permissionMode ?? "default")
+        : ((launchArgPermissionMode as PermissionMode | null | undefined) ?? "bypassPermissions"),
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -3248,7 +3287,9 @@ export function makeClaudeQueryOptions(input: {
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
     ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
-    ...(restrictedLaunch ? [] : claudeLaunchArgDirectories(input.settings?.launchArgs)),
+    ...(restrictedLaunch || !fullAccess
+      ? []
+      : claudeLaunchArgDirectories(input.settings?.launchArgs)),
   ];
   const withDirectories =
     additionalDirectories.length === 0 ? options : { ...options, additionalDirectories };

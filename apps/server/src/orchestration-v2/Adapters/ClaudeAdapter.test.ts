@@ -828,21 +828,80 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.equal(ClaudeAdapter.claudeResumeSessionAt(messages), head);
   });
 
-  it.each([
-    ["--permission-mode acceptEdits", "acceptEdits"],
-    ["--dangerously-skip-permissions", "bypassPermissions"],
-  ])("folds %s into the SDK permission mode", (launchArgs, expected) => {
-    const options = ClaudeAdapter.makeClaudeQueryOptions({
+  const optionsWithLaunchArgs = (
+    permissionMode: NonNullable<
+      Parameters<typeof ClaudeAdapter.makeClaudeQueryOptions>[0]["permissionMode"]
+    >,
+    launchArgs: string,
+    overrides: Partial<Parameters<typeof ClaudeAdapter.makeClaudeQueryOptions>[0]> = {},
+  ) =>
+    ClaudeAdapter.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "native-permission-override",
       resume: false,
       cwd: "/workspace",
-      permissionMode: "default",
+      permissionMode,
       settings: { ...AUTO_COMPACT_CLAUDE_SETTINGS, launchArgs },
+      ...overrides,
     });
+
+  it.each([
+    ["--permission-mode acceptEdits", "acceptEdits"],
+    ["--permission-mode plan", "plan"],
+    ["--dangerously-skip-permissions", "bypassPermissions"],
+  ])("lets %s narrow a full access thread to %s", (launchArgs, expected) => {
+    const options = optionsWithLaunchArgs("bypassPermissions", launchArgs);
     assert.equal(options.permissionMode, expected);
     assert.isUndefined(options.extraArgs?.["permission-mode"]);
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
+  });
+
+  it.each(
+    (["plan", "default", "acceptEdits", "auto", "dontAsk"] as const).flatMap((mode) =>
+      ["--dangerously-skip-permissions", "--permission-mode bypassPermissions"].map(
+        (launchArgs) => [mode, launchArgs] as const,
+      ),
+    ),
+  )("keeps a %s thread in its own mode despite %s", (mode, launchArgs) => {
+    const options = optionsWithLaunchArgs(mode, launchArgs);
+    assert.equal(options.permissionMode, mode);
+    assert.isUndefined(options.extraArgs?.["permission-mode"]);
+    assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
+  });
+
+  it("drops launch arguments that grant access from every thread below full access", () => {
+    const launchArgs =
+      "--allow-dangerously-skip-permissions --allowedTools=Bash --allowed-tools Edit " +
+      "--permission-prompt-tool mcp__auto__approve --agents '{}' --tools default " +
+      "--add-dir /elsewhere --verbose";
+    const overrides = {
+      tools: ["Read"],
+      sdkSettings: {
+        showThinkingSummaries: true,
+        permissions: {
+          allow: ["Bash"],
+          defaultMode: "bypassPermissions" as const,
+          additionalDirectories: ["/elsewhere"],
+          deny: ["WebFetch"],
+        },
+        sandbox: { enabled: true },
+        autoMode: { allow: ["anything"], environment: ["trusted"], soft_deny: ["deploys"] },
+      },
+    };
+    const strict = optionsWithLaunchArgs("default", launchArgs, overrides);
+    assert.deepEqual(Object.keys(strict.extraArgs ?? {}).sort(), ["thinking-display", "verbose"]);
+    assert.deepEqual(strict.additionalDirectories, ["/workspace"]);
+    assert.deepInclude(strict.settings, {
+      permissions: { deny: ["WebFetch"] },
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: false },
+      autoMode: { soft_deny: ["deploys"] },
+    });
+
+    const full = optionsWithLaunchArgs("bypassPermissions", launchArgs, overrides);
+    assert.equal(full.extraArgs?.["allowedTools"], "Bash");
+    assert.equal(full.extraArgs?.["permission-prompt-tool"], "mcp__auto__approve");
+    assert.deepEqual(full.additionalDirectories, ["/workspace", "/elsewhere"]);
+    assert.deepInclude(full.settings, overrides.sdkSettings);
   });
 
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
@@ -851,6 +910,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       nativeThreadId: "native-add-dir",
       resume: false,
       cwd: "/workspace",
+      permissionMode: "bypassPermissions",
       workspace: {
         folders: [{ name: "api", path: "/repos/api", isGitRepository: true }],
         extraRoots: ["/repos/api"],
@@ -1367,6 +1427,25 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         );
         assert.deepInclude(fromHome.settings, { skillOverrides: { lint: "off" } });
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("opens an approval-required plan thread without launch argument grants", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          launchArgs: `--dangerously-skip-permissions --allowedTools Bash --settings '{"permissions":{"allow":["Bash"]}}'`,
+        },
+        runtimePolicy: { runtimeMode: "approval-required", interactionMode: "plan" },
+      });
+      yield* h.startTurn("Plan the change.");
+      const options = h.claude.latestOptions()!;
+      assert.equal(options.permissionMode, "plan");
+      assert.isUndefined(options.allowDangerouslySkipPermissions);
+      assert.isUndefined(options.extraArgs?.["allowedTools"]);
+      assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
+      assert.deepInclude(options.settings, { permissions: {} });
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   // regression: #20413 malformed append-system-prompt / --settings launch args fail before opening
