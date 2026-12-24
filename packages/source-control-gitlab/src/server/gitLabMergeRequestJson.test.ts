@@ -265,6 +265,48 @@ describe("decodePipelineStageChecksJson", () => {
     ]);
     expect(checks?.[0]?.description).toBe("passed");
   });
+
+  it("keeps the trigger job's row wherever its child's jobs do not explain the child's status", () => {
+    const read = (child: Record<string, unknown>, allowFailure = false) =>
+      expectSuccess(
+        decodePipelineStageChecksJson(
+          stagesJson([
+            {
+              name: "test",
+              jobs: {
+                nodes: [
+                  { name: "tests", status: "SUCCESS", allowFailure, downstreamPipeline: child },
+                ],
+              },
+            },
+          ]),
+          "https://gitlab.example.com",
+        ),
+      )?.map((check) => [check.name, check.status]);
+    const unit = { name: "unit", status: "FAILED" };
+    const lint = { name: "lint", status: "SUCCESS" };
+
+    expect(read({ status: "FAILED", jobs: { nodes: [lint, unit] } })).toEqual([
+      ["test / tests / lint", "success"],
+      ["test / tests / unit", "failure"],
+    ]);
+    // A child can fail on its configuration, before it has a job.
+    expect(read({ status: "FAILED", jobs: { nodes: [] } })).toEqual([["test / tests", "failure"]]);
+    expect(read({ status: "CREATED", jobs: { nodes: [] } })).toEqual([["test / tests", "pending"]]);
+    expect(
+      read({
+        status: "RUNNING",
+        jobs: { nodes: [lint], pageInfo: { hasNextPage: true } },
+        failed: { nodes: [unit] },
+      }),
+    ).toEqual([
+      ["test / tests", "pending"],
+      ["test / tests / unit", "failure"],
+    ]);
+    expect(read({ status: "FAILED", jobs: { nodes: [unit] } }, true)).toEqual([
+      ["test / tests / unit", "neutral"],
+    ]);
+  });
 });
 
 describe("decodeNotesJson", () => {

@@ -97,6 +97,11 @@ export const ThreadPullRequestWatch = Schema.Struct({
    * ones passed early, or the failed ones while a failure keeps the required ones from passing.
    */
   owedChecks: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /**
+   * Set once the agent was told of a failure while CI jobs still ran on this head: the failures
+   * found since, which wait for the one wake sent when every check has finished.
+   */
+  heldFailures: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** Approval holds keyed by workflow run URL, or check name when no run URL is known. */
   awaitingApproval: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /** The agent was told checks await approval on this head, so later ones stay quiet. */

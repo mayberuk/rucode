@@ -12,10 +12,17 @@ export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
 export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
 const LISTED_ITEMS = 10;
+/** The finished wake is the only one to name held failures, so it lists far more of them. */
+const LISTED_FAILURES = 100;
 const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
-  | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
+  | {
+      readonly kind: "checks-failed";
+      readonly failed: ReadonlyArray<PullRequestCheck>;
+      /** CI jobs still run, so later failures wait for the wake that says every check finished. */
+      readonly moreRunning?: true;
+    }
   | { readonly kind: "checks-passed"; readonly count: number; readonly required: boolean }
   | {
       readonly kind: "checks-finished";
@@ -40,6 +47,12 @@ const isFailedCheck = (check: PullRequestCheck) =>
 
 // A GitHub Actions job's URL extends its workflow run's URL; their names need not match.
 const workflowRunOf = (url: string | null) => url?.match(/^.*\/actions\/runs\/\d+/)?.[0] ?? null;
+// CI jobs end, if only by timing out. Another system's check, such as a review bot's, may stay
+// pending forever, so waiting for one could hold a failure back for good.
+const isRunningCiJob = (check: PullRequestCheck) =>
+  check.status === "pending" &&
+  check.url !== null &&
+  (workflowRunOf(check.url) !== null || /\/-\/(?:jobs|pipelines)\/\d+/.test(check.url));
 const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;
 
 function isReviewAcknowledgement(remark: PullRequestComment): boolean {
@@ -79,6 +92,7 @@ export function evaluatePullRequestWatch(
   let passedChecks = headMoved ? [] : watch.passedChecks;
   let owedChecks = headMoved ? [] : (watch.owedChecks ?? []);
   const owedBefore = owedChecks;
+  let heldFailures = headMoved ? undefined : watch.heldFailures;
   let awaitingApproval = headMoved ? [] : (watch.awaitingApproval ?? []);
   let approvalAnnounced = headMoved ? false : (watch.approvalAnnounced ?? false);
   // A watch with no answer (saved before the field, or since a push) waits only while the clock
@@ -100,9 +114,23 @@ export function evaluatePullRequestWatch(
       (checksBaseline && unread && watch.checksPending === true);
     // The baseline hides failures from before the watch, but CI running at the start can fail
     // before the first read.
-    toldFailed = newlyFailed.length > 0 && (!checksBaseline || watch.checksPending === true);
-    if (toldFailed) {
-      changes.push({ kind: "checks-failed", failed: newlyFailed });
+    const ciRunning = checks.some(isRunningCiJob);
+    const held = heldFailures ?? [];
+    const untold = failed.filter(
+      (check) => newlyFailed.includes(check) || held.includes(check.name),
+    );
+    if (untold.length > 0 && (!checksBaseline || watch.checksPending === true)) {
+      if (heldFailures !== undefined && ciRunning) {
+        heldFailures = [...new Set([...held, ...untold.map((check) => check.name)])];
+      } else {
+        toldFailed = true;
+        changes.push({
+          kind: "checks-failed",
+          failed: untold,
+          ...(ciRunning && { moreRunning: true as const }),
+        });
+        heldFailures = ciRunning ? [] : heldFailures && [];
+      }
     }
     if (!approvalAnnounced && awaiting.length > 0) {
       if (!checksBaseline) changes.push({ kind: "checks-awaiting-approval", checks: awaiting });
@@ -201,6 +229,25 @@ export function evaluatePullRequestWatch(
         });
       }
     }
+    const allFinished =
+      !unread &&
+      awaitingApproval.length === 0 &&
+      checks.every((check) => check.status !== "pending" && check.status !== "action-required");
+    if (heldFailures !== undefined && allFinished) {
+      heldFailures = undefined;
+      if (failed.length > 0) {
+        // The finished wake names every failure, so the ones held until now need no list of their own.
+        const others = changes.filter(
+          (change) => change.kind !== "checks-failed" && change.kind !== "checks-finished",
+        );
+        changes.splice(0, changes.length, ...others, {
+          kind: "checks-finished",
+          passed: checks.filter((check) => check.status === "success").length,
+          failing: failed,
+        });
+        owedChecks = [];
+      }
+    }
     passed = passedNow;
     // Without required checks, told names add up, so a varying check list cannot wake twice.
     passedChecks = gateFailed
@@ -295,6 +342,7 @@ export function evaluatePullRequestWatch(
       passed,
       passedChecks,
       owedChecks,
+      ...(heldFailures !== undefined && { heldFailures }),
       awaitingApproval,
       approvalAnnounced,
       remarksThrough,
@@ -404,9 +452,13 @@ function snippet(body: string): string {
   return `${text.slice(0, end)}...`;
 }
 
-function listed<T>(items: ReadonlyArray<T>, line: (item: T) => string): Array<string> {
-  const lines = items.slice(0, LISTED_ITEMS).map(line);
-  if (items.length > LISTED_ITEMS) lines.push(`  - and ${items.length - LISTED_ITEMS} more`);
+function listed<T>(
+  items: ReadonlyArray<T>,
+  line: (item: T) => string,
+  limit = LISTED_ITEMS,
+): Array<string> {
+  const lines = items.slice(0, limit).map(line);
+  if (items.length > limit) lines.push(`  - and ${items.length - limit} more`);
   return lines;
 }
 
@@ -419,11 +471,19 @@ function changeLines(
 ): Array<string> {
   switch (change.kind) {
     case "checks-failed":
-      return [`- Checks failed${context.commit}:`, ...listed(change.failed, failedCheckLine)];
+      return [
+        `- Checks failed${context.commit}:`,
+        ...listed(change.failed, failedCheckLine),
+        ...(change.moreRunning === true
+          ? [
+              "  Other CI jobs are still running. RuCode does not wake you for each further failure, only once more when every check has finished, with all failures listed.",
+            ]
+          : []),
+      ];
     case "checks-finished":
       return [
         `- Every check has finished${context.commit}: ${change.passed} passed, ${change.failing.length} still failing:`,
-        ...listed(change.failing, failedCheckLine),
+        ...listed(change.failing, failedCheckLine, LISTED_FAILURES),
       ];
     case "checks-awaiting-approval":
       return [

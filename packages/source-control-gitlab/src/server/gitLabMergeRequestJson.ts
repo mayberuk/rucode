@@ -359,6 +359,14 @@ function toChecks(
   ];
 }
 
+const PIPELINE_JOB_FIELDS =
+  "id name status allowFailure retried webPath detailedStatus { label detailsPath }";
+
+/**
+ * Reads child pipelines' jobs too. GitLab refuses queries over 250 complexity points and this one
+ * scores 183 on GitLab 19.6, so a pipeline a child starts stays one check. `failed` still names
+ * the failures of a child with more jobs than one page.
+ */
 export const PIPELINE_STAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
@@ -372,8 +380,16 @@ export const PIPELINE_STAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String
             detailedStatus { label detailsPath }
             jobs(first: 100) {
               nodes {
-                id name status allowFailure retried webPath detailedStatus { label detailsPath }
-                downstreamPipeline { status path }
+                ${PIPELINE_JOB_FIELDS}
+                downstreamPipeline {
+                  status path
+                  project { id }
+                  jobs(first: 100) {
+                    nodes { ${PIPELINE_JOB_FIELDS} downstreamPipeline { status path } }
+                    pageInfo { hasNextPage }
+                  }
+                  failed: jobs(first: 100, statuses: [FAILED]) { nodes { ${PIPELINE_JOB_FIELDS} } }
+                }
               }
               pageInfo { hasNextPage }
             }
@@ -387,7 +403,7 @@ export const PIPELINE_STAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String
 
 const OptionalString = Schema.optional(Schema.NullOr(Schema.String));
 
-const RawStageJobSchema = Schema.Struct({
+const RawPipelineJobFields = {
   id: OptionalString,
   name: OptionalString,
   status: OptionalString,
@@ -397,9 +413,39 @@ const RawStageJobSchema = Schema.Struct({
   detailedStatus: Schema.optional(
     Schema.NullOr(Schema.Struct({ label: OptionalString, detailsPath: OptionalString })),
   ),
+};
+
+const RawChildJobSchema = Schema.Struct({
+  ...RawPipelineJobFields,
   downstreamPipeline: Schema.optional(
     Schema.NullOr(Schema.Struct({ status: OptionalString, path: OptionalString })),
   ),
+});
+
+const RawPageInfo = Schema.optional(
+  Schema.NullOr(Schema.Struct({ hasNextPage: Schema.optional(Schema.NullOr(Schema.Boolean)) })),
+);
+
+const RawChildPipelineSchema = Schema.Struct({
+  status: OptionalString,
+  path: OptionalString,
+  project: Schema.optional(Schema.NullOr(Schema.Struct({ id: OptionalString }))),
+  jobs: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        nodes: Schema.Array(Schema.NullOr(RawChildJobSchema)),
+        pageInfo: RawPageInfo,
+      }),
+    ),
+  ),
+  failed: Schema.optional(
+    Schema.NullOr(Schema.Struct({ nodes: Schema.Array(Schema.NullOr(RawChildJobSchema)) })),
+  ),
+});
+
+const RawStageJobSchema = Schema.Struct({
+  ...RawPipelineJobFields,
+  downstreamPipeline: Schema.optional(Schema.NullOr(RawChildPipelineSchema)),
 });
 
 const RawStageSchema = Schema.Struct({
@@ -462,10 +508,83 @@ const RawPipelineStagesSchema = Schema.Struct({
 
 const decodePipelineStages = decodeJsonResult(RawPipelineStagesSchema);
 
+type RawChildJob = typeof RawChildJobSchema.Type;
+type CheckLink = (path: string | null) => string | null;
+
+const projectIdOf = (project: { readonly id?: string | null | undefined } | null | undefined) =>
+  /^gid:\/\/gitlab\/Project\/([1-9]\d*)$/.exec(project?.id ?? "")?.[1];
+
+function toJobCheck(
+  job: RawChildJob,
+  context: {
+    readonly name: string;
+    readonly projectId: string | undefined;
+    readonly allowFailure?: boolean | null | undefined;
+    readonly link: CheckLink;
+  },
+): ProviderCheck {
+  // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
+  const downstream = job.downstreamPipeline;
+  const status = toPipelineStatus(downstream ? downstream.status : job.status);
+  // Stage jobs also include external commit statuses and bridges with job-shaped URLs.
+  // Only a native build has a trace and retry endpoint on the pipeline's project (possibly a fork).
+  const jobId = /^gid:\/\/gitlab\/Ci::Build\/([1-9]\d*)$/.exec(job.id ?? "")?.[1];
+  return {
+    name: context.name,
+    status: withAllowedFailure(status, context.allowFailure === true || job.allowFailure),
+    description: downstream ? "Downstream pipeline" : trimmed(job.detailedStatus?.label),
+    url: context.link(
+      downstream
+        ? trimmed(downstream.path)
+        : (trimmed(job.detailedStatus?.detailsPath) ?? trimmed(job.webPath)),
+    ),
+    ...(downstream || context.projectId === undefined || jobId === undefined
+      ? {}
+      : { nativeId: `${context.projectId}/${jobId}` }),
+  };
+}
+
 /**
- * The head pipeline as one check per job, named after its stage. A stage whose jobs GitLab did
- * not list whole stays one check with GitLab's stage status. Null where there are no stages to
- * show, or GitLab returned only some of them, so the caller keeps the single pipeline check.
+ * A trigger job as its child pipeline's jobs. Its own row, carrying the child's status, stays
+ * wherever the jobs do not explain that status: none created yet, more than one page, or a child
+ * that failed on its configuration.
+ */
+function toTriggerJobChecks(
+  job: typeof RawStageJobSchema.Type,
+  name: string,
+  link: CheckLink,
+): ReadonlyArray<ProviderCheck> {
+  const trigger = toJobCheck(job, { name, projectId: undefined, link });
+  const child = job.downstreamPipeline;
+  const listed = child?.jobs?.nodes ?? [];
+  const whole =
+    child?.jobs?.pageInfo?.hasNextPage !== true &&
+    listed.every((node) => node !== null && trimmed(node.name) !== null);
+  const jobs = (whole ? listed : (child?.failed?.nodes ?? [])).flatMap((node) => {
+    const jobName = trimmed(node?.name);
+    return node === null || jobName === null || node.retried === true
+      ? []
+      : [
+          toJobCheck(node, {
+            name: `${name} / ${jobName}`,
+            projectId: projectIdOf(child?.project),
+            allowFailure: job.allowFailure,
+            link,
+          }),
+        ];
+  });
+  const explained =
+    whole &&
+    jobs.length > 0 &&
+    (trigger.status === "success" || jobs.some((check) => check.status === trigger.status));
+  return explained ? jobs : [trigger, ...jobs];
+}
+
+/**
+ * The head pipeline as one check per job, named after its stage, with a child pipeline's jobs in
+ * place of the trigger job that started it. A stage whose jobs GitLab did not list whole stays one
+ * check with GitLab's stage status. Null where there are no stages to show, or GitLab returned only
+ * some of them, so the caller keeps the single pipeline check.
  */
 export function decodePipelineStageChecksJson(
   raw: string,
@@ -491,7 +610,7 @@ export function decodePipelineStageChecksJson(
     if (path.startsWith("https://") || path.startsWith("http://")) return path;
     return path.startsWith("/") ? `${origin}${path}` : null;
   };
-  const projectId = /^gid:\/\/gitlab\/Project\/([1-9]\d*)$/.exec(pipeline?.project?.id ?? "")?.[1];
+  const projectId = projectIdOf(pipeline?.project);
   const checks: Array<ProviderCheck> = [];
   for (const stage of pipeline?.stages?.nodes ?? []) {
     const name = trimmed(stage?.name);
@@ -512,25 +631,12 @@ export function decodePipelineStageChecksJson(
     }
     for (const job of jobs) {
       if (job === null || job.retried === true) continue;
-      // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
-      const downstream = job.downstreamPipeline;
-      const status = toPipelineStatus(downstream ? downstream.status : job.status);
-      // Stage jobs also include external commit statuses and bridges with job-shaped URLs.
-      // Only a native build has a trace and retry endpoint on the pipeline's project (possibly a fork).
-      const jobId = /^gid:\/\/gitlab\/Ci::Build\/([1-9]\d*)$/.exec(job.id ?? "")?.[1];
-      checks.push({
-        name: `${name} / ${trimmed(job.name)}`,
-        status: withAllowedFailure(status, job.allowFailure),
-        description: downstream ? "Downstream pipeline" : trimmed(job.detailedStatus?.label),
-        url: link(
-          downstream
-            ? trimmed(downstream.path)
-            : (trimmed(job.detailedStatus?.detailsPath) ?? trimmed(job.webPath)),
-        ),
-        ...(downstream || projectId === undefined || jobId === undefined
-          ? {}
-          : { nativeId: `${projectId}/${jobId}` }),
-      });
+      const jobName = `${name} / ${trimmed(job.name)}`;
+      checks.push(
+        ...(job.downstreamPipeline
+          ? toTriggerJobChecks(job, jobName, link)
+          : [toJobCheck(job, { name: jobName, projectId, link })]),
+      );
     }
   }
   return Result.succeed(checks.length === 0 ? null : checks);
@@ -2208,10 +2314,9 @@ export function decodeMergeRequestFileStatsJson(raw: string): Result.Result<
 }
 
 /**
- * One cheap read that tells a watch whether anything it reports on changed. Edits to comments
- * older than the newest 100 are missed here and left to the watch's periodic full reread.
- * Finished job counts move whenever one job settles while its pipeline still runs, and bridge
- * jobs are read because their downstream pipelines are checks of their own.
+ * One cheap read that tells a watch whether anything it reports on changed; edits to comments
+ * older than the newest 100 wait for its periodic full reread. A child pipeline's status says
+ * nothing about a job that failed while the rest run, so its failures are counted, and only those.
  */
 export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
@@ -2225,7 +2330,13 @@ export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: I
         stopped: jobs(retried: false, statuses: [CANCELED, SKIPPED]) { count }
         jobs(jobKind: BRIDGE, retried: false, first: 100) {
           pageInfo { hasNextPage }
-          nodes { name status downstreamPipeline { id status } }
+          nodes {
+            name status
+            downstreamPipeline {
+              id status
+              failed: jobs(retried: false, statuses: [FAILED, CANCELED]) { count }
+            }
+          }
         }
       }
       userNotesCount
@@ -2268,7 +2379,12 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
                           Schema.Struct({
                             name: Schema.NullOr(Schema.String),
                             status: Schema.NullOr(Schema.String),
-                            downstreamPipeline: Schema.NullOr(PipelineIdentitySchema),
+                            downstreamPipeline: Schema.NullOr(
+                              Schema.Struct({
+                                ...PipelineIdentitySchema.fields,
+                                failed: Schema.optional(JobCountSchema),
+                              }),
+                            ),
                           }),
                         ),
                       ),
@@ -2325,7 +2441,13 @@ export function decodeMergeRequestWatchFingerprintJson(
       job === null
         ? []
         : [
-            [job.name, job.status, job.downstreamPipeline?.id, job.downstreamPipeline?.status]
+            [
+              job.name,
+              job.status,
+              job.downstreamPipeline?.id,
+              job.downstreamPipeline?.status,
+              job.downstreamPipeline?.failed?.count,
+            ]
               .map((part) => part ?? "")
               .join(":"),
           ],
