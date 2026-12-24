@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -837,6 +838,8 @@ export async function addSecondEnvironment(
     readonly environmentId: EnvironmentId;
     readonly label: string;
     readonly holdThreads?: boolean;
+    /** The older settled threads its shell says it leaves out. */
+    readonly olderSettled?: OrchestrationV2ShellSnapshot["olderSettled"];
     /** What this client may do there. Defaults to what the first environment grants. */
     readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   },
@@ -871,6 +874,7 @@ export async function addSecondEnvironment(
         snapshotSequence: sequence,
         projects: [{ ...project, title: label, workspaceRoot: `/workspace/${label}` }],
         threads: own.map(shellOf),
+        ...(options.olderSettled ? { olderSettled: options.olderSettled } : {}),
         archivedThreads: [],
       },
     },

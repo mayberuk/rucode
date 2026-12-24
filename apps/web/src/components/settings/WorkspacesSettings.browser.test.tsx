@@ -126,9 +126,13 @@ interface Options {
   readonly connecting?: ReadonlyArray<EnvironmentId>;
   /** Connected, with its config not yet received. */
   readonly arriving?: ReadonlyArray<EnvironmentId>;
+  /** The primary has lost contact, and this client still holds its last config. */
+  readonly lostPrimary?: "offline" | "backoff" | "blocked" | "available";
 }
 
-function connectionState(phase: "connected" | "connecting" | "offline") {
+function connectionState(
+  phase: "connected" | "connecting" | "offline" | "backoff" | "blocked" | "available",
+) {
   return AsyncResult.success({
     desired: true,
     network: "online" as const,
@@ -150,6 +154,7 @@ function seedServers({
   coordinatorOn,
   connecting = [],
   arriving = [],
+  lostPrimary,
 }: Options) {
   localStorage.clear();
   setTheme("t3-chat");
@@ -177,13 +182,16 @@ function seedServers({
     }),
   );
   for (const machine of machines) {
-    const phase = offline.includes(machine.id)
-      ? "offline"
-      : connecting.includes(machine.id)
-        ? "connecting"
-        : "connected";
+    const lost = machine.id === HOME ? lostPrimary : undefined;
+    const phase =
+      lost ??
+      (offline.includes(machine.id)
+        ? "offline"
+        : connecting.includes(machine.id)
+          ? "connecting"
+          : "connected");
     seed(environmentCatalog.stateAtom(machine.id), connectionState(phase));
-    const heard = phase === "connected" && !arriving.includes(machine.id);
+    const heard = lost !== undefined || (phase === "connected" && !arriving.includes(machine.id));
     seed(configs.get(machine.id)!, heard ? configOf(machine, profiles) : null);
   }
   if (coordinatorOn) {
@@ -318,6 +326,22 @@ describe("WorkspacesSettings", () => {
   it("does not offer to set up while the primary's list is unknown", async () => {
     await using _screen = await open({ offline: [HOME] });
     await expect.element(setUp()).toBeDisabled();
+  });
+
+  it.each(["offline", "backoff", "blocked", "available"] as const)(
+    "does not offer to set up while the primary is %s, though its config is still held",
+    async (lostPrimary) => {
+      await using _screen = await open({ lostPrimary });
+      await expect.element(setUp()).toBeDisabled();
+    },
+  );
+
+  it("saves no list while the primary is disconnected, and says so", async () => {
+    using saves = server();
+    await using _screen = await open({ profiles: [PERSONAL, WORK], lostPrimary: "offline" });
+    await userEvent.click(button("Make Work the default"));
+    await expect.element(page.getByText("Setting not saved").first()).toBeVisible();
+    expect(saves.requests).toEqual([]);
   });
 
   it("keeps the empty state after a refused save, then shows what the server has", async () => {

@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   arrangeWorkspace,
@@ -29,7 +31,7 @@ import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
-import { environmentPresentations, environmentSummaries } from "../../../state/presentation";
+import { environmentPresentations } from "../../../state/presentation";
 import { readEnvironmentScope } from "../../../state/session";
 import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
@@ -52,11 +54,12 @@ import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
 import type { SidebarRouteReveal } from "../routeReveal";
 import { readActiveProfileState } from "./activeProfile";
 import type { ProfileSwitcherItem } from "./ProfileSwitcher";
+import { switchTheme } from "./switchTheme";
 import { moveThreadToProfile, useSidebarProfiles } from "./useSidebarProfiles";
 
 type ThreadShells = ReadonlyArray<EnvironmentThreadShell>;
 
-export interface WorkspaceArrangementInput {
+interface WorkspaceArrangementInput {
   /** Every loaded thread, before the machine and project filters. */
   readonly allThreads: ThreadShells;
   readonly coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId>;
@@ -69,7 +72,7 @@ export interface WorkspaceArrangementInput {
   readonly routeReveal: SidebarRouteReveal;
 }
 
-export type WorkspaceMoveId = `workspace:${string}`;
+type WorkspaceMoveId = `workspace:${string}`;
 
 export interface WorkspaceArrangementState {
   /** Null only while no workspace is set up; nothing below then applies. */
@@ -86,6 +89,11 @@ export interface WorkspaceArrangementState {
   readonly withoutElsewhere: <V>(byThread: ReadonlyMap<string, V>) => ReadonlyMap<string, V>;
   /** Whether threads of this login can be in the open workspace. */
   readonly showsLogin: (environmentId: EnvironmentId) => boolean;
+  /**
+   * Whether the Settled count takes in this login's unloaded threads. The server counts them per
+   * project, not per workspace, so a login borrowed through a moved thread adds none.
+   */
+  readonly countsOlderSettled: (environmentId: EnvironmentId) => boolean;
   /** Whether a list without rows is still loading, could not load, or really is empty. */
   readonly listState: ListState;
   readonly retryLoading: () => void;
@@ -118,6 +126,8 @@ interface LostLogin {
   /** Its threads as they were when contact ended. */
   readonly threads: ThreadShells;
   readonly since: Date;
+  /** Never seen connected here, so read from the cache and re-read until it connects. */
+  readonly fromCache: boolean;
 }
 
 interface LoginContact {
@@ -135,27 +145,42 @@ export const isWorkspaceMoveId = (id: string | null): id is WorkspaceMoveId =>
 const keyOf = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
+const isWaitingForContact = (phase: EnvironmentConnectionPhase | undefined) =>
+  phase === "available" || phase === "connecting";
+
 // A lost login's rows change status with its connection, so its last count needs its last shells.
 const contactAtom = Atom.make((get): LoginContact => {
   const previous = Option.getOrNull(get.self<LoginContact>());
+  const threads = get(environmentThreadShells.quietThreadShellsAtom);
   const live = new Set<EnvironmentId>();
   const lost = new Map<EnvironmentId, LostLogin>();
-  for (const environmentId of get(environmentSummaries.environmentIdsAtom)) {
-    if (get(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected") {
+  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+    const phase = get(environmentPresentations.connectionPhaseAtom(environmentId));
+    if (phase === "connected") {
       live.add(environmentId);
       continue;
     }
     const held = previous?.lost.get(environmentId);
-    if (held !== undefined) lost.set(environmentId, held);
+    if (held !== undefined && !held.fromCache) lost.set(environmentId, held);
     else if (previous?.live.has(environmentId)) {
       const connection = get(environmentCatalog.stateAtom(environmentId));
       lost.set(environmentId, {
         threads: previous.threads.filter((thread) => thread.environmentId === environmentId),
         since: AsyncResult.isSuccess(connection) ? new Date(connection.timestamp) : new Date(),
+        fromCache: false,
       });
+    } else if (held !== undefined || !isWaitingForContact(phase)) {
+      const cached = threads.filter((thread) => thread.environmentId === environmentId);
+      if (cached.length === 0) continue;
+      // The newest change in the cache is never later than when contact was really lost.
+      const newest = cached.reduce(
+        (latest, thread) => Math.max(latest, Date.parse(thread.updatedAt)),
+        0,
+      );
+      lost.set(environmentId, { threads: cached, since: new Date(newest), fromCache: true });
     }
   }
-  return { threads: get(environmentThreadShells.quietThreadShellsAtom), live, lost };
+  return { threads, live, lost };
 }).pipe(Atom.withLabel("web-sidebar-login-contact"));
 
 const lostLoginsAtom = Atom.make((get) => get(contactAtom).lost).pipe(
@@ -166,11 +191,12 @@ const lostLoginsAtom = Atom.make((get) => get(contactAtom).lost).pipe(
 const loginListStatesAtom = Atom.make((get) => {
   const states = new Map<EnvironmentId, ListState>();
   for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
+    if (!entry.enabled) continue;
     if (get(environmentShell.hasSnapshotAtom(environmentId))) {
       states.set(environmentId, "ready");
-    } else if (entry.enabled) {
+    } else {
       const phase = get(environmentPresentations.connectionPhaseAtom(environmentId));
-      const isWaiting = phase === "available" || phase === "connecting" || phase === "connected";
+      const isWaiting = isWaitingForContact(phase) || phase === "connected";
       states.set(environmentId, isWaiting ? "loading" : "failed");
     }
   }
@@ -197,6 +223,7 @@ export function useWorkspaceArrangement(
   } | null>(null);
 
   const activeId = active?.id ?? null;
+  const activeTheme = active?.theme ?? null;
   const { rememberScroll, restoreScroll } = sidebar;
   const shownIdRef = useRef(activeId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM once the opened workspace's rows are laid out; a link or another tab can open it too
@@ -206,9 +233,11 @@ export function useWorkspaceArrangement(
     shownIdRef.current = activeId;
     if (!switched) return;
     useThreadSelectionStore.getState().clearSelection();
+    // Removing or reordering workspaces opens another one without anyone switching.
+    if (hadWorkspace) switchTheme(activeTheme);
     const viewport = viewportOf(contentRef.current);
     if (hadWorkspace && viewport !== null) restoreScroll(viewport);
-  }, [activeId, contentRef, restoreScroll]);
+  }, [activeId, activeTheme, contentRef, restoreScroll]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the scroll viewport belongs to the sidebar's scroll area, which has no scroll prop
   useEffect(() => {
     const viewport = viewportOf(contentRef.current);
@@ -286,6 +315,8 @@ export function useWorkspaceArrangement(
         (thread) =>
           thread.environmentId === environmentId && threadProfiles.get(keyOf(thread)) === activeId,
       ),
+    countsOlderSettled: (environmentId) =>
+      active === null || profileForEnvironment(environmentId, profiles).id === activeId,
     listState: homeStates.some(({ state }) => state === "loading")
       ? "loading"
       : homeStates.some(({ state }) => state === "failed")

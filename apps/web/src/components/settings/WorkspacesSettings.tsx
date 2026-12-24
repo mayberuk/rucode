@@ -85,7 +85,9 @@ export function WorkspacesSettings({
   const [removing, setRemoving] = useState<SidebarProfile | null>(null);
 
   const loading = !isReady || environments.some(isServerConfigPending);
-  const primaryListUnknown = !usePrimaryEnvironment()?.serverConfig;
+  const primary = usePrimaryEnvironment();
+  // A disconnected primary keeps its cached config, and the save would reach only the others.
+  const primaryAway = primary?.connection.phase !== "connected" || primary.serverConfig === null;
   const title = setting("workspaces");
 
   if (isReady && primaryEnvironmentId === null) {
@@ -163,7 +165,7 @@ export function WorkspacesSettings({
         }
         control={
           workspaces.length === 0 ? (
-            <Button size="sm" disabled={loading || primaryListUnknown} onClick={setUp}>
+            <Button size="sm" disabled={loading || primaryAway} onClick={setUp}>
               {loading ? gt`Loading machines…` : gt`Set up workspaces`}
             </Button>
           ) : (

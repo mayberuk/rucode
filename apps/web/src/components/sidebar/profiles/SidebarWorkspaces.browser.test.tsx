@@ -1,3 +1,4 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   AuthOrchestrationReadScope,
@@ -19,6 +20,7 @@ import {
   addSecondEnvironment,
   dispatchedCommands,
   ENVIRONMENT_ID,
+  PROJECT_ID,
   type FakeThread,
   installFakeDriver,
   installFakeEnvironment,
@@ -29,6 +31,9 @@ import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
 
 await installFakeDriver();
 const { openApp } = await import("../../../../test/openApp");
+const { environmentCatalog } = await import("~/connection/catalog");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { getThemeSnapshot, setTheme } = await import("~/hooks/useTheme");
 
 const WORK_LOGIN = EnvironmentId.make("environment-work");
 const PERSONAL: SidebarProfile = {
@@ -297,14 +302,21 @@ it("says an empty workspace has no threads yet and offers a new one", async () =
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
+const switchWorkLogin = (enabled: boolean) =>
+  runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+    environmentId: WORK_LOGIN,
+    enabled,
+  });
+
 it("keeps a lost login's threads and count with the time, while the other login stays live", async () => {
   const lostAt = "2026-12-24T12:00:00.000Z";
+  const changedAt = "2026-12-24T09:00:00.000Z";
   using clock = new DisposableStack();
   clock.defer(() => vi.useRealTimers());
   vi.setSystemTime(lostAt);
   const { app, second } = await openWorkspaces({
     work: [
-      plain("work-audit"),
+      plain("work-audit", { updatedAt: DateTime.makeUnsafe(changedAt) }),
       asking("work-question"),
       asking("work-snoozed", {
         snoozedAt: DateTime.makeUnsafe("2026-12-24T11:00:00.000Z"),
@@ -333,6 +345,67 @@ it("keeps a lost login's threads and count with the time, while the other login 
   await pickMove("home-question", "Work");
   await expect.element(workspace("Personal")).toBeVisible();
   await expect.element(workspace(`Work, last heard ${time}, 2 waiting then`)).toBeVisible();
+
+  // Switched off, its threads are neither listed nor counted; only the moved one is left.
+  await switchWorkLogin(false);
+  await expect.element(workspace("Work, 1 waiting")).toBeVisible();
+
+  // Switched back on and still unreachable, only the cache knows it, as of its newest change.
+  await switchWorkLogin(true);
+  const cachedTime = formatDayAwareTimestamp(
+    changedAt,
+    DEFAULT_CLIENT_SETTINGS.timestampFormat,
+    Date.parse(lostAt),
+  );
+  await expect.element(workspace(`Work, last heard ${cachedTime}, 2 waiting then`)).toBeVisible();
+});
+
+it("leaves an older settled count with the login's own workspace when a thread moves", async () => {
+  const settled = {
+    settledOverride: "settled" as const,
+    settledAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+  };
+  const { app } = await openWorkspaces({
+    home: [plain("home-notes"), plain("home-done", settled)],
+    work: [plain("work-audit"), { ...plain("work-filed"), tags: ["profile:personal"] }],
+    second: {
+      olderSettled: {
+        before: "2026-01-01T00:00:00.000Z",
+        asOfSequence: 1,
+        counts: [{ projectId: PROJECT_ID, count: 5 }],
+      },
+    },
+  });
+  await using _app = app;
+  const shelfText = () => document.querySelector('[data-sidebar-row="shelf:settled"]')?.textContent;
+  await expectRows([homeRow("home-notes"), workRow("work-filed"), "shelf:settled"]);
+  await vi.waitFor(() => expect(shelfText()).toBe("Settled1"));
+
+  await workspace("Work").click();
+  await vi.waitFor(() => expect(shelfText()).toBe("Settled5"));
+});
+
+it("takes the theme of the workspace a changed list opens by itself", async () => {
+  using theme = new DisposableStack();
+  const before = getThemeSnapshot().theme;
+  theme.defer(() => setTheme(before));
+  setTheme("t3-chat");
+  const personal = { ...PERSONAL, theme: "t3-chat" };
+  const work = { ...WORK, theme: "ocean" };
+  const home = [plain("home-notes")];
+  const { app } = await openWorkspaces({ home, profiles: [personal, work] });
+  await using _app = app;
+  await expect.element(workspace("Personal")).toHaveAttribute("aria-pressed", "true");
+
+  // Made default before anything was switched.
+  using _reordered = installFakeEnvironment(home, {
+    settings: { sidebarProfiles: [work, personal] },
+  });
+  await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("ocean"));
+
+  // The open workspace is removed.
+  using _removed = installFakeEnvironment(home, { settings: { sidebarProfiles: [personal] } });
+  await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("t3-chat"));
 });
 
 it("puts the list back where the workspace left it", async () => {

@@ -20,7 +20,11 @@ import {
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readEnvironment, useEnvironments } from "../../state/environments";
+import {
+  readEnvironment,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -171,6 +175,7 @@ export function useUpdateScopedSettings() {
 export function useUpdateEveryEnvironmentSettings() {
   const m = useMessages();
   const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Holds each session open, so the permission read at save time has an answer.
   useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
   const run = useRunScopedPlan(holdsOrAwaitsScope);
@@ -183,8 +188,31 @@ export function useUpdateEveryEnvironmentSettings() {
     };
     run(
       environments,
-      (current) =>
-        planScopedSettingsPatch(scope, current, patch, { includeConfigPending: true }, m),
+      (current) => {
+        // The workspace list is read from the primary, so a save that misses it changes only others.
+        const away =
+          patch.sidebarProfiles === undefined
+            ? undefined
+            : current.find(
+                ({ environmentId, connection }) =>
+                  environmentId === primaryEnvironmentId && connection.phase !== "connected",
+              );
+        return planScopedSettingsPatch(
+          away
+            ? {
+                kind: "environment",
+                environmentId: away.environmentId,
+                label: away.label,
+                members: [],
+                environmentIds: [away.environmentId],
+              }
+            : scope,
+          current,
+          patch,
+          { includeConfigPending: true },
+          m,
+        );
+      },
       options?.onFailed,
     );
   };

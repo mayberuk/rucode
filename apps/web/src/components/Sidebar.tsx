@@ -605,6 +605,7 @@ function useSidebarThreads(input: {
   // Loaded rows the list leaves out, so the count of older threads does not take them for unloaded.
   readonly otherWorkspaceThreads: readonly EnvironmentThreadShell[];
   readonly showsLogin: (environmentId: EnvironmentId) => boolean;
+  readonly countsOlderSettled: (environmentId: EnvironmentId) => boolean;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
@@ -790,7 +791,9 @@ function useSidebarThreads(input: {
       ? 0
       : unloadedOlderSettledCount({
           olderSettled: (id) => olderSettledShelf.environments.get(id)?.older ?? null,
-          scopes: olderSettledScopes,
+          scopes: olderSettledScopes.filter(({ environmentId }) =>
+            input.countsOlderSettled(environmentId),
+          ),
           threads: [
             ...partition.visibleThreads,
             ...partition.coordinatedThreads,
@@ -1861,6 +1864,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     coordinatorThreads,
     otherWorkspaceThreads,
     showsLogin: workspace.showsLogin,
+    countsOlderSettled: workspace.countsOlderSettled,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
