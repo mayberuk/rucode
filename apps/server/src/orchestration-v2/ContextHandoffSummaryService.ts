@@ -12,12 +12,14 @@ import {
 } from "@t3tools/contracts";
 import { historyCost, selectHistory } from "@t3tools/provider-core/server/handoffBudget";
 import {
+  attributeAnswers,
   formatHandoffTranscript,
   formatRecordedFacts,
   HANDOFF_TRANSCRIPT_CHARS,
   type HandoffHistoryCandidate,
   type HandoffRecordedFacts,
   handoffTranscriptEntry,
+  isStoredAnswer,
   RECORDED_FACTS_HEADING,
   selectVerbatimHistory,
 } from "@t3tools/provider-core/server/handoffSummaryContext";
@@ -38,7 +40,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
-import { awaitsDelivery, selectHandoffHistory } from "./ContextHandoffDelivery.ts";
+import { awaitsDelivery } from "./ContextHandoffDelivery.ts";
 import { providerHandoffMessage, readInheritedHandoffItems } from "./ContextHandoffService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -85,7 +87,7 @@ export interface HandoffSummaryInput<BudgetError = never> {
   readonly run: OrchestrationV2Run;
   /** What this turn is about to deliver. */
   readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
-  /** Every handoff the thread has, for an outcome or a summary from an earlier start. */
+  /** Every handoff the thread has, for an earlier summary or attempt. */
   readonly storedHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
   readonly forkTransferIds: ReadonlySet<string>;
   readonly providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
@@ -99,19 +101,33 @@ export class ContextHandoffSummaryService extends Context.Service<
   ContextHandoffSummaryService,
   {
     /**
-     * The handoff to store and deliver in place of the one with its ID: with a written summary, or
-     * marked `failed` with its extract as it was. Undefined when no summary is wanted.
+     * Undefined when no summary is wanted, or this run already tried. Otherwise the slow part, to
+     * run without the checkout's lease. It gives the handoff to store in place of the one with its
+     * ID: with a written summary, or marked `failed` with its extract as it was.
      */
-    readonly summarize: <BudgetError>(
+    readonly prepare: <BudgetError>(
       input: HandoffSummaryInput<BudgetError>,
-    ) => Effect.Effect<OrchestrationV2ContextHandoff | undefined, BudgetError>;
+    ) => Effect.Effect<Effect.Effect<OrchestrationV2ContextHandoff> | undefined, BudgetError>;
   }
 >()("t3/orchestration-v2/ContextHandoffSummaryService") {}
+
+/**
+ * Their instances hold one login each, so the conversation reaches only the one the thread moves
+ * to. An OpenCode or Pi instance holds logins of several vendors.
+ */
+const SUMMARY_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 
 type History = NonNullable<OrchestrationV2ContextHandoff["history"]>;
 type HandoffWithHistory = OrchestrationV2ContextHandoff & { readonly history: History };
 
 function handoffToSummarize(input: HandoffSummaryInput<unknown>): HandoffWithHistory | undefined {
+  if (
+    !SUMMARY_DRIVERS.has(input.driver) ||
+    input.storedHandoffs.some(
+      (stored) => stored.targetRunId === input.run.id && stored.history?.summary !== undefined,
+    )
+  )
+    return undefined;
   const eligible = input.handoffs.filter(
     (handoff): handoff is HandoffWithHistory =>
       handoff.status === "ready" &&
@@ -151,24 +167,6 @@ function previousSummary(
   }
   return latest;
 }
-
-/** Room for what a retry adds between this check and delivery: the coverage of its own handoff. */
-const RETRY_COVERAGE_BYTES = 1_000;
-
-/** Delivery drops a summary that does not fit, so it is checked before the extract is replaced. */
-const summaryFits = (
-  handoff: OrchestrationV2ContextHandoff,
-  input: HandoffSummaryInput<unknown>,
-  budget: number,
-) =>
-  selectHandoffHistory({
-    pending: input.handoffs
-      .map((candidate) => (candidate.id === handoff.id ? handoff : candidate))
-      .filter((candidate) => awaitsDelivery(candidate, input.nativeThreadId)),
-    threadId: input.threadId,
-    alreadyDeliveredItemIds: new Set(),
-    budget: budget - RETRY_COVERAGE_BYTES,
-  }).summariesFit;
 
 /**
  * The login the thread moves to, on its cheap text model. It was picked for having room, its
@@ -276,7 +274,7 @@ const make = Effect.gen(function* () {
     const { thread, runs, turnItems } = yield* projectionStore.getThreadRecords(
       input.threadId,
       ["runs", "turnItems"],
-      { turnItemTypes: ["user_message"] },
+      { turnItemTypes: ["user_message", "user_input_request"] },
     );
     const { from, to } = handoff.coveredRunOrdinals;
     const runsById = new Map(runs.map((run) => [run.id, run]));
@@ -324,12 +322,21 @@ const make = Effect.gen(function* () {
     const conversation = yield* readTail(input.threadId, runIds, CONVERSATION_TYPES, enough);
     const tools = yield* readTail(input.threadId, runIds, TOOL_TYPES, enough);
     const inherited = wholeThread ? yield* readInheritedHandoffItems(projectionStore, thread) : [];
-    const items = [
-      ...inherited.flatMap((item) => ("unread" in item ? [] : [item])),
+    const inheritedItems = inherited.flatMap((item) => ("unread" in item ? [] : [item]));
+    const inheritedRequests = yield* Effect.forEach(
+      new Set(inheritedItems.filter(isStoredAnswer).map((item) => item.threadId)),
+      (threadId) =>
+        projectionStore.getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: ["user_input_request"],
+        }),
+    );
+    const items = attributeAnswers([
+      ...inheritedRequests.flatMap((records) => records.turnItems),
+      ...inheritedItems,
       ...[...turnItems, ...conversation, ...tools].toSorted(
         (a, b) => a.ordinal - b.ordinal || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
       ),
-    ].filter(isCovered);
+    ]).filter(isCovered);
 
     const changedPaths = (item: OrchestrationV2TurnItem) =>
       item.type !== "file_change"
@@ -351,7 +358,8 @@ const make = Effect.gen(function* () {
       const message = providerHandoffMessage(item, runsById);
       if (message === null) return [];
       // The extract may hold this text with its references resolved for the new session.
-      return [{ item, message: { ...message, text: extracted.get(item.id) ?? message.text } }];
+      const text = isStoredAnswer(item) ? undefined : extracted.get(item.id);
+      return [{ item, message: { ...message, text: text ?? message.text } }];
     });
     return {
       thread,
@@ -393,6 +401,7 @@ const make = Effect.gen(function* () {
       return renderHandoffSummary(
         generated,
         history.items.flatMap((item) => handoffTranscriptEntry(item) ?? []),
+        limit,
       );
     });
     const [summary, git] = yield* Effect.all(
@@ -431,7 +440,8 @@ const make = Effect.gen(function* () {
       ...handoff.history.messages.map((message) => message.itemId),
     ].filter((id) => !kept.has(id));
     const items = handoff.history.messages.length + handoff.history.omittedItems;
-    const written = {
+    const { messages: extracted, omittedItems, omittedItemIds: unextracted } = handoff.history;
+    return {
       ...handoff,
       summaryText,
       history: {
@@ -440,58 +450,17 @@ const make = Effect.gen(function* () {
         omittedItemIds,
         omittedItems: Math.max(omittedItemIds.length, items - messages.length),
         summary: "written" as const,
+        extract: { messages: extracted, omittedItems, omittedItemIds: unextracted },
       },
       updatedAt: yield* DateTime.now,
     } satisfies OrchestrationV2ContextHandoff;
-    if (!summaryFits(written, input, budget)) {
-      return yield* new HandoffSummaryTooLongError({ bytes: summaryBytes, budget });
-    }
-    return written;
   });
 
-  const summarize: ContextHandoffSummaryService["Service"]["summarize"] = Effect.fn(
-    "ContextHandoffSummaryService.summarize",
-  )(function* (input) {
-    const handoff = handoffToSummarize(input);
-    if (handoff === undefined) return undefined;
-    // A failed start runs again for the same turn, with a new record when it recovers a session.
-    const settled = input.storedHandoffs.find(
-      (stored) => stored.targetRunId === input.run.id && stored.history?.summary !== undefined,
-    );
-    const failed = {
-      ...handoff,
-      history: { ...handoff.history, summary: "failed" as const },
-    };
-    const budgetFor = yield* input.budget;
-    if (settled !== undefined) {
-      if (
-        settled.strategy !== handoff.strategy ||
-        settled.toProviderThreadId !== handoff.toProviderThreadId ||
-        settled.coveredRunOrdinals.from !== handoff.coveredRunOrdinals.from ||
-        settled.coveredRunOrdinals.to !== handoff.coveredRunOrdinals.to
-      )
-        return undefined;
-      const reused = { ...handoff, summaryText: settled.summaryText, history: settled.history };
-      return reused.history?.summary === "failed" || summaryFits(reused, input, budgetFor(true))
-        ? reused
-        : failed;
-    }
-
-    const pending = input.handoffs.flatMap((candidate) => candidate.history ?? []);
-    const extract = selectHistory({
-      messages: pending.flatMap((history) => history.messages),
-      coverage: pending.map((history) => history.coverage).join("\n"),
-      budget: budgetFor(false),
-    });
-    if (
-      handoff.history.omittedItems === 0 &&
-      extract.omittedItems === 0 &&
-      historyCost(extract.messages, extract.context) <= budgetFor(false)
-    )
-      return undefined;
-    const budget = budgetFor(true);
-    if (budget < MIN_BUDGET) return undefined;
-
+  const writeOrFail = Effect.fn("ContextHandoffSummaryService.writeOrFail")(function* (
+    handoff: HandoffWithHistory,
+    input: HandoffSummaryInput<unknown>,
+    budget: number,
+  ) {
     // Detached, so a provider process that is slow to stop cannot hold the turn past the deadline.
     const exit = yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -518,10 +487,36 @@ const make = Effect.gen(function* () {
             ? String(error._tag)
             : "unexpected",
     });
-    return { ...failed, updatedAt: yield* DateTime.now };
+    return {
+      ...handoff,
+      history: { ...handoff.history, summary: "failed" as const },
+      updatedAt: yield* DateTime.now,
+    };
   });
 
-  return ContextHandoffSummaryService.of({ summarize });
+  const prepare: ContextHandoffSummaryService["Service"]["prepare"] = Effect.fn(
+    "ContextHandoffSummaryService.prepare",
+  )(function* (input) {
+    const handoff = handoffToSummarize(input);
+    if (handoff === undefined) return undefined;
+    const budgetFor = yield* input.budget;
+    const pending = input.handoffs.flatMap((candidate) => candidate.history ?? []);
+    const extract = selectHistory({
+      messages: pending.flatMap((history) => history.messages),
+      coverage: pending.map((history) => history.coverage).join("\n"),
+      budget: budgetFor(false),
+    });
+    if (
+      handoff.history.omittedItems === 0 &&
+      extract.omittedItems === 0 &&
+      historyCost(extract.messages, extract.context) <= budgetFor(false)
+    )
+      return undefined;
+    const budget = budgetFor(true);
+    return budget < MIN_BUDGET ? undefined : writeOrFail(handoff, input, budget);
+  });
+
+  return ContextHandoffSummaryService.of({ prepare });
 });
 
 export const layer = Layer.effect(ContextHandoffSummaryService, make);

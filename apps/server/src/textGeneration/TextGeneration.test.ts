@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
+import type { HandoffSummaryGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as Calls from "../../testkit/story/Calls.ts";
 import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -59,12 +60,16 @@ const makeRecordingTextGeneration = (
     Effect.sync(() => {
       calls.push(request.modelSelection);
     }).pipe(Effect.andThen(TextGenerationOperations.decodeJsonReply(request, "Test", replyJson)));
-  return TextGenerationOperations.fromRunner(
-    "Test",
-    options.investigatesCheckout === false
-      ? TextGenerationOperations.withoutInvestigation("Test", runner)
-      : runner,
-  );
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "Test",
+      options.investigatesCheckout === false
+        ? TextGenerationOperations.withoutInvestigation("Test", runner)
+        : runner,
+    ),
+    generateHandoffSummary: ({ modelSelection }: HandoffSummaryGenerationInput) =>
+      Effect.sync(() => calls.push(modelSelection)).pipe(Effect.andThen(Effect.die("No reply."))),
+  };
 };
 
 const layerProviderInstanceRegistry = (instances: ReadonlyArray<ProviderInstance>) =>

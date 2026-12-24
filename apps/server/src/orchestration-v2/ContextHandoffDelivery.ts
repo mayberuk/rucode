@@ -58,8 +58,18 @@ export const awaitsDelivery = (
   handoff.delivery?.nativeThreadId !== nativeThreadId ||
   handoff.delivery.status === "pending";
 
+/** The handoff with the extract its written summary replaced; records from before it was kept lack one. */
+function asExtract(
+  handoff: OrchestrationV2ContextHandoff,
+): OrchestrationV2ContextHandoff | undefined {
+  if (handoff.history?.summary !== "written" || handoff.history.extract === undefined)
+    return undefined;
+  const { coverage, extract } = handoff.history;
+  return { ...handoff, history: { coverage, ...extract } };
+}
+
 /** What delivering these handoffs would send, and whether all of it, summaries included, fits. */
-export function selectHandoffHistory(input: {
+function selectHandoffHistory(input: {
   readonly pending: ReadonlyArray<OrchestrationV2ContextHandoff>;
   readonly threadId: ThreadId | null;
   readonly alreadyDeliveredItemIds: ReadonlySet<string>;
@@ -142,22 +152,35 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     const pending = input.handoffs.filter((handoff) => awaitsDelivery(handoff, nativeThreadId));
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
       return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
-    const budget =
-      typeof input.budget === "number"
-        ? input.budget
-        : (yield* input.budget)(writtenSummaries(pending).length > 0);
-    const { selected, fits } = selectHandoffHistory({
-      pending,
-      threadId: input.providerThread.appThreadId,
-      alreadyDeliveredItemIds: input.alreadyDeliveredItemIds,
-      budget,
-    });
+    const fixedBudget = input.budget;
+    const budgetFor =
+      typeof fixedBudget === "number" ? (_withSummary: boolean) => fixedBudget : yield* fixedBudget;
+    const select = (handoffs: typeof pending) =>
+      selectHandoffHistory({
+        pending: handoffs,
+        threadId: input.providerThread.appThreadId,
+        alreadyDeliveredItemIds: input.alreadyDeliveredItemIds,
+        budget: budgetFor(writtenSummaries(handoffs).length > 0),
+      });
+    let offered = pending;
+    let selection = select(offered);
+    for (const [index, handoff] of pending.entries()) {
+      if (selection.summariesFit) break;
+      const extract = asExtract(handoff);
+      if (extract === undefined) continue;
+      offered = offered.with(index, extract);
+      selection = select(offered);
+    }
+    const { selected, fits } = selection;
     if (!fits) {
       if (input.deferInline)
         return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       return yield* new ContextHandoffBudgetError();
     }
-    const omittedItemIds = new Set(selected.omittedItemIds);
+    const owns = ({ history }: OrchestrationV2ContextHandoff, itemId: string) =>
+      [...(history?.messages ?? []), ...(history?.extract?.messages ?? [])].some(
+        (message) => message.itemId === itemId,
+      );
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,
@@ -171,16 +194,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
                     nativeThreadId,
                     status,
                     ...(input.runId === undefined ? {} : { runId: input.runId }),
-                    omittedItemIds: (handoff.history?.messages ?? [])
-                      .filter((message) => omittedItemIds.has(message.itemId))
-                      .map((message) => message.itemId),
+                    omittedItemIds: selected.omittedItemIds.filter((id) => owns(handoff, id)),
                     itemIds: selected.messages
-                      .filter((message) =>
-                        handoff.history?.messages.some(
-                          (candidate) => candidate.itemId === message.itemId,
-                        ),
-                      )
-                      .map((message) => message.itemId),
+                      .map((message) => message.itemId)
+                      .filter((id) => owns(handoff, id)),
                   },
                 }),
           }),

@@ -16,6 +16,7 @@ import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
+import { withTraceText } from "../testUtils/traceText.ts";
 import type * as TextGeneration from "./TextGeneration.ts";
 import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
@@ -42,8 +43,6 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
-  /** Echoes the prompt to stderr as `codex exec` does, then these lines, and exits 1. */
-  failAfterEcho?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -57,7 +56,6 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
-    failAfterEcho: input.failAfterEcho ?? null,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -102,12 +100,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "    outputPath = args[index] ?? null;",
         "  }",
         "}",
-        'let prompt = "";',
-        "for await (const chunk of process.stdin) prompt += chunk;",
-        "if (check.failAfterEcho !== null) {",
-        '  process.stderr.write("OpenAI Codex v0.177.3\\n--------\\nuser\\n" + prompt + "\\n" + check.failAfterEcho + "\\n");',
-        "  process.exit(1);",
-        "}",
+        "for await (const _ of process.stdin) {}",
         "function fail(message, code) {",
         '  process.stderr.write(message + "\\n");',
         "  process.exit(code);",
@@ -323,35 +316,21 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       ),
   );
 
-  it.effect.each([
-    {
-      name: "its last error",
-      failAfterEcho: "ERROR: Reconnecting... 1/5\nERROR: The model is not supported.",
-      detail: /^Codex CLI command failed: ERROR: The model is not supported\.$/,
-    },
-    {
-      name: "a capped error",
-      failAfterEcho: `ERROR: ${"x".repeat(5_000)}`,
-      detail: /^Codex CLI command failed: ERROR: x{100,600}…$/,
-    },
-    {
-      name: "its exit code",
-      failAfterEcho: "",
-      detail: /^Codex CLI command failed with code 1\.$/,
-    },
-  ])("reports $name, never the prompt Codex echoes", ({ failAfterEcho, detail }) =>
-    withFakeCodexEnv({ output: "", failAfterEcho }, (textGeneration) =>
-      Effect.gen(function* () {
-        const error = yield* textGeneration.generateHandoffSummary!({
-          cwd: process.cwd(),
-          transcript: "USER:\nPRIVATE plan\n\nTOOL:\nERROR: PRIVATE build log",
-          maxWords: 100,
-          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-        }).pipe(Effect.flip);
-        expect(error.detail).toMatch(detail);
-        expect(Cause.pretty(Cause.fail(error))).not.toContain("PRIVATE");
-      }),
-    ),
+  it.effect(
+    "keeps stderr, which can repeat the conversation, out of a failed handoff summary",
+    () =>
+      withFakeCodexEnv({ output: "", requireArg: "PRIVATE" }, (textGeneration) =>
+        Effect.gen(function* () {
+          const { result, trace } = yield* textGeneration.generateHandoffSummary!({
+            cwd: process.cwd(),
+            transcript: "USER:\nPRIVATE",
+            maxWords: 100,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          }).pipe(Effect.flip, withTraceText);
+          expect(trace).toContain("generateHandoffSummary");
+          expect(`${trace}${Cause.pretty(Cause.fail(result))}`).not.toContain("PRIVATE");
+        }),
+      ),
   );
 
   it.effect("does not generate when Codex cannot list its MCP servers", () =>

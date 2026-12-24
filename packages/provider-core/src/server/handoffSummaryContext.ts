@@ -4,6 +4,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
 
 import { historicalMessage, isConversationKind, isUserInstruction } from "./handoffBudget.ts";
 import { limitTitleMessage, TRUNCATED } from "./threadTitleContext.ts";
@@ -18,6 +19,7 @@ const TOOL_OUTPUT_CHARS = 1_200;
 const PROVIDER_SUMMARY_CHARS = 20_000;
 
 export interface HandoffTranscriptEntry {
+  readonly itemId: string;
   readonly label: string;
   readonly text: string;
   readonly kind: "user" | "conversation" | "tool";
@@ -58,10 +60,57 @@ function toolText(item: OrchestrationV2TurnItem, outputLimit: number): string | 
   }
 }
 
+export const isStoredAnswer = (item: OrchestrationV2TurnItem) =>
+  item.type === "user_message" && item.messageId.startsWith("async-answer:");
+
+/**
+ * An answered question is stored as one message from the user, the agent's words included. This
+ * says in the text who wrote which part, from the `user_input_request` items among `items`, which
+ * are left out. Only an answer that names the client it came from is known to be the user's.
+ */
+export function attributeAnswers(
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+): ReadonlyArray<OrchestrationV2TurnItem> {
+  const requests = new Map<
+    string,
+    Extract<OrchestrationV2TurnItem, { type: "user_input_request" }>
+  >(
+    items.flatMap((item) =>
+      item.type === "user_input_request" && item.questionAnswer !== undefined
+        ? [[`async-answer:${item.questionAnswer.requestId}`, item] as const]
+        : [],
+    ),
+  );
+  return items.flatMap((item): OrchestrationV2TurnItem[] => {
+    if (item.type === "user_input_request") return [];
+    if (item.type !== "user_message" || !isStoredAnswer(item)) return [item];
+    const request = requests.get(item.messageId);
+    const byUser =
+      request !== undefined && item.createdBy === "user" && item.creationSource !== "server";
+    const text =
+      request?.questionAnswer === undefined
+        ? `An agent asked this and it was answered; which words are whose is not recorded:\n${item.text}`
+        : questionAnswerEntries(request.questionAnswer, request.questions)
+            .map(
+              ({ question = "", text, noneSelected }) =>
+                `The agent asked: "${question.trim().replace(/\s+/gu, " ")}"\n${byUser ? "The user answered" : "Answered, with no record that it was by the user"}: ${noneSelected ? "none of the options" : text}`,
+            )
+            .join("\n");
+    return [{ ...item, text, createdBy: byUser ? "user" : "agent" }];
+  });
+}
+
 /** One item as the summary model reads it, or null when it says nothing about the conversation. */
 export function handoffTranscriptEntry(
   item: OrchestrationV2TurnItem,
 ): HandoffTranscriptEntry | null {
+  const entry = labelledItem(item);
+  return entry === null ? null : { itemId: item.id, ...entry };
+}
+
+function labelledItem(
+  item: OrchestrationV2TurnItem,
+): Omit<HandoffTranscriptEntry, "itemId"> | null {
   switch (item.type) {
     case "user_message": {
       if (isCompactionCommandMessage({ role: "user", text: item.text })) return null;

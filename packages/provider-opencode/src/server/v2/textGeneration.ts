@@ -21,7 +21,7 @@ const GENERATION_TIMEOUT = "3 minutes";
 // Free models refuse denied read/shell permissions; ask and reject requests as they arrive.
 const GENERATION_PERMISSIONS = [{ action: "*", resource: "*", effect: "ask" }] as const;
 
-// Provider error text can repeat the prompt, and causes are written to traces, so neither field holds it.
+// Provider error text stays in cause, outside detail.
 type Outcome =
   | { readonly _tag: "text"; readonly text: string }
   | { readonly _tag: "failed"; readonly detail: string; readonly cause?: unknown };
@@ -96,7 +96,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
             : {
                 _tag: "failed",
                 detail: "OpenCode ended the generation in a way this version cannot read.",
-                cause: { executionType: event.executionType },
+                cause: event,
               },
         );
       }
@@ -130,7 +130,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
           return Deferred.succeed(outcome, {
             _tag: "failed",
             detail: failedExecutionDetail(event.data.error),
-            cause: { type: event.data.error.type, status: event.data.error.status },
+            cause: event.data.error,
           });
         case "session.execution.interrupted":
           return Deferred.succeed(outcome, {
@@ -181,22 +181,11 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
       const exists = yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
       if (exists) images.push({ uri: NodeURL.pathToFileURL(path).href, name: attachment.name });
     }
-    yield* client.session
-      .prompt({
-        sessionID: session.id,
-        text: input.prompt,
-        ...(images.length === 0 ? {} : { files: images }),
-      })
-      .pipe(
-        Effect.mapError(
-          ({ _tag }) =>
-            new TextGenerationError({
-              operation: input.operation,
-              detail: "OpenCode text generation failed.",
-              cause: { type: _tag },
-            }),
-        ),
-      );
+    yield* client.session.prompt({
+      sessionID: session.id,
+      text: input.prompt,
+      ...(images.length === 0 ? {} : { files: images }),
+    });
     return yield* Deferred.await(outcome);
   });
   const result = yield* generate.pipe(

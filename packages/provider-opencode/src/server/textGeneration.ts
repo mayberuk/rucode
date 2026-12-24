@@ -1,6 +1,5 @@
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import {
@@ -27,7 +26,6 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateProjectActions",
   "generateThreadTitle",
   "generateThreadRecap",
-  "generateHandoffSummary",
   "generateReviewGuide",
   "generateTranscriptionPostProcessing",
 ]);
@@ -69,13 +67,11 @@ export class OpenCodeTextGenerationPromptRequestError extends Schema.TaggedError
   "OpenCodeTextGenerationPromptRequestError",
   {
     ...openCodePromptErrorContext,
-    statusCode: Schema.optional(Schema.Int),
-    cause: Schema.optional(Schema.Defect()),
+    cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    const status = this.statusCode === undefined ? "" : `, HTTP ${this.statusCode}`;
-    return `OpenCode prompt request failed for ${this.operation} in ${this.cwd} using ${this.providerId}/${this.modelId} (session ${this.sessionId}${status}).`;
+    return `OpenCode prompt request failed for ${this.operation} in ${this.cwd} using ${this.providerId}/${this.modelId} (session ${this.sessionId}).`;
   }
 }
 
@@ -85,6 +81,7 @@ export class OpenCodeTextGenerationPromptResponseError extends Schema.TaggedErro
     ...openCodePromptErrorContext,
     providerErrorName: Schema.optional(Schema.String),
     statusCode: Schema.optional(Schema.Int),
+    cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
@@ -128,14 +125,6 @@ export class OpenCodeTextGenerationEmptyOutputError extends Schema.TaggedError<O
   override get message(): string {
     return `OpenCode returned empty output for ${this.operation} in ${this.cwd} using ${this.providerId}/${this.modelId} (session ${this.sessionId}, ${this.responsePartCount} response parts, ${this.textPartCount} text parts).`;
   }
-}
-
-// A reply that refuses the prompt can repeat it, and causes are written to traces.
-function openCodePromptRequestFailure(error: unknown) {
-  if (!(error instanceof Error)) return {};
-  if (!Predicate.hasProperty(error.cause, "body")) return { cause: error };
-  const status = Predicate.hasProperty(error.cause, "status") ? error.cause.status : undefined;
-  return Predicate.isNumber(status) && Number.isInteger(status) ? { statusCode: status } : {};
 }
 
 interface OpenCodePromptFailure {
@@ -299,7 +288,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           catch: (cause) =>
             new OpenCodeTextGenerationPromptRequestError({
               ...promptContext,
-              ...openCodePromptRequestFailure(cause),
+              cause,
             }),
         }).pipe(
           // Disconnecting the HTTP request does not stop work in a shared or external server.
@@ -328,6 +317,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
             ...(promptFailure.statusCode !== undefined
               ? { statusCode: promptFailure.statusCode }
               : {}),
+            cause: promptError,
           });
         }
         const responseParts = result.data?.parts ?? [];

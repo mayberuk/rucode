@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,6 +21,7 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { withTraceText } from "../testUtils/traceText.ts";
 import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as UsageService from "../usage/UsageService.ts";
@@ -433,18 +435,21 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   };
   const instanceId = ProviderInstanceId.make("claude-main");
 
-  it.effect("leaves the reply of a failed Claude CLI run out of its error", () =>
-    withFakeClaudeEnv(
-      {
-        output: JSON.stringify({ type: "result", structured_output: { goal: "PRIVATE plan" } }),
-        exitCode: 1,
-      },
-      (textGeneration) =>
+  it.effect(
+    "keeps stderr, which can repeat the conversation, out of a failed handoff summary",
+    () =>
+      withFakeClaudeEnv({ output: "", stderr: "PRIVATE", exitCode: 1 }, (textGeneration) =>
         Effect.gen(function* () {
-          const error = yield* Effect.flip(textGeneration.generateThreadTitle(titleInput));
-          expect(error.detail).toBe("Claude CLI command failed with code 1.");
+          const { result, trace } = yield* textGeneration.generateHandoffSummary!({
+            cwd: process.cwd(),
+            transcript: "USER:\nPRIVATE",
+            maxWords: 100,
+            modelSelection: titleInput.modelSelection,
+          }).pipe(Effect.flip, withTraceText);
+          expect(trace).toContain("generateHandoffSummary");
+          expect(`${trace}${Cause.pretty(Cause.fail(result))}`).not.toContain("PRIVATE");
         }),
-    ),
+      ),
   );
 
   /** Collects what a text generation hands the usage ledger. */

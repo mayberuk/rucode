@@ -266,21 +266,6 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
   }),
 );
 
-const handoffSummary = {
-  goal: "Speed up the importer",
-  standingRules: [],
-  standingApprovals: [],
-  usedApprovals: [],
-  decisions: [],
-  done: [],
-  inProgress: [],
-  blocked: [],
-  errorsAndFixes: [],
-  openItems: [],
-  nextStep: "",
-  nextStepQuote: "",
-};
-
 it.effect(
   "loads text generation once on first call, retries failed loads, and cleans up scopes",
   () =>
@@ -312,7 +297,6 @@ it.effect(
             generatePrContent: () => unsupported("generatePrContent"),
             generateBranchName: () => unsupported("generateBranchName"),
             generateThreadTitle: () => Effect.succeed({ title: `title:${dep.label}` }),
-            generateHandoffSummary: () => Effect.succeed(handoffSummary),
             generateReviewGuide: () => unsupported("generateReviewGuide"),
             generateTranscriptionPostProcessing: () =>
               unsupported("generateTranscriptionPostProcessing"),
@@ -348,13 +332,6 @@ it.effect(
       assert.strictEqual(loadAttempts, 2);
       assert.deepStrictEqual(r1, { title: "title:tg-service" });
       assert.deepStrictEqual(r2, { title: "title:tg-service" });
-      const summary = yield* textGen.generateHandoffSummary({
-        cwd: "/tmp",
-        transcript: "USER:\nhello",
-        maxWords: 100,
-        modelSelection: OPEN_INPUT.modelSelection,
-      });
-      assert.strictEqual(summary, handoffSummary);
       assert.deepStrictEqual(finalized, ["attempt-1"]);
 
       yield* Scope.close(ownerScope, Exit.void);

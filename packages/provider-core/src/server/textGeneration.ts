@@ -124,7 +124,6 @@ export interface HandoffSummaryGenerationInput {
 }
 
 export interface HandoffSummaryOneTimeApproval {
-  /** The user's own words, as the model copied them. */
   quote: string;
   action: string;
   carriedOut: boolean;
@@ -142,7 +141,6 @@ export interface HandoffSummaryGenerationResult {
   errorsAndFixes: ReadonlyArray<string>;
   openItems: ReadonlyArray<string>;
   nextStep: string;
-  nextStepQuote: string;
 }
 
 export interface ReviewGuideStackLayer {

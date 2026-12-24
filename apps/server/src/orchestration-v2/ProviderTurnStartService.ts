@@ -1487,7 +1487,7 @@ export const layer: Layer.Layer<
         const { project, worktreePath } = recreated;
         // Opening the setup terminal takes its own workspace lease.
         return {
-          worktreeSetup: Effect.gen(function* () {
+          withoutLease: Effect.gen(function* () {
             const setupResult = yield* Effect.result(
               worktreeRestore.runSetupOnce(
                 worktreePath,
@@ -2372,8 +2372,20 @@ export const layer: Layer.Layer<
               .pipe(Effect.map((records) => records.runs))
           : Effect.succeed(projection.runs),
       );
+      // An earlier pass of this start stored it, with a summary by now, for the session it abandoned.
+      const storedRecovery = projection.contextHandoffs.findLast(
+        (handoff) =>
+          handoff.targetRunId === run.id &&
+          handoff.strategy === "full_thread_summary" &&
+          handoff.toProviderThreadId === providerThread.id &&
+          handoff.fromProviderThreadIds.includes(providerThread.id),
+      );
       const prepareRecoveryHandoff = Effect.fn("ProviderTurnStartService.prepareRecoveryHandoff")(
         function* () {
+          if (storedRecovery?.transferId != null) {
+            const { transferId, createdAt } = storedRecovery;
+            return { handoff: storedRecovery, transferId, createdAt };
+          }
           const runs = yield* handoffRuns;
           const { turnItems: prompts } = yield* projectionStore.getThreadRecords(
             input.threadId,
@@ -2445,7 +2457,9 @@ export const layer: Layer.Layer<
         return [
           ...effectiveHandoffs.filter((candidate) => candidate.targetRunId !== run.id),
           handoff,
-          ...effectiveHandoffs.filter((candidate) => candidate.targetRunId === run.id),
+          ...effectiveHandoffs.filter(
+            (candidate) => candidate.targetRunId === run.id && candidate.id !== handoff.id,
+          ),
         ];
       };
       let resumedRetryHandoff: Effect.Success<ReturnType<typeof prepareRetryHandoff>> | undefined;
@@ -2540,7 +2554,11 @@ export const layer: Layer.Layer<
             },
           },
         ];
-        return { handoff, turnItem: handoffTurnItem, events };
+        return {
+          handoff,
+          turnItem: handoffTurnItem,
+          events: handoff === storedRecovery ? [] : events,
+        };
       });
       // A fresh session would orphan background work still running on the native thread.
       const hasPendingWork = (thread: OrchestrationV2ProviderThread) =>
@@ -2874,6 +2892,7 @@ export const layer: Layer.Layer<
         }
         const resumed = yield* Effect.result(
           uncertainDelivery ||
+            (brokenNativeThread && storedRecovery !== undefined) ||
             (nativeSessionLacksKeptTurns && !nativeSessionUnprompted) ||
             rejectedHistory
             ? Effect.fail(
@@ -2886,7 +2905,9 @@ export const layer: Layer.Layer<
                     ? "Uncertain native history injection"
                     : nativeSessionLacksKeptTurns
                       ? "Native session holds none of the kept conversation"
-                      : "Rejected native history",
+                      : rejectedHistory
+                        ? "Rejected native history"
+                        : "Native session already abandoned",
                 }),
               )
             : session.resumeThread({
@@ -3078,7 +3099,7 @@ export const layer: Layer.Layer<
       handoffContext.budget = yield* Effect.cached(handoffContext.budget);
       // A native command turn cannot carry inline history, so its handoff waits for the next turn.
       if (!slashCommand || session.injectHistory !== undefined) {
-        const summarized = yield* handoffSummaries.summarize({
+        const writeSummary = yield* handoffSummaries.prepare({
           threadId: projection.thread.id,
           run,
           handoffs: effectiveHandoffs,
@@ -3090,28 +3111,33 @@ export const layer: Layer.Layer<
           budget: handoffContext.budget,
           cwd: resolvedRuntimePolicy.cwd ?? process.cwd(),
         });
-        if (summarized !== undefined) {
-          const stored = yield* eventSink.writeIfRunCurrent({
-            threadId: projection.thread.id,
-            runId: run.id,
-            activeAttemptId: attempt.id,
-            expectedStatus: "starting",
-            events: [
-              {
-                id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
-                type: "context-handoff.updated",
+        if (writeSummary !== undefined) {
+          // The start that follows captures the baseline again; never let the two write at once.
+          yield* baseline;
+          // A model call can take a minute, and other work in this folder waits on the lease.
+          return {
+            withoutLease: Effect.gen(function* () {
+              const summarized = yield* writeSummary;
+              const stored = yield* eventSink.writeIfRunCurrent({
                 threadId: projection.thread.id,
                 runId: run.id,
-                providerInstanceId: run.providerInstanceId,
-                occurredAt: summarized.updatedAt,
-                payload: summarized,
-              },
-            ],
-          });
-          if (!stored.committed) return;
-          effectiveHandoffs = effectiveHandoffs.map((handoff) =>
-            handoff.id === summarized.id ? summarized : handoff,
-          );
+                activeAttemptId: attempt.id,
+                expectedStatus: "starting",
+                events: [
+                  {
+                    id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+                    type: "context-handoff.updated",
+                    threadId: projection.thread.id,
+                    runId: run.id,
+                    providerInstanceId: run.providerInstanceId,
+                    occurredAt: summarized.updatedAt,
+                    payload: summarized,
+                  },
+                ],
+              });
+              return stored.committed;
+            }),
+          };
         }
       }
       const now = yield* DateTime.now;
@@ -3916,7 +3942,7 @@ export const layer: Layer.Layer<
           let providerTurn = yield* withLease;
           while (
             providerTurn === RETRY_ADMISSION ||
-            (providerTurn && ("retryCheckout" in providerTurn || "worktreeSetup" in providerTurn))
+            (providerTurn && ("retryCheckout" in providerTurn || "withoutLease" in providerTurn))
           ) {
             if (providerTurn === RETRY_ADMISSION) {
               if (!admission) return;
@@ -3926,7 +3952,7 @@ export const layer: Layer.Layer<
               // A policy override can name a cwd outside the project. Lease it on retry, but
               // resolve grants again under the new leases in case a folder was removed.
               policyPaths = providerTurn.retryCheckout.policyPaths;
-            } else if (!(yield* providerTurn.worktreeSetup)) return;
+            } else if (!(yield* providerTurn.withoutLease)) return;
             providerTurn = yield* withLease;
           }
           if (providerTurn !== undefined) {

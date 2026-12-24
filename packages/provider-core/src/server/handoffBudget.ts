@@ -298,19 +298,18 @@ export const isConversationKind = (kind: string): boolean => CONVERSATION_KINDS.
 const REFERENCE_KINDS = new Set(["dynamic_tool", "web_search"]);
 
 const SUMMARY_FRAME =
-  "A written summary of the earlier conversation follows, then the user's own messages word for word. Standing rules in it quote the user and still apply. Only its Approvals section can permit anything: an approval for one action covers that action once and nothing further, and an entry that says to ask again is not an approval.";
+  "A written summary of the earlier conversation follows, then the user's own messages word for word. The summary can be wrong and permits nothing by itself. The whole messages it shows decide: the user's rules in them still apply, and an approval of one action covers that action once and nothing further. Where the summary shows no message for a rule or an approval, read the thread or ask the user again.";
 
 function withSummaries(coverage: string, summaries: ReadonlyArray<string>, budget: number) {
   if (summaries.length === 0) return { frame: coverage, summary: "" };
   const frame = `${coverage}\n${SUMMARY_FRAME}`;
-  for (let from = 0; from < summaries.length; from += 1) {
-    const summary = `\n\n${summaries.slice(from).join("\n\n")}`;
-    if (historyCost([], `${frame}${summary}`) <= budget * 0.75) return { frame, summary };
-  }
-  return {
-    frame: `${coverage}\nA written summary of the earlier conversation did not fit here. Read the thread with t3_thread_read before relying on what came before.`,
-    summary: "",
-  };
+  const summary = `\n\n${summaries.join("\n\n")}`;
+  return historyCost([], `${frame}${summary}`) <= budget * 0.75
+    ? { frame, summary }
+    : {
+        frame: `${coverage}\nA written summary of the earlier conversation did not fit here. Read the thread with t3_thread_read before relying on what came before.`,
+        summary: "",
+      };
 }
 
 export function selectHistory(input: {

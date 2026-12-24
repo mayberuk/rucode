@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -30,10 +31,11 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
 
-export type Operation = keyof ProviderTextGeneration;
+/** What every provider is asked for. */
+export type Operation = Exclude<keyof ProviderTextGeneration, "generateHandoffSummary">;
 
-export interface Request<S extends Schema.Top> {
-  readonly operation: Operation;
+export interface Request<S extends Schema.Top, O extends keyof ProviderTextGeneration = Operation> {
+  readonly operation: O;
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
@@ -59,8 +61,8 @@ export const investigationUnsupported = (operation: Operation, provider: string)
     detail: `${provider} cannot investigate a checkout read-only. Choose another review guide model, or source control writer model when none is set.`,
   });
 
-export type Runner = <S extends Schema.Top>(
-  request: Request<S>,
+export type Runner<O extends keyof ProviderTextGeneration = Operation> = <S extends Schema.Top>(
+  request: Request<S, O>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
 
 export const withoutInvestigation =
@@ -121,10 +123,11 @@ export const generatedThreadTitle = (raw: string) => {
     : Effect.succeed(title);
 };
 
-const recapEntries = (entries: ReadonlyArray<string>) => filledEntries(entries).slice(0, 3);
-
-const filledEntries = (entries: ReadonlyArray<string>) =>
-  entries.map((entry) => entry.trim()).filter(Boolean);
+const recapEntries = (entries: ReadonlyArray<string>) =>
+  entries
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .slice(0, 3);
 
 const recapSingleLine = (text: string) =>
   text
@@ -269,39 +272,6 @@ export function fromRunner(
     };
   });
 
-  const generateHandoffSummary: NonNullable<ProviderTextGeneration["generateHandoffSummary"]> =
-    Effect.fn(`${name}.generateHandoffSummary`)(function* (input) {
-      const generated = yield* run({
-        operation: "generateHandoffSummary",
-        cwd: input.cwd,
-        modelSelection: input.modelSelection,
-        ...buildHandoffSummaryPrompt(input),
-      });
-      const goal = generated.goal.trim();
-      if (goal === "") {
-        return yield* new TextGenerationError({
-          operation: "generateHandoffSummary",
-          detail: "The model returned a handoff summary without a goal.",
-        });
-      }
-      return {
-        goal,
-        standingRules: filledEntries(generated.standingRules),
-        standingApprovals: filledEntries(generated.standingApprovals),
-        usedApprovals: generated.usedApprovals.filter(
-          ({ quote, action }) => `${quote}${action}`.trim() !== "",
-        ),
-        decisions: filledEntries(generated.decisions),
-        done: filledEntries(generated.done),
-        inProgress: filledEntries(generated.inProgress),
-        blocked: filledEntries(generated.blocked),
-        errorsAndFixes: filledEntries(generated.errorsAndFixes),
-        openItems: filledEntries(generated.openItems),
-        nextStep: generated.nextStep.trim(),
-        nextStepQuote: generated.nextStepQuote.trim(),
-      };
-    });
-
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -334,8 +304,43 @@ export function fromRunner(
     generateProjectActions,
     generateThreadTitle,
     generateThreadRecap,
-    generateHandoffSummary,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }
+
+/**
+ * For providers whose instance holds one login: the prompt is a whole conversation. What `run`
+ * reports can repeat it, and errors and spans are written to traces, so none of that gets out.
+ */
+export const handoffSummaryFromRunner = (
+  name: string,
+  run: Runner<"generateHandoffSummary">,
+): NonNullable<ProviderTextGeneration["generateHandoffSummary"]> =>
+  Effect.fn(`${name}.generateHandoffSummary`)(function* (input) {
+    const generated = yield* run({
+      operation: "generateHandoffSummary",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildHandoffSummaryPrompt(input),
+    }).pipe(
+      Effect.withTracerEnabled(false),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        () =>
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateHandoffSummary",
+              detail: "The model could not write a handoff summary.",
+            }),
+          ),
+      ),
+    );
+    if (generated.goal.trim() === "") {
+      return yield* new TextGenerationError({
+        operation: "generateHandoffSummary",
+        detail: "The model returned a handoff summary without a goal.",
+      });
+    }
+    return generated;
+  });

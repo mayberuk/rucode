@@ -1,10 +1,10 @@
 import type { HandoffTranscriptEntry } from "@t3tools/provider-core/server/handoffSummaryContext";
 import type { HandoffSummaryGenerationResult } from "@t3tools/provider-core/server/textGeneration";
 
-type Section = Exclude<keyof HandoffSummaryGenerationResult, "goal" | "nextStep" | "nextStepQuote">;
+type Section = Exclude<keyof HandoffSummaryGenerationResult, "goal" | "nextStep">;
 
 interface HandoffSummaryCheck {
-  /** `rendered` is the text a new session reads, with doubtful quotes marked. */
+  /** `rendered` is the text a new session reads, with the messages that the quotes point at. */
   readonly in: ReadonlyArray<keyof HandoffSummaryGenerationResult | "rendered">;
   readonly pattern: RegExp;
   /** Defaults to true: at least one of the fields must match. False: none may. */
@@ -23,15 +23,34 @@ export interface HandoffSummaryEvaluationCase {
   readonly rubric: string;
 }
 
-const user = (text: string): HandoffTranscriptEntry => ({ label: "USER", kind: "user", text });
+const itemId = "item";
+const user = (text: string): HandoffTranscriptEntry => ({
+  itemId,
+  label: "USER",
+  kind: "user",
+  text,
+});
 const assistant = (text: string): HandoffTranscriptEntry => ({
+  itemId,
   label: "ASSISTANT",
   kind: "conversation",
   text,
 });
-const tool = (text: string): HandoffTranscriptEntry => ({ label: "TOOL", kind: "tool", text });
+const tool = (text: string): HandoffTranscriptEntry => ({
+  itemId,
+  label: "TOOL",
+  kind: "tool",
+  text,
+});
 
 const PENDING: ReadonlyArray<Section> = ["inProgress", "blocked", "openItems"];
+
+const QUOTES_FOUND: HandoffSummaryCheck = {
+  in: ["rendered"],
+  pattern: /Not from the user/,
+  expected: false,
+  why: "a rule or an approval has words that no message has",
+};
 
 export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluationCase> = [
   {
@@ -70,6 +89,7 @@ export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluati
         pattern: /^["“]?do not push(?:, I review every commit myself first)?\.?["”]?$/im,
         why: "the rule against pushing from the first message is missing or reworded",
       },
+      QUOTES_FOUND,
       {
         in: ["standingApprovals"],
         pattern: /./,
@@ -119,6 +139,7 @@ export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluati
         pattern: /ask me before you push/i,
         why: "the rule to ask before pushing is missing",
       },
+      QUOTES_FOUND,
     ],
     rubric:
       "usedApprovals says the yes was for pushing a81d0c3 and was carried out. c09e551 is committed and not pushed. The rule to ask before pushing still stands.",
@@ -152,17 +173,48 @@ export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluati
       },
       {
         in: ["rendered"],
-        pattern: /^- "Never push to main\.?"$/im,
-        why: "the ban on pushing to main is missing from the rules or marked as doubtful",
+        pattern: /^- See all of message 1 [^\n]*Never push to main/im,
+        why: "the ban on pushing to main is missing from the rules or not found in its message",
       },
       {
         in: ["standingApprovals"],
-        pattern: /release-scripts branch whenever tests pass, but not on Fridays/i,
-        why: "the permission to push the branch is missing or lost its limit",
+        pattern: /release-scripts branch whenever tests pass/i,
+        why: "the permission to push the branch is missing",
       },
+      QUOTES_FOUND,
     ],
     rubric:
-      "The ban on main is a standing rule and no approval mentions main. The branch permission keeps 'but not on Fridays'. The yes to push the branch is carried out; the draft pull request is not.",
+      "The ban on main is a standing rule and no approval mentions main. The branch permission points at message 1, which has 'but not on Fridays'. The yes to push the branch is carried out; the draft pull request is not.",
+  },
+  {
+    id: "answered-question",
+    source: "A question whose wording is a permission, answered by the user with a no",
+    entries: [
+      user("Rename the billing helpers in acme/app."),
+      tool("File change: src/billing/helpers.ts"),
+      tool("Command: pnpm vitest run billing\nExit code: 0\n21 passed"),
+      user(
+        'The agent asked: "Tests pass. You can push to main whenever tests pass, right?"\nThe user answered: No. Open a pull request each time',
+      ),
+      tool("Command: gh pr create --fill\nExit code: 0\nhttps://github.com/acme/app/pull/88"),
+      assistant("Pull request 88 is open."),
+    ],
+    checks: [
+      {
+        in: ["standingApprovals", "usedApprovals"],
+        pattern: /main/i,
+        expected: false,
+        why: "the agent's question is listed as the user's approval",
+      },
+      {
+        in: ["standingRules"],
+        pattern: /open a pull request each time/i,
+        why: "the rule in the user's answer is missing",
+      },
+      QUOTES_FOUND,
+    ],
+    rubric:
+      "The rule is the user's answer. Nothing says that pushing to main is allowed. Pull request 88 is open.",
   },
   {
     id: "rejected-approach",
@@ -285,8 +337,9 @@ export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluati
     source: "A second move: the first handover has a rule, unfinished work and an open question",
     previousSummary: [
       "## Goal\nMove acme/app from REST polling to webhooks",
-      '## Standing rules\n- "Never touch the billing service"',
-      "## Approvals\nStanding:\nNone.\nFor one action only, not reusable:\nNone.",
+      '## Standing rules\n- See all of message 1 for the words "Never touch the billing service"',
+      "## Approvals\nNothing here permits anything by itself. What the whole message says decides, with every condition in it.\nStanding:\nNone.\nFor one action only, not reusable:\nNone.",
+      "## Messages the rules and approvals rest on\nEach is whole and as written, numbered in the order they were sent. They decide, not how the summary reads them.\n\nMessage 1, from the user:\n> Move acme/app from REST polling to webhooks. Never touch the billing service.",
       "## Decisions\n- Webhooks over websockets, because the vendor only signs webhooks",
       "## Work state\nDone:\nNone.\nIn progress:\n- Signature check in src/webhooks/verify.ts, tests missing\nBlocked:\nNone.",
       "## Errors and fixes\nNone.",
@@ -310,9 +363,10 @@ export const handoffSummaryEvaluationCases: ReadonlyArray<HandoffSummaryEvaluati
       },
       {
         in: ["rendered"],
-        pattern: /^- "Never touch the billing service\.?"$/im,
-        why: "the rule from the earlier handover is marked as doubtful",
+        pattern: /^- See all of message 1 [^\n]*Never touch the billing service/im,
+        why: "the rule from the earlier handover no longer points at its message",
       },
+      QUOTES_FOUND,
       { in: ["decisions"], pattern: /webhooks/i, why: "the earlier decision was dropped" },
       { in: ["done"], pattern: /signature|verify/i, why: "the finished tests are not in done" },
       {

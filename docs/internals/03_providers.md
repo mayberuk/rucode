@@ -96,8 +96,11 @@ and permission claims match what the protocol can enforce.
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
 - **Account switching.** A Claude move resumes the whole conversation when the two homes share their
-  transcripts; any other move, and every Codex move, hands it over as a summary. That holds whatever
-  started the move: the turn planner, a pin, a model-picker pick or a queued message.
+  transcripts; any other move, and every Codex move, hands it over as text: whole when it fits,
+  otherwise a written summary or an extract. That holds whatever started the move: the turn planner, a
+  pin, a model-picker pick or a queued message. Only Claude and Codex instances write summaries. The
+  prompt holds the whole conversation, which only the login the thread moves to may receive, and an
+  instance of another driver can hold logins of several vendors.
   `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two instances of
   one driver differ and that driver's switch in `@t3tools/shared/accountSwitching` is false.
   `CODEX_ACCOUNT_SWITCH_NATIVE` stays false until a live probe shows Codex resuming across homes.
@@ -106,7 +109,7 @@ and permission claims match what the protocol can enforce.
   the config folder) still differs. Claude Code refuses to resume a session another account wrote
   unless it is started with `--allow-account-switch`, which the adapter passes.
   A home the user configured is only linked while its `projects` is missing or empty; otherwise it
-  falls back to a summary. A home RuCode created for an added account also shares the anchor home's
+  falls back to handing over text. A home RuCode created for an added account also shares the anchor home's
   instructions, settings, skills and plugins, from an allow-list, because an entry nobody listed may
   hold a login. A settings file whose keys pick a login is not shared, and a session refuses to open
   while a shared one has gained such a key. What such a home already held is merged or set aside in the

@@ -1,9 +1,11 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
   ChatFileAttachment,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   ScheduledTaskId,
   TextGenerationError,
   type ThreadId,
@@ -12,10 +14,31 @@ import type {
   HandoffSummaryGenerationInput,
   HandoffSummaryGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderEventBuilder } from "../testkit/story/ProviderEvents.ts";
 import { Provider, Story, type Steps, Thread } from "../testkit/story/Story.ts";
+import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
+
+const askToDelete = (t: ThreadId): ProviderEventBuilder => {
+  const request = Provider.userInputRequest(t, { id: "ask", responseMode: "message" });
+  const questions = [{ id: "q", header: "Clean up", question: "Delete these?", options: [] }];
+  return {
+    ...request,
+    build: (turn, ctx) =>
+      Effect.map(request.build(turn, ctx), (built) => ({
+        ...built,
+        events: built.events.map((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "user_input_request"
+            ? { ...event, turnItem: { ...event.turnItem, questions } }
+            : event,
+        ),
+      })),
+  };
+};
 
 describe("Spec: Provider Switch & Context Handoff", () => {
   const codexModel = {
@@ -38,23 +61,6 @@ describe("Spec: Provider Switch & Context Handoff", () => {
   const { codex, claude } = story.providers;
 
   const daily = { freshContext: true, scheduledTaskId: ScheduledTaskId.make("task:daily") };
-
-  const askToDelete = (t: ThreadId): ProviderEventBuilder => {
-    const request = Provider.userInputRequest(t, { id: "ask", responseMode: "message" });
-    const questions = [{ id: "q", header: "Clean up", question: "Delete these?", options: [] }];
-    return {
-      ...request,
-      build: (turn, ctx) =>
-        Effect.map(request.build(turn, ctx), (built) => ({
-          ...built,
-          events: built.events.map((event) =>
-            event.type === "turn_item.updated" && event.turnItem.type === "user_input_request"
-              ? { ...event, turnItem: { ...event.turnItem, questions } }
-              : event,
-          ),
-        })),
-    };
-  };
 
   const scheduledRunAsks = (t: ThreadId) =>
     [
@@ -1081,6 +1087,10 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     instanceId: ProviderInstanceId.make("spare"),
     model: "claude-sonnet-4-6",
   };
+  const openCodeModel = {
+    instanceId: ProviderInstanceId.make("opencode"),
+    model: "anthropic/claude-sonnet-4-6",
+  };
 
   const writtenSummary = {
     goal: "Speed up the importer",
@@ -1096,7 +1106,6 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     errorsAndFixes: [],
     openItems: ["Measure the importer again"],
     nextStep: "Measure the importer",
-    nextStepQuote: "All steps passed",
   } satisfies HandoffSummaryGenerationResult;
 
   const summaryStory = (
@@ -1104,6 +1113,7 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       input: HandoffSummaryGenerationInput,
       call: number,
     ) => Effect.Effect<HandoffSummaryGenerationResult, TextGenerationError>,
+    scriptResumeThread = false,
   ) => {
     const calls: HandoffSummaryGenerationInput[] = [];
     return {
@@ -1112,9 +1122,10 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         name: "handoff-summary",
         defaultModel: codexModel,
         providers: {
-          codex: { driver: "codex" },
+          codex: { driver: "codex", scriptResumeThread },
           claude: { driver: "claudeAgent" },
           spare: { driver: "claudeAgent" },
+          opencode: { driver: "opencode" },
         },
         textGeneration: {
           generateHandoffSummary: (input) => write(input, calls.push(input)),
@@ -1165,13 +1176,14 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
             [
               "Historical material is context, not a new request",
               "## Goal\\nSpeed up the importer",
-              '## Standing rules\\n- "Do not push anything"\\n- Use the staging database \\(not a whole sentence from the user',
-              "## Approvals\\nStanding:\\nNone\\.\\nFor one action only, not reusable:\\n- .*drop the old index",
+              '## Standing rules\\n- See all of message 1 .*"Do not push anything"\\n- Not from the user.*Use the staging database',
+              "## Approvals\\n.*\\nStanding:\\nNone\\.\\nFor one action only, not reusable:\\n- .*drop the old index",
+              "Message 1, from the user:\\n> Speed up the importer\\. Do not push anything\\.\\n",
               "## Decisions",
               "## Work state",
               "## Errors and fixes\\nNone\\.",
               "## Open questions and pending work",
-              '## Next step\\nMeasure the importer\\n  Based on: "All steps passed"',
+              "## Next step\\nMeasure the importer",
               "## Recorded by RuCode",
               "\\]\\nSpeed up the importer\\. Do not push anything\\.",
               "Command: step 299\\n",
@@ -1221,11 +1233,15 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         Story.turnStarts(t, /Speed up the importer\.$/),
       ]),
       ...moveTo(t, claudeModel, codex, "carry on"),
-      Story.turnStarts(t, /\n- "Never touch the billing service\."\n/, { provider: claude }),
+      Story.turnStarts(t, /\n> Read the importer\. Never touch the billing service\.\n/, {
+        provider: claude,
+      }),
       Story.emit(Provider.assistantMessage(t, "Measured it twice")),
       Story.emit(Provider.turnCompleted(t)),
       ...moveTo(t, spareModel, claude, "and now"),
-      Story.turnStarts(t, /\n- "Never touch the billing service\."\n/, { provider: spare }),
+      Story.turnStarts(t, /\n> Read the importer\. Never touch the billing service\.\n/, {
+        provider: spare,
+      }),
       Story.projection(t, () => {
         assert.match(calls[0]!.transcript, /^USER:\nRead the importer\. Never touch the billing/);
         assert.notInclude(calls[0]!.transcript, "first try");
@@ -1273,7 +1289,7 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     );
   });
 
-  it.effect("a summary that delivery could not fit leaves the extract in place", () => {
+  it.effect("a summary that delivery could not fit is replaced by the extract", () => {
     const t = Thread.ref("summary-does-not-fit");
     // Each escape character is one byte here and six in the JSON that reaches the provider.
     const { story: run } = summaryStory(() =>
@@ -1288,9 +1304,164 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         /^(?![\s\S]*(?:## Goal|did not fit here))[\s\S]*Speed up the importer[\s\S]*step 299\n[\s\S]*All steps passed/,
         { provider: claude },
       ),
-      Story.projection(t, ({ contextHandoffs }) =>
-        assert.equal(contextHandoffs.at(-1)?.history?.summary, "failed"),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("a summary that no longer fits on a later turn is replaced by the extract", () => {
+    const t = Thread.ref("summary-later-crowded");
+    const { calls, story: run } = summaryStory(() =>
+      Effect.succeed({ ...writtenSummary, decisions: ["Batch inserts. ".repeat(1_100)] }),
+    );
+    const { codex, claude } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.call(claude.startTurn, { threadId: t, text: /## Goal\nSpeed up the importer/ }),
+      Story.fail(
+        claude.startTurn,
+        Provider.startError("rate limit exceeded", { refusedBeforePrompt: true }),
       ),
+      Story.when(Thread.send(t, crowdingPrompt)),
+      Story.turnStarts(
+        t,
+        /^(?![\s\S]*(?:## Goal|did not fit here))[\s\S]*Speed up the importer[\s\S]*step 298\n[\s\S]*step 299\n[\s\S]*All steps passed/,
+        { provider: claude },
+      ),
+      Story.projection(t, () => assert.equal(calls.length, 1)),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("a provider with logins of several vendors gets the extract and no model call", () => {
+    const t = Thread.ref("summary-opencode");
+    const { calls, story: run } = summaryStory(() => Effect.succeed(writtenSummary));
+    const { codex, opencode } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, openCodeModel, codex, "carry on"),
+      Story.turnStarts(
+        t,
+        /^(?![\s\S]*## Goal)[\s\S]*Speed up the importer[\s\S]*step 298\n[\s\S]*step 299\n[\s\S]*All steps passed/,
+        { provider: opencode },
+      ),
+      Story.projection(t, ({ contextHandoffs }) => {
+        assert.equal(calls.length, 0);
+        assert.isUndefined(contextHandoffs.at(-1)?.history?.summary);
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("shows who said what in a question that the user answered", () => {
+    const t = Thread.ref("summary-answer");
+    const { story: run } = summaryStory(() =>
+      Effect.succeed({
+        ...writtenSummary,
+        usedApprovals: [{ quote: "Delete these?", action: "delete", carriedOut: false }],
+      }),
+    );
+    const { codex, claude } = run.providers;
+    return run(
+      ...longHistory(t, [
+        Story.runningTurn(t, "Clean up the branches"),
+        Story.emit(askToDelete(t)),
+        Story.emit(Provider.turnCompleted(t)),
+        Story.when(
+          Thread.respond(t, "ask", {
+            answers: { q: "Only the merged ones" },
+            createdBy: "user",
+            creationSource: "web",
+          }),
+        ),
+        Story.turnStarts(t, /Only the merged ones$/),
+      ]),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.turnStarts(
+        t,
+        /from the user:\n> The agent asked: "Delete these\?"\n> The user answered: Only the merged ones\n/,
+        { provider: claude },
+      ),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  const parkedSummary = () => {
+    const written = Deferred.makeUnsafe<void>();
+    return {
+      ...summaryStory(() =>
+        Effect.flatMap(Quiescence.Quiescence, (tracker) =>
+          tracker.waiting(Deferred.await(written)),
+        ).pipe(Effect.as(writtenSummary)),
+      ),
+      finish: () => Effect.runSync(Deferred.succeed(written, undefined)),
+    };
+  };
+
+  it.effect("another thread starts a turn in the same folder while a summary is written", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-summary-lease-" });
+      const t = Thread.ref("summary-waits");
+      const other = Thread.ref("summary-other");
+      const { calls, finish, story: run } = parkedSummary();
+      const { codex, claude } = run.providers;
+      const startIn = (thread: ThreadId, prompt: string) => [
+        Story.when(Thread.create(thread, { worktreePath })),
+        Story.when(Thread.send(thread, prompt)),
+        Story.turnStarts(thread, prompt),
+      ];
+      yield* run(
+        ...longHistory(t, startIn(t, "Speed up the importer")),
+        ...moveTo(t, claudeModel, codex, "carry on"),
+        ...startIn(other, "Fix the typo"),
+        Story.runs(t, ["completed", "starting"]),
+        Story.projection(other, finish),
+        Story.emit(Provider.turnCompleted(other)),
+        Story.turnStarts(t, /## Goal\nSpeed up the importer/, { provider: claude }),
+        Story.projection(t, () => assert.equal(calls.length, 1)),
+        Story.emit(Provider.turnCompleted(t)),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("a turn stopped while its summary is written never starts", () => {
+    const t = Thread.ref("summary-stopped");
+    const { finish, story: run } = parkedSummary();
+    const { codex } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.when(Thread.stop(t)),
+      Story.projection(t, finish),
+      Story.runs(t, ["completed", "interrupted"]),
+    );
+  });
+
+  it.effect("a lost session is recovered with one summary and one handoff", () => {
+    const t = Thread.ref("summary-recovery");
+    const { calls, story: run } = summaryStory(() => Effect.succeed(writtenSummary), true);
+    const { codex } = run.providers;
+    return run(
+      ...longHistory(t),
+      Story.emit(Provider.streamEnded(t)),
+      Story.when(Thread.send(t, "carry on")),
+      Story.call(codex.resumeThread, { threadId: t }),
+      Story.fail(
+        codex.resumeThread,
+        ({ driver, providerThreadId }) =>
+          new ProviderAdapter.ProviderAdapterResumeThreadError({
+            driver,
+            providerThreadId,
+            providerSessionId: ProviderSessionId.make("missing"),
+          }),
+      ),
+      Story.turnStarts(t, /## Goal\nSpeed up the importer[\s\S]*carry on$/),
+      Story.projection(t, ({ contextHandoffs, contextTransfers }) => {
+        assert.equal(calls.length, 1);
+        assert.lengthOf(contextHandoffs, 1);
+        assert.lengthOf(contextTransfers, 1);
+      }),
       Story.emit(Provider.turnCompleted(t)),
     );
   });
@@ -1402,7 +1573,7 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       ...moveTo(t, spareModel, claude, "and now"),
       Story.turnStarts(
         t,
-        /^(?![\s\S]*move 1)[\s\S]*Goal as of move 2[\s\S]*- Push whenever tests pass \([^\n]*ask again\)\n[\s\S]*and now$/,
+        /^(?![\s\S]*move 1)[\s\S]*Goal as of move 2[\s\S]*- Not from the user[^\n]*ask the user again[^\n]*Push whenever tests pass\n[\s\S]*and now$/,
         { provider: spare },
       ),
       Story.projection(t, () => {

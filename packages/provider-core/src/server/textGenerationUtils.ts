@@ -73,10 +73,6 @@ export function sanitizeThreadTitle(raw: string): string {
   return `${graphemePrefix(normalized, MAX_THREAD_TITLE_CHARS - 3).trimEnd()}...`;
 }
 
-/** Bounds a CLI's own failure text, which reaches logs and traces. */
-export const cliFailureText = (text: string): string =>
-  text.length <= 500 ? text : `${graphemePrefix(text, 499)}…`;
-
 function cliLabel(cliName: string): string {
   const capitalized = cliName.charAt(0).toUpperCase() + cliName.slice(1);
   return `${capitalized} CLI (\`${cliName}\`)`;

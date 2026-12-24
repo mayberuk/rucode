@@ -18,9 +18,9 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
 
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
-  cliFailureText,
   normalizeCliError,
   toJsonSchemaObject,
 } from "@t3tools/provider-core/server/textGenerationUtils";
@@ -218,7 +218,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
 
   const encodeJsonForOperation = (
-    operation: TextGenerationOperations.Operation,
+    operation: keyof ProviderTextGeneration,
     value: unknown,
     detail: string,
   ): Effect.Effect<string, TextGenerationError> =>
@@ -271,7 +271,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     modelSelection,
     investigate,
     attachments,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
+  }: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
     S["DecodingServices"] | Scope.Scope
@@ -496,16 +496,15 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         if (exitCode === 0) return Effect.succeed(stdout);
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
-        // JSON without an error result holds the reply, which must not reach logs.
-        const notice = /^[[{]/u.test(stdoutDetail) ? "" : stdoutDetail;
         const detail =
-          claudeErrorResult(stdoutDetail) ?? (stderrDetail.length > 0 ? stderrDetail : notice);
+          claudeErrorResult(stdoutDetail) ??
+          (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
         return Effect.fail(
           new TextGenerationError({
             operation,
             detail:
               detail.length > 0
-                ? `Claude CLI command failed: ${cliFailureText(detail)}`
+                ? `Claude CLI command failed: ${detail}`
                 : `Claude CLI command failed with code ${exitCode}.`,
           }),
         );
@@ -564,10 +563,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     return generated;
   });
 
-  return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
-  );
+  const run = <S extends Schema.Top>(
+    request: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>,
+  ) => Effect.scoped(runClaudeJson(request));
+  return {
+    ...TextGenerationOperations.fromRunner("ClaudeTextGeneration", run, {
+      enforcesOutputSchema: true,
+    }),
+    generateHandoffSummary: TextGenerationOperations.handoffSummaryFromRunner(
+      "ClaudeTextGeneration",
+      run,
+    ),
+  };
 });

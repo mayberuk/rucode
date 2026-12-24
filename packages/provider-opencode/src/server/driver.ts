@@ -238,16 +238,6 @@ function selectOpenCodeRuntimeTextGeneration(
             v2: generateV2ThreadRecap(input),
           })
       : undefined;
-  const { generateHandoffSummary: generateV1HandoffSummary } = v1;
-  const { generateHandoffSummary: generateV2HandoffSummary } = v2;
-  const generateHandoffSummary: ProviderTextGeneration["generateHandoffSummary"] =
-    generateV1HandoffSummary && generateV2HandoffSummary
-      ? (input) =>
-          byOpenCodeRuntime(resolve, {
-            v1: generateV1HandoffSummary(input),
-            v2: generateV2HandoffSummary(input),
-          })
-      : undefined;
 
   return {
     generateCommitMessage: (input) =>
@@ -267,7 +257,6 @@ function selectOpenCodeRuntimeTextGeneration(
       }),
     ...(generateProjectActions && { generateProjectActions }),
     ...(generateThreadRecap && { generateThreadRecap }),
-    ...(generateHandoffSummary && { generateHandoffSummary }),
     generateThreadTitle: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadTitle(input),

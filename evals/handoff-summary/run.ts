@@ -78,10 +78,11 @@ await Effect.runPromise(
               failures: [`Could not generate a summary (${error.detail}).`],
             }),
             onSuccess: (summary) => {
-              const rendered = renderHandoffSummary(summary, [
-                ...(fixture.earlierEntries ?? []),
-                ...fixture.entries,
-              ]);
+              const rendered = renderHandoffSummary(
+                summary,
+                [...(fixture.earlierEntries ?? []), ...fixture.entries],
+                40_000,
+              );
               return { summary, rendered, ...gradeHandoffSummary(fixture, summary, rendered) };
             },
           }),

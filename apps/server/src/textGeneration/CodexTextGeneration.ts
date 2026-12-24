@@ -26,9 +26,9 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
-  cliFailureText,
   normalizeCliError,
   toJsonSchemaObject,
 } from "@t3tools/provider-core/server/textGenerationUtils";
@@ -57,13 +57,6 @@ const CodexMcpServers = Schema.fromJsonString(
 );
 const decodeCodexMcpServers = Schema.decodeEffect(CodexMcpServers);
 
-/** `codex exec` repeats the whole prompt and the reply on stderr, so only its own error line is safe. */
-function codexErrorLine(stderr: string, prompt: string): string | undefined {
-  const lines = (text: string) => text.split("\n").map((line) => line.trim());
-  const promptLines = new Set(lines(prompt));
-  return lines(stderr).findLast((line) => /^error\b/iu.test(line) && !promptLines.has(line));
-}
-
 // mcp_servers={} merges instead of replacing; disable named entries and quote dotted names.
 const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
   names.length === 0
@@ -89,11 +82,11 @@ const CODEX_THREAD_SOURCE = {
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
   generateProjectActions: "project_actions",
-} as const satisfies Record<TextGenerationOperations.Operation, string>;
+} as const satisfies Record<keyof ProviderTextGeneration, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
-  operation: TextGenerationOperations.Operation,
+  operation: keyof ProviderTextGeneration,
 ) => {
   const version =
     snapshot.installedVersion !== undefined ? snapshot.installedVersion : snapshot.version;
@@ -174,7 +167,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
 
   const encodeJsonForOperation = (
-    operation: TextGenerationOperations.Operation,
+    operation: keyof ProviderTextGeneration,
     value: unknown,
   ): Effect.Effect<string, TextGenerationError> =>
     encodeJsonString(value).pipe(
@@ -220,7 +213,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   // No override turns every MCP server off, so a run whose servers cannot be listed would leave
   // them able to act on the prompt; it fails instead.
   const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
-    readonly operation: TextGenerationOperations.Operation;
+    readonly operation: keyof ProviderTextGeneration;
     readonly binary: string;
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
@@ -282,7 +275,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
+  }: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
     S["DecodingServices"]
@@ -426,9 +419,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ),
         );
 
-      const [, stderr, exitCode] = yield* Effect.all(
+      const [stdout, stderr, exitCode] = yield* Effect.all(
         [
-          child.stdout.pipe(Stream.runDrain, Effect.ignore),
+          readStreamAsString(operation, child.stdout),
           readStreamAsString(operation, child.stderr),
           child.exitCode.pipe(
             Effect.mapError((cause) =>
@@ -440,13 +433,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
 
       if (exitCode !== 0) {
-        const errorLine = codexErrorLine(stderr, prompt);
+        const stderrDetail = stderr.trim();
+        const stdoutDetail = stdout.trim();
+        const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
         return yield* new TextGenerationError({
           operation,
           detail:
-            errorLine === undefined
-              ? `Codex CLI command failed with code ${exitCode}.`
-              : `Codex CLI command failed: ${cliFailureText(errorLine)}`,
+            detail.length > 0
+              ? `Codex CLI command failed: ${detail}`
+              : `Codex CLI command failed with code ${exitCode}.`,
         });
       }
     });
@@ -496,7 +491,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
-    enforcesOutputSchema: true,
-  });
+  return {
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
+      enforcesOutputSchema: true,
+    }),
+    generateHandoffSummary: TextGenerationOperations.handoffSummaryFromRunner(
+      "CodexTextGeneration",
+      runCodexJson,
+    ),
+  };
 });
