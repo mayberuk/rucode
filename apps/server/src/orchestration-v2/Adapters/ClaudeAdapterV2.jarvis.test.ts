@@ -633,7 +633,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
     }).pipe(Effect.scoped, Effect.provide(layers)),
   );
 
-  it.effect("still honours a bypass launch argument on an untagged supervised thread", () =>
+  it.effect("ignores a bypass launch argument on an untagged supervised thread", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ launchArgs: "--dangerously-skip-permissions" });
       const options = yield* harness.startTurn({
@@ -643,7 +643,7 @@ describe("ClaudeAdapterV2 Jarvis thread restrictions", () => {
           cwd: "/workspace",
         }),
       });
-      assert.equal(options.permissionMode, "bypassPermissions");
+      assert.equal(options.permissionMode, "default");
     }).pipe(Effect.scoped, Effect.provide(layers)),
   );
 
