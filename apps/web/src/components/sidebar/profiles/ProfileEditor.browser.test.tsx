@@ -84,7 +84,7 @@ function pushProfiles(profiles: ReadonlyArray<SidebarProfile>) {
 }
 
 /** The server's side of a save: what arrived, and whether it was stored or refused. */
-function server(answer: () => Promise<void> = () => Promise.resolve()) {
+function server(answer: (environmentId: EnvironmentId) => Promise<void> = () => Promise.resolve()) {
   const requests: Array<{
     environmentId: EnvironmentId;
     input: { patch: ServerSettingsPatch };
@@ -93,7 +93,7 @@ function server(answer: () => Promise<void> = () => Promise.resolve()) {
     .spyOn(serverEnvironment.updateSettings, "run")
     .mockImplementation((_registry, request) => {
       requests.push(request);
-      return Effect.promise(answer).pipe(
+      return Effect.promise(() => answer(request.environmentId)).pipe(
         Effect.as({ ...DEFAULT_SERVER_SETTINGS, ...request.input.patch } as never),
       );
     });
@@ -109,9 +109,13 @@ const savedToEveryServer = (profiles: ReadonlyArray<SidebarProfile>) =>
 
 async function openEditor(
   profileId = "personal",
-  options: { profiles?: ReadonlyArray<SidebarProfile>; onClose?: () => void } = {},
+  options: {
+    profiles?: ReadonlyArray<SidebarProfile>;
+    onClose?: () => void;
+    offline?: boolean;
+  } = {},
 ) {
-  const { profiles = [PERSONAL, WORK], onClose } = options;
+  const { profiles = [PERSONAL, WORK], onClose, offline = false } = options;
   localStorage.clear();
   setTheme("t3-chat");
   appAtomRegistry.reset();
@@ -143,7 +147,7 @@ async function openEditor(
       AsyncResult.success({
         desired: true,
         network: "online",
-        phase: machine.id === LAB ? "offline" : "connected",
+        phase: offline || machine.id === LAB ? "offline" : "connected",
         stage: null,
         attempt: 1,
         generation: 1,
@@ -192,6 +196,20 @@ async function rename(name: string) {
 async function pick(field: string, option: string) {
   await userEvent.click(select(field));
   await userEvent.click(page.getByRole("option", { name: option }));
+}
+
+function watchCrossFades() {
+  const started = vi.spyOn(document, "startViewTransition");
+  return {
+    /** How many cross-fades were asked for, once each has set its theme. */
+    applied: async () => {
+      await Promise.all(
+        started.mock.results.map((result) => (result.value as ViewTransition).updateCallbackDone),
+      );
+      return started.mock.results.length;
+    },
+    [Symbol.dispose]: () => started.mockRestore(),
+  };
 }
 
 describe("ProfileEditor", () => {
@@ -287,6 +305,90 @@ describe("ProfileEditor", () => {
     await act(() => answer.reject(new Error("disk full")));
     await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("t3-chat"));
     await expect.element(select("Theme")).toHaveTextContent("T3 Chat");
+  });
+
+  it("takes back a theme refused at once, before its cross-fade applied it", async () => {
+    using saves = server();
+    using fades = watchCrossFades();
+    await using _screen = await openEditor("personal", { offline: true });
+    await pick("Theme", "Iris");
+    await expect.element(page.getByText("Setting not saved").first()).toBeVisible();
+    expect(await fades.applied()).toBeGreaterThan(0);
+    expect(getThemeSnapshot().theme).toBe("t3-chat");
+    expect(saves.requests).toEqual([]);
+  });
+
+  it("keeps a theme its own server saved when another server refused it", async () => {
+    const office = Promise.withResolvers<void>();
+    using _saves = server((environmentId) =>
+      environmentId === OFFICE ? office.promise : Promise.resolve(),
+    );
+    using fades = watchCrossFades();
+    await using _screen = await openEditor();
+    await pick("Theme", "Iris");
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("iris"));
+    await act(() => office.reject(new Error("disk full")));
+    await expect.element(page.getByText("Setting saved on some environments")).toBeVisible();
+    await fades.applied();
+    expect(getThemeSnapshot().theme).toBe("iris");
+    await expect.element(select("Theme")).toHaveTextContent("Iris");
+  });
+
+  it.each([
+    { saved: "a saved theme", theme: "t3-chat" },
+    { saved: "no saved theme", theme: null },
+  ])("goes back past two picks that both fail, with $saved", async ({ theme }) => {
+    const answers: Array<PromiseWithResolvers<void>> = [];
+    using _saves = server(() => {
+      const answer = Promise.withResolvers<void>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    using fades = watchCrossFades();
+    await using _screen = await openEditor("personal", {
+      profiles: [{ ...PERSONAL, theme }, WORK],
+    });
+    await pick("Theme", "Iris");
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("iris"));
+    await pick("Theme", "Ocean");
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("ocean"));
+    // A server takes the second save only once it has answered the first.
+    for (const sent of [2, 4]) {
+      await vi.waitFor(() => expect(answers).toHaveLength(sent));
+      await act(() => {
+        for (const answer of answers.slice(sent - 2)) answer.reject(new Error("disk full"));
+      });
+    }
+    await expect
+      .element(select("Theme"))
+      .toHaveTextContent(theme === null ? "Keep current theme" : "T3 Chat");
+    await fades.applied();
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("t3-chat"));
+  });
+
+  it("leaves a theme chosen elsewhere while the failed save was in flight", async () => {
+    const answer = Promise.withResolvers<void>();
+    using _saves = server(() => answer.promise);
+    await using _screen = await openEditor();
+    await pick("Theme", "Iris");
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("iris"));
+    await act(() => setTheme("grove"));
+    await act(() => answer.reject(new Error("disk full")));
+    await expect.element(select("Theme")).toHaveTextContent("T3 Chat");
+    expect(getThemeSnapshot().theme).toBe("grove");
+  });
+
+  it("applies a theme the server turns out to have stored before the connection dropped", async () => {
+    using _saves = server(() => Promise.reject(new Error("socket closed")));
+    using fades = watchCrossFades();
+    await using _screen = await openEditor();
+    await pick("Theme", "Iris");
+    await expect.element(page.getByText("Setting not saved").first()).toBeVisible();
+    await fades.applied();
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("t3-chat"));
+
+    await pushProfiles([{ ...PERSONAL, theme: "iris" }, WORK]);
+    await vi.waitFor(() => expect(getThemeSnapshot().theme).toBe("iris"));
   });
 
   it("saves another workspace's theme without applying it", async () => {

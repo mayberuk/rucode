@@ -14,7 +14,14 @@ import { type ReactNode, useState } from "react";
 
 import { getThemeSnapshot } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
-import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
+import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
+import {
+  readEnvironment,
+  readPrimaryEnvironmentId,
+  useEnvironments,
+  usePrimaryEnvironment,
+} from "~/state/environments";
+import { primaryServerSettingsAtom } from "~/state/server";
 
 import { connectionPhaseDotClassName, ConnectionStatusDot } from "../../ConnectionStatusDot";
 import { applyPendingScopedWrites, pendingScopedWritesAtom } from "../../settings/scopedSettings";
@@ -25,7 +32,7 @@ import { DraftInput } from "../../ui/draft-input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { ToggleGroup, ToggleGroupItem } from "../../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
-import { useActiveProfileState } from "./activeProfile";
+import { readActiveProfileState, useActiveProfileState } from "./activeProfile";
 import { PROFILE_ICON_COLORS, PROFILE_ICONS } from "./profileLook";
 import { switchTheme } from "./switchTheme";
 
@@ -34,6 +41,64 @@ const THEMES = THEME_ORDER.flatMap((id) => BUILT_IN_THEMES.filter((theme) => the
 const MAX_NAME_LENGTH = 40;
 // An environment id is never empty, so this cannot be mistaken for one.
 const NO_COORDINATOR = "";
+
+/** The theme the workspace has saved, or is saving, as the editor shows it. */
+function shownTheme(profileId: string) {
+  const primaryId = readPrimaryEnvironmentId();
+  const primary = primaryId === null ? null : readEnvironment(primaryId);
+  const [shown] = applyPendingScopedWrites(
+    primary ? [primary] : [],
+    appAtomRegistry.get(pendingScopedWritesAtom),
+  );
+  return shown?.serverConfig?.settings.sidebarProfiles.find(({ id }) => id === profileId)?.theme;
+}
+
+function openProfileId() {
+  const profiles = appAtomRegistry.get(primaryServerSettingsAtom).sidebarProfiles;
+  const { activeId } = readActiveProfileState();
+  return (profiles.find(({ id }) => id === activeId) ?? profiles[0])?.id;
+}
+
+let followed: {
+  readonly profileId: string;
+  readonly before: string;
+  readonly stop: () => void;
+} | null = null;
+
+/**
+ * Applies a theme picked for the open workspace, then keeps the screen on what that workspace turns
+ * out to have saved, also after the editor closes. Returns the check to run when a save is refused.
+ */
+function applyPickedTheme(profileId: string, theme: string): () => void {
+  const screen = getThemeSnapshot().theme;
+  // A pick made over one still saving goes back to what was there before both.
+  const saving = appAtomRegistry.get(pendingScopedWritesAtom).length > 0;
+  const before = saving && followed?.profileId === profileId ? followed.before : screen;
+  followed?.stop();
+  // Any other theme on screen was chosen elsewhere, and stays.
+  const ours = new Set([screen, theme]);
+  let asked = theme;
+  const follow = () => {
+    const shown = shownTheme(profileId);
+    if (shown === undefined) return;
+    const next = shown ?? before;
+    if (next === asked) return;
+    if (!ours.has(getThemeSnapshot().theme) || openProfileId() !== profileId) return stop();
+    asked = next;
+    ours.add(next);
+    switchTheme(next);
+  };
+  const subscriptions = [
+    subscribeAtomChanges(pendingScopedWritesAtom, follow),
+    subscribeAtomChanges(primaryServerSettingsAtom, follow),
+  ];
+  const stop = () => {
+    for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+  };
+  followed = { profileId, before, stop };
+  switchTheme(theme);
+  return follow;
+}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -83,12 +148,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
     if (profile.id !== (profiles.find(({ id }) => id === activeId) ?? profiles[0])?.id) {
       return save({ theme });
     }
-    const before = getThemeSnapshot().theme;
-    switchTheme(theme);
-    save({ theme }, () => {
-      // A theme picked since then stays.
-      if (getThemeSnapshot().theme === theme) switchTheme(before);
-    });
+    save({ theme }, applyPickedTheme(profile.id, theme));
   };
 
   const machines = [

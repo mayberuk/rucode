@@ -79,11 +79,15 @@ function Switcher(props: {
 
 async function openSwitcher(
   items: ReadonlyArray<ProfileSwitcherItem>,
-  options: { width?: number; switchTo?: (profileId: string) => void } = {},
+  options: {
+    width?: number;
+    switchTo?: (profileId: string) => void;
+    timestampFormat?: "12-hour" | "24-hour";
+  } = {},
 ) {
-  const { width = 320, switchTo = () => {} } = options;
+  const { width = 320, switchTo = () => {}, timestampFormat = "24-hour" } = options;
   localStorage.clear();
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat: "24-hour" });
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, timestampFormat });
   appAtomRegistry.reset();
   // No connection starts, so the values below are what the server last sent.
   seed(connectionAtomRuntime, AsyncResult.initial());
@@ -192,6 +196,64 @@ describe("ProfileSwitcher", () => {
     expect(editButton().element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
       open.getBoundingClientRect().right,
     );
+  });
+
+  /** No item's content leaves it, and no item or button covers its neighbour. */
+  function expectItemsInsideRow() {
+    const row = page.getByRole("group", { name: "Workspace" }).element();
+    const buttons = [...row.querySelectorAll("button")];
+    let edge = row.getBoundingClientRect().left;
+    for (const button of buttons) {
+      const box = button.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(edge - 0.5);
+      // Content an item clips cannot cover anything.
+      if (getComputedStyle(button).overflowX === "visible") {
+        for (const part of button.querySelectorAll(":scope > *, :scope > * > *")) {
+          expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+        }
+      }
+      edge = box.right;
+    }
+    expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5);
+    return buttons;
+  }
+
+  it.each([
+    { state: "in contact", lostSince: null },
+    { state: "out of contact", lostSince: HEARD },
+  ])("keeps four workspaces $state inside a narrow row", async ({ lostSince }) => {
+    const items = ["personal", "work", "lab", "school"].map((id) =>
+      item({ ...PERSONAL, id, name: id }, { waitingCount: 3, lostSince }),
+    );
+    await using _screen = await openSwitcher(items, { width: 240 });
+    expect(expectItemsInsideRow()).toHaveLength(5);
+  });
+
+  const lastNight = new Date(2026, 11, 13, 12, 3);
+  it.each(
+    [
+      { when: "a 24-hour time", format: "24-hour", heard: HEARD, whole: true },
+      { when: "a 12-hour time", format: "12-hour", heard: HEARD, whole: true },
+      // Too long for a narrow sidebar, so it is cut off inside its item.
+      { when: "yesterday's time", format: "12-hour", heard: lastNight, whole: false },
+    ].flatMap((time) => ["personal", "work"].map((lost) => ({ ...time, lost }))),
+  )("keeps $when inside the $lost item of a narrow row", async ({ format, heard, whole, lost }) => {
+    const items = [PERSONAL, WORK].map((profile) =>
+      item(profile, { waitingCount: 12, lostSince: profile.id === lost ? heard : null }),
+    );
+    await using _screen = await openSwitcher(items, {
+      width: 240,
+      timestampFormat: format as "12-hour" | "24-hour",
+    });
+    const buttons = expectItemsInsideRow();
+    expect(buttons).toHaveLength(3);
+    // The clock's time, or the other item's count, is the last thing in each item.
+    for (const button of buttons.filter((one) => one !== editButton().element())) {
+      const tail = button.querySelector(":scope > span:last-of-type")!;
+      const text = tail.querySelector("span") ?? tail;
+      if (whole) expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      expect(text.getBoundingClientRect().width).toBeGreaterThan(0);
+    }
   });
 
   it("puts one edit button on the open workspace", async () => {

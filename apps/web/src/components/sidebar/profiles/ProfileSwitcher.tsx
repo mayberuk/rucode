@@ -42,6 +42,8 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   // Detached, so the editor's key presses do not reach the toggle group's arrow-key handling.
   const [editor] = useState(() => PopoverCreateHandle());
+  // A time takes the width it needs while the others keep icon and count; four or more cannot.
+  const makesRoom = items.length <= 3 && items.some(({ lostSince }) => lostSince !== null);
 
   return (
     <>
@@ -75,7 +77,17 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                 )}`
               : name;
           return (
-            <div key={profile.id} className="flex min-w-0 flex-1 items-center gap-0.5">
+            <div
+              key={profile.id}
+              className={cn(
+                "flex items-center gap-0.5",
+                makesRoom && time
+                  ? "min-w-0 flex-auto"
+                  : profile.id === activeId
+                    ? cn("flex-1", makesRoom ? "min-w-22" : "min-w-7")
+                    : cn("flex-1", makesRoom ? "min-w-16" : "min-w-0"),
+              )}
+            >
               <Tooltip>
                 <TooltipTrigger
                   delay={200}
@@ -83,16 +95,16 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                     <ToggleGroupItem
                       value={profile.id}
                       aria-label={label}
-                      className="min-w-0 flex-1 shrink"
+                      className="min-w-0 flex-1 shrink overflow-hidden"
                     />
                   }
                 >
                   <Icon className={cn("opacity-100", PROFILE_ICON_COLORS[profile.iconColor])} />
-                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="min-w-0 shrink-[999] truncate">{name}</span>
                   {time ? (
-                    <span className="ms-auto flex shrink-0 items-center gap-1 tabular-nums">
+                    <span className="ms-auto flex min-w-0 items-center gap-1 tabular-nums">
                       <ClockIcon />
-                      {time}
+                      <span className="truncate">{time}</span>
                     </span>
                   ) : count > 0 ? (
                     <span className="ms-auto flex shrink-0">
