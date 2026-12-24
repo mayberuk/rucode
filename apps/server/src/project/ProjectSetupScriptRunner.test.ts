@@ -144,6 +144,12 @@ const makeHarness = Effect.fn(function* (options: {
     shellResolver: () => options.shell ?? "/bin/zsh",
     subprocessInspector: () => Effect.succeed(subprocessState),
     foregroundProcessGroup: (pid) => Effect.succeed(pid),
+    // Real /proc reads finish outside TestClock, so ticking past them can hang a test.
+    foregroundCommandSources: {
+      readText: () => Effect.succeed(null),
+      readLink: () => Effect.succeed(null),
+      run: () => Effect.succeed(null),
+    },
     canonicalInput: () => Effect.succeed(false),
     processKillGraceMs: 1,
   }).pipe(
@@ -328,19 +334,29 @@ const makeHarness = Effect.fn(function* (options: {
         }),
       ).pipe(Effect.asVoid);
     });
-  const emitActivity = (hasRunningSubprocess: boolean, childCommand: string | null) =>
-    waitForTerminalEvent(
-      (terminalEvent): terminalEvent is Extract<TerminalEvent, { type: "activity" }> =>
-        terminalEvent.type === "activity" &&
-        terminalEvent.hasRunningSubprocess === hasRunningSubprocess,
-      Effect.sync(() => {
+  const emitActivity = (hasRunningSubprocess: boolean, childCommand: string | null) => {
+    let seen = false;
+    return waitForTerminalEvent(
+      (terminalEvent): terminalEvent is Extract<TerminalEvent, { type: "activity" }> => {
+        const matches =
+          terminalEvent.type === "activity" &&
+          terminalEvent.hasRunningSubprocess === hasRunningSubprocess;
+        seen ||= matches;
+        return matches;
+      },
+      Effect.gen(function* () {
         subprocessState = {
           hasRunningSubprocess,
           childCommand,
           processIds: hasRunningSubprocess ? [1234] : [],
         };
-      }).pipe(Effect.andThen(TestClock.adjust("1 second"))),
+        // A steady terminal is inspected only every fifth poll tick.
+        for (let tick = 0; tick < 5 && !seen; tick += 1) {
+          yield* TestClock.adjust("1 second");
+        }
+      }),
     ).pipe(Effect.asVoid);
+  };
   const emitClosed = () => realManager.close({ threadId, terminalId }).pipe(Effect.asVoid);
   return {
     start,
