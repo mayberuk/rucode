@@ -579,8 +579,12 @@ const make = Effect.gen(function* () {
     checkout: string,
     own: OrchestrationProjectShell,
   ) {
-    const directory = path.isAbsolute(checkout) ? yield* git.repositoryDirectory(checkout) : null;
-    if (directory !== null) {
+    // Resolved once: a symlink swapped while a person approves hooks must not move the push.
+    const cwd = path.isAbsolute(checkout)
+      ? yield* fileSystem.realPath(checkout).pipe(Effect.orElseSucceed(() => null))
+      : null;
+    const directory = cwd === null ? null : yield* git.repositoryDirectory(cwd);
+    if (cwd !== null && directory !== null) {
       const all = yield* projects
         .listShells()
         .pipe(
@@ -600,7 +604,9 @@ const make = Effect.gen(function* () {
                 Effect.orElseSucceed(() => []),
               );
         for (const folder of [project.workspaceRoot, ...held]) {
-          if ((yield* git.repositoryDirectory(folder)) === directory) return project;
+          if ((yield* git.repositoryDirectory(folder)) === directory) {
+            return { project, cwd, directory };
+          }
         }
       }
     }
@@ -1663,11 +1669,12 @@ const make = Effect.gen(function* () {
         if (threadProject === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
-        const project =
+        const checkout =
           input.checkout === undefined
-            ? threadProject
+            ? undefined
             : yield* projectOfCheckout(input.checkout, threadProject);
-        const cwd = input.checkout ?? (yield* pullRequestCwd(thread, threadProject));
+        const project = checkout?.project ?? threadProject;
+        const cwd = checkout?.cwd ?? (yield* pullRequestCwd(thread, threadProject));
         const validated = yield* requirePullRequestRepository(cwd, input);
         yield* requireGrant(
           thread.id,
@@ -1698,6 +1705,14 @@ const make = Effect.gen(function* () {
                     : `The PR destination changed from ${validated.key} to ${current.host}/${current.repository}. Nothing was pushed.`,
               });
             }
+          }
+          if (
+            checkout !== undefined &&
+            (yield* git.repositoryDirectory(cwd)) !== checkout.directory
+          ) {
+            return yield* new PullRequestForgeError({
+              detail: `${input.checkout} is no longer in the repository it was checked in. Nothing was pushed.`,
+            });
           }
           return yield* git
             .createPullRequest({

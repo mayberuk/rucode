@@ -17,6 +17,7 @@ const message = {
   linked: false,
   mode: "auto",
   senderCoordinates: false,
+  startsNewTurn: false,
   selfRefresh: false,
   senderThreadId: sender,
   senderTitle: "Build",
@@ -53,8 +54,7 @@ it.effect(
         assert.isNull(yield* gate.batch({ ...message, createdBy: "user" }));
         assert.isNull(yield* gate.batch({ ...message, selfRefresh: true }));
         assert.isNull(yield* gate.batch({ ...message, threadId: sender }));
-        for (const mode of ["steer", "restart"] as const)
-          assert.isNull(yield* gate.batch({ ...message, senderCoordinates: true, mode }));
+        assert.isNull(yield* gate.batch({ ...message, senderCoordinates: true, mode: "steer" }));
         assert.isTrue(yield* gate.coordinates(target));
         assert.isFalse(yield* gate.coordinates(sender));
         assert.equal(
@@ -68,9 +68,11 @@ it.effect(
           environmentLabel: "work",
           text: "linked",
         });
-        // Only a coordinator's own steer or restart interrupts; the rest still wait.
+        // Only a coordinator's own steer of the running turn interrupts; the rest still wait.
         for (const held of [
           { senderCoordinates: true, mode: "queue" },
+          { senderCoordinates: true, mode: "restart" },
+          { senderCoordinates: true, mode: "steer", startsNewTurn: true },
           { senderCoordinates: false, mode: "steer" },
           { senderCoordinates: false, mode: "restart" },
         ] as const)
@@ -78,7 +80,7 @@ it.effect(
       }).pipe(Effect.scoped);
       assert.isNull(yield* gate.batch(message));
       assert.isFalse(yield* gate.coordinates(target));
-      assert.lengthOf(items, 5);
+      assert.lengthOf(items, 7);
       assert.equal(items[0]?.ruleId, "agent-message");
       assert.equal(items[0]?.message?.text, "x".repeat(4000));
       assert.notInclude(items[0]!.fact.text, "xxx");

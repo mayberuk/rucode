@@ -5595,6 +5595,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
             text: input.message,
           });
           assert.deepEqual(items[2]?.message, { ...items[0]?.message, text: panel.message });
+          // A restart could stop a turn waiting on the person, and the other two queue a new turn.
+          for (const [clientRequestId, extra] of [
+            ["restart", { mode: "restart" }],
+            ["fresh-steer", { mode: "steer", freshContext: true }],
+            ["result-steer", { mode: "steer", outputSchema: { type: "object" } }],
+          ] as const)
+            assert.equal(
+              (yield* mcp.sendToThread(linkedCoordinator, { ...input, ...extra, clientRequestId }))
+                .delivery,
+              "batched",
+              clientRequestId,
+            );
+          assert.equal(yield* Ref.get(sent), 1);
         }).pipe(
           Effect.provide(
             Layer.merge(
@@ -6745,7 +6758,6 @@ it.layer(
       const first = yield* send(linkedCoordinator, "steer", "first");
       assert.equal(first.delivery, "started");
       assert.deepEqual(yield* send(linkedCoordinator, "steer", "first"), first);
-      assert.equal((yield* send(linkedCoordinator, "restart", "second")).delivery, "queued");
     }).pipe(
       Effect.provide(layerOrchestratorMcp()),
       Effect.provideService(Gate.AgentMessageGate, coordinates(idle.id)),

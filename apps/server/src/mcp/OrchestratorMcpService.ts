@@ -4399,6 +4399,7 @@ const make = Effect.gen(function* () {
           linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
           mode,
           senderCoordinates: scope.client?.senderCoordinates === true,
+          startsNewTurn: input.freshContext === true || input.outputSchema !== undefined,
           selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
           senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
           senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
@@ -4442,7 +4443,7 @@ const make = Effect.gen(function* () {
       // of its own rather than a refusal that loses the message.
       const interrupts =
         scope.client?.senderCoordinates === true &&
-        (mode === "steer" || mode === "restart") &&
+        mode === "steer" &&
         (yield* gate.coordinates(input.threadId));
       const result = yield* deliver(mode).pipe(
         Effect.catchIf(

@@ -17,6 +17,8 @@ interface Send {
   readonly mode: ThreadManagementSendMode;
   /** The sender is the coordinator of the linked environment it sends from. */
   readonly senderCoordinates: boolean;
+  /** The send asks for a fresh session or a result, so it queues a turn instead of joining one. */
+  readonly startsNewTurn: boolean;
   readonly selfRefresh: boolean;
   readonly senderThreadId: ThreadId | null;
   readonly senderTitle: string;
@@ -46,7 +48,8 @@ export const layerInstall = Layer.effectDiscard(
     const registry = yield* CoordinatorRegistry;
     const batch = Effect.fn("AgentMessageGate.batch")(function* (send: Send) {
       if (
-        (send.senderCoordinates && (send.mode === "steer" || send.mode === "restart")) ||
+        // Not `restart`: only a steer is checked for an open question before it stops a turn.
+        (send.senderCoordinates && send.mode === "steer" && !send.startsNewTurn) ||
         send.selfRefresh ||
         (send.createdBy !== "agent" && !send.linked) ||
         send.threadId !== (yield* registry.coordinatorThreadId)

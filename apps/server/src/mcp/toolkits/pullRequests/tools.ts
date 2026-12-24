@@ -829,12 +829,12 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-    "Push this thread's branch, or `head` from another worktree, then open and link its PR, or return the open one.",
+    "Push this thread's branch, or `head` from another worktree; open and link its PR, or return the open one.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),
     checkout: Schema.optional(TrimmedNonEmptyString).annotate({
-      description: "Path in another repo.",
+      description: "Absolute path in a local project.",
     }),
     title: TrimmedNonEmptyString,
     body: Schema.String,

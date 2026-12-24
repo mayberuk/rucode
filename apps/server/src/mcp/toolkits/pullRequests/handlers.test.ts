@@ -1538,76 +1538,134 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         owner: "acme",
         name: "app",
       };
-      const other = {
-        ...makeProject(identity),
-        id: ProjectId.make("project-other"),
-        workspaceRoot: "/workspace/other",
-      };
-      const repositories: Record<string, string> = {
-        "/workspace/project": "/workspace/project/.git",
-        "/workspace/other": "/workspace/other/.git",
-        "/worktrees/other-feature": "/workspace/other/.git",
-        "/worktrees/unknown": "/elsewhere/.git",
-      };
-      const repositoryDirectory = (checkout: string) =>
-        Effect.succeed(repositories[checkout] ?? null);
+      const opened = (title: string) => ({
+        status: "created" as const,
+        url: "https://github.com/acme/app/pull/43",
+        number: 43,
+        baseBranch: "main",
+        headBranch: "tools",
+        title,
+      });
+      /** Real directories, since a checkout is resolved on disk; `link` points at `worktree`. */
+      const checkouts = Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "t3-pr-checkout-" }),
+        );
+        const [project, other, worktree, unknown, link] = [
+          "project",
+          "other",
+          "worktree",
+          "unknown",
+          "link",
+        ].map((name) => `${root}/${name}`) as [string, string, string, string, string];
+        yield* Effect.forEach([project, other, worktree, unknown], (directory) =>
+          fs.makeDirectory(directory),
+        );
+        yield* fs.symlink(worktree, link);
+        const repositories: Record<string, string> = {
+          [project]: `${project}/.git`,
+          [other]: `${other}/.git`,
+          [worktree]: `${other}/.git`,
+          [link]: `${other}/.git`,
+          [unknown]: `${root}/elsewhere/.git`,
+        };
+        return {
+          project,
+          other,
+          worktree,
+          unknown,
+          link,
+          repositories,
+          repositoryDirectory: (checkout: string) => Effect.succeed(repositories[checkout] ?? null),
+          projects: [
+            { ...makeProject(), workspaceRoot: project },
+            { ...makeProject(identity), id: ProjectId.make("project-other"), workspaceRoot: other },
+          ],
+        };
+      });
 
-      it.effect("opens the PR there, as that project's", () =>
+      it.effect("opens the PR there, as that project's, from the path a symlink resolved to", () =>
         Effect.gen(function* () {
-          const opened: Array<unknown> = [];
+          const { link, worktree, projects, repositoryDirectory } = yield* checkouts;
+          const pushed: Array<unknown> = [];
           const harness = yield* makeHarness({
-            projects: [makeProject(), other],
+            projects,
             forge: Layer.mergeAll(
               TestSourceControlHost.layer({
                 git: {
                   execute: ({ cwd }) =>
                     Effect.sync(() => {
-                      expect(cwd).toBe("/worktrees/other-feature");
+                      expect(cwd).toBe(worktree);
                       return TestSourceControlHost.processOutput(
-                        "refs/heads/tools\0/worktrees/other-feature\0\n",
+                        `refs/heads/tools\0${worktree}\0\n`,
                       );
                     }),
                 },
               }),
               layerForgeWithoutDestination,
             ),
-            resolveIdentity: (cwd) =>
-              Effect.succeed(cwd === "/worktrees/other-feature" ? identity : null),
+            resolveIdentity: (cwd) => Effect.succeed(cwd === worktree ? identity : null),
             git: {
               repositoryDirectory,
               createPullRequest: (input) =>
-                Effect.sync(() => opened.push([input.cwd, input.projectId, input.headBranch])).pipe(
-                  Effect.as({
-                    status: "created" as const,
-                    url: "https://github.com/acme/app/pull/43",
-                    number: 43,
-                    baseBranch: "main",
-                    headBranch: "tools",
-                    title: input.title,
-                  }),
+                Effect.sync(() => pushed.push([input.cwd, input.projectId, input.headBranch])).pipe(
+                  Effect.as(opened(input.title)),
                 ),
             },
           });
           const result = yield* harness.call("pull_request_create", {
-            checkout: "/worktrees/other-feature",
+            checkout: link,
             head: "tools",
             title: "Add tools",
             body: "Adds tools.",
           });
           expect(result).toMatchObject({ repository: "acme/app", number: 43 });
-          expect(opened).toEqual([["/worktrees/other-feature", other.id, "tools"]]);
+          expect(pushed).toEqual([[worktree, ProjectId.make("project-other"), "tools"]]);
           expect(yield* Ref.get(harness.commands)).toMatchObject([
             { type: "thread.pull-request.link", repository: "acme/app", number: 43 },
           ]);
-        }),
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       );
 
-      it.effect.each(["/worktrees/unknown", "/worktrees/not-a-repository", "other"])(
+      it.effect("takes a repository inside a project folder that is not one", () =>
+        Effect.gen(function* () {
+          const { other, repositoryDirectory } = yield* checkouts;
+          const holder = {
+            ...makeProject(null),
+            trackedFolders: [{ path: other, name: "other", discovered: true }],
+          };
+          const pushed: Array<string> = [];
+          const harness = yield* makeHarness({
+            project: holder,
+            resolveIdentity: () => Effect.succeed(identity),
+            git: {
+              repositoryDirectory,
+              createPullRequest: (input) =>
+                Effect.sync(() => pushed.push(input.cwd)).pipe(Effect.as(opened(input.title))),
+            },
+          });
+          yield* harness.call("pull_request_create", {
+            checkout: other,
+            title: "Add tools",
+            body: "Adds tools.",
+          });
+          expect(pushed).toEqual([other]);
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      );
+
+      it.effect.each(["unknown", "a missing directory", "a relative path"] as const)(
         "refuses %s before pushing",
-        (checkout) =>
+        (kind) =>
           Effect.gen(function* () {
+            const { unknown, projects, repositoryDirectory } = yield* checkouts;
+            const checkout = {
+              unknown,
+              "a missing directory": `${unknown}/gone`,
+              "a relative path": "other",
+            }[kind];
             const harness = yield* makeHarness({
-              projects: [makeProject(), other],
+              projects,
               git: { repositoryDirectory, createPullRequest: () => Effect.die("must not push") },
             });
             const error = yield* harness
@@ -1617,7 +1675,33 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
               _tag: "PullRequestForgeError",
               detail: `checkout must be an absolute path in the repository of a project on this machine, and ${checkout} is not. Nothing was pushed.`,
             });
-          }),
+          }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      );
+
+      it.effect("pushes nothing when the checkout changes repository before the push", () =>
+        Effect.gen(function* () {
+          const { other, projects, repositories, repositoryDirectory } = yield* checkouts;
+          const harness = yield* makeHarness({
+            projects,
+            // Resolving the destination comes between the approval of the checkout and the push.
+            resolveIdentity: () =>
+              Effect.sync(() => {
+                repositories[other] = "/elsewhere/.git";
+                return identity;
+              }),
+            git: { repositoryDirectory, createPullRequest: () => Effect.die("must not push") },
+          });
+          const error = yield* harness
+            .call("pull_request_create", {
+              checkout: other,
+              title: "Add tools",
+              body: "Adds tools.",
+            })
+            .pipe(Effect.flip);
+          expect(error.message).toBe(
+            `${other} is no longer in the repository it was checked in. Nothing was pushed.`,
+          );
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       );
     });
 

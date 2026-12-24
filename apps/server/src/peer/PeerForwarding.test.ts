@@ -723,7 +723,7 @@ it.effect("an agent here works on a linked environment's threads within its own 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("a linked coordinator's steer and restart reach a coordinator without waiting", () =>
+it.effect("only a linked coordinator's steer reaches a coordinator without waiting", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const gates = { box: closedGate(), laptop: closedGate() };
@@ -746,9 +746,9 @@ it.effect("a linked coordinator's steer and restart reach a coordinator without 
         expect(yield* send("thread:laptop-other", mode)).toMatchObject({ delivery: "batched" });
       expect((yield* Ref.get(seen)).sends).toEqual([]);
 
-      for (const mode of ["steer", "restart"])
-        expect(yield* send("thread:laptop-full", mode)).toMatchObject({ delivery: "started" });
-      expect((yield* Ref.get(seen)).sends.map((input) => input.mode)).toEqual(["steer", "restart"]);
+      expect(yield* send("thread:laptop-full", "restart")).toMatchObject({ delivery: "batched" });
+      expect(yield* send("thread:laptop-full", "steer")).toMatchObject({ delivery: "started" });
+      expect((yield* Ref.get(seen)).sends.map((input) => input.mode)).toEqual(["steer"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
