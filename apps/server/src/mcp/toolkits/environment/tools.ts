@@ -102,7 +102,7 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
 const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update", {
   ...shared,
   description:
-    "Update environment preferences. Live full-access or default caller only. Omitted fields stay; `''` clears. `sidebarProfiles` is the sidebar's workspaces and replaces the whole list, the first being the default, so read it first. The app keeps one list on every machine: save the same list to each linked environment.",
+    "Update environment preferences. Live full-access or default caller only. Omitted fields stay; `''` clears. `sidebarProfiles` is the sidebar's workspaces, first is default, and replaces the whole list. Read it from every linked environment first, stop and ask if they differ, then save to each.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     environmentName: ServerSettingsPatch.fields.environmentName,
