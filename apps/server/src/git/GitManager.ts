@@ -289,6 +289,11 @@ export class GitManager extends Context.Service<
       input: GitRunStackedActionInput,
       options?: GitRunStackedActionOptions,
     ) => Effect.Effect<GitRunStackedActionResult, GitManagerServiceError>;
+    /**
+     * The real path of the Git directory `checkout` shares with its repository's other worktrees,
+     * or null outside a repository.
+     */
+    readonly repositoryDirectory: (checkout: string) => Effect.Effect<string | null>;
     /** Pushes the checkout's branch when needed, then opens its PR or returns the one already open. */
     readonly createPullRequest: (input: {
       readonly cwd: string;
@@ -3694,6 +3699,24 @@ export const make = Effect.gen(function* () {
     return result;
   }, Effect.scoped);
 
+  const repositoryDirectory: GitManager["Service"]["repositoryDirectory"] = Effect.fn(
+    "GitManager.repositoryDirectory",
+  )(
+    function* (checkout: string) {
+      const result = yield* gitCore.execute({
+        operation: "GitManager.repositoryDirectory",
+        cwd: checkout,
+        args: ["rev-parse", "--git-common-dir"],
+      });
+      // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
+      // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
+      return yield* fileSystem.realPath(
+        path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
+      );
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const worktreeOfBranch = Effect.fn("GitManager.worktreeOfBranch")(function* (
     cwd: string,
     branch: string,
@@ -3723,23 +3746,8 @@ export const make = Effect.gen(function* () {
       );
     }
     // Git keeps the path of a worktree that was moved by hand, and anything may be there now.
-    const commonDir = Effect.fn("GitManager.worktreeOfBranch.commonDir")(
-      function* (checkout: string) {
-        const result = yield* gitCore.execute({
-          operation: "GitManager.worktreeOfBranch.commonDir",
-          cwd: checkout,
-          args: ["rev-parse", "--git-common-dir"],
-        });
-        // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
-        // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
-        return yield* fileSystem.realPath(
-          path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
-        );
-      },
-      Effect.orElseSucceed(() => null),
-    );
-    const own = yield* commonDir(cwd);
-    if (own === null || own !== (yield* commonDir(worktree))) {
+    const own = yield* repositoryDirectory(cwd);
+    if (own === null || own !== (yield* repositoryDirectory(worktree))) {
       return yield* fail(
         "worktree-stale",
         `${worktree}, where Git lists ${branch}, is not a worktree of this repository now. Nothing was pushed. Run git worktree repair or prune, then try again.`,
@@ -5242,6 +5250,7 @@ export const make = Effect.gen(function* () {
     preparePullRequestThread,
     runStackedAction,
     createPullRequest,
+    repositoryDirectory,
     subscribePullRequestStateChanges: PubSub.subscribe(pullRequestStateChanges).pipe(
       Effect.map((subscription) => Stream.fromSubscription(subscription)),
     ),

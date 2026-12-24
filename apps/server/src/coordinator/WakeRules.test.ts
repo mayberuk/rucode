@@ -1846,6 +1846,8 @@ it.effect("batches snoozed, panel and held messages once and only wakes urgently
         messageId: MessageId.make(`message:${text}`),
         createdBy: "agent",
         linked: false,
+        mode: "auto",
+        senderCoordinates: false,
         selfRefresh: false,
         senderThreadId: worker,
         senderTitle: "Fix the sidebar",
@@ -1910,7 +1912,10 @@ it.effect("batches snoozed, panel and held messages once and only wakes urgently
       "snoozed",
     ]);
   }).pipe(
-    Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) }),
+    Effect.provideService(Gate.AgentMessageGate, {
+      batch: () => Effect.succeed(null),
+      coordinates: () => Effect.succeed(false),
+    }),
     Effect.provide(testLayer),
   ),
 );

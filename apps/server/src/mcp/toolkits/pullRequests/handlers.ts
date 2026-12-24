@@ -574,6 +574,41 @@ const make = Effect.gen(function* () {
     });
   });
 
+  // The push runs with the server's credentials, so only a repository added here is taken.
+  const projectOfCheckout = Effect.fn("PullRequestsToolkit.projectOfCheckout")(function* (
+    checkout: string,
+    own: OrchestrationProjectShell,
+  ) {
+    const directory = path.isAbsolute(checkout) ? yield* git.repositoryDirectory(checkout) : null;
+    if (directory !== null) {
+      const all = yield* projects
+        .listShells()
+        .pipe(
+          Effect.mapError(
+            (cause) => new PullRequestForgeError({ local: "project-unreadable", cause }),
+          ),
+        );
+      for (const project of [own, ...all]) {
+        // A project without an identity may be a plain folder that holds several repositories.
+        const held =
+          project.repositoryIdentity != null
+            ? []
+            : yield* workspaceFolders.forThread({ projectId: project.id, worktreePath: null }).pipe(
+                Effect.map(({ folders }) =>
+                  folders.filter((folder) => folder.isGitRepository).map((folder) => folder.path),
+                ),
+                Effect.orElseSucceed(() => []),
+              );
+        for (const folder of [project.workspaceRoot, ...held]) {
+          if ((yield* git.repositoryDirectory(folder)) === directory) return project;
+        }
+      }
+    }
+    return yield* new PullRequestForgeError({
+      detail: `checkout must be an absolute path in the repository of a project on this machine, and ${checkout} is not. Nothing was pushed.`,
+    });
+  });
+
   const resolvePullRequestDestination = Effect.fn(
     "PullRequestsToolkit.resolvePullRequestDestination",
   )(function* (cwd: string, head: string | undefined) {
@@ -671,6 +706,7 @@ const make = Effect.gen(function* () {
       readonly draft?: boolean | undefined;
       readonly confirmRepository?: string | undefined;
       readonly head?: string | undefined;
+      readonly checkout?: string | undefined;
     },
   ) {
     const identity = yield* identities
@@ -711,7 +747,7 @@ const make = Effect.gen(function* () {
     if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return validated;
 
     return yield* new PullRequestForgeError({
-      detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
+      detail: `This PR would open on ${target}. ${input.checkout === undefined ? "This thread's" : "That checkout's"} own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
     });
   });
 
@@ -1621,13 +1657,17 @@ const make = Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined, false).pipe(
           Effect.mapError(projectUnreadable),
         );
-        const project = yield* projectOf(thread, PullRequestForgeError).pipe(
+        const threadProject = yield* projectOf(thread, PullRequestForgeError).pipe(
           Effect.mapError(projectUnreadable),
         );
-        if (project === undefined) {
+        if (threadProject === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
-        const cwd = yield* pullRequestCwd(thread, project);
+        const project =
+          input.checkout === undefined
+            ? threadProject
+            : yield* projectOfCheckout(input.checkout, threadProject);
+        const cwd = input.checkout ?? (yield* pullRequestCwd(thread, threadProject));
         const validated = yield* requirePullRequestRepository(cwd, input);
         yield* requireGrant(
           thread.id,

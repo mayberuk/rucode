@@ -833,6 +833,9 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),
+    checkout: Schema.optional(TrimmedNonEmptyString).annotate({
+      description: "Another project's repo: absolute checkout path.",
+    }),
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),

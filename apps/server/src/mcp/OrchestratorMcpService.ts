@@ -4397,6 +4397,8 @@ const make = Effect.gen(function* () {
           messageId,
           createdBy: "agent",
           linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
+          mode,
+          senderCoordinates: scope.client?.senderCoordinates === true,
           selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
           senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
           senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",

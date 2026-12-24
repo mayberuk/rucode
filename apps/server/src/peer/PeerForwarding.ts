@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import type * as Tool from "effect/ai/Tool";
 
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -119,6 +120,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const messageGate = yield* AgentMessageGate;
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -201,8 +203,10 @@ const make = Effect.gen(function* () {
             threadId: caller.id,
             title: caller.title,
           };
+    const senderCoordinates = caller !== undefined && (yield* messageGate.coordinates(caller.id));
     return yield* peers.call({
       environmentId,
+      senderCoordinates,
       tool: toolName,
       questionCursor,
       arguments: args,

@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import type { ThreadManagementSendMode } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { WakeRules } from "./WakeRules.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
@@ -13,6 +14,9 @@ interface Send {
   readonly messageId: MessageId;
   readonly createdBy: "agent" | "user";
   readonly linked: boolean;
+  readonly mode: ThreadManagementSendMode;
+  /** The sender is the coordinator of the linked environment it sends from. */
+  readonly senderCoordinates: boolean;
   readonly selfRefresh: boolean;
   readonly senderThreadId: ThreadId | null;
   readonly senderTitle: string;
@@ -22,10 +26,14 @@ interface Send {
 
 interface Holder {
   batch: (send: Send) => Effect.Effect<string | null, CoordinatorError>;
+  coordinates: (threadId: ThreadId) => Effect.Effect<boolean>;
 }
 
 export class AgentMessageGate extends Context.Reference<Holder>("t3/coordinator/AgentMessageGate", {
-  defaultValue: () => ({ batch: () => Effect.succeed(null) }),
+  defaultValue: () => ({
+    batch: () => Effect.succeed(null),
+    coordinates: () => Effect.succeed(false),
+  }),
 }) {}
 
 const MESSAGE_LIMIT = 4000;
@@ -38,6 +46,7 @@ export const layerInstall = Layer.effectDiscard(
     const registry = yield* CoordinatorRegistry;
     const batch = Effect.fn("AgentMessageGate.batch")(function* (send: Send) {
       if (
+        (send.senderCoordinates && (send.mode === "steer" || send.mode === "restart")) ||
         send.selfRefresh ||
         (send.createdBy !== "agent" && !send.linked) ||
         send.threadId !== (yield* registry.coordinatorThreadId)
@@ -69,15 +78,19 @@ export const layerInstall = Layer.effectDiscard(
       const at = (yield* scheduler.nextBatchAt) ?? observedAt;
       return `Queued for the coordinator's next wake (about ${at.slice(11, 16)}Z). For a blocking question use coordinator_report_status with a question.`;
     });
+    const coordinates = (threadId: ThreadId) =>
+      registry.coordinatorThreadId.pipe(Effect.map((coordinator) => coordinator === threadId));
     yield* Effect.acquireRelease(
       Effect.sync(() => {
-        const previous = holder.batch;
+        const previous = { batch: holder.batch, coordinates: holder.coordinates };
         holder.batch = batch;
+        holder.coordinates = coordinates;
         return previous;
       }),
       (previous) =>
         Effect.sync(() => {
-          holder.batch = previous;
+          holder.batch = previous.batch;
+          holder.coordinates = previous.coordinates;
         }),
     );
   }),

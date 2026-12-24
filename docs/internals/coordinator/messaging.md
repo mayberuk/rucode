@@ -20,6 +20,15 @@ accident. The tools live in
   or pause) to keep the coordinator's own tool list short
   ([messages.ts](../../../apps/server/src/mcp/toolkits/coordinator/messages.ts)).
 
+## A linked coordinator can interrupt
+
+- Agent messages wait for the coordinator's next wake, because agents were waking it for work it
+  could not act on. A `steer` or `restart` from another environment's coordinator goes through
+  ([AgentMessageGate.ts](../../../apps/server/src/coordinator/AgentMessageGate.ts)): it cannot use
+  `coordinator_report_status`, so it has no other way to be heard in time.
+- The receiver cannot tell what the sender is, so the sending server says it, in
+  `T3-Sender-Coordinator`.
+
 ## Turn context is an app-context entry
 
 - The overseer, the standing orders and the quiet status tool reach an overseen thread as an

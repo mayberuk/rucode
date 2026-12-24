@@ -1530,6 +1530,97 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    describe("with a checkout of another repository", () => {
+      const identity = {
+        ...makeProject().repositoryIdentity!,
+        canonicalKey: "github.com/acme/app",
+        displayName: "acme/app",
+        owner: "acme",
+        name: "app",
+      };
+      const other = {
+        ...makeProject(identity),
+        id: ProjectId.make("project-other"),
+        workspaceRoot: "/workspace/other",
+      };
+      const repositories: Record<string, string> = {
+        "/workspace/project": "/workspace/project/.git",
+        "/workspace/other": "/workspace/other/.git",
+        "/worktrees/other-feature": "/workspace/other/.git",
+        "/worktrees/unknown": "/elsewhere/.git",
+      };
+      const repositoryDirectory = (checkout: string) =>
+        Effect.succeed(repositories[checkout] ?? null);
+
+      it.effect("opens the PR there, as that project's", () =>
+        Effect.gen(function* () {
+          const opened: Array<unknown> = [];
+          const harness = yield* makeHarness({
+            projects: [makeProject(), other],
+            forge: Layer.mergeAll(
+              TestSourceControlHost.layer({
+                git: {
+                  execute: ({ cwd }) =>
+                    Effect.sync(() => {
+                      expect(cwd).toBe("/worktrees/other-feature");
+                      return TestSourceControlHost.processOutput(
+                        "refs/heads/tools\0/worktrees/other-feature\0\n",
+                      );
+                    }),
+                },
+              }),
+              layerForgeWithoutDestination,
+            ),
+            resolveIdentity: (cwd) =>
+              Effect.succeed(cwd === "/worktrees/other-feature" ? identity : null),
+            git: {
+              repositoryDirectory,
+              createPullRequest: (input) =>
+                Effect.sync(() => opened.push([input.cwd, input.projectId, input.headBranch])).pipe(
+                  Effect.as({
+                    status: "created" as const,
+                    url: "https://github.com/acme/app/pull/43",
+                    number: 43,
+                    baseBranch: "main",
+                    headBranch: "tools",
+                    title: input.title,
+                  }),
+                ),
+            },
+          });
+          const result = yield* harness.call("pull_request_create", {
+            checkout: "/worktrees/other-feature",
+            head: "tools",
+            title: "Add tools",
+            body: "Adds tools.",
+          });
+          expect(result).toMatchObject({ repository: "acme/app", number: 43 });
+          expect(opened).toEqual([["/worktrees/other-feature", other.id, "tools"]]);
+          expect(yield* Ref.get(harness.commands)).toMatchObject([
+            { type: "thread.pull-request.link", repository: "acme/app", number: 43 },
+          ]);
+        }),
+      );
+
+      it.effect.each(["/worktrees/unknown", "/worktrees/not-a-repository", "other"])(
+        "refuses %s before pushing",
+        (checkout) =>
+          Effect.gen(function* () {
+            const harness = yield* makeHarness({
+              projects: [makeProject(), other],
+              git: { repositoryDirectory, createPullRequest: () => Effect.die("must not push") },
+            });
+            const error = yield* harness
+              .call("pull_request_create", { checkout, title: "Add tools", body: "Adds tools." })
+              .pipe(Effect.flip);
+            expect(error).toMatchObject({
+              _tag: "PullRequestForgeError",
+              detail: `checkout must be an absolute path in the repository of a project on this machine, and ${checkout} is not. Nothing was pushed.`,
+            });
+          }),
+      );
+    });
+
     it.effect("opens a PR from the one repository inside a project folder that is not one", () =>
       Effect.gen(function* () {
         const opened: Array<string> = [];
