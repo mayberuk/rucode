@@ -706,10 +706,11 @@ const make = Effect.gen(function* () {
 
   const requirePullRequestRepository = Effect.fn(
     "PullRequestsToolkit.requirePullRequestRepository",
-  )(function* (
+  )(function* <E>(
     cwd: string,
     input: {
-      readonly draft?: boolean | undefined;
+      // Read only where the answer decides something, since it can ask the host.
+      readonly draft: Effect.Effect<boolean, E>;
       readonly confirmRepository?: string | undefined;
       readonly head?: string | undefined;
       readonly checkout?: string | undefined;
@@ -736,9 +737,9 @@ const make = Effect.gen(function* () {
     const targetPath = targetKey.split("/").slice(1);
     if (
       input.confirmRepository === undefined &&
-      input.draft === true &&
       targetPath.length >= 2 &&
-      targetKey.slice(0, targetKey.lastIndexOf("/")) === ownKey.slice(0, ownKey.lastIndexOf("/"))
+      targetKey.slice(0, targetKey.lastIndexOf("/")) === ownKey.slice(0, ownKey.lastIndexOf("/")) &&
+      (yield* input.draft)
     ) {
       return validated;
     }
@@ -1677,24 +1678,39 @@ const make = Effect.gen(function* () {
         const cwd = checkout?.cwd ?? (yield* pullRequestCwd(thread, threadProject));
         const draft = input.draft ?? true;
         // A push reaches a ready PR whatever the default says, so it is checked as a non-draft.
-        const checkedDraft =
-          input.draft ??
-          !(yield* git
-            .hasReadyPullRequest({ cwd, headBranch: input.head, private: input.private })
-            .pipe(Effect.mapError((error) => createFailure(error))));
-        const checkRepository = () =>
-          requirePullRequestRepository(cwd, { ...input, draft: checkedDraft });
-        const validated = yield* checkRepository();
-        yield* requireGrant(
-          thread.id,
-          validated === undefined
-            ? undefined
-            : {
-                action: "open-pull-request",
-                repository: validated.key,
-                draft: checkedDraft,
-              },
-        );
+        const readDraft =
+          input.draft === undefined
+            ? git.hasReadyPullRequest({ cwd, headBranch: input.head, private: input.private }).pipe(
+                Effect.map((ready) => !ready),
+                Effect.mapError((error) => createFailure(error)),
+              )
+            : Effect.succeed(input.draft);
+        const coordinating =
+          Option.isSome(coordinator) && (yield* coordinator.value.isCoordinatorThread(thread.id));
+        let grantedDraft: boolean | undefined;
+        // Asks the host again on each call: a PR can be marked ready while a person is deciding.
+        const authorize = Effect.gen(function* () {
+          const draftNow = yield* Effect.cached(readDraft);
+          const validated = yield* requirePullRequestRepository(cwd, { ...input, draft: draftNow });
+          if (coordinating) {
+            const checkedDraft = yield* draftNow;
+            if (checkedDraft !== grantedDraft) {
+              yield* requireGrant(
+                thread.id,
+                validated === undefined
+                  ? undefined
+                  : {
+                      action: "open-pull-request",
+                      repository: validated.key,
+                      draft: checkedDraft,
+                    },
+              );
+              grantedDraft = checkedDraft;
+            }
+          }
+          return validated;
+        });
+        const validated = yield* authorize;
         const create = Effect.fnUntraced(function* (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1787,12 +1803,12 @@ const make = Effect.gen(function* () {
               pushHooks,
             });
             if (answer === "accepted") {
-              yield* checkRepository();
+              yield* authorize;
               approvedDigest = outcome.digest;
               continue;
             }
             if (answer === "unavailable") {
-              yield* checkRepository();
+              yield* authorize;
               hooksSkipped = true;
               return yield* create("off").pipe(
                 Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }),

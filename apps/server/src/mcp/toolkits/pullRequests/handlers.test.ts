@@ -2141,6 +2141,77 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         );
       });
 
+      const askedWhileMarkedReady = (
+        options: Parameters<typeof makeHarness>[0],
+        identity: RepositoryIdentity,
+      ) =>
+        Effect.gen(function* () {
+          let ready = false;
+          const git = hooked(() => "digest-1");
+          const harness = yield* makeHarness({
+            ...options,
+            thread: lowerThread(),
+            project: makeProject(identity),
+            resolveIdentity: () => Effect.succeed(identity),
+            git: {
+              createPullRequest: git.createPullRequest,
+              hasReadyPullRequest: () => Effect.sync(() => ready),
+            },
+          });
+          const error = yield* harness.call("pull_request_create", args).pipe(
+            sessionClient(() =>
+              Effect.sync(() => {
+                ready = true;
+              }),
+            ).provide,
+            Effect.flip,
+          );
+          return { error: error as { readonly detail?: string }, attempts: git.attempts };
+        });
+      const appIdentity = {
+        canonicalKey: "github.com/acme/app",
+        locator: {
+          source: "git-remote",
+          remoteName: "origin",
+          remoteUrl: "https://github.com/acme/app.git",
+        },
+        owner: "acme",
+        name: "app",
+      } satisfies RepositoryIdentity;
+
+      it.effect("asks to confirm a sibling's PR marked ready while the person was asked", () =>
+        Effect.gen(function* () {
+          const { error, attempts } = yield* askedWhileMarkedReady(
+            {},
+            { ...appIdentity, origin: { canonicalKey: "github.com/acme/app-fork" } },
+          );
+          expect(error.detail).toContain("confirmRepository");
+          expect(attempts).toEqual([{ approvedDigest: null }]);
+        }),
+      );
+
+      it.effect("checks the grant again for a PR marked ready while the person was asked", () =>
+        Effect.gen(function* () {
+          const drafts: Array<boolean> = [];
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only its grant answers matter here.
+          const coordinator = Layer.mock(CoordinatorService)({
+            isCoordinatorThread: () => Effect.succeed(true),
+            checkGrant: (_caller, input) =>
+              Effect.sync(() => {
+                const draft = input.request.action === "open-pull-request" && input.request.draft;
+                drafts.push(draft === true);
+                return draft === true
+                  ? ({ allowed: true } as never)
+                  : ({ allowed: false, reason: "drafts only", needsCallCard: false } as never);
+              }),
+          });
+          const { error, attempts } = yield* askedWhileMarkedReady({ coordinator }, appIdentity);
+          expect(error.detail).toContain("outside_grant: drafts only");
+          expect(drafts).toEqual([true, false]);
+          expect(attempts).toEqual([{ approvedDigest: null }]);
+        }),
+      );
+
       it.effect("asks a client with a session over that session and waits for the answer", () =>
         Effect.gen(function* () {
           const asked: Array<string> = [];
@@ -2617,6 +2688,23 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         });
         const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
         expect(error.message).toContain("The host did not answer.");
+      }),
+    );
+
+    it.effect("asks the host for no ready PR when nothing reads the answer", () =>
+      Effect.gen(function* () {
+        const pushes = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          thread,
+          resolveIdentity: resolveIdentity(originIdentity("github.com", "acme/app")),
+          git: {
+            hasReadyPullRequest: () => Effect.die("the answer is unused"),
+            createPullRequest: () =>
+              Ref.update(pushes, (count) => count + 1).pipe(Effect.as(created)),
+          },
+        });
+        expect(yield* harness.call("pull_request_create", args)).toEqual(result);
+        expect(yield* Ref.get(pushes)).toBe(1);
       }),
     );
 
