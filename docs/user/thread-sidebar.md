@@ -106,7 +106,7 @@ Workspaces split the sidebar into groups, such as **Personal** and **Work**. Eac
 - **Change one**: Choose **Edit workspace** in the switcher or on the settings page to change its name, icon, or look.
 - **Count**: A number beside each workspace's name counts the threads in it that ask you something: a question, an approval, a request, a decision, a failure, or a possible question. A possible question, which may be an agent asking you something, counts until you choose **Dismiss** on it. A thread is counted once, in one workspace.
 - **Where a new chat goes**: A new chat goes into the workspace that is open when you press send. If none is open, RuCode files it by its machine's login when exactly one workspace lists that login, and otherwise in the first workspace.
-- **Move a thread** (web/desktop): Open the thread's menu, choose **Move to workspace**, then pick the workspace. The option is hidden when there is only one workspace.
+- **Move a thread** (web/desktop): Open the thread's menu, choose **Move to workspace**, then pick the workspace. The option is hidden when there is only one workspace. It is also hidden for a workspace's coordinator, which stays in the workspace that chose it.
 - **As of**: When a workspace's coordinator goes offline, its line says **as of** with the time it was lost. Its count stays at what it was at that time.
 - **Back to one list**: Open **Settings → General → Sidebar → Workspaces** and choose **Remove** on each workspace. Its threads move to the workspaces that remain, and nothing is deleted. Removing the last workspace puts the sidebar back to one list.
 
