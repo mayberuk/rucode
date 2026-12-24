@@ -54,14 +54,18 @@ lives in the database or in a process the restart ends.
 | A background shell the next process would not adopt | A background shell the next process would adopt                   |
 
 A running dispatch part blocks because the server cannot prove that the part's process outlives it,
-and stopping one midway loses real work. Loosen this only with evidence. Parts are read from `dp`
-on every check, because the cached pass can be a minute old.
+and stopping one midway loses real work. Loosen this only with evidence. A closed pair (stopped,
+settled or declined) keeps its last part count and is ignored. A restart is called safe only on a
+fresh read of `dp`; while something else blocks, the list shows the cached pass, which can be a
+minute old.
 
-A starting run whose start is still pending in the outbox does not block: the hold itself defers
-that start, and the next process takes it from storage.
+A starting run whose start is still pending in the outbox does not block when its prompt is a
+person's own: the hold defers that start, and the next process resends it or holds it as a queued
+message. Any other pending start blocks, because the next process may drop it unsent.
 
-Work that cannot be read counts as blocking. The status names the sources that cannot be read, and
-a `dp` too old to report parts is refused at request time, since no wait for it could end. The log
+Work that cannot be read counts as blocking. The status names the sources that cannot be read. A
+`dp` that does not know the pair commands cannot report parts and is refused at request time, since
+no wait for it could end. The log
 records the hold being taken, how it ended with counts by kind of blocker, and a source's
 readability only when it changes.
 
@@ -74,7 +78,8 @@ runs, held runs and pull request watches do not clear while launches are refused
 refused up front and names their counts. Owed wakes, due scheduled tasks and deferred starts are not
 checked up front; they do not extend the wait, and the restart fails once nothing else blocks it.
 
-A refused launch says that RuCode is restarting and names `t3 service restart` and the deadline.
+A refused launch says that RuCode is restarting and names `t3 service restart` and the 4-hour limit
+on the wait, not this wait's own deadline.
 Those are the ways out once the requesting agent's turn has ended, because no new message can start
 the turn that would cancel.
 

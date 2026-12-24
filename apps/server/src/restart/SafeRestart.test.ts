@@ -609,7 +609,7 @@ const refusals: ReadonlyArray<{
     name: `an enforced profile holds stored work ${JSON.stringify(stored)}`,
     scenario: { enforced: true, fenceRecord: JSON.stringify(closedRecord), stored },
     reason: "stored-work",
-    message: `A restart on this account also needs no stored work, which does not clear while launches are refused. Send or delete the queued messages and stop the pull request watches, then try again. Threads with queued runs: ${stored.queuedRuns}. Held runs: ${stored.heldRuns}. Pull request watches: ${stored.pullRequestWatches}.`,
+    message: `A restart on this account also needs no stored work, which does not clear while launches are refused. Delete the queued messages, or open the fence with dp fence and let them run (send any that are held), and stop the pull request watches. Then close the fence and try again. Threads with queued runs: ${stored.queuedRuns}. Held runs: ${stored.heldRuns}. Pull request watches: ${stored.pullRequestWatches}.`,
     launchesRefused: true,
   })),
   {

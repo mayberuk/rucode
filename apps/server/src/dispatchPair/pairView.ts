@@ -13,6 +13,8 @@ import type { DpPairStateEntry } from "./dpPairCli.ts";
 
 const NOTES_PER_SEAT = 20;
 
+export const CLOSED_LIFECYCLES: ReadonlySet<string> = new Set(["stopped", "settled", "declined"]);
+
 const isAttentionKind = Schema.is(DispatchPairAttentionKind);
 const isCostState = Schema.is(Schema.Literals(["final", "estimated", "incomplete"]));
 

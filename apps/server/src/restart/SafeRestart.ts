@@ -37,7 +37,7 @@ const refusalMessages = {
   "dp-too-old":
     "The installed dp is too old to report running dispatch parts, so it would never be safe to restart. Update the dispatch plugin, then try again.",
   "stored-work":
-    "A restart on this account also needs no stored work, which does not clear while launches are refused. Send or delete the queued messages and stop the pull request watches, then try again.",
+    "A restart on this account also needs no stored work, which does not clear while launches are refused. Delete the queued messages, or open the fence with dp fence and let them run (send any that are held), and stop the pull request watches. Then close the fence and try again.",
 } as const;
 
 class SafeRestartRefused extends Schema.TaggedError<SafeRestartRefused>()("SafeRestartRefused", {

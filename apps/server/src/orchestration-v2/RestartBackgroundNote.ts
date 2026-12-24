@@ -513,6 +513,47 @@ export function neverStarted(
   return run.startedAt === null && run.restartContinuationOfRunId === undefined;
 }
 
+/** A start that never reached the provider, which restart recovery resends, holds or cancels. */
+export function isUnstartedRun(
+  run: Pick<
+    OrchestrationV2Run,
+    "id" | "status" | "startedAt" | "restartContinuationOfRunId" | "activeAttemptId"
+  >,
+  projection: {
+    readonly providerTurns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "runAttemptId">>;
+    readonly runtimeRequests: ReadonlyArray<
+      Pick<OrchestrationV2RuntimeRequest, "status" | "nodeId">
+    >;
+    readonly nodes: ReadonlyArray<{ readonly id: NodeId; readonly runId: RunId | null }>;
+  },
+): boolean {
+  return (
+    run.status === "starting" &&
+    neverStarted(run) &&
+    !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId) &&
+    !projection.runtimeRequests.some(
+      (request) =>
+        request.status === "pending" &&
+        projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
+    )
+  );
+}
+
+/** Restart recovery resends or holds an unstarted run with such a prompt, whatever the settings. */
+export function isPersonPrompt(
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "scheduledTaskId" | "notification" | "delegatedCompletion"
+  >,
+): boolean {
+  return (
+    message.createdBy === "user" &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined &&
+    message.delegatedCompletion === undefined
+  );
+}
+
 /** Restart-cancelled unstarted runs supersede nothing; user-stopped unstarted runs do. */
 export function cancelledBeforeStart(
   run: Pick<OrchestrationV2Run, "status" | "startedAt" | "restartContinuationOfRunId">,

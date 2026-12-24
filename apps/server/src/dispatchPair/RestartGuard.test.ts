@@ -5,6 +5,7 @@ import {
   MessageId,
   NodeId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
@@ -14,22 +15,30 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
 import * as DispatchPairState from "./DispatchPairState.ts";
+import * as DispatchPairStore from "./DispatchPairStore.ts";
 import * as RestartGuard from "./RestartGuard.ts";
 
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -351,7 +360,14 @@ const addOutboxRow = Effect.fnUntraced(function* (threadId: ThreadId) {
   `;
 });
 
-const pair = (environmentId: string | null, partsRunning: number) => ({
+const pair = (
+  environmentId: string | null,
+  partsRunning: number,
+  lifecycle = "running",
+  initiative = "run",
+) => ({
+  initiative,
+  lifecycle,
   environmentId: environmentId === null ? null : EnvironmentId.make(environmentId),
   progress: { partsRunning },
 });
@@ -560,7 +576,7 @@ const blocks = (kind: RestartGuard.RestartBlocker["kind"], name: string) => ({
   title: name,
 });
 
-const part = { kind: "dispatch_part", threadId: null, title: null };
+const part = { kind: "dispatch_part", threadId: null, title: "run" };
 const none = { blockers: [], unreadable: [] };
 
 const withProcesses = (processes: ReadonlyArray<Pick<ClaudeTaskProcess, "sessionId" | "taskId">>) =>
@@ -868,6 +884,109 @@ it.effect("lists each running part of this environment's pairs without a thread"
   }).pipe(Effect.provide(layerProjections)),
 );
 
+it.effect.each(["stopped", "settled", "declined"])(
+  "leaves out the parts a %s pair still counts as running",
+  (lifecycle) =>
+    Effect.gen(function* () {
+      const pairs = [pair("env-1", 6, lifecycle, "closed"), pair("env-1", 1, "paused", "open")];
+      expect(yield* blockersWith(pairs)).toEqual({
+        blockers: [{ kind: "dispatch_part", threadId: null, title: "open" }],
+        unreadable: [],
+      });
+      expect(yield* workWith(pairs)).toEqual({ workingThreads: 0, runningParts: 1 });
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("reads dp afresh only when nothing else blocks", () =>
+  Effect.gen(function* () {
+    let reads = 0;
+    const guard = yield* RestartGuard.RestartGuard.pipe(
+      Effect.provide(
+        RestartGuard.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(DispatchPairState.DispatchPairState)({
+                latest: Effect.succeed(passOf([pair("env-1", 1, "running", "cached")], "ready")),
+                read: Effect.sync(() => {
+                  reads++;
+                  return passOf([], "ready");
+                }),
+              }),
+              Layer.mock(ServerEnvironment.ServerEnvironment)({
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    yield* addThread("busy", ["running"]);
+    expect((yield* guard.restartBlockers).blockers).toEqual([
+      blocks("turn", "busy"),
+      { kind: "dispatch_part", threadId: null, title: "cached" },
+    ]);
+    expect(reads).toBe(0);
+
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const [run] = (yield* store.getRuntimeRecoveryProjection(ThreadId.make("thread:busy"))).runs;
+    yield* store.apply({
+      id: EventId.make("event:busy:done"),
+      type: "run.updated",
+      threadId: ThreadId.make("thread:busy"),
+      runId: run!.id,
+      occurredAt: yield* DateTime.now,
+      payload: { ...run!, status: "completed", completedAt: yield* DateTime.now },
+    });
+    expect((yield* guard.restartBlockers).blockers).toEqual([]);
+    expect((yield* guard.restartBlockers).blockers).toEqual([]);
+    expect(reads).toBe(2);
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each([
+  { code: "unknown_command", exit: 64, line: 'dp: unknown command "pair"' },
+  { code: "unknown_verb", exit: 1, line: 'dp: unknown verb "state" for pair' },
+])("says dp is too old when dp answers $code to the pair commands", ({ code, exit, line }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "restart-guard-dp-" });
+    yield* fs.writeFileString(path.join(home, "dp"), "");
+    yield* fs.chmod(path.join(home, "dp"), 0o755);
+    const run: ProcessRunner.ProcessRunner["Service"]["run"] = (input) => {
+      const catalog = input.args[0] === "catalog";
+      return Effect.succeed({
+        stdout: catalog ? JSON.stringify({ version: "99.0.0" }) : "",
+        stderr: catalog ? "" : `${line}\nERROR_CODE=${code}\n`,
+        code: ChildProcessSpawner.ExitCode(catalog ? 0 : exit),
+        timedOut: false,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutInvalidUtf8: false,
+        stderrInvalidUtf8: false,
+      });
+    };
+    const environment = Layer.mock(ServerEnvironment.ServerEnvironment)({
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
+    });
+    const dpState = DispatchPairState.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          environment,
+          DispatchPairStore.layerMemory,
+          Layer.succeed(ProcessRunner.ProcessRunner, { run }),
+          Layer.succeed(HostProcess.HomeDirectory, home),
+          Layer.succeed(HostProcess.Environment, { PATH: home }),
+        ),
+      ),
+    );
+    const guard = yield* RestartGuard.RestartGuard.pipe(
+      Effect.provide(RestartGuard.layer.pipe(Layer.provide(Layer.merge(dpState, environment)))),
+    );
+    expect(yield* guard.dpTooOld).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerProjections, NodeServices.layer))),
+);
+
 it.effect.each([
   { status: "unreadable", unreadable: ["dispatch_parts"] },
   { status: "dp-incompatible", unreadable: ["dispatch_parts"] },
@@ -978,12 +1097,65 @@ const addStartEffect = Effect.fnUntraced(function* (name: string, status: "pendi
   `;
 });
 
+const addMessage = Effect.fnUntraced(function* (
+  name: string,
+  overrides: Partial<OrchestrationV2ConversationMessage> = {},
+) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const threadId = ThreadId.make(`thread:${name}`);
+  yield* store.apply({
+    id: EventId.make(`event:${name}:message`),
+    type: "message.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: MessageId.make(`message:${name}:1`),
+      threadId,
+      runId: RunId.make(`run:${name}:1`),
+      nodeId: null,
+      createdBy: "user",
+      creationSource: "web",
+      role: "user",
+      text: "Go on",
+      attachments: [],
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+      ...overrides,
+    },
+  });
+});
+
 it.effect.each([
-  { effect: "pending", listed: false },
-  { effect: "running", listed: true },
-] as const)("a starting run whose start is $effect is a turn blocker: $listed", (row) =>
+  { sent: "a person", effect: "pending", listed: false, message: {} },
+  { sent: "a person", effect: "running", listed: true, message: {} },
+  {
+    sent: "an agent",
+    effect: "pending",
+    listed: true,
+    message: { createdBy: "agent", creationSource: "mcp" },
+  },
+  {
+    sent: "a scheduled task",
+    effect: "pending",
+    listed: true,
+    message: { scheduledTaskId: ScheduledTaskId.make("task:nightly") },
+  },
+  {
+    sent: "a watch",
+    effect: "pending",
+    listed: true,
+    message: {
+      createdBy: "agent",
+      creationSource: "server",
+      notification: { source: { kind: "monitor" }, outcome: "updated", summary: "Checks passed" },
+    },
+  },
+] as const)("a $effect start of a prompt from $sent is a turn blocker: $listed", (row) =>
   Effect.gen(function* () {
     yield* addThread("deferred", ["completed", "starting"]);
+    yield* addMessage("deferred", row.message);
     yield* addStartEffect("deferred", row.effect);
     expect(yield* blockersWith()).toEqual({
       blockers: row.listed ? [blocks("turn", "deferred")] : [],
@@ -995,6 +1167,7 @@ it.effect.each([
 it.effect("still lists an earlier run's shell when the next start is pending", () =>
   Effect.gen(function* () {
     yield* addThread("deferred", ["completed", "starting"]);
+    yield* addMessage("deferred");
     yield* putBackgroundItem("deferred", 0, "shell");
     yield* addStartEffect("deferred", "pending");
     expect(yield* blockersWith()).toEqual({

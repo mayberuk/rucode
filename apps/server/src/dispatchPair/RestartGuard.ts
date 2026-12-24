@@ -1,5 +1,7 @@
 import type {
+  DispatchPairSnapshot,
   DispatchPairSnapshotStatus,
+  EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
   RunId,
   ThreadId,
@@ -20,9 +22,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { awaitingProviderThreadId } from "../orchestration-v2/RestartBackgroundNote.ts";
+import {
+  awaitingProviderThreadId,
+  isPersonPrompt,
+  isUnstartedRun,
+} from "../orchestration-v2/RestartBackgroundNote.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
 import * as DispatchPairState from "./DispatchPairState.ts";
+import { CLOSED_LIFECYCLES } from "./pairView.ts";
 
 /** Work this server owes or runs, counted per source; `unreadable` means a source could not be read. */
 export interface ProtectedWork {
@@ -112,6 +119,12 @@ export const idle: RestartGuard["Service"] = {
   dpTooOld: Effect.succeed(false),
 };
 
+/** A closed pair keeps its last part count, and nothing will lower it. */
+const openPairs = (snapshot: DispatchPairSnapshot | undefined, environmentId: EnvironmentId) =>
+  (snapshot?.pairs ?? []).filter(
+    (pair) => pair.environmentId === environmentId && !CLOSED_LIFECYCLES.has(pair.lifecycle),
+  );
+
 const isShellTask = (task: OrchestrationV2PendingBackgroundTask) =>
   task.kind === "command" || task.kind === "monitor";
 
@@ -169,14 +182,11 @@ const withoutAdoptableShells = Effect.fnUntraced(function* (
 const threadBlockerKinds = Effect.fnUntraced(function* (
   state: ProjectionStore.ProjectionRuntimeRecoveryState,
   findProcesses: Effect.Effect<ReadonlyArray<ClaudeTaskProcess>>,
-  pendingStarts: ReadonlySet<RunId>,
+  deferredStarts: ReadonlySet<RunId>,
 ) {
   const { nodes, runtimeRequests } = state;
-  // The restart hold defers a pending start, and the next server picks it up, as with a queued run.
   const runs = state.runs.map((run) =>
-    run.status === "starting" && pendingStarts.has(run.id)
-      ? { ...run, status: "queued" as const }
-      : run,
+    deferredStarts.has(run.id) ? { ...run, status: "queued" as const } : run,
   );
   if (
     runs.some(
@@ -270,9 +280,8 @@ const make = Effect.gen(function* () {
   const readRunningParts = Effect.gen(function* () {
     const environmentId = yield* environment.getEnvironmentId;
     const pass = yield* pairState.latest;
-    return (pass?.snapshot.pairs ?? []).reduce(
-      (sum, pair) =>
-        pair.environmentId === environmentId ? sum + pair.progress.partsRunning : sum,
+    return openPairs(pass?.snapshot, environmentId).reduce(
+      (sum, pair) => sum + pair.progress.partsRunning,
       0,
     );
   });
@@ -370,9 +379,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  type UntitledBlocker = Omit<RestartBlocker, "title">;
+  /** A blocker without a thread brings its own title; the rest take their thread's. */
+  type SourceBlocker = Omit<RestartBlocker, "title"> & { readonly title?: string };
   interface SourceRead {
-    readonly blockers: ReadonlyArray<UntitledBlocker>;
+    readonly blockers: ReadonlyArray<SourceBlocker>;
     readonly failure?: {
       readonly cause?: unknown;
       readonly status?: DispatchPairSnapshotStatus | undefined;
@@ -401,6 +411,27 @@ const make = Effect.gen(function* () {
     Effect.map((rows) => new Set(rows.map((row) => row.run_id))),
   );
 
+  // The hold defers a pending start and the next server cancels it. Recovery then resends or holds a
+  // person's prompt, so only that one is as safe as a queued run; it may drop any other unsent.
+  const readDeferredStarts = Effect.fnUntraced(function* (
+    state: ProjectionStore.ProjectionRuntimeRecoveryState,
+    pendingStarts: ReadonlySet<RunId>,
+  ) {
+    const unstarted = state.runs.filter(
+      (run) => pendingStarts.has(run.id) && isUnstartedRun(run, state),
+    );
+    const messages = yield* projections.getMessagesById(
+      state.thread.id,
+      unstarted.map((run) => run.userMessageId),
+    );
+    return new Set(
+      unstarted.flatMap((run) => {
+        const message = messages.get(run.userMessageId);
+        return message !== undefined && isPersonPrompt(message) ? [run.id] : [];
+      }),
+    );
+  });
+
   const readThreadBlockers = Effect.gen(function* () {
     const findProcesses = yield* Effect.cached(taskProcesses.find);
     const threadIds = yield* projections.getRecoveryThreadIds("runtime");
@@ -409,7 +440,11 @@ const make = Effect.gen(function* () {
       yield* Effect.forEach(threadIds, (threadId) =>
         orUnreadable(
           projections.getRuntimeRecoveryProjection(threadId).pipe(
-            Effect.flatMap((state) => threadBlockerKinds(state, findProcesses, pendingStarts)),
+            Effect.flatMap((state) =>
+              readDeferredStarts(state, pendingStarts).pipe(
+                Effect.flatMap((deferred) => threadBlockerKinds(state, findProcesses, deferred)),
+              ),
+            ),
             Effect.map((kinds): SourceRead => ({
               blockers: Array.from(kinds, (kind) => ({ kind, threadId })),
             })),
@@ -431,20 +466,21 @@ const make = Effect.gen(function* () {
     })),
   );
 
-  const readPartBlockers = Effect.gen(function* () {
+  const readPartBlockers = Effect.fnUntraced(function* (blockedElsewhere: boolean) {
     const environmentId = yield* environment.getEnvironmentId;
-    // Not `latest`: the cached pass can predate a part by a minute, and a restart would cut it off.
-    const { snapshot } = yield* pairState.read;
+    // A read starts dp processes. The cached pass will do while something else blocks, but it can
+    // predate a part by a minute, so a restart is called safe only on a fresh read.
+    const cached = blockedElsewhere ? yield* pairState.latest : null;
+    const { snapshot } = cached ?? (yield* pairState.read);
     return {
       // A failed read keeps the last good pairs, so their parts still count.
-      blockers: snapshot.pairs
-        .filter((pair) => pair.environmentId === environmentId)
-        .flatMap((pair) =>
-          Array.from({ length: pair.progress.partsRunning }, () => ({
-            kind: "dispatch_part" as const,
-            threadId: null,
-          })),
-        ),
+      blockers: openPairs(snapshot, environmentId).flatMap((pair) =>
+        Array.from({ length: pair.progress.partsRunning }, () => ({
+          kind: "dispatch_part" as const,
+          threadId: null,
+          title: pair.initiative,
+        })),
+      ),
       // Without dp installed no part can be running; any other failed read hides parts.
       ...(snapshot.status === "ready" || snapshot.status === "dp-missing"
         ? {}
@@ -461,10 +497,15 @@ const make = Effect.gen(function* () {
   const lastUnreadable = yield* Ref.make<ReadonlySet<RestartSource>>(new Set());
 
   const restartBlockers = Effect.gen(function* () {
+    const threads = yield* orUnreadable(readThreadBlockers);
+    const scheduledTasks = yield* orUnreadable(readScheduledTaskBlockers);
+    const blockedElsewhere = [threads, scheduledTasks].some(
+      (read) => read.blockers.length > 0 || read.failure !== undefined,
+    );
     const reads = [
-      ["threads", yield* orUnreadable(readThreadBlockers)],
-      ["scheduled_tasks", yield* orUnreadable(readScheduledTaskBlockers)],
-      ["dispatch_parts", yield* readPartBlockers],
+      ["threads", threads],
+      ["scheduled_tasks", scheduledTasks],
+      ["dispatch_parts", yield* readPartBlockers(blockedElsewhere)],
     ] as const;
     const blockers = reads.flatMap(([, read]) => read.blockers);
     const failures = new Map<RestartSource, NonNullable<SourceRead["failure"]>>();
@@ -495,7 +536,9 @@ const make = Effect.gen(function* () {
     return {
       blockers: blockers.map((blocker) => ({
         ...blocker,
-        title: blocker.threadId === null ? null : (titles.get(blocker.threadId) ?? null),
+        title:
+          blocker.title ??
+          (blocker.threadId === null ? null : (titles.get(blocker.threadId) ?? null)),
       })),
       unreadable: restartSources.filter((source) => failures.has(source)),
     };

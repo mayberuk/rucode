@@ -139,7 +139,12 @@ export const make = Effect.fn("DispatchPairState.make")(function* (
       );
       const missing = errors.find((error) => error.reason === "dp-missing");
       if (missing !== undefined) return yield* failed("dp-missing", missing.message);
-      const status = (yield* isOlderThanPairWire) ? "dp-incompatible" : "unreadable";
+      // A dp without the pair commands says so itself, whatever version it reports.
+      const lacksPairCommands = errors.some(
+        ({ dpCode }) => dpCode === "unknown_command" || dpCode === "unknown_verb",
+      );
+      const status =
+        lacksPairCommands || (yield* isOlderThanPairWire) ? "dp-incompatible" : "unreadable";
       return yield* failed(status, errors[0]!.message);
     }
 
