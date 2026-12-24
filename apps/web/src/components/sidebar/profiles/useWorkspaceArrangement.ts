@@ -821,11 +821,15 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
 
   return profiles.map((profile) => {
     const own = (list: ThreadShells) => list.filter((thread) => profileOf(thread) === profile.id);
-    const coordinated = own(split.coordinatedThreads);
     const coordinator =
       own(coordinators).find(
         ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,
       ) ?? null;
+    // A coordinator that was not chosen has no tile, so while it asks it is listed like any thread.
+    const coordinated = [
+      ...own(split.coordinatedThreads),
+      ...own(coordinators).filter((thread) => thread !== coordinator && askOf(thread) !== null),
+    ];
     // Without its feed the tile has no fold and shows no question, so drivers must be listed and an
     // asking coordinator gets a waiting row.
     const unread = coordinator !== null && !input.readableLogins.has(coordinator.environmentId);

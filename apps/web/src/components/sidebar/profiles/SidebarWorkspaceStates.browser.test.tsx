@@ -51,7 +51,8 @@ const { openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { __setClientSettingsForTests, getClientSettings } = await import("~/hooks/useSettings");
-const { refreshCoordinatorFeed } = await import("../../coordinator/useCoordinator");
+const { coordinatorThreadIdsAtom, refreshCoordinatorFeed } =
+  await import("../../coordinator/useCoordinator");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 
 type Shell = NonNullable<FakeThread["shell"]>;
@@ -364,10 +365,13 @@ async function openScene(
     readonly path?: string;
     readonly profiles?: ReadonlyArray<SidebarProfile>;
     readonly macbook?: ReadonlyArray<FakeThread>;
+    /** The second login also reports the thread called `coordinator` as its coordinator. */
+    readonly macbookHostsCoordinator?: boolean;
     readonly openShelves?: ReadonlyArray<string>;
     readonly holdCommand?: (command: { readonly type: string }) => boolean;
     readonly settings?: Record<string, unknown>;
     readonly clientSettings?: Partial<ClientSettings>;
+    readonly tile?: string;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -393,19 +397,17 @@ async function openScene(
 
   const subscribers = new Set<Queue.Queue<CoordinatorSnapshot, FeedError>>();
   let records = scene.records;
-  stack.use(
-    answerRpc(WS_METHODS.coordinatorSubscribe, () =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const queue = yield* Queue.unbounded<CoordinatorSnapshot, FeedError>();
-          yield* Queue.offer(queue, snapshot(records));
-          subscribers.add(queue);
-          yield* Effect.addFinalizer(() => Effect.sync(() => subscribers.delete(queue)));
-          return Stream.fromQueue(queue);
-        }),
-      ),
-    ),
-  );
+  const subscribeFeed = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<CoordinatorSnapshot, FeedError>();
+        yield* Queue.offer(queue, snapshot(records));
+        subscribers.add(queue);
+        yield* Effect.addFinalizer(() => Effect.sync(() => subscribers.delete(queue)));
+        return Stream.fromQueue(queue);
+      }),
+    );
+  stack.use(answerRpc(WS_METHODS.coordinatorSubscribe, subscribeFeed));
   const install = (threads: ReadonlyArray<FakeThread>) =>
     installFakeEnvironment(threads, {
       acceptCommands: true,
@@ -419,11 +421,15 @@ async function openScene(
     await addSecondEnvironment(options.macbook ?? [router], {
       environmentId: MACBOOK,
       label: "MacBook · biruk",
+      ...(options.macbookHostsCoordinator
+        ? { answers: { [WS_METHODS.coordinatorSubscribe]: subscribeFeed } }
+        : {}),
     }),
   );
   await page.viewport(1400, options.height ?? 900);
   // The subscription outlives a test, and would still hold the last one's snapshot.
   refreshCoordinatorFeed(ENVIRONMENT_ID);
+  if (options.macbookHostsCoordinator) refreshCoordinatorFeed(MACBOOK);
   const app = stack.use(
     await openApp(options.path ?? `/${ENVIRONMENT_ID}/spend`, () => {
       if (options.clientSettings) {
@@ -432,7 +438,7 @@ async function openScene(
     }),
   );
   // With no workspace the pinned row stands in for the tile, and names its state in its own words.
-  const shown = options.profiles?.length === 0 ? "runs" : "live";
+  const shown = options.profiles?.length === 0 ? "runs" : (options.tile ?? "live");
   await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow).toBe(shown));
   return {
     disposal: stack.move(),
@@ -727,6 +733,85 @@ it("keeps a chosen coordinator, its question and its drivers on a login listed f
   await expectRows(["coordinator", "sync"]);
   expect(words(tile())).toContain("Merge the 1.5.0 release?");
 });
+
+const laptopCoordinator = chat("coordinator", "Laptop coordinator", PROJECT_ID, 4);
+const askingLaptopCoordinator = asks(laptopCoordinator, ["Restart the laptop?", 40]);
+const stayingRows = () => rowElements().filter((element) => !element.closest("[inert]"));
+const expectRowKeys = (keys: ReadonlyArray<string>) =>
+  vi.waitFor(() =>
+    expect(stayingRows().map((element) => element.dataset.sidebarRow)).toEqual(keys),
+  );
+/** Until a login names its coordinator, that thread is listed like any other. */
+const coordinatorsNamed = () =>
+  vi.waitFor(() => expect(appAtomRegistry.get(coordinatorThreadIdsAtom).size).toBe(2));
+
+it.each([
+  {
+    state: "a failed feed",
+    error: new CoordinatorError({ reason: "store_failed", detail: "The store failed." }),
+  },
+  {
+    state: "lost permission",
+    error: new EnvironmentAuthorizationError({
+      message: "Needs the read scope.",
+      requiredScope: "orchestration:read",
+    }),
+  },
+])("lists and counts asking coordinators nobody chose, also on $state", async ({ error }) => {
+  const scene = await openScene(
+    { threads: [coordinator, spendChat], records: [] },
+    {
+      profiles: [{ ...PERSONAL, coordinatorEnvironmentId: null }, WORK],
+      macbook: [askingLaptopCoordinator],
+      macbookHostsCoordinator: true,
+      tile: "none",
+    },
+  );
+  await using _scene = scene.disposal;
+  const rows = [
+    `${MACBOOK}:coordinator`,
+    `${ENVIRONMENT_ID}:coordinator`,
+    `${ENVIRONMENT_ID}:spend`,
+  ];
+  await coordinatorsNamed();
+  await expectRowKeys(rows);
+  await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
+
+  scene.failFeed(error);
+  await vi.waitFor(() =>
+    expect(appAtomRegistry.get(coordinatorRowsAtom).readableLogins.size).toBe(0),
+  );
+  await expectRowKeys(rows);
+  await expect.element(workspace("Personal, 2 waiting")).toBeVisible();
+});
+
+it.each([
+  {
+    state: "asks",
+    laptop: askingLaptopCoordinator,
+    rows: ["coordinator", `${MACBOOK}:coordinator`, `${ENVIRONMENT_ID}:spend`],
+    count: "Personal, 2 waiting",
+  },
+  {
+    state: "needs nothing",
+    laptop: laptopCoordinator,
+    rows: ["coordinator", `${ENVIRONMENT_ID}:spend`],
+    count: "Personal, 1 waiting",
+  },
+])(
+  "keeps one row for each coordinator when a second one $state",
+  async ({ laptop, rows, count }) => {
+    const scene = await openScene(
+      { threads: [coordinator, spendChat], records: [record("coordinator", { gate: true })] },
+      { macbook: [laptop], macbookHostsCoordinator: true },
+    );
+    await using _scene = scene.disposal;
+    await coordinatorsNamed();
+    await expectRowKeys(rows);
+    await expect.element(workspace(count)).toBeVisible();
+    expect(words(tile())).toContain("Merge the 1.5.0 release?");
+  },
+);
 
 it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   const scene = await openScene(WORK_SCENE, {

@@ -842,6 +842,8 @@ export async function addSecondEnvironment(
     readonly olderSettled?: OrchestrationV2ShellSnapshot["olderSettled"];
     /** What this client may do there. Defaults to what the first environment grants. */
     readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+    /** Other RPC methods this login answers, as `answerRpc` does for the first. */
+    readonly answers?: Record<string, (input: never) => unknown>;
   },
 ): Promise<SecondEnvironment> {
   if (secondConnection !== null) throw new Error("A second environment is already installed");
@@ -924,6 +926,7 @@ export async function addSecondEnvironment(
           }
           return Effect.succeed({ sequence });
         },
+        ...options.answers,
       }),
       initialConfig: Effect.succeed(config),
       subscribeServerConfig: configStream,
