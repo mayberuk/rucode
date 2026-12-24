@@ -42,19 +42,15 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   // Detached, so the editor's key presses do not reach the toggle group's arrow-key handling.
   const [editor] = useState(() => PopoverCreateHandle());
-  // A time takes the width it needs while the others keep icon and count; four or more cannot.
-  const makesRoom = items.length <= 3 && items.some(({ lostSince }) => lostSince !== null);
-  const openHasTime = items.some(
-    ({ profile, lostSince }) => profile.id === activeId && lostSince !== null,
-  );
-  // Three can be too many for one narrow row, so they wrap before the open one is cut off.
-  const crowded = items.length >= 4 || (items.length === 3 && (!makesRoom || openHasTime));
+  const anyLost = items.some(({ lostSince }) => lostSince !== null);
+  const longestName = Math.max(...items.map(({ profile }) => profile.name.length));
 
   return (
     <>
       <ToggleGroup
         aria-label={gt`Workspace`}
-        className={cn("w-full", crowded && "flex-wrap")}
+        // Three or more wrap before a name is cut off.
+        className={cn("w-full", items.length >= 3 && "flex-wrap")}
         value={[activeId]}
         onValueChange={(next) => {
           // Pressing the open workspace again reports an empty selection.
@@ -85,14 +81,10 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
             <div
               key={profile.id}
               className={cn(
-                "flex items-center gap-0.5",
-                makesRoom && time
-                  ? crowded && profile.id === activeId
-                    ? "min-w-34 flex-1"
-                    : "min-w-0 flex-auto"
-                  : profile.id === activeId
-                    ? cn("flex-1", makesRoom ? "min-w-22" : crowded ? "min-w-24" : "min-w-7")
-                    : cn("flex-1", makesRoom ? "min-w-16" : crowded ? "min-w-17" : "min-w-0"),
+                "flex flex-auto items-center gap-0.5",
+                time ? "min-w-0" : profile.id === activeId ? "min-w-22" : "min-w-14",
+                // In a row too narrow for all, this one is cut off first, down to icon and count.
+                !time && (anyLost || name.length === longestName) && "shrink-[999999]",
               )}
             >
               <Tooltip>
@@ -102,15 +94,16 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                     <ToggleGroupItem
                       value={profile.id}
                       aria-label={label}
-                      className="min-w-0 flex-1 shrink overflow-hidden"
+                      size="compact"
+                      className="min-w-0 flex-auto shrink overflow-hidden"
                     />
                   }
                 >
                   <Icon className={cn("opacity-100", PROFILE_ICON_COLORS[profile.iconColor])} />
-                  <span className="min-w-0 shrink-[999] truncate">{name}</span>
+                  <span className="min-w-0 truncate">{name}</span>
                   {time ? (
-                    <span className="ms-auto flex min-w-0 items-center gap-1 tabular-nums">
-                      <ClockIcon />
+                    <span className="ms-auto flex min-w-3 shrink-[999999] items-center gap-0.5 text-2xs tabular-nums">
+                      <ClockIcon className="size-3" />
                       <span className="truncate">{time}</span>
                     </span>
                   ) : count > 0 ? (

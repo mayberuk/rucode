@@ -179,6 +179,71 @@ describe("ProfileSwitcher", () => {
     expect(workspace(name).element().textContent).toBe(text);
   });
 
+  const tab = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  const nameOf = (name: string) => tab(name).element().querySelector(":scope > span")!;
+  // Chrome draws an ellipsis for under a pixel of overflow, which `scrollWidth` rounds away.
+  function isWhole(part: Element) {
+    const text = document.createRange();
+    text.selectNodeContents(part);
+    return text.getBoundingClientRect().width <= part.getBoundingClientRect().width + 0.01;
+  }
+  // Narrower than this the test browser draws the smaller phone type, which fits more.
+  async function desktopWindow() {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
+  }
+
+  // The row is 16px narrower than the sidebar around it.
+  const atSidebarWidths = [248, 256, 300].flatMap((sidebar) =>
+    ["Personal", "Work"].map((open) => ({ sidebar, open })),
+  );
+
+  it.each(atSidebarWidths)(
+    "shows both names whole in a $sidebar px sidebar with $open open",
+    async ({ sidebar, open }) => {
+      await using _window = await desktopWindow();
+      await using _screen = await openSwitcher([item(PERSONAL, { waitingCount: 2 }), item(WORK)], {
+        width: sidebar - 16,
+      });
+      await userEvent.click(tab(open));
+      expect(isWhole(nameOf("Personal"))).toBe(true);
+      expect(isWhole(nameOf("Work"))).toBe(true);
+      expectItemsInsideRow();
+    },
+  );
+
+  it.each(atSidebarWidths)(
+    "keeps the lost workspace's name and time whole in a $sidebar px sidebar with $open open",
+    async ({ sidebar, open }) => {
+      await using _window = await desktopWindow();
+      await using _screen = await openSwitcher(
+        [item(PERSONAL, { waitingCount: 2 }), item(WORK, { lostSince: HEARD })],
+        { width: sidebar - 16, timestampFormat: "12-hour" },
+      );
+      await userEvent.click(tab(open));
+      expect(isWhole(nameOf("Work"))).toBe(true);
+      expect(isWhole(tab("Work").element().querySelector("span.tabular-nums > span")!)).toBe(true);
+      // Only the narrower two are out of room for the other name.
+      if (sidebar === 300) expect(isWhole(nameOf("Personal"))).toBe(true);
+      expectItemsInsideRow();
+    },
+  );
+
+  it("cuts an old time off before the lost workspace's name", async () => {
+    await using _window = await desktopWindow();
+    await using _screen = await openSwitcher(
+      [
+        item(PERSONAL, { waitingCount: 2 }),
+        item(WORK, { lostSince: new Date(2026, 11, 13, 12, 3) }),
+      ],
+      { width: 232, timestampFormat: "12-hour" },
+    );
+    await userEvent.click(tab("Work"));
+    expect(isWhole(nameOf("Work"))).toBe(true);
+    expectItemsInsideRow();
+  });
+
   it("truncates a long name before the count, and keeps the edit button off it", async () => {
     const name = "A workspace with a very long name";
     await using _screen = await openSwitcher(
@@ -188,6 +253,7 @@ describe("ProfileSwitcher", () => {
     const open = workspace(`${name}, 12 waiting`).element();
     const [label, count] = [...open.querySelectorAll(":scope > span")];
     expect(label!.scrollWidth).toBeGreaterThan(label!.clientWidth);
+    expect(isWhole(nameOf("Work"))).toBe(true);
     expect(count!.textContent).toBe("12");
     expect(count!.getBoundingClientRect().right).toBeLessThanOrEqual(
       open.getBoundingClientRect().right,
