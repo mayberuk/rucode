@@ -29,7 +29,7 @@ export interface ProfileSwitcherItem {
   readonly lostSince: Date | null;
 }
 
-export interface ProfileSwitcherProps {
+interface ProfileSwitcherProps {
   readonly items: ReadonlyArray<ProfileSwitcherItem>;
   readonly activeId: string;
   readonly switchTo: (profileId: string) => void;
