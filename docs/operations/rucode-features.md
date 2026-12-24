@@ -183,6 +183,7 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | Stricter modes hold for RuCode tools and wakes | Stricter modes hold for RuCode tools and wakes | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `leaves T3 tools that write to be denied on an approval-required thread that never asks` | - |
 | Stricter modes hold for RuCode tools and wakes | Stricter modes hold for RuCode tools and wakes | `apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts` | `asks before a %s tool on a Full access thread in Plan mode` | - |
 | Stricter modes hold for RuCode tools and wakes | Stricter modes hold for RuCode tools and wakes | `apps/server/src/orchestration-v2/Adapters/CodexAdapter.test.ts` | `runs %s unasked on a Full access thread in Plan mode` | - |
+| Stricter modes hold for RuCode tools and wakes | Stricter modes hold for RuCode tools and wakes | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `pre-approves no writing T3 tool on a thread that asks before writes` | - |
 
 ## Adoption exceptions
 

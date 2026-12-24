@@ -98,6 +98,12 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { CoordinatorToolkit } from "../../mcp/toolkits/coordinator/tools.ts";
+import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
+import { PreviewStandardToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { SlackToolkit } from "../../mcp/toolkits/slack/tools.ts";
+import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1223,6 +1229,39 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("pre-approves no writing T3 tool on a thread that asks before writes", () => {
+    const readOnly = new Set(
+      [
+        ...Object.values(OrchestratorToolkit.tools),
+        ...Object.values(ThreadToolkit.tools),
+        ...Object.values(WorktreeToolkit.tools),
+        ...Object.values(ProjectToolkit.tools),
+        ...Object.values(EnvironmentToolkit.tools),
+        ...Object.values(ThemeToolkit.tools),
+        ...Object.values(HomeWidgetToolkit.tools),
+        ...Object.values(PreviewControlsToolkit.tools),
+        ...Object.values(PreviewStandardToolkit.tools),
+        ...Object.values(HtmlToolkit.tools),
+        ...Object.values(MessageToolkit.tools),
+        ...Object.values(CoordinatorToolkit.tools),
+        ...Object.values(IssuesToolkit.tools),
+        ...Object.values(PullRequestsToolkit.tools),
+        ...Object.values(SlackToolkit.tools),
+        ...Object.values(ToolSearchToolkit.tools),
+      ]
+        .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
+        .map((tool) => `mcp__t3-code__${tool.name}`),
+    );
+    const unprompted = ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS;
+
+    assert.include(unprompted, "mcp__t3-code__pull_request_read");
+    // The two that only reach the person or report on this thread's own run.
+    assert.deepEqual(
+      unprompted.filter((tool) => !readOnly.has(tool)),
+      ["mcp__t3-code__coordinator_report_status", "mcp__t3-code__request_secret"],
+    );
+  });
+
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = makeMcpSession(threadId);
@@ -2150,9 +2189,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       const h = yield* openWithT3Tools(policy);
       const options = h.claude.latestOptions();
       assert.deepEqual(options?.allowedTools, [
-        ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
-        "mcp__t3-code__coordinator_report_status",
-        "mcp__t3-code__request_secret",
+        ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
       ]);
 
       const decision = yield* h.claude
@@ -2210,9 +2247,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       const options = h.claude.latestOptions();
       assert.equal(options?.permissionMode, "dontAsk");
       assert.deepEqual(options?.allowedTools, [
-        ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
-        "mcp__t3-code__coordinator_report_status",
-        "mcp__t3-code__request_secret",
+        ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
       ]);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
