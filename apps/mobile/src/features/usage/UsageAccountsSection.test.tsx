@@ -254,7 +254,6 @@ const spare = AccountKey.make("claudeAgent:1111111111111111:none");
 const work = AccountKey.make(`claudeAgent:2222222222222222:${WORK_ORG}`);
 const pro = AccountKey.make("codex:3333333333333333:none");
 const plus = AccountKey.make("codex:4444444444444444:none");
-// Only Codex pools switch today, so the hand-off scene gives Main and Spare Codex keys.
 const codexMain = AccountKey.make("codex:0000000000000000:none");
 const codexSpare = AccountKey.make("codex:1111111111111111:none");
 
@@ -621,15 +620,16 @@ const mockFleet = (settings = on): Partial<Record<EnvironmentId, Machine>> => ({
 
 const personalClaude = [
   "Personal Claude",
-  "Gap 15:10–15:40 · 30m",
+  "Covered until Fri 09:00",
   "Main",
   "Max 20x",
   "In use · 9 agents",
-  "Runs out ~15:10 · gap until 15:40",
+  "Hands off to Spare ~14:42 · refills 15:40",
   "5h 12% left · 15:40",
   "Week 29% left · Fri",
   "Spare",
   "Max 5x",
+  "Next",
   "≈20% unused at reset",
   "5h 88% left · 18:10",
   "Week 62% left · Mon",

@@ -362,7 +362,7 @@ describe("machine coverage", () => {
 });
 
 describe("pauseCandidateFor", () => {
-  // Thursday 14:05 on a Codex pool, the provider that switches: Main runs out at 15:10 and
+  // Thursday 14:05 on a Codex pool: Main runs out at 15:10 and
   // refills at 15:40, unless its agents move to idle Spare at 5% left.
   const now = DateTime.makeUnsafe("2026-12-17T14:05:00Z");
   const codex = (key: string, label: string): AccountFleetAccount => ({

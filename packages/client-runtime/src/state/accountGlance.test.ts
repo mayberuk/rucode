@@ -46,7 +46,6 @@ const spare = AccountKey.make("claudeAgent:1111111111111111:none");
 const work = AccountKey.make("claudeAgent:2222222222222222:org-1");
 const pro = AccountKey.make("codex:3333333333333333:none");
 const plus = AccountKey.make("codex:4444444444444444:none");
-// Only Codex pools switch automatically today, so the hand-off scenes give Main and Spare Codex keys.
 const codexMain = AccountKey.make("codex:0000000000000000:none");
 const codexSpare = AccountKey.make("codex:1111111111111111:none");
 

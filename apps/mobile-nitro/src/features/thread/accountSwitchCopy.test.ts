@@ -366,7 +366,6 @@ describe("accountSwitchDetails", () => {
   });
 });
 
-// The chip and banner use Codex keys: only Codex pools switch today.
 const codexMain = AccountKey.make("codex:0000000000000000:none");
 const codexSpare = AccountKey.make("codex:1111111111111111:none");
 const poolKey = AccountPoolKey.make("codex:personal");

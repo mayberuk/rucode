@@ -507,8 +507,7 @@ const fiveHourLimits = (
   ...patch,
 });
 
-// Personal Claude's numbers from the mock on Codex accounts, since only Codex switches
-// automatically: Main hands off at 5% left at 14:45, and without switching runs out at 15:10.
+// Personal Claude's numbers from the mock on Codex accounts: Main hands off at 5% left at 14:45, and without switching runs out at 15:10.
 const switchingFleet = (): AccountFleet => {
   const fleet = fleetWith();
   return {
