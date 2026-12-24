@@ -1980,24 +1980,28 @@ it.layer(NodeServices.layer)("scratch launch fence recovery", (it) => {
       withProfile((profile) =>
         Effect.gen(function* () {
           const work = yield* prepareWork(profile, "wake");
+          const recovering = yield* Deferred.make<void>();
           const recovered = yield* Deferred.make<void>();
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           yield* profile.setFence("closed");
           yield* work.arrive;
           yield* FenceReleaseRecovery.start({
             initiallyHeld: true,
-            recover: (yield* EffectWorker.OrchestrationEffectWorkerV2)
-              .drain()
-              .pipe(
-                Effect.orDie,
-                Effect.andThen(Deferred.succeed(recovered, undefined)),
-                Effect.asVoid,
-              ),
+            recover: Deferred.succeed(recovering, undefined).pipe(
+              Effect.andThen(worker.drain()),
+              Effect.orDie,
+              Effect.andThen(Deferred.succeed(recovered, undefined)),
+              Effect.asVoid,
+            ),
           });
           yield* TestClock.adjust("5 seconds");
           yield* work.intact;
           expect(yield* Deferred.isDone(recovered)).toBe(false);
           yield* profile.setFence("open");
-          yield* TestClock.adjust("5 seconds");
+          // The poller may not be asleep yet; stop stepping once recovery starts, or its run fails.
+          yield* TestClock.adjust("5 seconds").pipe(
+            Effect.repeat({ until: () => Deferred.isDone(recovering) }),
+          );
           yield* Deferred.await(recovered);
           expect(profile.starts).toHaveLength(1);
         }),
@@ -2376,16 +2380,21 @@ it.layer(NodeServices.layer)("scratch owed wake recovery", (it) => {
         expect(yield* followUps).toEqual([]);
         expect((yield* guard.protectedWork).owedWakes).toBe(1);
 
+        const recovering = yield* Deferred.make<void>();
         const recovered = yield* Deferred.make<void>();
         yield* FenceReleaseRecovery.start({
           initiallyHeld: true,
-          recover: orchestrator.recoverDelegatedTasks.pipe(
+          recover: Deferred.succeed(recovering, undefined).pipe(
+            Effect.andThen(orchestrator.recoverDelegatedTasks),
             Effect.andThen(Deferred.succeed(recovered, undefined)),
             Effect.asVoid,
           ),
         });
         yield* profile.setFence("open");
-        yield* TestClock.adjust("5 seconds");
+        // The poller may not be asleep yet; stop stepping once recovery starts.
+        yield* TestClock.adjust("5 seconds").pipe(
+          Effect.repeat({ until: () => Deferred.isDone(recovering) }),
+        );
         yield* Deferred.await(recovered);
         const [queued] = yield* followUps;
         expect(yield* followUps).toMatchObject([
