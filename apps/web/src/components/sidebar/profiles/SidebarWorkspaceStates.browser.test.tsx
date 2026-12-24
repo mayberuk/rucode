@@ -619,6 +619,32 @@ it.each(WIDTHS)("Edit workspace, at $width px", async ({ width }) => {
   await expectRows(["coordinator", "scheduler", "sync", ...QUIET, ...SHELVES]);
 });
 
+// Measured against each part, since an item clips whatever does not fit in it.
+it.each([256, 240].flatMap((width) => [4, 5, 8].map((total) => ({ width, total }))))(
+  "keeps the open workspace's icon and count whole among $total at $width px",
+  async ({ width, total }) => {
+    const others = Array.from({ length: total - 2 }, (_, index) => ({
+      ...WORK,
+      id: `other-${index}`,
+      name: `Other ${index}`,
+    }));
+    const scene = await openScene(BACK, { width, profiles: [PERSONAL, WORK, ...others] });
+    await using _scene = scene.disposal;
+    await expect.element(workspace("Personal, 3 waiting")).toBeVisible();
+    const item = workspace("Personal, 3 waiting").element();
+    const box = item.getBoundingClientRect();
+    for (const part of [item.querySelector("svg")!, item.querySelector("[data-slot=badge]")!]) {
+      const inner = part.getBoundingClientRect();
+      expect(inner.width).toBeGreaterThan(0);
+      expect(inner.left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(inner.right).toBeLessThanOrEqual(box.right + 0.5);
+    }
+    const group = page.getByRole("group", { name: "Workspace" }).element().getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(group.right + 0.5);
+    expect(group.right).toBeLessThanOrEqual(width);
+  },
+);
+
 const shepherd = driver("shepherd", "Shepherd review desk notifier", "reviewdesk", 47);
 const WORK_SCENE: Scene = {
   threads: [

@@ -44,12 +44,14 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
   const [editor] = useState(() => PopoverCreateHandle());
   // A time takes the width it needs while the others keep icon and count; four or more cannot.
   const makesRoom = items.length <= 3 && items.some(({ lostSince }) => lostSince !== null);
+  // Four or more share too little for one row, so they wrap before the open one's count is cut off.
+  const crowded = items.length >= 4;
 
   return (
     <>
       <ToggleGroup
         aria-label={gt`Workspace`}
-        className="w-full"
+        className={cn("w-full", crowded && "flex-wrap")}
         value={[activeId]}
         onValueChange={(next) => {
           // Pressing the open workspace again reports an empty selection.
@@ -84,8 +86,8 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                 makesRoom && time
                   ? "min-w-0 flex-auto"
                   : profile.id === activeId
-                    ? cn("flex-1", makesRoom ? "min-w-22" : "min-w-7")
-                    : cn("flex-1", makesRoom ? "min-w-16" : "min-w-0"),
+                    ? cn("flex-1", makesRoom ? "min-w-22" : crowded ? "min-w-19" : "min-w-7")
+                    : cn("flex-1", makesRoom ? "min-w-16" : crowded ? "min-w-11.5" : "min-w-0"),
               )}
             >
               <Tooltip>
@@ -95,7 +97,10 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                     <ToggleGroupItem
                       value={profile.id}
                       aria-label={label}
-                      className="min-w-0 flex-1 shrink overflow-hidden"
+                      className={cn(
+                        "min-w-0 flex-1 shrink overflow-hidden",
+                        crowded && "gap-0.5 px-1",
+                      )}
                     />
                   }
                 >

@@ -229,6 +229,19 @@ describe("ProfileSwitcher", () => {
     expect(expectItemsInsideRow()).toHaveLength(5);
   });
 
+  it("keeps a two-digit count whole on the open one of eight workspaces", async () => {
+    const items = Array.from({ length: 8 }, (_, index) =>
+      item(index === 0 ? PERSONAL : { ...PERSONAL, id: `other-${index}` }, { waitingCount: 12 }),
+    );
+    await using _screen = await openSwitcher(items, { width: 224 });
+    const open = page.getByRole("button", { pressed: true }).element();
+    const box = open.getBoundingClientRect();
+    for (const part of [open.querySelector("svg")!, open.querySelector("[data-slot=badge]")!]) {
+      expect(part.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+    }
+  });
+
   const lastNight = new Date(2026, 11, 13, 12, 3);
   it.each(
     [
