@@ -220,20 +220,43 @@ describe("resolveThreadAsk", () => {
   });
 
   describe("a possible question", () => {
-    it.each<[string, string | null, string | null]>([
-      ["the last line that asks", "Done?\nShould I merge?\nThe build is green.", "Should I merge?"],
-      ["the line without its emphasis", "All green.\n\n**Should I merge?**\n", "Should I merge?"],
-      ["no text when no line asks", "The build is green.", null],
-      ["no text when the message is not on the shell", null, null],
-    ])("gives %s", (_name, text, expected) => {
+    it.each<[string, string | null, string | null, string]>([
+      [
+        "the last line that asks",
+        "Done?\nShould I merge?\nThe build is green.",
+        "Should I merge?",
+        "08:05",
+      ],
+      [
+        "the line without its emphasis",
+        "All green.\n\n**Should I merge?**\n",
+        "Should I merge?",
+        "08:05",
+      ],
+      ["no text when no line asks", "The build is green.", null, "08:00"],
+      ["no text when the message is not on the shell", null, null, "08:00"],
+    ])("gives %s", (_name, text, expected, askedAt) => {
       expect(
         askOf({ ...possible, latestVisibleMessage: text === null ? null : message(text) }),
       ).toEqual({
         kind: "possible-question",
         text: expected,
         more: 0,
-        askedAt: "2026-06-20T08:00:00.000Z",
+        askedAt: `2026-06-20T${askedAt}:00.000Z`,
       });
+    });
+
+    it("dates a later question by its own run, not by the first one the server kept", () => {
+      const again = {
+        ...possible,
+        latestRunCompletedAt: at("11:00"),
+        latestVisibleMessage: message("Want me to do Z?"),
+      };
+      expect(askOf(again)?.askedAt).toBe("2026-06-20T11:00:00.000Z");
+      const reply = { ...again.latestVisibleMessage, role: "user" as const };
+      expect(askOf({ ...again, latestVisibleMessage: reply })?.askedAt).toBe(
+        "2026-06-20T08:00:00.000Z",
+      );
     });
 
     it("stops asking once dismissed and asks again after a later run", () => {

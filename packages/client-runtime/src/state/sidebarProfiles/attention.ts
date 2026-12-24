@@ -133,11 +133,15 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
   if (possibleQuestionAt == null || latestRunCompletedAt == null) return null;
   if ((source.openQuestions ?? []).length > 0 || (source.openQuestionCount ?? 0) > 0) return null;
   if (source.tags?.includes(questionDismissedTag(latestRunCompletedAt))) return null;
+  const message = source.latestVisibleMessage;
+  const text = lastQuestionLine(message?.text ?? "");
+  // The server keeps the first ask's time across runs, so a message that asks dates itself.
+  const asksNow = message?.role === "assistant" && text !== null;
   return {
     kind: "possible-question",
-    text: lastQuestionLine(source.latestVisibleMessage?.text ?? ""),
+    text,
     more: 0,
-    askedAt: DateTime.formatIso(possibleQuestionAt),
+    askedAt: DateTime.formatIso(asksNow ? latestRunCompletedAt : possibleQuestionAt),
   };
 }
 

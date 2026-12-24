@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  MessageId,
   ProjectId,
   RunId,
   RuntimeRequestId,
@@ -287,6 +288,23 @@ describe("arrangeWorkspace", () => {
 
     it("waits on a newer possible question, which alone does not end the snooze", () => {
       const result = arrange([shell("later", { ...snoozed("10:00"), ...possible("11:00") })]);
+      expect(places(result)).toEqual({ ...empty, waiting: ["later"], waitingCount: 1 });
+      expect(result.waiting[0]?.ask.askedAt).toBe("2026-06-20T11:00:00.000Z");
+    });
+
+    it("wakes on a question asked again after the snooze, with the times the server keeps", () => {
+      const source: Source = {
+        ...snoozed("10:00"),
+        ...possible("11:00"),
+        possibleQuestionAt: at("08:00"),
+        latestVisibleMessage: {
+          id: MessageId.make("message-1"),
+          role: "assistant",
+          text: "Want me to do Z?",
+          updatedAt: at("11:00"),
+        },
+      };
+      const result = arrange([shell("later", source)]);
       expect(places(result)).toEqual({ ...empty, waiting: ["later"], waitingCount: 1 });
       expect(result.waiting[0]?.ask.askedAt).toBe("2026-06-20T11:00:00.000Z");
     });
