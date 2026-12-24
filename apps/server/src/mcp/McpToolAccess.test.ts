@@ -626,6 +626,7 @@ const makeLinkedProbeServer = () => {
   const layerPeerClient = Layer.succeed(
     PeerMcpClient.PeerMcpClient,
     PeerMcpClient.PeerMcpClient.of({
+      diagnose: () => Effect.die("tool access checks never diagnose a link"),
       call: (input) =>
         // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool call carries its own response schema
         Schema.decodeEffect(input.success)({

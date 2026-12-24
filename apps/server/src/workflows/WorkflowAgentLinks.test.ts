@@ -78,6 +78,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabledByOrg?: s
     Layer.succeed(
       PeerMcpClient.PeerMcpClient,
       PeerMcpClient.PeerMcpClient.of({
+        diagnose: () => Effect.die("workflow agents never diagnose a link"),
         call: (input) =>
           Effect.suspend(() => {
             calls.push({

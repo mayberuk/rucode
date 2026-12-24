@@ -623,7 +623,7 @@ const failureOf = (result: McpSchema.CallToolResult) => {
 it.effect("an agent here works on a linked environment's threads within its own modes", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { a, seen } = yield* setupLinked("auto");
+      const { a, b, seen } = yield* setupLinked("auto");
 
       const listed = yield* a.call("thread:laptop-full", "t3_environment_links", {});
       expect(listed.structuredContent).toMatchObject({
@@ -632,6 +632,12 @@ it.effect("an agent here works on a linked environment's threads within its own 
           { environmentId: box.environmentId, label: "Box", status: "reachable", access: "auto" },
         ],
       });
+      const answering = yield* Ref.get(b.descriptor);
+      yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
+      expect(
+        (yield* a.call("thread:laptop-full", "t3_environment_links", {})).structuredContent,
+      ).toMatchObject({ links: [{ status: "unreachable", reason: "offline" }] });
+      yield* Ref.set(b.descriptor, answering);
 
       const threads = yield* a.call("thread:laptop-full", "t3_thread_list", {
         environmentId: box.environmentId,
@@ -751,6 +757,10 @@ it.effect(
         const read = yield* readThread.pipe(Effect.provideContext(locked), Effect.result);
         const links = yield* Context.get(locked, PeerLinks.PeerLinks).list;
         const message = managedPolicyDeniedMessage(policy.organization, "linked environments");
+        const diagnosed = yield* Context.get(locked, PeerMcpClient.PeerMcpClient)
+          .diagnose(box.environmentId)
+          .pipe(Effect.flip);
+        expect.soft(diagnosed).toMatchObject({ message });
         expect.soft(read).toMatchObject({ _tag: "Failure", failure: { message } });
         expect
           .soft(links)

@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { OrchestratorMcpLinkReason } from "./orchestratorMcp.ts";
 
 /**
  * A link from this environment to another one (the peer). This environment
@@ -29,6 +30,7 @@ export type PeerLinkStatus = typeof PeerLinkStatus.Type;
 export const PeerLinkSummary = Schema.Struct({
   ...PeerLink.fields,
   status: PeerLinkStatus,
+  reason: Schema.optionalKey(Schema.NullOr(OrchestratorMcpLinkReason)),
 });
 export type PeerLinkSummary = typeof PeerLinkSummary.Type;
 
@@ -86,6 +88,12 @@ export class PeerLinkError extends Schema.TaggedError<PeerLinkError>()("PeerLink
   message: Schema.String,
   /** The environment that answered at the addresses of the one the user picked, when one did. */
   answeredAs: Schema.optionalKey(Schema.String),
+  /** Set when the refusal says why a link cannot be used. */
+  linkReason: Schema.optionalKey(OrchestratorMcpLinkReason),
+  /** The version that answered, when it is what was refused. */
+  linkedServerVersion: Schema.optionalKey(Schema.String),
+  /** The address that identified itself before the refusal. */
+  answeredOrigin: Schema.optionalKey(Schema.String),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 

@@ -1016,6 +1016,40 @@ export const OrchestratorMcpThreadFreshHandoffResult = Schema.Struct({
 export type OrchestratorMcpThreadFreshHandoffResult =
   typeof OrchestratorMcpThreadFreshHandoffResult.Type;
 
+/** Why a linked environment cannot be used. */
+export const OrchestratorMcpLinkReason = Schema.Literals([
+  "no_saved_login",
+  "version_skew",
+  "loopback_refused",
+  "credential_rejected",
+  "offline",
+]);
+export type OrchestratorMcpLinkReason = typeof OrchestratorMcpLinkReason.Type;
+
+/** What the checks a call runs say about one link now. */
+export const OrchestratorMcpLinkDiagnosis = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  /** The address that answered as the linked environment; null when none did. */
+  reachableOrigin: Schema.NullOr(Schema.String),
+  serverVersion: Schema.String,
+  linkedServerVersion: Schema.NullOr(Schema.String),
+  savedLogin: Schema.Boolean,
+  /** Null when the link works. */
+  reason: Schema.NullOr(OrchestratorMcpLinkReason),
+  check: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
+  /** The last refusal a call met since this server started. */
+  lastRefusal: Schema.NullOr(
+    Schema.Struct({
+      reason: OrchestratorMcpLinkReason,
+      message: Schema.String,
+      at: IsoDateTime,
+    }),
+  ),
+});
+export type OrchestratorMcpLinkDiagnosis = typeof OrchestratorMcpLinkDiagnosis.Type;
+
 export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
@@ -1025,6 +1059,7 @@ export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   access: AuthMcpClientAccess,
   expiresAt: IsoDateTime,
   lastError: Schema.NullOr(Schema.String),
+  reason: Schema.optionalKey(Schema.NullOr(OrchestratorMcpLinkReason)),
 });
 export type OrchestratorMcpEnvironmentLink = typeof OrchestratorMcpEnvironmentLink.Type;
 

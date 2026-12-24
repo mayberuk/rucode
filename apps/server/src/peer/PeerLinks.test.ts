@@ -3,10 +3,12 @@ import {
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
   OrchestratorMcpFailure,
+  OrchestratorMcpLinkDiagnosis,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -523,6 +525,22 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
       const revoked = yield* probe(a).pipe(Effect.flip);
       expect(revoked.code).toBe("capability_denied");
       expect(revoked.message).toContain("revoked there");
+      const lastRefusal = {
+        reason: "credential_rejected",
+        message: revoked.message,
+        at: DateTime.formatIso(yield* DateTime.now),
+      };
+      expect(yield* a.links.list).toMatchObject([
+        { status: "reachable", reason: "credential_rejected", lastError: revoked.message },
+      ]);
+      expect(yield* a.peer.diagnose(box.environmentId)).toMatchObject({
+        reachableOrigin: b.url,
+        savedLogin: true,
+        reason: "credential_rejected",
+        check: "the sign-in, expiry or links-off check",
+        detail: revoked.message,
+        lastRefusal,
+      });
 
       yield* a.links.link({
         url: b.url,
@@ -536,6 +554,19 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
       const unfenced = yield* probe(a).pipe(Effect.flip);
       expect(unfenced.code).toBe("capability_denied");
       expect(unfenced.message).toContain("cannot keep a linked agent's limits");
+      expect(yield* Ref.get(b.bearers)).toEqual([]);
+      expect(yield* a.links.list).toMatchObject([{ status: "reachable", reason: "version_skew" }]);
+      yield* Ref.set(b.descriptor, {
+        ...descriptorOf("environment-box", "Box", { linkFence: false }),
+        serverVersion: "0.0.0-old",
+      });
+      expect(yield* a.peer.diagnose(box.environmentId)).toMatchObject({
+        reachableOrigin: b.url,
+        serverVersion: "0.0.0-test",
+        linkedServerVersion: "0.0.0-old",
+        reason: "version_skew",
+        check: "the version check",
+      });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       yield* Ref.set(b.descriptor, box);
 
@@ -562,6 +593,13 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
       const expired = yield* probe(a).pipe(Effect.flip);
       expect(expired.code).toBe("capability_denied");
       expect(expired.message).toContain("expired");
+      expect(yield* a.links.list).toMatchObject([{ reason: "credential_rejected" }]);
+      expect(yield* a.peer.diagnose(box.environmentId)).toMatchObject({
+        reachableOrigin: null,
+        savedLogin: true,
+        reason: "credential_rejected",
+        detail: expired.message,
+      });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
@@ -913,15 +951,23 @@ it.effect(
 );
 
 it.effect.each([
-  { change: "port owner", uid: 1002, descriptor: boxHere },
+  {
+    change: "port owner",
+    uid: 1002,
+    descriptor: boxHere,
+    reason: "loopback_refused",
+    check: "the loopback owner check",
+  },
   {
     change: "machine key",
     uid: 1000,
     descriptor: onThisMachine(box, "ffffffffffffffffffffffffffffffff"),
+    reason: "offline",
+    check: "the address or identity check",
   },
 ])(
   "withholds the loopback token on resolve and unlink after the $change changes",
-  ({ uid, descriptor }) =>
+  ({ uid, descriptor, reason, check }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const b = yield* serveB(boxHere);
@@ -943,9 +989,14 @@ it.effect.each([
           .resolve(box.environmentId)
           .pipe(after, Effect.asVoid, Effect.flip);
         expect(refused.reason).toBe("unreachable");
-        expect((yield* a.links.list.pipe(after)).map((link) => link.status)).toEqual([
-          "unreachable",
-        ]);
+        expect(yield* a.links.list.pipe(after)).toMatchObject([{ status: "unreachable", reason }]);
+        expect(yield* a.peer.diagnose(box.environmentId).pipe(after)).toMatchObject({
+          reachableOrigin: null,
+          savedLogin: true,
+          reason,
+          check,
+          detail: refused.message,
+        });
         yield* probe(a).pipe(after, Effect.flip);
         expect(yield* Ref.get(b.bearers)).toEqual([]);
         expect(yield* a.links.unlink(box.environmentId).pipe(after)).toEqual({
@@ -1216,8 +1267,86 @@ it.effect(
         const legacy = yield* resolve.pipe(onLinux(linuxListener(portOf(b), 1000)), Effect.flip);
         expect(legacy.reason).toBe("unreachable");
         expect(legacy.message).toMatch(/link .*again/i);
+        const onItsLinux = onLinux(linuxListener(portOf(b), 1000));
+        expect(yield* a.peer.diagnose(box.environmentId).pipe(onItsLinux)).toMatchObject({
+          savedLogin: false,
+          reason: "no_saved_login",
+          check: "the stored login",
+        });
+        expect(yield* a.links.list.pipe(onItsLinux)).toMatchObject([{ reason: "no_saved_login" }]);
         yield* Ref.set(b.descriptor, box);
         expect((yield* resolve.pipe(withoutProc, Effect.flip)).reason).toBe("unreachable");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const encodeDiagnosis = Schema.encodeEffect(Schema.fromJsonString(OrchestratorMcpLinkDiagnosis));
+
+it.effect(
+  "diagnoses a working, broken or unknown link without changing it or leaking secrets",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const a = yield* makeA(laptop);
+        const pairing = yield* b.auth.issuePairingCredential();
+        yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
+        const rows = a.sql`SELECT * FROM peer_environment_links`;
+        const linked = yield* rows;
+        yield* Ref.set(b.bearers, []);
+        // A later day and a new name there: a call would store both, a diagnosis neither.
+        yield* TestClock.adjust("2 days");
+        yield* Ref.set(b.descriptor, descriptorOf("environment-box", "Renamed box"));
+
+        const healthy = yield* a.peer.diagnose(box.environmentId);
+        expect(healthy).toEqual({
+          environmentId: box.environmentId,
+          label: "Box",
+          reachableOrigin: b.url,
+          serverVersion: "0.0.0-test",
+          linkedServerVersion: "0.0.0-test",
+          savedLogin: true,
+          reason: null,
+          check: null,
+          detail: null,
+          lastRefusal: null,
+        });
+        expect(yield* rows).toEqual(linked);
+        const bearer = (yield* Ref.get(b.bearers))[0]!;
+        const token = bearer.slice("Bearer ".length);
+        expect(token.length).toBeGreaterThan(20);
+
+        yield* Ref.set(b.descriptor, descriptorOf("environment-other", "Other"));
+        const elsewhere = yield* a.peer.diagnose(box.environmentId);
+        expect(elsewhere).toMatchObject({
+          reachableOrigin: null,
+          linkedServerVersion: null,
+          savedLogin: true,
+          reason: "offline",
+          check: "the address or identity check",
+        });
+        expect(yield* a.links.list).toMatchObject([{ status: "unreachable", reason: "offline" }]);
+
+        yield* a.sql`UPDATE peer_environment_links SET secret_name = 'peer-link-gone'`;
+        const loggedOut = yield* a.peer.diagnose(box.environmentId);
+        expect(loggedOut).toMatchObject({
+          savedLogin: false,
+          reason: "no_saved_login",
+          check: "the stored login",
+          lastRefusal: null,
+        });
+
+        for (const diagnosis of [healthy, elsewhere, loggedOut]) {
+          const encoded = yield* encodeDiagnosis(diagnosis);
+          expect(encoded).not.toContain(token);
+          expect(encoded).not.toContain(pairing.credential);
+        }
+
+        const unknown = yield* a.peer
+          .diagnose(EnvironmentId.make("environment-nowhere"))
+          .pipe(Effect.flip);
+        expect(unknown.code).toBe("invalid_request");
+        expect(unknown.message).toContain("t3_environment_links lists the linked ones");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
