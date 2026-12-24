@@ -885,7 +885,11 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           deny: ["WebFetch"],
         },
         sandbox: { enabled: true },
-        autoMode: { allow: ["anything"], environment: ["trusted"], soft_deny: ["deploys"] },
+        autoMode: {
+          allow: ["anything"],
+          environment: ["trusted"],
+          soft_deny: ["$defaults", "deploys"],
+        },
       },
     };
     const strict = optionsWithLaunchArgs("default", launchArgs, overrides);
@@ -894,7 +898,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.deepInclude(strict.settings, {
       permissions: { deny: ["WebFetch"] },
       sandbox: { enabled: true, autoAllowBashIfSandboxed: false },
-      autoMode: { soft_deny: ["deploys"] },
+      autoMode: { soft_deny: ["$defaults", "deploys"] },
     });
 
     const full = optionsWithLaunchArgs("bypassPermissions", launchArgs, overrides);
@@ -902,6 +906,69 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.equal(full.extraArgs?.["permission-prompt-tool"], "mcp__auto__approve");
     assert.deepEqual(full.additionalDirectories, ["/workspace", "/elsewhere"]);
     assert.deepInclude(full.settings, overrides.sdkSettings);
+  });
+
+  it("keeps only the restricting --settings keys below full access", () => {
+    const { settings } = optionsWithLaunchArgs("default", "", {
+      sdkSettings: {
+        disableAllHooks: true,
+        permissions: {
+          ask: ["Bash"],
+          disableBypassPermissionsMode: "disable",
+          blockReadsExemptPaths: ["/elsewhere"],
+        },
+        sandbox: {
+          enabled: false,
+          allowUnsandboxedCommands: true,
+          excludedCommands: ["git"],
+          network: { allowedDomains: ["example.com"], deniedDomains: ["bad.example"] },
+          filesystem: { allowWrite: ["/"], denyWrite: ["/etc"], disabled: true },
+          credentials: {
+            envVars: [
+              { name: "TOKEN", mode: "deny" },
+              { name: "OTHER", mode: "mask" },
+            ],
+          },
+        },
+      },
+    });
+    const kept = settings as Record<string, unknown>;
+    assert.notProperty(kept, "disableAllHooks");
+    assert.deepEqual(kept["permissions"], {
+      ask: ["Bash"],
+      disableBypassPermissionsMode: "disable",
+    });
+    assert.deepEqual(kept["sandbox"], {
+      autoAllowBashIfSandboxed: false,
+      network: { deniedDomains: ["bad.example"] },
+      filesystem: { denyWrite: ["/etc"] },
+      credentials: { envVars: [{ name: "TOKEN", mode: "deny" }] },
+    });
+  });
+
+  it("keeps auto mode block rules from --settings only when they add to the built-in ones", () => {
+    const sdkSettings = { autoMode: { soft_deny: ["$defaults", "deploys"], hard_deny: ["only"] } };
+    const { settings } = optionsWithLaunchArgs("auto", "", { sdkSettings });
+    assert.deepEqual((settings as Record<string, unknown>)["autoMode"], {
+      soft_deny: ["$defaults", "deploys"],
+    });
+  });
+
+  it.each(["--bare", "--safe-mode", "--setting-sources user"])(
+    "drops %s, which removes guards, below full access",
+    (launchArgs) => {
+      const flag = launchArgs.slice(2).split(" ")[0]!;
+      assert.notProperty(optionsWithLaunchArgs("default", launchArgs).extraArgs ?? {}, flag);
+      assert.property(optionsWithLaunchArgs("bypassPermissions", launchArgs).extraArgs ?? {}, flag);
+    },
+  );
+
+  it("drops only the plugin folders from --settings env below full access", () => {
+    const sdkSettings = { env: { CLAUDE_CODE_PLUGIN_DIRS: "/plugins", PROFILE: "work" } };
+    const { settings } = optionsWithLaunchArgs("default", "", { sdkSettings });
+    const env = (settings as { readonly env: Record<string, string> }).env;
+    assert.notProperty(env, "CLAUDE_CODE_PLUGIN_DIRS");
+    assert.equal(env["PROFILE"], "work");
   });
 
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
@@ -2291,6 +2358,19 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       );
       assert.equal(launchRestricted.permissionMode, "auto");
       assert.isUndefined(launchRestricted.allowDangerouslySkipPermissions);
+
+      // A full-access thread without bypass still takes a narrower launch mode, and no other.
+      for (const [mode, expected] of [
+        ["default", "default"],
+        ["manual", "default"],
+        ["plan", "plan"],
+        ["acceptEdits", "auto"],
+      ] as const) {
+        const narrowed = yield* openWith(
+          `--permission-mode ${mode} --settings '{"permissions":{"disableBypassPermissionsMode":"disable"}}'`,
+        );
+        assert.equal(narrowed.permissionMode, expected);
+      }
 
       yield* fileSystem.writeFileString(remoteFile, "{ invalid json");
       assert.equal((yield* openWith()).permissionMode, "auto");

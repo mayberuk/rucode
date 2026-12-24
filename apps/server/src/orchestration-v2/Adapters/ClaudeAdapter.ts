@@ -2970,32 +2970,114 @@ const subagentInstructions =
       },
     });
 
-// Each grants approval, replaces who is asked, or defines agents with their own permission mode.
+// Each grants approval, replaces who is asked, removes guards, or defines agents with their own
+// permission mode.
 const CLAUDE_WIDENING_LAUNCH_FLAGS = [
   "allow-dangerously-skip-permissions",
   "allowedTools",
   "allowed-tools",
   "permission-prompt-tool",
   "agents",
+  "bare",
+  "safe-mode",
+  "setting-sources",
 ];
 
-// --settings arrives in the flag settings layer, so its grants are launch arguments too. Hooks
-// stay, because one may be the guard that denies a call.
-function withoutClaudePermissionGrants(settings: ClaudeSdkSettings): ClaudeSdkSettings {
-  const { permissions, sandbox, autoMode, ...rest } = settings;
+/** Keeps the lists that only refuse, and the switches only when on. */
+function pickClaudeRestrictions<T extends object>(
+  value: T,
+  lists: ReadonlyArray<string>,
+  switches: ReadonlyArray<string>,
+): T {
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([key, entry]) => lists.includes(key) || (switches.includes(key) && entry === true),
+    ),
+  ) as T;
+}
+
+// Restricting keys are listed, not loosening ones, so a key Claude Code adds later stays out.
+function restrictiveClaudeSandbox(sandbox: NonNullable<ClaudeSdkSettings["sandbox"]>) {
+  const { allowUnsandboxedCommands, filesystem, network, credentials } = sandbox;
+  return {
+    ...pickClaudeRestrictions(sandbox, [], ["enabled", "failIfUnavailable"]),
+    // Claude Code runs sandboxed Bash without asking unless this is off.
+    autoAllowBashIfSandboxed: false,
+    ...(allowUnsandboxedCommands === false ? { allowUnsandboxedCommands } : {}),
+    ...(filesystem === undefined
+      ? {}
+      : {
+          filesystem: pickClaudeRestrictions(
+            filesystem,
+            ["denyRead", "denyWrite"],
+            ["allowManagedReadPathsOnly"],
+          ),
+        }),
+    ...(network === undefined
+      ? {}
+      : {
+          network: pickClaudeRestrictions(
+            network,
+            ["deniedDomains"],
+            ["strictAllowlist", "allowManagedDomainsOnly"],
+          ),
+        }),
+    ...(credentials === undefined
+      ? {}
+      : {
+          credentials: {
+            ...(credentials.files === undefined
+              ? {}
+              : { files: credentials.files.filter((file) => file.mode === "deny") }),
+            ...(credentials.envVars === undefined
+              ? {}
+              : { envVars: credentials.envVars.filter((envVar) => envVar.mode === "deny") }),
+          },
+        }),
+  };
+}
+
+// A block list without "$defaults" replaces Claude Code's built-in rules.
+function additiveClaudeAutoMode(autoMode: NonNullable<ClaudeSdkSettings["autoMode"]>) {
+  const { soft_deny, hard_deny } = autoMode;
+  return {
+    ...pickClaudeRestrictions(autoMode, [], ["classifyAllShell"]),
+    ...(soft_deny?.includes("$defaults") ? { soft_deny } : {}),
+    ...(hard_deny?.includes("$defaults") ? { hard_deny } : {}),
+  };
+}
+
+// --settings arrives in the flag settings layer, so what it grants or switches off is a launch
+// argument too. Hooks stay, because one may be the guard that denies a call.
+function claudeStricterThreadSettings(settings: ClaudeSdkSettings): ClaudeSdkSettings {
   const {
-    allow: _allow,
-    defaultMode: _defaultMode,
-    additionalDirectories: _additionalDirectories,
-    ...limits
-  } = permissions ?? {};
-  const { allow: _autoAllow, environment: _environment, ...autoLimits } = autoMode ?? {};
+    permissions,
+    sandbox,
+    autoMode,
+    env,
+    disableAllHooks: _disableAllHooks,
+    ...rest
+  } = settings;
+  // Plugin folders load plugins; the rest of env is what startup profiles set.
+  const { CLAUDE_CODE_PLUGIN_DIRS: _pluginDirs, ...keptEnv } = env ?? {};
   return {
     ...rest,
-    ...(permissions === undefined ? {} : { permissions: limits }),
-    // Claude Code runs sandboxed Bash without asking unless this is off.
-    ...(sandbox === undefined ? {} : { sandbox: { ...sandbox, autoAllowBashIfSandboxed: false } }),
-    ...(autoMode === undefined ? {} : { autoMode: autoLimits }),
+    ...(env === undefined ? {} : { env: keptEnv }),
+    ...(permissions === undefined
+      ? {}
+      : {
+          permissions: pickClaudeRestrictions(
+            permissions,
+            ["deny", "ask", "disableBypassPermissionsMode", "disableAutoMode"],
+            [
+              "blockReadsOutsideWorkingDirectories",
+              "blockWritesOutsideWorkingDirectories",
+              "denyInsteadOfPrompting",
+            ],
+          ),
+        }),
+    ...(sandbox === undefined ? {} : { sandbox: restrictiveClaudeSandbox(sandbox) }),
+    ...(autoMode === undefined ? {} : { autoMode: additiveClaudeAutoMode(autoMode) }),
   };
 }
 
@@ -3028,6 +3110,8 @@ export function makeClaudeQueryOptions(input: {
     NonNullable<ClaudeQueryOptions["settingSources"]>[number]
   >;
   readonly permissionMode?: PermissionMode;
+  /** The thread asked for Full access; permissionMode says what Claude can run it in. */
+  readonly requestedFullAccess?: boolean;
   /**
    * Keeps every launch argument that can carry capability (permission mode, plugins, settings,
    * directories, other flags) out of the options. The caller leaves launch settings out of sdkSettings.
@@ -3067,6 +3151,13 @@ export function makeClaudeQueryOptions(input: {
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
   const restrictedLaunch = input.restrictedLaunch === true;
+  // "manual" is the CLI's other name for default.
+  const downgradedLaunchMode =
+    launchArgPermissionMode === "plan"
+      ? "plan"
+      : launchArgPermissionMode === "default" || launchArgPermissionMode === "manual"
+        ? "default"
+        : undefined;
   // Launch arguments may narrow a full-access thread, never widen a stricter one.
   const fullAccess = input.permissionMode === "bypassPermissions";
   const extraArgs: Record<string, string | null> = restrictedLaunch
@@ -3119,7 +3210,7 @@ export function makeClaudeQueryOptions(input: {
   const sdkSettings =
     fullAccess || typeof input.sdkSettings !== "object"
       ? input.sdkSettings
-      : withoutClaudePermissionGrants(input.sdkSettings);
+      : claudeStricterThreadSettings(input.sdkSettings);
   const querySettings =
     selectionSettings === undefined
       ? sdkSettings
@@ -3180,10 +3271,14 @@ export function makeClaudeQueryOptions(input: {
     // T3 names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      restrictedLaunch || !fullAccess
-        ? (input.permissionMode ?? "default")
-        : ((launchArgPermissionMode as PermissionMode | null | undefined) ?? "bypassPermissions"),
+    permissionMode: restrictedLaunch
+      ? (input.permissionMode ?? "default")
+      : fullAccess
+        ? ((launchArgPermissionMode as PermissionMode | null | undefined) ?? "bypassPermissions")
+        : // Without bypass, a full-access thread still takes a narrower launch mode.
+          input.requestedFullAccess === true && downgradedLaunchMode !== undefined
+          ? downgradedLaunchMode
+          : (input.permissionMode ?? "default"),
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -4498,6 +4593,8 @@ export interface ClaudeRuntimeQueryPolicy {
     NonNullable<ClaudeQueryOptions["settingSources"]>[number]
   >;
   readonly allowDangerouslySkipPermissions?: true;
+  /** Set when Full access runs in another mode because bypass is unavailable. */
+  readonly requestedFullAccess?: true;
   readonly installPermissionCallback: boolean;
 }
 
@@ -4571,6 +4668,7 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
     ...(readOnlyTools === undefined ? {} : { tools: readOnlyTools }),
     ...(allowedTools === undefined ? {} : { allowedTools }),
     ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+    ...(downgraded ? { requestedFullAccess: true } : {}),
     installPermissionCallback,
   };
 }
@@ -4724,6 +4822,7 @@ function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
     disallowedTools: policy.disallowedTools,
     settingSources: policy.settingSources,
     allowDangerouslySkipPermissions: policy.allowDangerouslySkipPermissions,
+    requestedFullAccess: policy.requestedFullAccess,
     installPermissionCallback: policy.installPermissionCallback,
   });
 }
@@ -16845,6 +16944,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (flags) => flags.homeWidgets,
             ),
             permissionMode: queryPolicy.permissionMode,
+            ...(queryPolicy.requestedFullAccess === undefined
+              ? {}
+              : { requestedFullAccess: queryPolicy.requestedFullAccess }),
             ...(queryPolicy.disallowedTools === undefined
               ? {}
               : { disallowedTools: queryPolicy.disallowedTools }),
