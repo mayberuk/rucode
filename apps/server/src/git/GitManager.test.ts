@@ -916,6 +916,26 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("names one repository directory for a repository's worktrees and no other", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const otherDir = yield* makeTempDir("t3code-git-manager-other-");
+      yield* initRepo(otherDir);
+      const worktreeRoot = yield* makeTempDir("t3code-git-manager-worktrees-");
+      const worktree = NodePath.join(worktreeRoot, "feature");
+      yield* runGit(repoDir, ["worktree", "add", "-b", "feature", worktree]);
+      const { manager } = yield* makeManager();
+
+      const own = yield* manager.repositoryDirectory(repoDir);
+      expect(own).not.toBeNull();
+      expect(yield* manager.repositoryDirectory(worktree)).toBe(own);
+      expect(yield* manager.repositoryDirectory(otherDir)).not.toBe(own);
+      expect(yield* manager.repositoryDirectory(worktreeRoot)).toBeNull();
+      expect(yield* manager.repositoryDirectory(NodePath.join(worktreeRoot, "gone"))).toBeNull();
+    }),
+  );
+
   it.effect("status returns an explicit non-repo result for deleted directories", () =>
     Effect.gen(function* () {
       const rootDir = yield* makeTempDir("t3code-git-manager-missing-dir-");

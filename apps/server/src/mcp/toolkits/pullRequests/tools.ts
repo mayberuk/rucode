@@ -829,10 +829,13 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-    "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
+    "Push this thread's branch, or `head` from another worktree; open and link its PR, or return the open one.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),
+    checkout: Schema.optional(TrimmedNonEmptyString).annotate({
+      description: "Absolute path in a local project.",
+    }),
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
@@ -840,12 +843,12 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     confirmRepository: Schema.optional(TrimmedNonEmptyString).pipe(
       Schema.annotateEncoded({
         description:
-          "Full destination repository path (e.g. group/subgroup/repo). After a destination refusal, set this only if the user explicitly names the repository. Otherwise, report the refusal and ask.",
+          "Destination path (group/subgroup/repo). After a refusal, set only if the user names that repository; else report and ask.",
       }),
     ),
     private: Schema.optional(Schema.Boolean).annotate({
       description:
-        "Visible to writers only; the branch never reaches origin. Fails on a host without private PRs.",
+        "Writers only; origin never gets the branch. Fails on hosts without private PRs.",
     }),
     labels: Schema.optional(UpdateNames),
     stack: Schema.optional(Schema.Boolean).annotate({

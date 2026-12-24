@@ -5420,6 +5420,30 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   });
 });
 
+const linkedCoordinator: McpInvocationScope = {
+  environmentId: EnvironmentId.make("environment:thread-lookup"),
+  requestNamespace: "client:other-coordinator",
+  thread: undefined,
+  client: {
+    sessionId: "other-coordinator",
+    label: "Other",
+    access: "full-access",
+    linked: true,
+    senderThread: {
+      environmentId: EnvironmentId.make("environment:other"),
+      threadId: ThreadId.make("thread:other-coordinator"),
+      title: "Coordinator",
+    },
+    senderCoordinates: true,
+  },
+  capabilities: new Set(["orchestration"]),
+  issuedAt: 1,
+};
+const coordinates = (coordinator: ThreadId) => ({
+  batch: () => Effect.succeed(null),
+  coordinates: (threadId: ThreadId) => Effect.succeed(threadId === coordinator),
+});
+
 it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
   const client: McpInvocationScope = {
@@ -5571,6 +5595,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
             text: input.message,
           });
           assert.deepEqual(items[2]?.message, { ...items[0]?.message, text: panel.message });
+          // A restart could stop a turn waiting on the person, and the other two queue a new turn.
+          for (const [clientRequestId, extra] of [
+            ["restart", { mode: "restart" }],
+            ["fresh-steer", { mode: "steer", freshContext: true }],
+            ["result-steer", { mode: "steer", outputSchema: { type: "object" } }],
+          ] as const)
+            assert.equal(
+              (yield* mcp.sendToThread(linkedCoordinator, { ...input, ...extra, clientRequestId }))
+                .delivery,
+              "batched",
+              clientRequestId,
+            );
+          assert.equal(yield* Ref.get(sent), 1);
         }).pipe(
           Effect.provide(
             Layer.merge(
@@ -5591,8 +5628,59 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread lookup", (it) => {
             ),
           ),
         );
-      }).pipe(Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) })),
+      }).pipe(
+        Effect.provideService(Gate.AgentMessageGate, {
+          batch: () => Effect.succeed(null),
+          coordinates: () => Effect.succeed(false),
+        }),
+      ),
   );
+
+  it.effect("queues a linked coordinator's steer behind a coordinator's open question", () => {
+    const busy = liveThreadShell(ThreadId.make("thread:asking-coordinator"));
+    const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
+    return Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const sent = yield* mcp.sendToThread(linkedCoordinator, {
+        threadId: busy.id,
+        message: "Now.",
+        mode: "steer",
+      });
+      assert.equal(sent.delivery, "queued");
+      assert.deepEqual(
+        sends.map((input) => input.mode),
+        ["steer", "queue"],
+      );
+      assert.equal(sends[0]!.commandId, sends[1]!.commandId);
+    }).pipe(
+      Effect.provide(
+        service([busy], {
+          getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(busy)),
+          sendToThread: (input) =>
+            input.mode === "steer"
+              ? Effect.sync(() => sends.push(input)).pipe(
+                  Effect.andThen(
+                    Effect.fail(
+                      new Orchestrator.OrchestratorSteerBlockedByQuestionError({
+                        commandId: input.commandId,
+                        threadId: busy.id,
+                        requestIds: [],
+                      }),
+                    ),
+                  ),
+                )
+              : Effect.sync(() => sends.push(input)).pipe(
+                  Effect.as({
+                    dispatch: emptyDispatchResult,
+                    delivery: "queued",
+                    run: { id: RunId.make("run:1"), status: "queued" },
+                  } as ThreadManagementService.ThreadManagementSendResult),
+                ),
+        }),
+      ),
+      Effect.provideService(Gate.AgentMessageGate, coordinates(busy.id)),
+    );
+  });
 
   it.effect("names the threads a thread was handed off from and to when read", () =>
     Effect.gen(function* () {
@@ -6625,4 +6713,54 @@ describe("OrchestratorMcpService thread stop", () => {
         }).pipe(Effect.provide(layerTest));
       }),
   );
+});
+
+it.layer(
+  McpToolkitSupport.makeMcpTestBaseLayer({
+    prefix: "t3-mcp-service-coordinator-",
+    name: "mcp-service-coordinator",
+    environmentDescriptor: defaultEnvDescriptor,
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+      makeStubAdapter(ProviderInstanceId.make("codex")),
+    ]),
+  }),
+)("OrchestratorMcpService linked coordinator sends", (it) => {
+  it.effect("starts a turn for a linked coordinator's steer to an idle coordinator", () => {
+    const idle = liveThreadShell(ThreadId.make("thread:idle-coordinator"));
+    return Effect.gen(function* () {
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("seed:idle-coordinator"),
+            type: "thread.created",
+            threadId: idle.id,
+            occurredAt: DateTime.makeUnsafe(0),
+            payload: idleThreadProjection(idle).thread,
+          },
+        ],
+      });
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const send = (scope: McpInvocationScope, mode: "steer" | "restart", key: string) =>
+        mcp.sendToThread(scope, {
+          threadId: idle.id,
+          message: "Now.",
+          mode,
+          clientRequestId: key,
+        });
+
+      const ordinary = {
+        ...linkedCoordinator,
+        client: { ...linkedCoordinator.client!, senderCoordinates: false },
+      };
+      const refused = yield* send(ordinary, "steer", "ordinary").pipe(Effect.flip);
+      assert.include(refused.message, "no running turn");
+
+      const first = yield* send(linkedCoordinator, "steer", "first");
+      assert.equal(first.delivery, "started");
+      assert.deepEqual(yield* send(linkedCoordinator, "steer", "first"), first);
+    }).pipe(
+      Effect.provide(layerOrchestratorMcp()),
+      Effect.provideService(Gate.AgentMessageGate, coordinates(idle.id)),
+    );
+  });
 });
