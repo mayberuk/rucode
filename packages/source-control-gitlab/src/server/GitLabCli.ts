@@ -18,7 +18,10 @@ import {
 } from "@t3tools/contracts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
+import {
+  parseGitRemoteHost,
+  readSourceControlHostSettings,
+} from "@t3tools/source-control-core/shared/definition";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {
   decodeGitLabMergeRequestJson,
@@ -26,6 +29,7 @@ import {
   type NormalizedGitLabMergeRequestRecord,
   withSourceProjectPath,
 } from "./gitLabMergeRequests.ts";
+import { definition, type GitLabSettings, settings } from "../shared/definition.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -519,12 +523,35 @@ export const hostOf = (value: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
     .replace(/\/.*$/, "");
 
-export const gitLabCommand = (environment: NodeJS.ProcessEnv): string =>
-  environment.T3CODE_GITLAB_COMMAND?.trim() || "glab";
+export const gitLabCommand = (environment: NodeJS.ProcessEnv, saved?: GitLabSettings): string =>
+  (saved?.transport === "glab" ? "" : saved?.command) ||
+  environment.T3CODE_GITLAB_COMMAND?.trim() ||
+  "glab";
+
+/** The program for the next GitLab call, read each time so a saved change needs no restart. */
+export const configuredGitLabCommand = (
+  host: SourceControlHost.SourceControlHost["Service"],
+  environment: NodeJS.ProcessEnv,
+) =>
+  host.settings.get.pipe(
+    Effect.map((server) =>
+      gitLabCommand(
+        environment,
+        readSourceControlHostSettings(settings, server.sourceControlHosts[definition.kind]),
+      ),
+    ),
+    // No cause in the log: a settings decode error can quote the file.
+    Effect.catch((error) =>
+      Effect.logWarning("failed to read GitLab settings", { operation: error.operation }).pipe(
+        Effect.as(gitLabCommand(environment)),
+      ),
+    ),
+  );
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const host = yield* SourceControlHost.SourceControlHost;
+  const { process } = host;
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
   const defaultGitLabHost = defaultHost(environment);
@@ -560,10 +587,11 @@ export const make = Effect.gen(function* () {
       namedHosts.length > 0
         ? namedHosts.some((host) => hostOf(host) !== defaultGitLabHost)
         : hasEnvironmentToken(environment) && (yield* checkoutHasOtherHost(input.cwd));
+    const command = yield* configuredGitLabCommand(host, environment);
     return yield* process
       .run({
         operation: "GitLabCli.execute",
-        command: gitLabCommand(environment),
+        command,
         args: input.args,
         cwd: input.cwd,
         env: {

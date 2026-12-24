@@ -1,10 +1,13 @@
 import {
   makeSourceControlDefinitionRegistry,
+  readSourceControlHostSettings,
   recognizeRemoteWith,
 } from "@t3tools/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
-import { definition } from "./definition.ts";
+import * as Schema from "effect/Schema";
+
+import { definition, settings } from "./definition.ts";
 import { gitLabUploadApiUrl, parseGitLabUpload } from "./gitLabMedia.ts";
 
 const parse = (url: string) => definition.parseChangeRequestUrl(new URL(url));
@@ -160,5 +163,47 @@ describe("GitLab media URLs", () => {
     ]) {
       expect(media(url), url).toBeNull();
     }
+  });
+});
+
+describe("GitLab settings", () => {
+  const defaults = {
+    transport: "glab",
+    command: "",
+    gatewayCommand: "mcp-gateway",
+    gatewayHost: "",
+  };
+
+  it.each([
+    { name: "nothing saved", saved: {} },
+    // Settings saves `""` for a removed field and for a select's first option.
+    {
+      name: "every field emptied",
+      saved: { transport: "", command: "", gatewayCommand: "", gatewayHost: "" },
+    },
+  ])("reads the defaults from $name", ({ saved }) => {
+    expect(readSourceControlHostSettings(settings, saved)).toEqual(defaults);
+  });
+
+  it("keeps the saved fields beside an emptied one", () => {
+    expect(
+      readSourceControlHostSettings(settings, {
+        transport: "gateway",
+        command: " /opt/glab ",
+        gatewayCommand: "",
+        gatewayHost: "gitlab.example.com",
+      }),
+    ).toEqual({
+      transport: "gateway",
+      command: "/opt/glab",
+      gatewayCommand: "mcp-gateway",
+      gatewayHost: "gitlab.example.com",
+    });
+  });
+
+  it("is declared on the definition and offers only transports that change something", () => {
+    expect(definition.settings).toBe(settings);
+    const form = Schema.resolveAnnotationsKey(settings.fields.transport)?.providerSettingsForm;
+    expect(form?.options?.map((option) => option.value)).toEqual(["glab", "command"]);
   });
 });

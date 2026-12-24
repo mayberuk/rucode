@@ -25,6 +25,19 @@ The choice covers RuCode's own GitHub reads and writes, and agents: Codex, Claud
 
 Update the server and every connected client before using these choices: an older client can drop them when it changes a host's account.
 
+### GitLab program
+
+RuCode reads and writes GitLab with `glab`. To use another program that takes the same arguments,
+open **Settings → Source control & issues → GitLab**:
+
+- **glab** (the default) runs `glab`, or the program named in the server's `T3CODE_GITLAB_COMMAND`
+  environment variable.
+- **Another program** runs the program path you save. With the path left empty, it behaves like
+  **glab**.
+
+The GitLab sign-in check on the **Source control & issues** page does not use the saved path. It runs `glab`, or the program
+`T3CODE_GITLAB_COMMAND` names.
+
 ### Bitbucket tokens
 
 - **Access token**: Create it in the settings of the repository, project, or workspace it should reach. It reaches nothing else. Give it read and write access to repositories and pull requests. A read-only token can show pull requests but cannot open, comment on, or merge them. For agents to read the logs of a failed pipeline, also give it read access to Pipelines; to run the pipeline again, write access too. To publish new repositories, use a workspace access token and also give it the `repository:admin` scope. A repository or project access token cannot publish.

@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts";
 
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
+import * as GitLabTransport from "./GitLabTransport.ts";
 import type { GitLabDiffRefs, GitLabMergeRequestListState } from "./gitLabMergeRequestJson.ts";
 import {
   PullRequestProviderError,
@@ -137,7 +138,7 @@ const isOutdated = (
     thread.headSha !== current.headSha);
 
 export const make = Effect.gen(function* () {
-  const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+  const cli = yield* GitLabTransport.GitLabTransport;
 
   // Keyed on the checkout as well: `glab` picks the host and the account to answer as from the
   // checkout's remote and config, so two checkouts may read the same project as different people.

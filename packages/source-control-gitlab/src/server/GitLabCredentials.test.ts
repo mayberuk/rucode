@@ -4,6 +4,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCredentials from "./GitLabCredentials.ts";
@@ -12,7 +14,15 @@ import * as GitLabCredentials from "./GitLabCredentials.ts";
  * A scripted glab: `config get <key> --host <host>` reads `config`, falling back to its `""` entry
  * as glab does to top-level keys, `api` refreshes, and `auth status` prints `status`.
  */
-function harness(config: Record<string, Record<string, string>>, refreshed?: string, status = "") {
+function harness(
+  config: Record<string, Record<string, string>>,
+  refreshed?: string,
+  status = "",
+  {
+    environment = {},
+    saved = {},
+  }: { environment?: NodeJS.ProcessEnv; saved?: Record<string, string> } = {},
+) {
   const runs: Array<SourceControlHost.SourceControlProcessInput> = [];
   const run: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
     Effect.sync(() => {
@@ -30,7 +40,13 @@ function harness(config: Record<string, Record<string, string>>, refreshed?: str
       );
     });
   const layer = GitLabCredentials.layer.pipe(
-    Layer.provide(TestSourceControlHost.layer({ process: { run } })),
+    Layer.provide(
+      TestSourceControlHost.layer({
+        settings: { ...DEFAULT_SERVER_SETTINGS, sourceControlHosts: { gitlab: saved } },
+        process: { run },
+      }),
+    ),
+    Layer.provide(Layer.succeed(HostProcess.Environment, environment)),
   );
   return { layer, runs };
 }
@@ -59,6 +75,31 @@ describe("GitLabCredentials", () => {
       // Cached: a second read asks glab nothing.
       yield* token("gitlab.example.com");
       expect(runs).toHaveLength(4);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([
+    { name: "nothing set", environment: {}, saved: {}, command: "glab" },
+    {
+      name: "an environment path",
+      environment: { T3CODE_GITLAB_COMMAND: "/env/glab" },
+      saved: {},
+      command: "/env/glab",
+    },
+    {
+      name: "a saved command",
+      environment: { T3CODE_GITLAB_COMMAND: "/env/glab" },
+      saved: { transport: "command", command: "/opt/glab" },
+      command: "/opt/glab",
+    },
+  ])("asks $command for the token with $name", ({ environment, saved, command }) => {
+    const { layer, runs } = harness({ "gitlab.example.com": { token: "stored" } }, undefined, "", {
+      environment,
+      saved,
+    });
+    return Effect.gen(function* () {
+      expect(yield* token("gitlab.example.com")).toEqual(Option.some("stored"));
+      expect(runs.map((input) => input.command)).toEqual([command, command, command, command]);
     }).pipe(Effect.provide(layer));
   });
 

@@ -10,6 +10,7 @@ import {
 
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabChangeRequestTemplate from "./gitLabChangeRequestTemplate.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import {
@@ -191,7 +192,9 @@ export const discovery = {
 
 export const make = Effect.gen(function* () {
   const gitlab = yield* GitLabCli.GitLabCli;
-  const { git, process } = yield* SourceControlHost.SourceControlHost;
+  const sourceControl = yield* SourceControlHost.SourceControlHost;
+  const { git, process } = sourceControl;
+  const environment = yield* HostProcess.Environment;
 
   const publishHost = Effect.fn("GitLabSourceControlProvider.publishHost")(
     function* ({ cwd }: { readonly cwd: string }) {
@@ -213,7 +216,7 @@ export const make = Effect.gen(function* () {
         if (hosts.size !== 1 || hosts.has(undefined)) return null;
         const status = yield* process.run({
           operation: "GitLabSourceControlProvider.publishHost.status",
-          command: "glab",
+          command: yield* GitLabCli.configuredGitLabCommand(sourceControl, environment),
           args: discovery.authArgs,
           env: GitLabCli.WITHOUT_ENVIRONMENT_TOKEN,
           allowNonZeroExit: true,

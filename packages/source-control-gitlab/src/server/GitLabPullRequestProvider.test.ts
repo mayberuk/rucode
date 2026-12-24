@@ -11,6 +11,7 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import { make } from "./GitLabPullRequestProvider.ts";
+import * as GitLabTransport from "./GitLabTransport.ts";
 
 it.effect.each(["merge"] as const)(
   "keeps reads and %s on the selected host when glab prefers another remote",
@@ -85,7 +86,7 @@ it.effect.each(["merge"] as const)(
         Effect.provideService(GitLabCli.GitLabCli, native),
       );
       const provider = yield* make.pipe(
-        Effect.provideService(GitLabPullRequestCli.GitLabPullRequestCli, cli),
+        Effect.provideService(GitLabTransport.GitLabTransport, cli),
       );
       const reference = {
         cwd: "/repo",
@@ -258,7 +259,7 @@ it.effect(
         ),
       );
       const provider = yield* make.pipe(
-        Effect.provideService(GitLabPullRequestCli.GitLabPullRequestCli, cli),
+        Effect.provideService(GitLabTransport.GitLabTransport, cli),
       );
       assert.isDefined(provider.getCheckLogs);
       assert.isDefined(provider.rerunChecks);
@@ -399,7 +400,7 @@ describe("getChangeRequest base freshness", () => {
       });
     }).pipe(
       Effect.provide(
-        Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+        Layer.mock(GitLabTransport.GitLabTransport)({
           getMergeRequestDetail: () => Effect.succeed({ ...detail, ...divergence }),
           getProjectMergeCapabilities: () =>
             Effect.succeed({ merge: true, squash: true, rebase: true }),
@@ -452,7 +453,7 @@ describe("merge request reads", () => {
     const host = { viewerCanMerge: true, isDraft: false, headSha: "a".repeat(40) };
     const provider = yield* make.pipe(
       Effect.provide(
-        Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+        Layer.mock(GitLabTransport.GitLabTransport)({
           listMergeRequestStats: () => Effect.succeed([]),
           getListStates: () => Effect.succeed(new Map()),
           getMergeRequestDetail: (input) =>
@@ -591,7 +592,7 @@ describe("merge request reads", () => {
     Effect.gen(function* () {
       const provider = yield* make.pipe(
         Effect.provide(
-          Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+          Layer.mock(GitLabTransport.GitLabTransport)({
             getMergeRequestDetail: () =>
               Effect.fail(
                 new GitLabCli.GitLabCliCommandError({
@@ -709,7 +710,7 @@ describe("optional activity reads", () => {
       Effect.gen(function* () {
         const provider = yield* make.pipe(
           Effect.provide(
-            Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+            Layer.mock(GitLabTransport.GitLabTransport)({
               ...reads,
               [operation]: () => Effect.fail(error),
             }),
@@ -745,7 +746,7 @@ describe("optional activity reads", () => {
       }));
       const provider = yield* make.pipe(
         Effect.provide(
-          Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+          Layer.mock(GitLabTransport.GitLabTransport)({
             ...reads,
             listNotes: () => Effect.succeed({ comments: approvals, truncated }),
             listCommits: () => Effect.succeed(commits),
@@ -786,7 +787,7 @@ describe("optional activity reads", () => {
         } as const;
         const provider = yield* make.pipe(
           Effect.provide(
-            Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+            Layer.mock(GitLabTransport.GitLabTransport)({
               ...reads,
               listNotes: () =>
                 Effect.succeed({ comments: [comment, finding, reply], truncated: false }),
@@ -833,7 +834,7 @@ describe("optional activity reads", () => {
       });
       const provider = yield* make.pipe(
         Effect.provide(
-          Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+          Layer.mock(GitLabTransport.GitLabTransport)({
             ...reads,
             getMergeRequestDetail: () =>
               Effect.map(reads.getMergeRequestDetail(), (detail) => ({
@@ -870,7 +871,7 @@ describe("optional activity reads", () => {
     Effect.gen(function* () {
       const provider = yield* make.pipe(
         Effect.provide(
-          Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+          Layer.mock(GitLabTransport.GitLabTransport)({
             ...reads,
             listDiscussions: () =>
               Effect.fail(
@@ -937,7 +938,7 @@ describe("review decisions", () => {
   ) =>
     make.pipe(
       Effect.provide(
-        Layer.mock(GitLabPullRequestCli.GitLabPullRequestCli)({
+        Layer.mock(GitLabTransport.GitLabTransport)({
           supportsGraphqlList: () => Effect.succeed(false),
           listMergeRequests: () =>
             Effect.succeed({

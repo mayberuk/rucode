@@ -9,12 +9,14 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 import * as GitLabPullRequestProvider from "./GitLabPullRequestProvider.ts";
+import * as GitLabTransport from "./GitLabTransport.ts";
 
 it.effect("reports activity as rate limited when only the reactions endpoint is", () =>
   Effect.gen(function* () {
     const provider = yield* GitLabPullRequestProvider.make.pipe(
       Effect.provide(
-        GitLabPullRequestCli.layer.pipe(
+        GitLabTransport.layer.pipe(
+          Layer.provide(GitLabPullRequestCli.layer),
           Layer.provide(GitLabCli.layer),
           Layer.provide(
             TestSourceControlHost.layer({

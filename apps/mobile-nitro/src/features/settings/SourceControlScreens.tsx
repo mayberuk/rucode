@@ -12,11 +12,14 @@ import {
 } from "@t3tools/client-runtime/state/issue-trackers";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  clearedSourceControlHostSettings,
+  isSourceControlHostFieldSet,
   readHostCredentialSettings,
   sourceControlClients,
   sourceControlHostSettingsFields,
   sourceControlProviderReady,
   sourceControlProviderSummary,
+  visibleSourceControlHostFields,
   type SourceControlAppSignIn,
   type SourceControlDefinition,
   type SourceControlHostCredentials,
@@ -751,6 +754,10 @@ function SourceControlHostFieldsForm(props: {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const fields = sourceControlHostSettingsFields(props.settings);
+  const shown = visibleSourceControlHostFields(fields, (key) => {
+    const value = drafts[key] ?? saved[key];
+    return typeof value === "string" ? value : "";
+  });
   const isSet = (key: string) => hasSecret(saved[key]);
   const changed = Object.fromEntries(
     Object.entries(drafts).flatMap(([key, value]) => (value.trim() ? [[key, value.trim()]] : [])),
@@ -777,8 +784,32 @@ function SourceControlHostFieldsForm(props: {
   return (
     <>
       <GroupedSection title={m(msg("Credentials"))}>
-        {fields.map((field) =>
-          field.secret ? (
+        {shown.map((field) => {
+          if (field.control === "select") {
+            const current = drafts[field.key] || String(saved[field.key] || field.defaultValue);
+            const choices = field.options.map((option) => ({
+              title: option.label,
+              selected: option.value === current,
+            }));
+            return (
+              <GroupedRow
+                key={field.key}
+                icon="arrow.left.arrow.right"
+                title={field.label}
+                {...(field.description === undefined ? {} : { subtitle: field.description })}
+                detail={choices.find((choice) => choice.selected)?.title ?? current}
+                chevron
+                disabled={locked}
+                onPress={() =>
+                  void chooseOption(field.label, choices).then((index) => {
+                    const value = field.options[index]?.value;
+                    if (value) setDrafts((entered) => ({ ...entered, [field.key]: value }));
+                  })
+                }
+              />
+            );
+          }
+          return field.control === "password" ? (
             <SecretRow
               key={field.key}
               title={field.label}
@@ -807,21 +838,21 @@ function SourceControlHostFieldsForm(props: {
               description={field.description}
               onChange={(value) => setDrafts({ ...drafts, [field.key]: value })}
             />
-          ),
-        )}
+          );
+        })}
         <ActionLine
           icon="checkmark.circle"
           title={saving ? m(msg("Saving…")) : m(msg("Save"))}
           disabled={locked || Object.keys(changed).length === 0}
           onPress={() => void save(changed)}
         />
-        {fields.some((field) => isSet(field.key)) ? (
+        {fields.some((field) => isSourceControlHostFieldSet(field, saved[field.key])) ? (
           <ActionLine
             icon="trash"
             title={m(msg({ context: "verb, removes saved credentials" })`Remove`)}
             destructive
             disabled={locked}
-            onPress={() => void save(Object.fromEntries(fields.map((field) => [field.key, ""])))}
+            onPress={() => void save(clearedSourceControlHostSettings(fields))}
           />
         ) : null}
       </GroupedSection>
