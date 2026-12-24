@@ -9,6 +9,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
@@ -46,13 +47,14 @@ const part: RestartGuard.RestartBlocker = {
 type Blockers = Effect.Success<RestartGuard.RestartGuard["Service"]["restartBlockers"]>;
 const listed = (...blockers: ReadonlyArray<RestartGuard.RestartBlocker>): Blockers => ({
   blockers,
-  unreadable: false,
+  unreadable: [],
 });
-const unreadable: Blockers = { blockers: [], unreadable: true };
+const unreadable: Blockers = { blockers: [], unreadable: ["dispatch_parts"] };
 
 const idle: SafeRestart.SafeRestartStatus = {
   state: "idle",
   waitingFor: [],
+  unreadable: [],
   deadline: null,
   serverStartedAt: STARTED_AT,
   lastOutcome: null,
@@ -70,7 +72,10 @@ const ended = (
   kind: SafeRestart.SafeRestartOutcome["kind"],
   message: string,
   ...blockers: ReadonlyArray<RestartGuard.RestartBlocker>
-): SafeRestart.SafeRestartStatus => ({ ...idle, lastOutcome: { kind, message, blockers } });
+): SafeRestart.SafeRestartStatus => ({
+  ...idle,
+  lastOutcome: { kind, message, blockers, unreadable: [] },
+});
 
 const CANCELLED =
   "The restart was cancelled. Nothing was stopped, and new launches are allowed again.";
@@ -91,6 +96,8 @@ interface Scenario {
   readonly enforced?: boolean;
   readonly fenceRecord?: string;
   readonly withoutLaunchHold?: boolean;
+  readonly dpTooOld?: boolean;
+  readonly stored?: Partial<RestartGuard.ProtectedWork>;
 }
 
 interface Harness {
@@ -152,6 +159,11 @@ const withRestart = <A, E>(scenario: Scenario, body: (harness: Harness) => Effec
         Layer.succeed(RestartGuard.RestartGuard, {
           ...RestartGuard.idle,
           restartBlockers: Effect.suspend(() => blockers),
+          dpTooOld: Effect.succeed(scenario.dpTooOld ?? false),
+          protectedWork: Effect.map(RestartGuard.idle.protectedWork, (work) => ({
+            ...work,
+            ...scenario.stored,
+          })),
         }),
       ),
       Layer.provide(Layer.succeed(LaunchFence.LaunchFence, fence)),
@@ -267,7 +279,10 @@ it.effect.each([
       setBlockers(Effect.succeed(unsafe));
       yield* TestClock.adjust(10 * 60_000);
       assert.strictEqual(restarts(), 0);
-      assert.deepStrictEqual(yield* service.status, waitingFor(...unsafe.blockers));
+      assert.deepStrictEqual(yield* service.status, {
+        ...waitingFor(...unsafe.blockers),
+        unreadable: unsafe.unreadable,
+      });
 
       setBlockers(Effect.succeed(listed()));
       yield* TestClock.adjust(2_000);
@@ -313,7 +328,7 @@ it.effect.each([
     blockers: { ...unreadable, blockers: [turn] },
     waitMinutes: 30,
     deadline: DEADLINE,
-    message: `${TIMED_OUT} Some running work could not be read, so the list may be incomplete.`,
+    message: `${TIMED_OUT} Some running work could not be read (dispatch_parts), so the list may be incomplete.`,
   },
   {
     name: "a shorter wait was asked for",
@@ -329,17 +344,26 @@ it.effect.each([
     ({ service, setBlockers, restarts, launchesRefused }) =>
       Effect.gen(function* () {
         const { blockers, waitMinutes, deadline, message } = row;
-        const waiting = { ...waitingFor(...blockers.blockers), deadline };
+        const waiting = {
+          ...waitingFor(...blockers.blockers),
+          unreadable: blockers.unreadable,
+          deadline,
+        };
         assert.deepStrictEqual(yield* service.request({ waitMinutes }), waiting);
         yield* TestClock.adjust(waitMinutes * 60_000 - 1);
         assert.deepStrictEqual(yield* service.status, waiting);
         assert.isTrue(yield* launchesRefused);
 
         yield* TestClock.adjust(1);
-        assert.deepStrictEqual(
-          yield* service.status,
-          ended("timed-out", message, ...blockers.blockers),
-        );
+        assert.deepStrictEqual(yield* service.status, {
+          ...idle,
+          lastOutcome: {
+            kind: "timed-out",
+            message,
+            blockers: blockers.blockers,
+            unreadable: blockers.unreadable,
+          },
+        });
         assert.isFalse(yield* launchesRefused);
 
         setBlockers(Effect.succeed(listed()));
@@ -569,6 +593,26 @@ const refusals: ReadonlyArray<{
     message: "This server cannot refuse new launches, so it cannot restart safely.",
   },
   {
+    name: "dp is too old to report running parts",
+    scenario: { dpTooOld: true },
+    reason: "dp-too-old",
+    message:
+      "The installed dp is too old to report running dispatch parts, so it would never be safe to restart. Update the dispatch plugin, then try again.",
+  },
+  ...(
+    [
+      { queuedRuns: 2, heldRuns: 0, pullRequestWatches: 0 },
+      { queuedRuns: 0, heldRuns: 1, pullRequestWatches: 0 },
+      { queuedRuns: 0, heldRuns: 0, pullRequestWatches: 3 },
+    ] as const
+  ).map((stored) => ({
+    name: `an enforced profile holds stored work ${JSON.stringify(stored)}`,
+    scenario: { enforced: true, fenceRecord: JSON.stringify(closedRecord), stored },
+    reason: "stored-work",
+    message: `A restart on this account also needs no stored work, which does not clear while launches are refused. Send or delete the queued messages and stop the pull request watches, then try again. Threads with queued runs: ${stored.queuedRuns}. Held runs: ${stored.heldRuns}. Pull request watches: ${stored.pullRequestWatches}.`,
+    launchesRefused: true,
+  })),
+  {
     name: "an enforced profile holds no fence",
     scenario: { enforced: true },
     reason: "fence-open",
@@ -609,6 +653,72 @@ it.effect.each(refusals)("refuses the request and holds nothing when $name", (re
     }),
   ),
 );
+
+it.effect("stored work does not refuse a restart on a profile that is not enforced", () =>
+  withRestart({ stored: { queuedRuns: 2, pullRequestWatches: 1 } }, ({ service }) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* service.request(request), waitingFor());
+    }),
+  ),
+);
+
+const logged = () => {
+  const lines: Array<{ readonly message: unknown; readonly details: unknown }> = [];
+  const logger = Logger.make(({ logLevel, message }) => {
+    const [text, details] = message as ReadonlyArray<unknown>;
+    if (logLevel === "Info") lines.push({ message: text, details });
+  });
+  return { lines, layer: Logger.layer([logger], { mergeWithExisting: false }) };
+};
+const HELD = {
+  message: "A restart is waiting and new launches are refused",
+  details: { waitMinutes: 30 },
+};
+const GIVEN_UP = "A restart was given up and new launches are allowed again";
+
+it.effect.each([
+  {
+    kind: "cancelled",
+    end: (service: SafeRestart.SafeRestart["Service"]) => service.cancel,
+  },
+  {
+    kind: "timed-out",
+    end: () => TestClock.adjust(THIRTY_MINUTES),
+  },
+])("logs the hold being taken and ending as $kind, with counts by kind", ({ kind, end }) => {
+  const { lines, layer } = logged();
+  return withRestart(
+    { blockers: Effect.succeed({ blockers: [turn, turn, shell], unreadable: ["threads"] }) },
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.request(request);
+        assert.deepStrictEqual(lines, [HELD]);
+        yield* end(service);
+        assert.deepStrictEqual(lines, [
+          HELD,
+          {
+            message: GIVEN_UP,
+            details: { kind, blockers: { turn: 2, background_shell: 1 }, unreadable: ["threads"] },
+          },
+        ]);
+      }),
+  ).pipe(Effect.provide(layer));
+});
+
+it.effect("logs the error when a restart fails", () => {
+  const { lines, layer } = logged();
+  const error = new BootService.BootServiceUpdatePendingError({});
+  return withRestart({ restart: Effect.fail(error) }, ({ service }) =>
+    Effect.gen(function* () {
+      yield* service.request(request);
+      yield* TestClock.adjust(2_000);
+      assert.deepStrictEqual(lines.at(-1), {
+        message: GIVEN_UP,
+        details: { kind: "failed", blockers: {}, unreadable: [], error },
+      });
+    }),
+  ).pipe(Effect.provide(layer));
+});
 
 it.effect("an enforced profile with a valid closed fence accepts the request", () =>
   withRestart(

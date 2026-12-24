@@ -123,7 +123,14 @@ const busyThread: RestartGuard.RestartBlocker = {
   title: "Preferences",
 };
 
-const layerSafeRestart = (config: Partial<ServerConfig.ServerConfig["Service"]>) =>
+type Unreadable = Effect.Success<
+  RestartGuard.RestartGuard["Service"]["restartBlockers"]
+>["unreadable"];
+
+const layerSafeRestart = (
+  config: Partial<ServerConfig.ServerConfig["Service"]>,
+  unreadable: Unreadable,
+) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -160,7 +167,7 @@ const layerSafeRestart = (config: Partial<ServerConfig.ServerConfig["Service"]>)
             Layer.succeed(ServiceLauncherClient.ServiceLauncherClient, launcher),
             Layer.succeed(RestartGuard.RestartGuard, {
               ...RestartGuard.idle,
-              restartBlockers: Effect.succeed({ blockers: [busyThread], unreadable: false }),
+              restartBlockers: Effect.succeed({ blockers: [busyThread], unreadable }),
             }),
             Layer.succeed(LaunchFence.LaunchFence, fence),
             Layer.succeed(HostProcess.Platform, "linux"),
@@ -181,6 +188,7 @@ const layerEnvironment = (
     readonly threadMode?: RuntimeMode;
     readonly providers?: ReadonlyArray<ServerProvider>;
     readonly serverConfig?: Partial<ServerConfig.ServerConfig["Service"]>;
+    readonly unreadable?: Unreadable;
   } = {},
 ) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -248,7 +256,9 @@ const layerEnvironment = (
           Layer.provide(NativeTelemetryClient.layerTest()),
           Layer.provide(layerSignIn),
         ),
-        layerSafeRestart(overrides.serverConfig ?? {}).pipe(Layer.provide(layerSignIn)),
+        layerSafeRestart(overrides.serverConfig ?? {}, overrides.unreadable ?? []).pipe(
+          Layer.provide(layerSignIn),
+        ),
       ),
     ),
   );
@@ -622,7 +632,7 @@ it.effect(
               lastError: "Turned off in settings.",
             },
             failed("url", "Couldn't reach the server at [address]. Check the URL."),
-            failed("host", "getaddrinfo ENOTFOUND [address]"),
+            failed("host", "getaddrinfo ENOTFOUND [redacted]"),
             failed("ports", "ECONNREFUSED [address], [address], [address], [address]"),
             failed("token", "The key [redacted] was refused at 12:30."),
           ],
@@ -668,39 +678,30 @@ it.effect(
   },
 );
 
-const hostErrors: ReadonlyArray<readonly [message: string, lastError: string]> = [
-  ["getaddrinfo ENOTFOUND llm.internal.example", "getaddrinfo ENOTFOUND [address]"],
-  ["getaddrinfo EAI_AGAIN llm.internal.example", "getaddrinfo EAI_AGAIN [address]"],
-  ["getaddrinfo ENOTFOUND modelbox", "getaddrinfo ENOTFOUND [address]"],
-  [
-    "Hostname/IP does not match certificate's altnames: Host: llm.internal.example. is not in the cert's altnames: DNS:*.gateway.corp",
-    "Hostname/IP does not match certificate's altnames: Host: [address]. is not in the cert's altnames: DNS:*.[address]",
-  ],
-  ["ssh: connect to host build.internal.example failed", "ssh: connect to host [address] failed"],
-  ["Request to api.vendor-example.com timed out.", "Request to [address] timed out."],
-  ["The account dev@llm.example.com was refused.", "The account [redacted] was refused."],
-  [
-    "Version 1.2.3 could not read auth.status from settings.json.",
-    "Version 1.2.3 could not read auth.status from settings.json.",
-  ],
-];
-
-it.effect("t3_provider_status hides bare hostnames when no endpoint is known", () =>
+it.effect("t3_provider_status hides addresses when no endpoint is known", () =>
   Effect.gen(function* () {
     expect(yield* callTool("t3_provider_status")).toMatchObject({
-      result: { providers: hostErrors.map(([, lastError]) => ({ lastError })) },
+      result: {
+        providers: [
+          {
+            lastError:
+              "Request to [address] failed: ECONNREFUSED [address], account [redacted] at 12:30.",
+          },
+        ],
+      },
     });
   }).pipe(
     Effect.provide(
       layerEnvironment({
         caller: outsideCaller({ access: "read-only" }),
-        providers: hostErrors.map(([message], index) =>
-          provider(`failing-${index}`, {
+        providers: [
+          provider("failing", {
             status: "error",
             auth: { status: "unknown" },
-            message,
+            message:
+              "Request to https://api.vendor.example/v1 failed: ECONNREFUSED llm.internal.example:8443, account dev@llm.example.com at 12:30.",
           }),
-        ),
+        ],
       }),
     ),
   ),
@@ -709,6 +710,7 @@ it.effect("t3_provider_status hides bare hostnames when no endpoint is known", (
 const restartIdle = {
   state: "idle",
   waitingFor: [],
+  unreadable: [],
   deadline: null,
   serverStartedAt: "1970-01-01T00:00:00.000Z",
   lastOutcome: null,
@@ -746,11 +748,25 @@ it.effect("t3_environment_restart starts a wait, reports it and cancels it", () 
           message:
             "The restart was cancelled. Nothing was stopped, and new launches are allowed again.",
           blockers: [{ kind: "turn", threadId, title: "Preferences" }],
+          unreadable: [],
         },
         next: idle,
       },
     });
   }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("t3_environment_restart names what it cannot read, in the status and the next step", () =>
+  Effect.gen(function* () {
+    expect(yield* callTool("t3_environment_restart")).toMatchObject({
+      result: {
+        unreadable: ["dispatch_parts"],
+        next: expect.stringMatching(
+          /^Some running work cannot be read \(dispatch_parts\), .* End your turn/,
+        ),
+      },
+    });
+  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["dispatch_parts"] }))),
 );
 
 it.effect.each([

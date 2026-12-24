@@ -34,6 +34,10 @@ const refusalMessages = {
     "A restart on this account needs a valid launch fence, but the fence has expired. Renew the fence with dp fence, then try again.",
   "fence-unreadable":
     "A restart on this account needs a valid launch fence, but the fence record cannot be read. Check the fence with dp fence, then try again.",
+  "dp-too-old":
+    "The installed dp is too old to report running dispatch parts, so it would never be safe to restart. Update the dispatch plugin, then try again.",
+  "stored-work":
+    "A restart on this account also needs no stored work, which does not clear while launches are refused. Send or delete the queued messages and stop the pull request watches, then try again.",
 } as const;
 
 class SafeRestartRefused extends Schema.TaggedError<SafeRestartRefused>()("SafeRestartRefused", {
@@ -46,23 +50,44 @@ class SafeRestartRefused extends Schema.TaggedError<SafeRestartRefused>()("SafeR
     "fence-open",
     "fence-stale",
     "fence-unreadable",
+    "dp-too-old",
+    "stored-work",
   ]),
+  stored: Schema.optionalKey(
+    Schema.Struct({
+      queuedRuns: Schema.Number,
+      heldRuns: Schema.Number,
+      pullRequestWatches: Schema.Number,
+    }),
+  ),
 }) {
   override get message(): string {
-    return refusalMessages[this.reason];
+    const counts =
+      this.stored === undefined
+        ? ""
+        : ` Threads with queued runs: ${this.stored.queuedRuns}. Held runs: ${this.stored.heldRuns}. Pull request watches: ${this.stored.pullRequestWatches}.`;
+    return `${refusalMessages[this.reason]}${counts}`;
   }
 }
+
+type RestartSources = Effect.Success<
+  RestartGuard.RestartGuard["Service"]["restartBlockers"]
+>["unreadable"];
 
 export interface SafeRestartOutcome {
   readonly kind: "cancelled" | "timed-out" | "failed";
   readonly message: string;
   /** What was still running when the restart was given up. */
   readonly blockers: ReadonlyArray<RestartGuard.RestartBlocker>;
+  /** What could not be read at that point. */
+  readonly unreadable: RestartSources;
 }
 
 export interface SafeRestartStatus {
   readonly state: "idle" | "waiting" | "restarting";
   readonly waitingFor: ReadonlyArray<RestartGuard.RestartBlocker>;
+  /** What could not be read, so the wait cannot end until it can be. */
+  readonly unreadable: RestartSources;
   /** ISO time at which the wait gives up; null unless waiting. */
   readonly deadline: string | null;
   /** ISO time. A caller that sees it change knows the restart happened. */
@@ -90,7 +115,7 @@ const READ_INTERVAL = "2 seconds";
 const SAFE_READS = 2;
 const RESTART_TIMEOUT = "2 minutes";
 
-type Progress = Omit<SafeRestartStatus, "serverStartedAt"> & { readonly unreadable: boolean };
+type Progress = Omit<SafeRestartStatus, "serverStartedAt">;
 type Ending = Pick<SafeRestartOutcome, "kind" | "message">;
 
 const idle: Progress = {
@@ -98,15 +123,21 @@ const idle: Progress = {
   waitingFor: [],
   deadline: null,
   lastOutcome: null,
-  unreadable: false,
+  unreadable: [],
 };
 
 const giveUp = (progress: Progress, ending: Ending): Progress => ({
   ...idle,
-  lastOutcome: { ...ending, blockers: progress.waitingFor },
+  lastOutcome: { ...ending, blockers: progress.waitingFor, unreadable: progress.unreadable },
 });
 
 const failed = (message: string): Ending => ({ kind: "failed", message });
+
+const countByKind = (blockers: ReadonlyArray<RestartGuard.RestartBlocker>) => {
+  const counts: Partial<Record<RestartGuard.RestartBlocker["kind"], number>> = {};
+  for (const { kind } of blockers) counts[kind] = (counts[kind] ?? 0) + 1;
+  return counts;
+};
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -134,16 +165,10 @@ const make = Effect.gen(function* () {
   /** Done once the latest wait has read the blockers or ended. Written only under `lock`. */
   let firstReadDone: Effect.Effect<void> = Effect.void;
 
-  const status: SafeRestart["Service"]["status"] = Effect.map(
-    Ref.get(progress),
-    ({ state, waitingFor, deadline, lastOutcome }) => ({
-      state,
-      waitingFor,
-      deadline,
-      serverStartedAt,
-      lastOutcome,
-    }),
-  );
+  const status: SafeRestart["Service"]["status"] = Effect.map(Ref.get(progress), (current) => ({
+    ...current,
+    serverStartedAt,
+  }));
 
   /** Changes nothing unless waiting, so a cancel and a restart cannot both win. */
   const whileWaiting = (next: (current: Progress) => Progress) =>
@@ -159,7 +184,7 @@ const make = Effect.gen(function* () {
       const { blockers, unreadable } = yield* restartGuard.restartBlockers;
       yield* whileWaiting((current) => ({ ...current, waitingFor: blockers, unreadable }));
       yield* Deferred.succeed(firstRead, undefined);
-      safeReads = blockers.length === 0 && !unreadable ? safeReads + 1 : 0;
+      safeReads = blockers.length === 0 && unreadable.length === 0 ? safeReads + 1 : 0;
       if (safeReads === SAFE_READS) return;
       yield* Effect.sleep(READ_INTERVAL);
     }
@@ -172,6 +197,7 @@ const make = Effect.gen(function* () {
     readonly firstRead: Deferred.Deferred<void>;
   }) {
     let handedOver = false;
+    let failure: unknown;
 
     const restart = Effect.gen(function* () {
       const safe = yield* awaitSafePoint(input.firstRead).pipe(
@@ -181,7 +207,7 @@ const make = Effect.gen(function* () {
         const { unreadable } = yield* Ref.get(progress);
         return {
           kind: "timed-out",
-          message: `It was not safe to restart within ${input.waitMinutes} minutes. Nothing was stopped, and new launches are allowed again.${unreadable ? " Some running work could not be read, so the list may be incomplete." : ""}`,
+          message: `It was not safe to restart within ${input.waitMinutes} minutes. Nothing was stopped, and new launches are allowed again.${unreadable.length > 0 ? ` Some running work could not be read (${unreadable.join(", ")}), so the list may be incomplete.` : ""}`,
         } satisfies Ending;
       }
       // Before the call, so a cancel cannot report success for a restart that is on its way.
@@ -198,26 +224,45 @@ const make = Effect.gen(function* () {
       return failed(
         "The restart was handed to the service manager, but this server is still running 2 minutes later.",
       );
-    }).pipe(Effect.catch((error) => Effect.succeed(failed(error.message))));
+    }).pipe(
+      Effect.catch((error) => {
+        failure = error;
+        return Effect.succeed(failed(error.message));
+      }),
+    );
 
     const settle = Effect.fnUntraced(function* (exit: Exit.Exit<Ending>) {
       // Only shutdown interrupts the last sleep, and launches must stay refused until the process ends.
       if (handedOver && Exit.isFailure(exit)) return;
       yield* input.hold.release;
       if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+        failure = exit.cause;
         yield* Effect.logError("A restart stopped unexpectedly", { cause: exit.cause });
       }
       const ending = Exit.isSuccess(exit)
         ? exit.value
         : failed("The restart stopped unexpectedly. The server log has the details.");
-      yield* Ref.update(progress, (current) =>
+      // A cancel has already recorded how this wait ended.
+      const { lastOutcome } = yield* Ref.updateAndGet(progress, (current) =>
         current.state === "idle" ? current : giveUp(current, ending),
       );
+      if (lastOutcome === null) return;
+      yield* Effect.logInfo("A restart was given up and new launches are allowed again", {
+        kind: lastOutcome.kind,
+        blockers: countByKind(lastOutcome.blockers),
+        unreadable: lastOutcome.unreadable,
+        ...(lastOutcome.kind === "failed" ? { error: failure ?? lastOutcome.message } : {}),
+      });
     });
 
     const deadline = DateTime.add(yield* DateTime.now, { minutes: input.waitMinutes });
     yield* Effect.acquireUseRelease(
       input.hold.acquire.pipe(
+        Effect.andThen(
+          Effect.logInfo("A restart is waiting and new launches are refused", {
+            waitMinutes: input.waitMinutes,
+          }),
+        ),
         Effect.andThen(
           Ref.set(progress, { ...idle, state: "waiting", deadline: DateTime.formatIso(deadline) }),
         ),
@@ -238,6 +283,17 @@ const make = Effect.gen(function* () {
         Effect.provideService(LaunchFence.LaunchFence, fence),
         Effect.mapError(({ cause }) => new SafeRestartRefused({ reason: `fence-${cause}` })),
       );
+      // The enforced profile's own check needs these gone too, and would only say so at the end.
+      const { queuedRuns, heldRuns, pullRequestWatches } = yield* restartGuard.protectedWork;
+      if (queuedRuns + heldRuns + pullRequestWatches > 0) {
+        return yield* new SafeRestartRefused({
+          reason: "stored-work",
+          stored: { queuedRuns, heldRuns, pullRequestWatches },
+        });
+      }
+    }
+    if (yield* restartGuard.dpTooOld) {
+      return yield* new SafeRestartRefused({ reason: "dp-too-old" });
     }
     const held = yield* Deferred.make<void>();
     const firstRead = yield* Deferred.make<void>();

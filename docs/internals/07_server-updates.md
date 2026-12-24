@@ -54,16 +54,29 @@ lives in the database or in a process the restart ends.
 | A background shell the next process would not adopt | A background shell the next process would adopt                   |
 
 A running dispatch part blocks because the server cannot prove that the part's process outlives it,
-and stopping one midway loses real work. Loosen this only with evidence. Work that cannot be read
-counts as blocking.
+and stopping one midway loses real work. Loosen this only with evidence. Parts are read from `dp`
+on every check, because the cached pass can be a minute old.
+
+A starting run whose start is still pending in the outbox does not block: the hold itself defers
+that start, and the next process takes it from storage.
+
+Work that cannot be read counts as blocking. The status names the sources that cannot be read, and
+a `dp` too old to report parts is refused at request time, since no wait for it could end. The log
+records the hold being taken, how it ended with counts by kind of blocker, and a source's
+readability only when it changes.
 
 The launch hold is in memory, not a record on disk, so it ends with the process and the new one
 starts open. A wait that times out or is cancelled reopens launches and stops nothing.
 
 On an enforced profile the hold authorizes nothing. The request needs the operator's valid closed
-fence, and the restart itself still requires quiet protected work, which counts stored work such as
-queued runs and pull request watches. Those do not extend the wait: the restart fails once nothing
-else blocks it.
+fence, and the restart itself still requires quiet protected work, which counts stored work. Queued
+runs, held runs and pull request watches do not clear while launches are refused, so the request is
+refused up front and names their counts. Owed wakes, due scheduled tasks and deferred starts are not
+checked up front; they do not extend the wait, and the restart fails once nothing else blocks it.
+
+A refused launch says that RuCode is restarting and names `t3 service restart` and the deadline.
+Those are the ways out once the requesting agent's turn has ended, because no new message can start
+the turn that would cancel.
 
 ## Commit boundary and database rollback
 

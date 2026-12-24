@@ -2717,6 +2717,40 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  it.effect("advertises a failing provider's message without the server it calls", () =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const { providers } = yield* service.capabilities(scope);
+      assert.deepEqual(providers[0]!.constraints, [
+        "Couldn't reach [address]: ECONNREFUSED [address] for [redacted].",
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorMcp({
+          providers: [
+            {
+              ...providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+              status: "error",
+              auth: { status: "unknown", endpoint: "https://llm.internal.example" },
+              message:
+                "Couldn't reach http://10.0.0.8:4096/v1: ECONNREFUSED 127.0.0.1:4096 for llm.internal.example.",
+            },
+          ],
+          adapterInstanceIds: [codexInstanceId],
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadRecords: () => Effect.succeed(parentProjection([])),
+            }),
+        }),
+      ),
+    ),
+  );
+
   it.effect(
     "advertises orchestration capability from registered adapters rather than a driver allowlist",
     () =>

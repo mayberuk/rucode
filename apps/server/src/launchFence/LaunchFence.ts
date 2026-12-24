@@ -14,6 +14,7 @@ import {
   LaunchFenceHold,
   LaunchFenceRecord,
   LaunchFenceUpdateNotAuthorizedError,
+  RESTART_HOLD_REASON,
   rfc3339Millis,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -118,7 +119,7 @@ const classify = (content: string, account: string, nowMillis: number): LaunchFe
   return { state: nowMillis >= expiresAt ? "stale" : "closed", record };
 };
 
-const restarting: LaunchFenceHold = { state: "closed", reason: "RuCode is restarting" };
+const restarting: LaunchFenceHold = { state: "closed", reason: RESTART_HOLD_REASON };
 
 /** Reads `<dir>/<account>.json` on every call; nothing is cached. */
 export const make = Effect.fn("LaunchFence.make")(function* (options: {

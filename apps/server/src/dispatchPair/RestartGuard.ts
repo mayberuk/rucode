@@ -1,4 +1,9 @@
-import type { OrchestrationV2PendingBackgroundTask, ThreadId } from "@t3tools/contracts";
+import type {
+  DispatchPairSnapshotStatus,
+  OrchestrationV2PendingBackgroundTask,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   derivePendingBackgroundWork,
@@ -8,6 +13,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -63,9 +69,20 @@ export interface RestartBlocker {
   readonly title: string | null;
 }
 
+/** What `restartBlockers` reads, by the name a caller sees when one of them cannot be read. */
+export const restartSources = [
+  "threads",
+  "scheduled_tasks",
+  "dispatch_parts",
+  "thread_titles",
+] as const;
+
+type RestartSource = (typeof restartSources)[number];
+
 interface RestartBlockers {
   readonly blockers: ReadonlyArray<RestartBlocker>;
-  readonly unreadable: boolean;
+  /** The sources that could not be read, so `blockers` may be incomplete. */
+  readonly unreadable: ReadonlyArray<RestartSource>;
 }
 
 /** What a restart of this server would interrupt. */
@@ -80,16 +97,19 @@ export class RestartGuard extends Context.Service<
     readonly protectedWork: Effect.Effect<ProtectedWork>;
     /**
      * Only work a restart would cut off, so unlike `protectedWork` it leaves out what is stored and
-     * resumes. `unreadable` means the list may be incomplete.
+     * resumes.
      */
     readonly restartBlockers: Effect.Effect<RestartBlockers>;
+    /** The installed dp cannot report running parts, so no wait for them would ever end. */
+    readonly dpTooOld: Effect.Effect<boolean>;
   }
 >()("t3/dispatchPair/RestartGuard") {}
 
 export const idle: RestartGuard["Service"] = {
   workInProgress: Effect.succeed({ workingThreads: 0, runningParts: 0 }),
   protectedWork: Effect.succeed(noProtectedWork),
-  restartBlockers: Effect.succeed({ blockers: [], unreadable: false }),
+  restartBlockers: Effect.succeed({ blockers: [], unreadable: [] }),
+  dpTooOld: Effect.succeed(false),
 };
 
 const isShellTask = (task: OrchestrationV2PendingBackgroundTask) =>
@@ -149,8 +169,15 @@ const withoutAdoptableShells = Effect.fnUntraced(function* (
 const threadBlockerKinds = Effect.fnUntraced(function* (
   state: ProjectionStore.ProjectionRuntimeRecoveryState,
   findProcesses: Effect.Effect<ReadonlyArray<ClaudeTaskProcess>>,
+  pendingStarts: ReadonlySet<RunId>,
 ) {
-  const { runs, nodes, runtimeRequests } = state;
+  const { nodes, runtimeRequests } = state;
+  // The restart hold defers a pending start, and the next server picks it up, as with a queued run.
+  const runs = state.runs.map((run) =>
+    run.status === "starting" && pendingStarts.has(run.id)
+      ? { ...run, status: "queued" as const }
+      : run,
+  );
   if (
     runs.some(
       ({ status }) => status === "preparing" || status === "starting" || status === "running",
@@ -170,7 +197,10 @@ const threadBlockerKinds = Effect.fnUntraced(function* (
   );
   if (asksOnWaitingRun) kinds.add("question");
 
-  const { providerThreads, turnItems } = yield* withoutAdoptableShells(state, findProcesses);
+  const { providerThreads, turnItems } = yield* withoutAdoptableShells(
+    { ...state, runs },
+    findProcesses,
+  );
   // A queued run is stored, but as the latest run it would hide what an earlier run left going.
   const latestRun = runs.reduce<(typeof runs)[number] | null>(
     (latest, run) =>
@@ -341,40 +371,48 @@ const make = Effect.gen(function* () {
   );
 
   type UntitledBlocker = Omit<RestartBlocker, "title">;
-  interface UntitledBlockers {
+  interface SourceRead {
     readonly blockers: ReadonlyArray<UntitledBlocker>;
-    readonly unreadable: boolean;
+    readonly failure?: {
+      readonly cause?: unknown;
+      readonly status?: DispatchPairSnapshotStatus | undefined;
+      readonly threadId?: ThreadId;
+    };
   }
 
-  const readable = (blockers: ReadonlyArray<UntitledBlocker>): UntitledBlockers => ({
-    blockers,
-    unreadable: false,
-  });
-
-  const orUnreadable = <E>(source: string, read: Effect.Effect<UntitledBlockers, E>) =>
+  const orUnreadable = <E>(read: Effect.Effect<SourceRead, E>) =>
     read.pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not read work a restart would cut off", { source, cause }).pipe(
-          Effect.as<UntitledBlockers>({ blockers: [], unreadable: true }),
-        ),
-      ),
+      Effect.catch((cause) => Effect.succeed<SourceRead>({ blockers: [], failure: { cause } })),
     );
 
-  const merge = (lists: ReadonlyArray<UntitledBlockers>): UntitledBlockers => ({
-    blockers: lists.flatMap(({ blockers }) => blockers),
-    unreadable: lists.some(({ unreadable }) => unreadable),
-  });
+  const merge = (reads: ReadonlyArray<SourceRead>): SourceRead => {
+    const failure = reads.find((read) => read.failure !== undefined)?.failure;
+    return {
+      blockers: reads.flatMap(({ blockers }) => blockers),
+      ...(failure === undefined ? {} : { failure }),
+    };
+  };
+
+  const readPendingStarts = sql<{ readonly run_id: RunId }>`
+    SELECT json_extract(payload_json, '$.runId') AS run_id FROM orchestration_v2_effect_outbox
+    WHERE status = 'pending' AND effect_type = 'provider-turn.start'
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((rows) => new Set(rows.map((row) => row.run_id))),
+  );
 
   const readThreadBlockers = Effect.gen(function* () {
     const findProcesses = yield* Effect.cached(taskProcesses.find);
     const threadIds = yield* projections.getRecoveryThreadIds("runtime");
+    const pendingStarts = yield* readPendingStarts;
     return merge(
       yield* Effect.forEach(threadIds, (threadId) =>
         orUnreadable(
-          "thread",
           projections.getRuntimeRecoveryProjection(threadId).pipe(
-            Effect.flatMap((state) => threadBlockerKinds(state, findProcesses)),
-            Effect.map((kinds) => readable(Array.from(kinds, (kind) => ({ kind, threadId })))),
+            Effect.flatMap((state) => threadBlockerKinds(state, findProcesses, pendingStarts)),
+            Effect.map((kinds): SourceRead => ({
+              blockers: Array.from(kinds, (kind) => ({ kind, threadId })),
+            })),
           ),
         ),
       ),
@@ -388,18 +426,18 @@ const make = Effect.gen(function* () {
     ORDER BY task_id
   `.pipe(
     NodeSqliteClient.readOnly,
-    Effect.map((rows) =>
-      readable(rows.map((row) => ({ kind: "scheduled_task", threadId: row.thread_id }))),
-    ),
+    Effect.map((rows): SourceRead => ({
+      blockers: rows.map((row) => ({ kind: "scheduled_task", threadId: row.thread_id })),
+    })),
   );
 
   const readPartBlockers = Effect.gen(function* () {
     const environmentId = yield* environment.getEnvironmentId;
-    const pass = yield* pairState.latest;
-    const status = pass?.snapshot.status;
+    // Not `latest`: the cached pass can predate a part by a minute, and a restart would cut it off.
+    const { snapshot } = yield* pairState.read;
     return {
       // A failed read keeps the last good pairs, so their parts still count.
-      blockers: (pass?.snapshot.pairs ?? [])
+      blockers: snapshot.pairs
         .filter((pair) => pair.environmentId === environmentId)
         .flatMap((pair) =>
           Array.from({ length: pair.progress.partsRunning }, () => ({
@@ -407,41 +445,63 @@ const make = Effect.gen(function* () {
             threadId: null,
           })),
         ),
-      // Without dp installed no part can be running; any other failed or missing read hides parts.
-      unreadable: status !== "ready" && status !== "dp-missing",
-    } satisfies UntitledBlockers;
+      // Without dp installed no part can be running; any other failed read hides parts.
+      ...(snapshot.status === "ready" || snapshot.status === "dp-missing"
+        ? {}
+        : { failure: { status: snapshot.status } }),
+    } satisfies SourceRead;
   });
 
+  const dpTooOld = Effect.map(
+    pairState.read,
+    ({ snapshot }) => snapshot.status === "dp-incompatible",
+  );
+
+  /** The sources the last read could not read, so the log records changes and not every poll. */
+  const lastUnreadable = yield* Ref.make<ReadonlySet<RestartSource>>(new Set());
+
   const restartBlockers = Effect.gen(function* () {
-    const { blockers, unreadable } = merge([
-      yield* orUnreadable("working threads", readThreadBlockers),
-      yield* orUnreadable("scheduled tasks", readScheduledTaskBlockers),
-      yield* readPartBlockers,
-    ]);
+    const reads = [
+      ["threads", yield* orUnreadable(readThreadBlockers)],
+      ["scheduled_tasks", yield* orUnreadable(readScheduledTaskBlockers)],
+      ["dispatch_parts", yield* readPartBlockers],
+    ] as const;
+    const blockers = reads.flatMap(([, read]) => read.blockers);
+    const failures = new Map<RestartSource, NonNullable<SourceRead["failure"]>>();
+    for (const [source, { failure }] of reads) {
+      if (failure !== undefined) failures.set(source, failure);
+    }
     const titles = new Map<ThreadId, string | null>();
-    let titleUnreadable = false;
     for (const { threadId } of blockers) {
       if (threadId === null || titles.has(threadId)) continue;
       const shell = yield* projections.getThreadShell(threadId).pipe(Effect.result);
       if (Result.isFailure(shell)) {
-        titleUnreadable = true;
-        yield* Effect.logWarning("Could not read the title of a thread a restart would cut off", {
-          threadId,
-          cause: shell.failure,
-        });
+        failures.set("thread_titles", { threadId, cause: shell.failure });
       }
       titles.set(threadId, Result.isSuccess(shell) ? (shell.success?.title ?? null) : null);
+    }
+    const previous = yield* Ref.getAndSet(lastUnreadable, new Set(failures.keys()));
+    for (const [source, failure] of failures) {
+      if (previous.has(source)) continue;
+      yield* Effect.logWarning("Could not read work a restart would cut off", {
+        source,
+        ...failure,
+      });
+    }
+    for (const source of previous) {
+      if (failures.has(source)) continue;
+      yield* Effect.logInfo("Work a restart would cut off can be read again", { source });
     }
     return {
       blockers: blockers.map((blocker) => ({
         ...blocker,
         title: blocker.threadId === null ? null : (titles.get(blocker.threadId) ?? null),
       })),
-      unreadable: unreadable || titleUnreadable,
+      unreadable: restartSources.filter((source) => failures.has(source)),
     };
   });
 
-  return RestartGuard.of({ workInProgress, protectedWork, restartBlockers });
+  return RestartGuard.of({ workInProgress, protectedWork, restartBlockers, dpTooOld });
 });
 
 export const layer = Layer.effect(RestartGuard, make);

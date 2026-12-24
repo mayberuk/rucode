@@ -11,7 +11,6 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -28,6 +27,7 @@ import { assertNotLinked } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
+import { maskedProviderMessage } from "./providerMessage.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 function cutInstructions(text: string, limit: number) {
@@ -286,29 +286,11 @@ const machine = Effect.gen(function* () {
   };
 });
 
-const ADDRESSES = [
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*[^\s"'`<>.,;:)]/giu,
-  // The bare forms network errors use, such as `ECONNREFUSED ::1:4096`.
-  /\b(?:localhost|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?\b/giu,
-  /\[[0-9a-f.]*:[0-9a-f:.]*\](?::\d+)?|(?<![\w:])::1(?::\d+)?\b/giu,
-  /\b(?:[a-z0-9-]+\.)+[a-z]{2,}:\d+\b/giu,
-  /(?<=\b(?:ENOTFOUND|EAI_AGAIN|connect to host|host:) +)[a-z0-9_-]+(?:\.[a-z0-9_-]+)*/giu,
-  // Listed endings only, so `settings.json` and `auth.status` stay. Emails are left to the scrubber.
-  /(?<![\w-]\.?|@[\w.-]*)(?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|dev|app|cloud|co|internal|local|localdomain|lan|corp|intra|svc|arpa|example|test|invalid)(?![\w-]|\.\w)/giu,
-];
-
-/** A provider's own words can quote the server it calls, or a key that server refused. */
-const providerError = ({ status, message, auth }: ServerProvider) => {
-  if (status === "ready" || message === undefined) return null;
-  const endpoint = auth.endpoint === undefined ? null : URL.parse(auth.endpoint);
-  return scrubFeedback(
-    ADDRESSES.reduce((text, address) => text.replaceAll(address, "[address]"), message),
-    endpoint === null ? [] : [endpoint.host, endpoint.hostname],
-  );
-};
+const providerError = (provider: ServerProvider) =>
+  provider.status === "ready" ? null : (maskedProviderMessage(provider) ?? null);
 
 const restartNext = (
-  state: SafeRestart.SafeRestartStatus["state"],
+  { state, unreadable }: SafeRestart.SafeRestartStatus,
   scope: McpInvocationContext.McpInvocationScope,
 ) => {
   if (state === "idle") {
@@ -317,9 +299,15 @@ const restartNext = (
   if (state === "restarting") {
     return "The server is restarting now: ask again with action `status`, where a later `serverStartedAt` means it did.";
   }
-  return scope.thread === undefined
-    ? "Ask again with action `status`, where a later `serverStartedAt` means the server did restart."
-    : "End your turn, because your own turn is one of those being waited for, and ask again later with action `status`.";
+  const blocked =
+    unreadable.length === 0
+      ? ""
+      : `Some running work cannot be read (${unreadable.join(", ")}), so the wait cannot end until it can be; the server log says why. `;
+  return `${blocked}${
+    scope.thread === undefined
+      ? "Ask again with action `status`, where a later `serverStartedAt` means the server did restart."
+      : "End your turn, because your own turn is one of those being waited for, and ask again later with action `status`."
+  }`;
 };
 
 const access = Effect.gen(function* () {
@@ -462,7 +450,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
               : yield* restarts
                   .request({ waitMinutes })
                   .pipe(Effect.mapError((refused) => invalid(refused.message)));
-        return { ...status, next: restartNext(status.state, scope) };
+        return { ...status, next: restartNext(status, scope) };
       }),
     { linkedCallers: "allowed" },
   ),

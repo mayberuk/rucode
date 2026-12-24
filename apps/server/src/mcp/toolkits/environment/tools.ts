@@ -21,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as RestartGuard from "../../../dispatchPair/RestartGuard.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -218,6 +219,7 @@ const RestartBlockers = Schema.Array(
     title: Schema.NullOr(Schema.String),
   }),
 );
+const RestartSources = Schema.Array(Schema.Literals(RestartGuard.restartSources));
 const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
   ...shared,
   dependencies: [...shared.dependencies, SafeRestart.SafeRestart],
@@ -237,6 +239,7 @@ const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
   success: Schema.Struct({
     state: Schema.Literals(["idle", "waiting", "restarting"]),
     waitingFor: RestartBlockers,
+    unreadable: RestartSources,
     deadline: Schema.NullOr(Schema.String),
     serverStartedAt: Schema.String,
     lastOutcome: Schema.NullOr(
@@ -244,6 +247,7 @@ const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
         kind: Schema.Literals(["cancelled", "timed-out", "failed"]),
         message: Schema.String,
         blockers: RestartBlockers,
+        unreadable: RestartSources,
       }),
     ),
     next: Schema.String,

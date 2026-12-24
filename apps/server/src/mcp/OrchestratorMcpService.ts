@@ -183,6 +183,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as UsageService from "../usage/UsageService.ts";
+import { maskedProviderMessage } from "./toolkits/environment/providerMessage.ts";
 import { taskUsage } from "./toolkits/orchestrator/taskUsage.ts";
 import { threadReadShows } from "./toolkits/orchestrator/threadReadView.ts";
 
@@ -582,7 +583,7 @@ function providerConstraints(
   }
   if (!provider.installed) constraints.push("Provider executable is not installed.");
   if (provider.status === "error" || provider.status === "disabled") {
-    constraints.push(provider.message ?? `Provider status is ${provider.status}.`);
+    constraints.push(maskedProviderMessage(provider) ?? `Provider status is ${provider.status}.`);
   }
   if (provider.auth.status === "unauthenticated") {
     constraints.push("Provider is not authenticated.");

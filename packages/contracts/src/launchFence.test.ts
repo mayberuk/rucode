@@ -6,6 +6,7 @@ import {
   LaunchFenceHold,
   LaunchFenceRecord,
   LaunchFenceUpdateNotAuthorizedError,
+  RESTART_HOLD_REASON,
   rfc3339Millis,
 } from "./launchFence.ts";
 import { ServerSelfUpdateError } from "./server.ts";
@@ -116,6 +117,16 @@ describe("launch fence errors", () => {
     const message = new LaunchFenceHeldError({ hold: { state: "closed" } }).message;
     assert.include(message, "paused for an update");
     assert.include(message, "Try again");
+  });
+
+  it("tells a submitter how a restarting server lets work back in", () => {
+    const message = new LaunchFenceHeldError({
+      hold: { state: "closed", reason: RESTART_HOLD_REASON },
+    }).message;
+    assert.include(message, "RuCode is restarting");
+    assert.include(message, "deadline");
+    assert.include(message, "t3 service restart");
+    assert.notInclude(message, "paused for an update");
   });
 
   it("says when the fence that pauses launches has expired or cannot be read", () => {

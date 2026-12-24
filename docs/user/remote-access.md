@@ -45,12 +45,6 @@ Free T3 Connect accounts can link up to **3 host machines** (phones and browsers
 - **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint (T3 Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
-### Share a test copy on your network
-
-To try a build from a source checkout on your phone or another computer, without touching the RuCode you are using, build it with `mise exec -- vp run --filter t3 build`, then run `scripts/lan-copy.sh`. It needs the gitty plugin, with the checkout registered in it, and prints a network address, a pairing link, and the time the copy stops.
-
-The pairing link works once and expires after 5 minutes. The copy has no projects or history of its own, but agents you start in it run on this machine with your provider logins. It uses plain HTTP, so share it only on a network you trust. It stops after 4 hours (change this with `--ttl-hours 8`) or when you press Ctrl-C. Each checkout can share one copy at a time.
-
 ### Reach one machine several ways
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). RuCode learns LAN and Tailscale routes from any host that has T3 Connect or network access on. It reconnects over the route that worked last, then moves to a higher-priority route once that one is connected, so switching never interrupts your session. Reorder or add routes in **Settings → Environments** (**Add route**).
@@ -112,7 +106,7 @@ Link two RuCode machines so agents on one can launch, message, delegate to, and 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
 - **A link that fails**: Ask an agent why a linked machine does not work. It can name the check that refused it.
-- **Restarting a linked server**: An agent with Full access can restart it over a Full access link. The restart waits for running work to finish, and no new work starts there in the meantime. It gives up after 30 minutes unless you ask for longer (up to 4 hours), without stopping anything. To call it off, ask the agent to cancel the restart. The other machine must run RuCode as a background service, which rules out Windows and a server run by the desktop app.
+- **Restarting a linked server**: An agent with Full access can restart it over a Full access link. The restart waits for running work to finish, and no new work starts there in the meantime. It gives up after 30 minutes unless you ask for longer (up to 4 hours), without stopping anything. To call it off, ask the agent that asked for it to cancel. If the machine being restarted is the one that agent runs on, it can do so only while its turn is still running: after that the machine takes no new messages until it has restarted or the wait has given up. To restart sooner, run `t3 service restart` on that machine, which stops running work. The other machine must run RuCode as a background service, which rules out Windows and a server run by the desktop app.
 
 ### Read a linked machine's threads
 
