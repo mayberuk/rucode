@@ -7486,9 +7486,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               : undefined;
             // RuCode asks only when a person has to answer, so its own request is never
             // answered here: a turn's runtime mode alone does not say the thread is in Full access.
+            // Plan mode keeps the thread's runtime mode, and RuCode's tools can still write there.
             if (
               ownRequest === undefined &&
-              context.input.runtimePolicy.runtimeMode === "full-access"
+              context.input.runtimePolicy.runtimeMode === "full-access" &&
+              !(
+                context.input.runtimePolicy.interactionMode === "plan" &&
+                CODEX_T3_MCP_SERVERS.has(payload.serverName)
+              )
             ) {
               return acceptance;
             }

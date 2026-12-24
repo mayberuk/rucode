@@ -1061,6 +1061,44 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each(["t3-code", "t3-code-direct"])(
+    "asks before a %s tool on a Full access thread in Plan mode",
+    (serverName) =>
+      Effect.gen(function* () {
+        let response: unknown;
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: `plan-approval-${serverName}`,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                response = yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                  threadId,
+                  turnId,
+                  serverName,
+                  mode: "form",
+                  message: `Allow the ${serverName} MCP server to run tool "t3_thread_send"?`,
+                  requestedSchema: { type: "object", properties: {} },
+                });
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        const turn = yield* thread.startTurn("Plan the cleanup.", {
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "plan" },
+        });
+        const first = yield* Effect.raceFirst(
+          turn.awaitRequest().pipe(Effect.map((request) => ({ request }) as const)),
+          turn.awaitTerminal().pipe(Effect.as({ request: undefined } as const)),
+        );
+        assert.isDefined(first.request, "the tool ran without asking");
+        if (first.request === undefined) return;
+        assert.equal(harness.requests().length, 1);
+        yield* turn.respond({ requestId: first.request.id, decision: "decline" });
+        yield* turn.awaitTerminal();
+        assert.deepEqual(response, { action: "decline" });
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     { serverName: "t3-code-direct", offersAlways: false },
     { serverName: "deploys", offersAlways: true },
