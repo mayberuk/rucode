@@ -5805,6 +5805,27 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             clientRequestId: "profile-task",
           };
           const delegated = yield* service.delegateTask(scope, delegation);
+          const profileOnly = {
+            task: "Check the design.",
+            target: { profile: "reviewer" },
+            clientRequestId: "profile-only-task",
+          };
+          const delegatedByProfile = yield* service.delegateTask(scope, profileOnly);
+
+          yield* settings.updateSettings({
+            providerInstances: {
+              ...configured.providerInstances,
+              [reviewId]: {
+                driver: claude,
+                enabled: true,
+                delegateProfile: { ...reviewer, model: "retired-model" },
+              },
+            },
+          });
+          assert.equal(
+            (yield* service.delegateTask(scope, profileOnly)).taskId,
+            delegatedByProfile.taskId,
+          );
 
           yield* settings.updateSettings({
             providerInstances: {
@@ -5814,10 +5835,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           });
           assert.deepEqual(yield* service.createThreads(scope, request), created);
           assert.equal((yield* service.delegateTask(scope, delegation)).taskId, delegated.taskId);
+          assert.equal(
+            (yield* service.delegateTask(scope, profileOnly)).taskId,
+            delegatedByProfile.taskId,
+          );
           const parent = yield* orchestrator.getThreadProjection(parentThreadId);
           assert.deepEqual(
-            parent.subagents.map(({ id }) => id),
-            [delegated.taskId],
+            parent.subagents.map(({ id }) => id).toSorted(),
+            [delegated.taskId, delegatedByProfile.taskId].toSorted(),
           );
         }).pipe(
           Effect.provide(

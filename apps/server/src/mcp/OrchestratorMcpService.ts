@@ -1,3 +1,4 @@
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -3592,9 +3593,21 @@ const make = Effect.gen(function* () {
         target: input.target,
         role: input.role,
       });
+      const committedThread = isRetryOfAcceptedDelegation
+        ? yield* threadManagement
+            .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
+            .pipe(Effect.mapError(threadManagementFailure))
+        : null;
       const target = yield* resolveTargetRechecking({
         parent,
-        ...profiled,
+        ...(committedThread === null
+          ? profiled
+          : {
+              target: {
+                ...input.target,
+                providerInstanceId: committedThread.modelSelection.instanceId,
+              },
+            }),
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
