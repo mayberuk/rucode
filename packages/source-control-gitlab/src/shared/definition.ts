@@ -90,12 +90,14 @@ export const settings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("glab" as const)),
       Schema.annotateKey({
         title: "Connect through",
-        description: "The program that reads and writes GitLab.",
+        description:
+          "The program that reads and writes GitLab. A gateway only reads; writes still use glab.",
         providerSettingsForm: {
           control: "select",
           options: [
             { value: "glab", label: "glab" },
             { value: "command", label: "Another program" },
+            { value: "gateway", label: "Gateway for reads" },
           ],
         },
       }),

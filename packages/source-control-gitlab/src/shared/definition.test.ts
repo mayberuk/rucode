@@ -201,9 +201,9 @@ describe("GitLab settings", () => {
     });
   });
 
-  it("is declared on the definition and offers only transports that change something", () => {
+  it("is declared on the definition and offers every transport", () => {
     expect(definition.settings).toBe(settings);
     const form = Schema.resolveAnnotationsKey(settings.fields.transport)?.providerSettingsForm;
-    expect(form?.options?.map((option) => option.value)).toEqual(["glab", "command"]);
+    expect(form?.options?.map((option) => option.value)).toEqual(["glab", "command", "gateway"]);
   });
 });

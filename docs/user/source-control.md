@@ -27,16 +27,39 @@ Update the server and every connected client before using these choices: an olde
 
 ### GitLab program
 
-RuCode reads and writes GitLab with `glab`. To use another program that takes the same arguments,
-open **Settings → Source control & issues → GitLab**:
+RuCode reads and writes GitLab with `glab`. To use another program, open
+**Settings → Source control & issues → GitLab**:
 
 - **glab** (the default) runs `glab`, or the program named in the server's `T3CODE_GITLAB_COMMAND`
   environment variable.
-- **Another program** runs the program path you save. With the path left empty, it behaves like
-  **glab**.
+- **Another program** runs the program path you save, which must take the same arguments as `glab`.
+  With the path left empty, it behaves like **glab**.
+- **Gateway for reads** reads merge requests through an MCP gateway's command-line program, and does
+  everything else with `glab`. See [Read GitLab through a gateway](#read-gitlab-through-a-gateway).
 
 The GitLab sign-in check on the **Source control & issues** page does not use the saved path. It runs `glab`, or the program
 `T3CODE_GITLAB_COMMAND` names.
+
+### Read GitLab through a gateway
+
+Choose this when your organization serves GitLab through an MCP gateway. Sign in to the gateway's
+program on the machine running your RuCode server, then choose **Gateway for reads** and set:
+
+- **Gateway program**: the program to run, `mcp-gateway` unless you change it.
+- **Gateway GitLab host**: the one host the gateway serves. Left empty, the gateway is used for every
+  GitLab host except gitlab.com. Merge requests on any other host are read with `glab`.
+
+Keep `glab` installed and signed in. RuCode still uses it for every change you make, such as
+comments, reviews, and merges, for reactions and approvals, and for a project's merge settings, which
+a merge request's page needs to open. Issues and [live watch updates](#linked-pull-requests-and-watching)
+do not use the gateway either.
+
+A gateway reports less than `glab` does. The list shows no approval, pipeline, or line-count columns,
+and searches one page at a time. A child pipeline's jobs are not listed. You cannot open a single commit's diff, change labels, or delete a
+source branch from RuCode.
+
+If the gateway is missing, signed out, or down, RuCode shows the error and does not switch to `glab`.
+The message can name `glab` even when the gateway is what failed, so check the gateway's sign-in first.
 
 ### Bitbucket tokens
 
