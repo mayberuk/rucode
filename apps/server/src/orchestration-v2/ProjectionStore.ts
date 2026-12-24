@@ -831,6 +831,16 @@ export interface ProjectionTimelineOutline {
   readonly runStatuses: ReadonlyMap<string, OrchestrationV2Run["status"]>;
 }
 
+/** The threads whose provider session is one id, newest first. */
+export interface ProjectionNativeSessionThreads {
+  readonly total: number;
+  readonly threads: ReadonlyArray<{
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly archived: boolean;
+  }>;
+}
+
 export interface ShellSnapshotOptions {
   readonly location?: "active" | "archive";
   readonly projectId?: ProjectId;
@@ -934,6 +944,11 @@ export interface ProjectionStoreV2Shape {
   readonly getTimelineOutline: (
     threadId: ThreadId,
   ) => Effect.Effect<ProjectionTimelineOutline, ProjectionStoreV2Error>;
+  /** Deleted threads are left out. */
+  readonly findThreadsByNativeSession: (
+    nativeId: string,
+    limit: number,
+  ) => Effect.Effect<ProjectionNativeSessionThreads, ProjectionStoreV2Error>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
   /** Bytes of tool output a transcript export is sure to hold, or 0 when it can fit in `limit`. */
   readonly getTranscriptByteFloor: (
@@ -12717,6 +12732,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
         );
 
+    // No index: provider threads number in the hundreds, and only a missed thread id looks here.
+    const findThreadsByNativeSession: ProjectionStoreV2Shape["findThreadsByNativeSession"] = (
+      nativeId,
+      limit,
+    ) =>
+      sql<{
+        readonly thread_id: string;
+        readonly title: string;
+        readonly archived: number;
+        readonly total: number;
+      }>`
+        SELECT thread.thread_id, thread.title, thread.archived_at IS NOT NULL AS archived,
+          COUNT(*) OVER () AS total
+        FROM orchestration_v2_projection_threads AS thread
+        WHERE thread.deleted_at IS NULL AND thread.thread_id IN (
+          SELECT json_extract(payload_json, '$.appThreadId')
+          FROM orchestration_v2_projection_provider_threads
+          WHERE json_extract(payload_json, '$.nativeThreadRef.nativeId') = ${nativeId}
+        )
+        ORDER BY thread.updated_at DESC, thread.thread_id
+        LIMIT ${limit}`.pipe(
+        Effect.map((rows) => ({
+          total: rows[0]?.total ?? 0,
+          threads: rows.map((row) => ({
+            threadId: ThreadId.make(row.thread_id),
+            title: row.title,
+            archived: row.archived === 1,
+          })),
+        })),
+        Effect.mapError(
+          (cause) => new ProjectionStoreReadError({ threadId: ThreadId.make(nativeId), cause }),
+        ),
+      );
+
     // A window from inside one long turn starts after its prompt. Rows before the window are
     // read from older pages; the prompt joins the window on its own, so the open shows it.
     const readDetachedPrompt = Effect.fn("ProjectionStore.readDetachedPrompt")(function* (
@@ -15132,6 +15181,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
       getTimelinePage: readOnReader(getTimelinePage),
       getTimelineOutline: readOnReader(getTimelineOutline),
+      findThreadsByNativeSession: readOnReader(findThreadsByNativeSession),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
       searchThread: readOnReader(searchThread),
       searchThreadStream,

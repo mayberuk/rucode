@@ -1,11 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   MessageId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   ThreadId,
   TurnItemId,
@@ -16,7 +19,9 @@ import * as Effect from "effect/Effect";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import type * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import { threadNotFound } from "../../threadAccess.ts";
 import { THREAD_OUTLINE_NOTE, threadOutlinePage, threadReadHint } from "./threadOutline.ts";
 
 const thread = ThreadId.make("thread:outline");
@@ -87,7 +92,11 @@ const seed = (
   says: ReadonlyArray<Say>,
   options: {
     readonly id?: ThreadId;
+    readonly title?: string;
     readonly running?: string;
+    readonly archived?: boolean;
+    readonly deleted?: boolean;
+    readonly sessionId?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -102,6 +111,9 @@ const seed = (
         occurredAt: at,
         payload: {
           ...projected,
+          title: options.title ?? id,
+          archivedAt: options.archived ? at : null,
+          deletedAt: options.deleted ? at : null,
         },
       },
     ];
@@ -141,6 +153,39 @@ const seed = (
         threadId: id,
         occurredAt: at,
         payload: item,
+      });
+    }
+    if (options.sessionId !== undefined) {
+      events.push({
+        id: EventId.make(`${id}:provider-thread`),
+        type: "provider-thread.updated",
+        threadId: id,
+        occurredAt: at,
+        payload: {
+          id: ProviderThreadId.make(`${id}:provider-thread`),
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerSessionId: null,
+          appThreadId: id,
+          ownerNodeId: null,
+          nativeThreadRef: {
+            driver: ProviderDriverKind.make("codex"),
+            nativeId: options.sessionId,
+            strength: "strong",
+          },
+          nativeConversationHeadRef: null,
+          status: "idle",
+          firstRunOrdinal: null,
+          lastRunOrdinal: null,
+          handoffIds: [],
+          forkedFrom: null,
+          pendingBackgroundTasks: [],
+          contextUsage: null,
+          nativeMetadata: null,
+          goal: null,
+          createdAt: at,
+          updatedAt: at,
+        },
       });
     }
     yield* sink.write({ events });
@@ -383,4 +428,64 @@ it("says positions moved back when the cursor is past the thread's end", () => {
   };
   expect(threadReadHint({ ...read, afterPosition: 40 })).toContain("moved back");
   expect(threadReadHint({ ...read, afterPosition: 39 })).toBeUndefined();
+});
+
+const scope: McpInvocationContext.McpInvocationScope = {
+  environmentId: EnvironmentId.make("environment-here"),
+  requestNamespace: "outline-session",
+  thread: undefined,
+  client: undefined,
+  issuedAt: 0,
+  capabilities: new Set(["orchestration"]),
+};
+
+const miss = (id: string) =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    return (yield* Effect.flip(
+      threadNotFound(threads, scope, ThreadId.make(id), "The thread was not found."),
+    )).message;
+  });
+
+it.layer(layer, { excludeTestServices: true })("provider session ids", (it) => {
+  it.effect("names the one thread a session belongs to, with its link", () =>
+    Effect.gen(function* () {
+      yield* seed([], { id: ThreadId.make("thread:one"), title: "One", sessionId: "session-one" });
+      const message = yield* miss("session-one");
+      expect(message).toContain("is a provider session id, not a thread id");
+      expect(message).toContain("`thread:one`");
+      expect(message).toContain("[One](");
+    }),
+  );
+
+  it.effect("names every thread sharing a session, up to five, and picks none", () =>
+    Effect.gen(function* () {
+      for (let index = 0; index < 7; index += 1) {
+        yield* seed([], {
+          id: ThreadId.make(`thread:shared-${index}`),
+          sessionId: "session-shared",
+          archived: true,
+        });
+      }
+      const message = yield* miss("session-shared");
+      expect(message).toContain("shared by 7 threads");
+      expect(message.match(/`thread:shared-\d` \(archived\)/g)).toHaveLength(5);
+      expect(message).toContain("and 2 more");
+    }),
+  );
+
+  it.effect("says nothing new about a deleted thread's session or an unknown id", () =>
+    Effect.gen(function* () {
+      yield* seed([], {
+        id: ThreadId.make("thread:gone"),
+        sessionId: "session-gone",
+        deleted: true,
+      });
+      for (const id of ["session-gone", "session-unknown"]) {
+        const message = yield* miss(id);
+        expect(message).toMatch(/^The thread was not found\./);
+        expect(message).not.toContain("thread:gone");
+      }
+    }),
+  );
 });

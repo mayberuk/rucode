@@ -480,6 +480,7 @@ export interface ThreadManagementServiceShape {
   readonly getMessageCount: Orchestrator.OrchestratorV2["Service"]["getMessageCount"];
   readonly getRunCount: Orchestrator.OrchestratorV2["Service"]["getRunCount"];
   readonly getTimelineOutline: Orchestrator.OrchestratorV2["Service"]["getTimelineOutline"];
+  readonly findThreadsByNativeSession: Orchestrator.OrchestratorV2["Service"]["findThreadsByNativeSession"];
   readonly getMessagesById: Orchestrator.OrchestratorV2["Service"]["getMessagesById"];
   readonly getTurnItem: (input: {
     readonly threadId: ThreadId;
@@ -2488,6 +2489,7 @@ const make = Effect.gen(function* () {
         );
       },
     ),
+    findThreadsByNativeSession: orchestrator.findThreadsByNativeSession,
     getRunCount: Effect.fn("ThreadManagementService.getRunCount")(function (threadId) {
       return ensureProjectionTranscript(threadId).pipe(
         Effect.andThen(orchestrator.getRunCount(threadId)),
