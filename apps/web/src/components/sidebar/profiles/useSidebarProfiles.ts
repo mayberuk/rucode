@@ -111,13 +111,13 @@ const threadProfilesAtom = Atom.make(
   (get) => new Map([...get(membershipsAtom)].map(([key, { profileId }]) => [key, profileId])),
 ).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
 
-/** Threads whose workspace is known only through the thread they continue. */
+/** Threads still to be tagged with the workspace of the thread they continue. */
 const continuationsAtom = Atom.make((get): ReadonlyArray<Continuation> => {
   if (get(sidebarProfilesAtom).length < 2) return NO_CONTINUATIONS;
   const memberships = get(membershipsAtom);
   return get(memberThreadsAtom).flatMap(({ environmentId, id: threadId }) => {
     const membership = memberships.get(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
-    return membership?.continued && membership.basis === "settled"
+    return membership?.needsTag && membership.basis === "settled"
       ? [{ environmentId, threadId, profileId: membership.profileId }]
       : [];
   });
@@ -228,7 +228,7 @@ function sameMemberships(
       return (
         other?.profileId === value.profileId &&
         other.basis === value.basis &&
-        other.continued === value.continued
+        other.needsTag === value.needsTag
       );
     })
   );

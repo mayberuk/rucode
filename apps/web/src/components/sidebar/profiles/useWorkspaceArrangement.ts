@@ -56,7 +56,7 @@ import { shallow } from "zustand/shallow";
 import { environmentCatalog } from "../../../connection/catalog";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
 import { environmentPresentations } from "../../../state/presentation";
-import { readEnvironmentScope } from "../../../state/session";
+import { environmentSession, readEnvironmentScope, sessionHasScope } from "../../../state/session";
 import { environmentShell } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -280,6 +280,23 @@ const loginLabelsAtom = Atom.make((get) => {
   );
 }).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-login-labels"));
 
+const NO_LOGINS: ReadonlySet<EnvironmentId> = new Set();
+
+/** Connected logins this client may change threads on. */
+const writableLoginsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
+  if (get(sidebarProfilesAtom).length === 0) return NO_LOGINS;
+  return new Set(
+    [...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))].filter(
+      (environmentId) =>
+        get(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected" &&
+        sessionHasScope(
+          get(environmentSession.sessionStateAtom(environmentId)),
+          AuthOrchestrationOperateScope,
+        ),
+    ),
+  );
+}).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-writable-logins"));
+
 export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS => {
   if (get(sidebarProfilesAtom).length === 0) return NO_COORDINATOR_ROWS;
   const homes = get(coordinatorHomesAtom);
@@ -358,18 +375,23 @@ export function useWorkspaceArrangement(
     return () => viewport.removeEventListener("scroll", remember);
   }, [activeId, contentRef, rememberScroll]);
 
-  const filedRef = useRef(new Set<string>());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes an inherited workspace to the server, once, while the thread it came from is still listed
+  const writableLogins = useAtomValue(writableLoginsAtom);
+  const fileTag = useOrchestrationCommand(threadEnvironment.setTag);
+  // One try until the login drops out: retrying as a refused tag is rolled back would loop.
+  const filedRef = useRef(new Map<string, EnvironmentId>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes an inherited workspace to the server while the thread it came from is still listed
   useEffect(() => {
+    for (const [key, environmentId] of filedRef.current) {
+      if (!writableLogins.has(environmentId)) filedRef.current.delete(key);
+    }
     for (const { environmentId, threadId, profileId } of continuations) {
       const key = keyOf({ environmentId, id: threadId });
-      if (filedRef.current.has(key)) continue;
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) continue;
-      filedRef.current.add(key);
+      if (filedRef.current.has(key) || !writableLogins.has(environmentId)) continue;
+      filedRef.current.set(key, environmentId);
       const tag = profileTag(profileId);
-      void setTag({ environmentId, input: { threadId, tag, tagged: true } });
+      void fileTag({ environmentId, input: { threadId, tag, tagged: true } });
     }
-  }, [continuations, setTag]);
+  }, [continuations, writableLogins, fileTag]);
 
   const workspaces = arrangeWorkspaces({
     ...input,

@@ -212,9 +212,33 @@ describe("resolveThreadProfiles", () => {
     ],
   ])("keeps the workspace of %s", (_name, threads) => {
     expect(Object.fromEntries(resolveThreadMemberships(threads, profiles))).toEqual({
-      "office:next": { profileId: "lab", basis: "settled", continued: true },
-      "home:old": { profileId: "lab", basis: "own-tag", continued: false },
+      "office:next": { profileId: "lab", basis: "settled", needsTag: true },
+      "home:old": { profileId: "lab", basis: "own-tag", needsTag: false },
     });
+  });
+
+  it.each([
+    [
+      "comes from the old thread's login",
+      [shell("next", office, handedOffFrom(home, "old")), shell("old", home)],
+    ],
+    [
+      "is outranked by a tag this client does not know",
+      [
+        shell("next", office, { ...handedOffFrom(home, "old"), tags: ["profile:gone"] }),
+        shell("old", home, departedTag()),
+      ],
+    ],
+    [
+      "passes a thread tagged for a workspace this client does not know",
+      [
+        shell("next", office, handedOffFrom(office, "between")),
+        shell("between", office, { ...handedOffFrom(home, "old"), tags: ["profile:gone"] }),
+        shell("old", home, departedTag()),
+      ],
+    ],
+  ])("writes no tag where the workspace %s", (_name, threads) => {
+    expect(resolveThreadMemberships(threads, profiles).get("office:next")?.needsTag).toBe(false);
   });
 
   it("says what each workspace rests on", () => {

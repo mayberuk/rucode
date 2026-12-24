@@ -23,8 +23,11 @@ export interface ThreadMembership {
   readonly profileId: string;
   /** "awaiting-leader": a thread it names is not listed yet, so the workspace may still change. */
   readonly basis: "own-tag" | "awaiting-leader" | "settled";
-  /** Taken from the thread this one continues, which may later be archived. */
-  readonly continued: boolean;
+  /**
+   * Continues a thread whose workspace is a tag, and carries no workspace tag itself. That thread
+   * may later be archived, so the tag is to be written here. An unknown tag is never written over.
+   */
+  readonly needsTag: boolean;
 }
 
 /** The workspace of every given thread, by `scopedThreadKey`. Empty only when `profiles` is. */
@@ -38,10 +41,16 @@ export function resolveThreadMemberships(
   const byTag = new Map(profiles.map(({ id }) => [profileTag(id), id]));
   const byKey = new Map(threads.map((thread) => [keyOf(thread), thread]));
   const departed = departedSources(threads);
+  // Threads whose workspace is read from a tag, their own or a leader's.
+  const fromTag = new Set<string>();
 
   for (const thread of threads) {
     const walked = new Set<string>();
-    const followers: Array<{ key: string; missing: boolean; continued: boolean }> = [];
+    const followers: Array<{
+      thread: EnvironmentThreadShell;
+      missing: boolean;
+      continued: boolean;
+    }> = [];
     let current = thread;
     let end = resolved.get(keyOf(current));
     while (end === undefined) {
@@ -49,9 +58,10 @@ export function resolveThreadMemberships(
       walked.add(key);
       const chosen = coordinatedProfile(current, profiles, coordinatorThreadIds);
       const tagged = taggedProfile(current, byTag);
-      if (chosen !== undefined) end = { profileId: chosen, basis: "settled", continued: false };
+      if (chosen !== undefined) end = { profileId: chosen, basis: "settled", needsTag: false };
       else if (tagged !== undefined) {
-        end = { profileId: tagged, basis: "own-tag", continued: false };
+        end = { profileId: tagged, basis: "own-tag", needsTag: false };
+        fromTag.add(key);
       } else {
         const { leader, missing, continued } = leaderOf(current, byKey, departed);
         if (leader === undefined || walked.has(keyOf(leader))) {
@@ -66,10 +76,10 @@ export function resolveThreadMemberships(
           end = {
             profileId: id,
             basis: missing || mayBeCoordinator ? "awaiting-leader" : "settled",
-            continued: false,
+            needsTag: false,
           };
         } else {
-          followers.push({ key, missing, continued });
+          followers.push({ thread: current, missing, continued });
           current = leader;
           end = resolved.get(keyOf(current));
           continue;
@@ -78,12 +88,16 @@ export function resolveThreadMemberships(
       resolved.set(key, end);
     }
     let awaiting = end.basis === "awaiting-leader";
-    for (const { key, missing, continued } of followers.reverse()) {
+    let tagSourced = fromTag.has(keyOf(current));
+    for (const { thread: follower, missing, continued } of followers.reverse()) {
       awaiting ||= missing;
-      resolved.set(key, {
+      // A tag this client does not know still says where the thread and those behind it belong.
+      tagSourced &&= !hasWorkspaceTag(follower);
+      if (tagSourced) fromTag.add(keyOf(follower));
+      resolved.set(keyOf(follower), {
         profileId: end.profileId,
         basis: awaiting ? "awaiting-leader" : "settled",
-        continued,
+        needsTag: continued && tagSourced,
       });
     }
   }
@@ -173,6 +187,9 @@ const coordinatedProfile = (
   coordinatorThreadIds.get(environmentId) === id
     ? profiles.find((profile) => profile.coordinatorEnvironmentId === environmentId)?.id
     : undefined;
+
+const hasWorkspaceTag = (thread: EnvironmentThreadShell) =>
+  thread.source.tags?.some((tag) => tag.startsWith(SIDEBAR_PROFILE_TAG_PREFIX)) === true;
 
 /** A move adds the new tag before it removes the old one, so the last tag is the newest. */
 const taggedProfile = (thread: EnvironmentThreadShell, byTag: ReadonlyMap<string, string>) => {

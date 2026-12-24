@@ -21,6 +21,7 @@ import { useUiStateStore } from "~/uiStateStore";
 import {
   addSecondEnvironment,
   dispatchedCommands,
+  dropConnection,
   ENVIRONMENT_ID,
   PROJECT_ID,
   type FakeThread,
@@ -35,6 +36,7 @@ await installFakeDriver();
 const { openApp } = await import("../../../../test/openApp");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { environmentPresentations } = await import("~/state/presentation");
 const { getThemeSnapshot, setTheme } = await import("~/hooks/useTheme");
 
 const WORK_LOGIN = EnvironmentId.make("environment-work");
@@ -95,6 +97,7 @@ async function openWorkspaces(
     readonly environment?: Parameters<typeof installFakeEnvironment>[1];
     readonly second?: Partial<Parameters<typeof addSecondEnvironment>[1]>;
     readonly path?: string;
+    readonly beforeOpen?: () => void;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -123,6 +126,7 @@ async function openWorkspaces(
       ...options.second,
     }),
   );
+  options.beforeOpen?.();
   await page.viewport(1400, 900);
   stack.use(await openApp(options.path ?? `/${ENVIRONMENT_ID}/${home[0]!.id}`));
   return { app: stack.move(), second };
@@ -211,6 +215,7 @@ it("keeps a moved chat in its workspace and files its new thread there", async (
     home: [plain("home-notes"), plain("home-arrived")],
     work: [
       plain("work-left", {
+        tags: ["profile:work"],
         handoff: {
           state: "departed",
           handoffId: "handoff-1",
@@ -227,6 +232,94 @@ it("keeps a moved chat in its workspace and files its new thread there", async (
   await vi.waitFor(() =>
     expect(dispatchedCommands().filter(({ type }) => type === "thread.tag.set")).toMatchObject([
       { threadId: "home-arrived", tag: "profile:work", tagged: true },
+    ]),
+  );
+});
+
+const tagCommands = () => dispatchedCommands().filter(({ type }) => type === "thread.tag.set");
+const movedFromWork = (tags: ReadonlyArray<string>) =>
+  plain("work-left", {
+    tags,
+    handoff: {
+      state: "departed",
+      handoffId: "handoff-1",
+      environmentId: ENVIRONMENT_ID,
+      label: "home",
+      threadId: ThreadId.make("home-arrived"),
+    },
+  });
+
+it("logs a failed workspace tag and writes it again after the login reconnects", async () => {
+  using warn = vi.spyOn(console, "warn");
+  const { app } = await openWorkspaces({
+    home: [plain("home-notes"), plain("home-arrived")],
+    work: [movedFromWork(["profile:work"])],
+    environment: {
+      acceptCommands: true,
+      applyTagCommands: true,
+      holdCommand: ({ type }) => type === "thread.tag.set",
+      settings: { sidebarProfiles: [PERSONAL, WORK] },
+    },
+  });
+  await using _app = app;
+  await vi.waitFor(() => rejectPendingCommand("The disk is full."));
+  await vi.waitFor(() =>
+    expect(
+      warn.mock.calls.filter(([text]) => String(text).includes("[atom-command]")),
+    ).toHaveLength(1),
+  );
+  await workspace("Work").click();
+  await expectRows([homeRow("home-arrived")]);
+  expect(tagCommands()).toHaveLength(1);
+
+  using offline = await dropConnection();
+  const phase = environmentPresentations.connectionPhaseAtom(ENVIRONMENT_ID);
+  await vi.waitFor(() => expect(appAtomRegistry.get(phase)).not.toBe("connected"));
+  offline.restore();
+  await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID);
+  await vi.waitFor(() => expect(tagCommands()).toHaveLength(2));
+});
+
+it("writes a workspace tag once the session that allows it has loaded", async () => {
+  const login = EnvironmentId.make("environment-late-session");
+  let answerSession = () => {};
+  const answered = new Promise<void>((resolve) => (answerSession = resolve));
+  const { app, second } = await openWorkspaces({
+    profiles: [PERSONAL, { ...WORK, environmentIds: [login] }],
+    home: [
+      // Opened first: the second environment never answers the visit of an open thread there.
+      plain("home-notes"),
+      plain("home-left", {
+        tags: ["profile:personal"],
+        handoff: {
+          state: "departed",
+          handoffId: "handoff-1",
+          environmentId: login,
+          label: "work",
+          threadId: ThreadId.make("work-arrived"),
+        },
+      }),
+    ],
+    work: [plain("work-arrived")],
+    second: { environmentId: login },
+    beforeOpen: () => {
+      const served = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.host === "second.test" && url.pathname === "/api/auth/session") await answered;
+        return served(input, init);
+      };
+    },
+  });
+  await using _app = app;
+  await expectRows([homeRow("home-notes"), `${login}:work-arrived`]);
+  const written = () => second.dispatched.filter(({ type }) => type === "thread.tag.set");
+  expect(written()).toEqual([]);
+
+  answerSession();
+  await vi.waitFor(() =>
+    expect(written()).toMatchObject([
+      { threadId: "work-arrived", tag: "profile:personal", tagged: true },
     ]),
   );
 });
