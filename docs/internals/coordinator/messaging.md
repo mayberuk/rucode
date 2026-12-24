@@ -26,6 +26,8 @@ accident. The tools live in
   could not act on. A `steer` or `restart` from another environment's coordinator goes through
   ([AgentMessageGate.ts](../../../apps/server/src/coordinator/AgentMessageGate.ts)): it cannot use
   `coordinator_report_status`, so it has no other way to be heard in time.
+- Past the batch it is never refused: `steer` and `restart` need a running turn, so an idle
+  coordinator gets one, and a turn waiting on a question gets the message queued behind it.
 - The receiver cannot tell what the sender is, so the sending server says it, in
   `T3-Sender-Coordinator`.
 

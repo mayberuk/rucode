@@ -616,6 +616,7 @@ const closedGate = () => ({
   coordinates: (_threadId: ThreadId): Effect.Effect<boolean> => Effect.succeed(false),
 });
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; the gate under test and the link between the two servers are real. */
 const installGate = (gate: ReturnType<typeof closedGate>, coordinator: ThreadId) =>
   Gate.layerInstall.pipe(
     Layer.provide(
@@ -628,6 +629,7 @@ const installGate = (gate: ReturnType<typeof closedGate>, coordinator: ThreadId)
     Layer.build,
     Effect.provideService(Gate.AgentMessageGate, gate),
   );
+/* oxlint-enable t3code/no-mock-soup-in-tests */
 
 const setupLinked = (
   access: AuthMcpClientAccess = "auto",

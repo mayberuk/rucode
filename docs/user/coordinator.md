@@ -87,7 +87,8 @@ You hear about it only when something is yours to decide or do. When a piece of 
 What you type reaches the coordinator at once. Messages from agents are held and delivered together at its next wake, or right after your own message, and the sender is told when that is. An agent that is blocked raises a question instead.
 
 The exception is a coordinator on a linked machine that sends with `steer` or `restart`: that
-message reaches your coordinator at once. Both machines need a RuCode version with this.
+message reaches your coordinator at once, starting a turn if it is idle. If the running turn is
+waiting on a question, it comes right after that turn. Both machines need a RuCode version with this.
 
 ## Rules and permissions
 
