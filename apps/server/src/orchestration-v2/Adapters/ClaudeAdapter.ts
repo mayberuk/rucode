@@ -16671,7 +16671,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     Effect.gen(function* () {
                       if (hookInput.hook_event_name !== "PreToolUse") return {};
                       const turn = yield* Ref.get(activeTurn);
-                      // A mode change applies from the next turn, not to the one a person runs now.
+                      // A turn T3 started in default mode keeps it, so a switch to Plan applies from the next turn.
                       if (
                         turn !== null &&
                         !isClaudeProviderContinuationTurn(turn.input) &&
