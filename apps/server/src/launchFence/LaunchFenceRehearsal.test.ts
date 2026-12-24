@@ -2385,8 +2385,10 @@ it.layer(NodeServices.layer)("scratch owed wake recovery", (it) => {
           ),
         });
         yield* profile.setFence("open");
-        yield* TestClock.adjust("5 seconds");
-        yield* Deferred.await(recovered);
+        // One step can run before the poller has registered its sleep, so it would never wake.
+        yield* TestClock.adjust("5 seconds").pipe(
+          Effect.repeat({ until: () => Deferred.isDone(recovered) }),
+        );
         const [queued] = yield* followUps;
         expect(yield* followUps).toMatchObject([
           { userMessageId: messageId, status: "queued", queueHeld: true },
