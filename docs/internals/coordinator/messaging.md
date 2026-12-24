@@ -29,9 +29,10 @@ accident. The tools live in
 - Its `restart` stays batched, since a restart stops a turn without checking for an open question.
   So does a `steer` with `freshContext` or `outputSchema`, which would queue a new turn, and with
   `freshContext` would drop the coordinator's context.
-- Past the batch it is never refused: a steer needs a running turn, so an idle coordinator gets
-  one, and a turn waiting on a question gets the message queued behind it. Only live steering
-  checks for the question: a provider that steers by restarting the turn restarts it.
+- Past the batch, an idle coordinator gets a turn of its own, and a turn waiting on a question
+  gets the message queued behind it. A turn that cannot be steered for another reason still
+  returns an error. Only live steering checks for the question: a provider that steers by
+  restarting the turn restarts it.
 - The receiver cannot tell what the sender is, so the sending server says it, in
   `T3-Sender-Coordinator`.
 

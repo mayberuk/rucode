@@ -1848,6 +1848,7 @@ it.effect("batches snoozed, panel and held messages once and only wakes urgently
         linked: false,
         mode: "auto",
         senderCoordinates: false,
+        startsNewTurn: false,
         selfRefresh: false,
         senderThreadId: worker,
         senderTitle: "Fix the sidebar",
