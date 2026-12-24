@@ -1,4 +1,8 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE, type LaunchFenceHold } from "@t3tools/contracts";
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+  type LaunchFenceHold,
+} from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
@@ -217,6 +221,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   yield* fs.writeFileString(runtime.sentinelPath, "1.2.3\n");
 
   const markersAtStop: boolean[] = [];
+  const updateMarkersAtStop: Array<string | undefined> = [];
   const markersAtPreparation: boolean[] = [];
   const commands: string[] = [];
   const invocations: ProcessRunner.ProcessRunInput[] = [];
@@ -276,6 +281,11 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         (input.command === SCHTASKS && input.args[0] === "/End")
       ) {
         markersAtStop.push(yield* fs.exists(marker));
+        updateMarkersAtStop.push(
+          yield* fs
+            .readFileString(path.join(baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE))
+            .pipe(Effect.orElseSucceed(() => undefined)),
+        );
       }
       if (
         command === "systemctl --user daemon-reload" ||
@@ -486,6 +496,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     invocations,
     timeouts,
     markersAtStop,
+    updateMarkersAtStop,
     markersAtPreparation,
     control,
     runtime,
@@ -1198,6 +1209,24 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(yield* next.restart).toBe("restarted");
         expect((yield* fs.stat(marker)).type).toBe("Directory");
       }),
+  );
+
+  it.effect("tells SSH launches to wait before it stops the service", () =>
+    Effect.gen(function* () {
+      const { service, updateMarkersAtStop, makeService } = yield* makeHarness();
+      yield* service.install();
+
+      const newer = yield* makeService(undefined, "1.2.4");
+      yield* newer.install();
+      yield* newer.restart;
+
+      expect(updateMarkersAtStop).toHaveLength(2);
+      for (const contents of updateMarkersAtStop) {
+        // The window released SSH launchers read: a start time and an expiry 60s later.
+        const window = contents?.match(/^\{"startedAt":(\d+),"expiresAt":(\d+)\}$/);
+        expect(Number(window?.[2]) - Number(window?.[1])).toBe(60_000);
+      }
+    }),
   );
 
   it.effect("refuses an incompatible runtime before stopping or replacing the service", () =>

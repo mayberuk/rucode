@@ -2267,7 +2267,11 @@ const canBind = (port) =>
       // Effect kills a detached command's process group on nonzero exit. A failed SSH
       // command cannot signal the server on the other machine.
       const child = yield* spawner.spawn(
-        ChildProcess.make("sh", args, { env: { HOME: home }, detached: false }),
+        ChildProcess.make("sh", args, {
+          // Keeps the launch's `systemctl --user` off the service manager of this machine.
+          env: { HOME: home, XDG_RUNTIME_DIR: `${home}/no-user-bus` },
+          detached: false,
+        }),
       );
       const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
         stream.pipe(Stream.decodeText(), Stream.mkString);
@@ -2422,6 +2426,292 @@ const canBind = (port) =>
         assert.isTrue(isAlive(pid));
         assert.equal(yield* launch.connect("0.1.6"), pid);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("SSH launch with an installed boot service", () => {
+  const platforms = ["linux", "darwin"] as const;
+  const spawned = (events: ReadonlyArray<string>) =>
+    events.some((event) => event.startsWith("start "));
+  const managerCalls = (events: ReadonlyArray<string>) =>
+    events.filter((event) => event.startsWith("service "));
+
+  it.effect.each(["linux", "darwin"] as const)(
+    "waits for the restarting service instead of starting a server (%s)",
+    (platform) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          service: { platform, state: "activating" },
+          readyAt: 5_000,
+        });
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+        assert.equal(result.now, 5_000);
+        assert.isFalse(spawned(result.events));
+        assert.deepEqual(managerCalls(result.events), []);
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "systemd",
+      service: { platform: "linux" },
+      calls: () => [
+        "service systemctl --user reset-failed t3code.service",
+        "service systemctl --user start t3code.service",
+      ],
+    },
+    {
+      name: "an unloaded launch agent",
+      service: { platform: "darwin" },
+      calls: (plist: string) => [`service launchctl bootstrap gui/${process.getuid?.()} ${plist}`],
+    },
+    {
+      name: "a loaded launch agent",
+      service: { platform: "darwin", loaded: true },
+      calls: () => [
+        `service launchctl kickstart gui/${process.getuid?.()}/com.t3tools.t3code.service`,
+      ],
+    },
+  ] as const)(
+    "starts a service that stays down through its manager ($name)",
+    ({ service, calls }) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, { service });
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+        assert.equal(result.now, 30_000);
+        assert.isFalse(spawned(result.events));
+        assert.deepEqual(managerCalls(result.events), calls(result.plistPath));
+      }),
+  );
+
+  it.effect.each(platforms)(
+    "reports a service that cannot be started, and starts no server (%s)",
+    (platform) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          service: { platform, startFails: true },
+          allowFailure: true,
+        });
+        assert.notEqual(result.status, 0);
+        assert.include(result.stderr, "could not be started");
+        assert.include(result.stderr, "no second server was started");
+        assert.isFalse(spawned(result.events));
+      }),
+  );
+
+  it.effect("does not start the service while something else holds the home", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "linux" },
+        serviceServing: true,
+        readyAt: 35_000,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.isFalse(spawned(result.events));
+      assert.deepEqual(managerCalls(result.events), []);
+    }),
+  );
+
+  it.effect("waits for the service with an archive runtime and no host Node", () =>
+    Effect.gen(function* () {
+      const script = yield* captureLauncherFor({ archiveVersion: "1.2.3" });
+      const result = runLauncher(script, {
+        archive: true,
+        service: { platform: "linux", state: "activating" },
+        readyAt: 2_000,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.isFalse(spawned(result.events));
+    }),
+  );
+
+  it.effect.each(platforms)(
+    "counts a service that names this home through a symlink (%s)",
+    (platform) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          service: { platform, serves: "symlink", state: "activating" },
+          readyAt: 2_000,
+        });
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+        assert.isFalse(spawned(result.events));
+      }),
+  );
+
+  it.effect.each([
+    { name: "a systemd unit for another home", service: { platform: "linux", serves: "other" } },
+    { name: "a disabled systemd unit", service: { platform: "linux", disabled: true } },
+    { name: "a launch agent for another home", service: { platform: "darwin", serves: "other" } },
+  ] as const)("starts its own server beside $name", ({ service }) =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, { service });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isTrue(spawned(result.events));
+      assert.deepEqual(managerCalls(result.events), []);
+    }),
+  );
+
+  it.effect.each(["active", "activating", "deactivating"] as const)(
+    "waits for a disabled unit that is still %s",
+    (state) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          service: { platform: "linux", disabled: true, state },
+          readyAt: 5_000,
+        });
+        assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+        assert.isFalse(spawned(result.events));
+        assert.deepEqual(managerCalls(result.events), []);
+      }),
+  );
+
+  it.effect("starts its own server once a disabled unit it waited for has stopped", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "linux", disabled: true, state: "activating", stopsAt: 3_000 },
+      });
+      assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+      assert.isAtLeast(result.now, 30_000);
+      assert.deepEqual(managerCalls(result.events), []);
+    }),
+  );
+
+  it.effect.each([
+    { name: "printed as disabled", disabled: true },
+    { name: "printed as true", disabled: "true" },
+  ] as const)(
+    "leaves a disabled launch agent's login setting alone and starts its own server ($name)",
+    ({ disabled }) =>
+      Effect.gen(function* () {
+        const result = runLauncher(yield* captureLauncher, {
+          service: { platform: "darwin", disabled },
+        });
+        assert.deepEqual(result.output, { remotePort: 5999, serverKind: "managed" });
+        assert.isTrue(spawned(result.events));
+        assert.deepEqual(managerCalls(result.events), []);
+      }),
+  );
+
+  it.effect("waits for a disabled launch agent that is still loaded", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "darwin", disabled: true, state: "activating" },
+        readyAt: 5_000,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.isFalse(spawned(result.events));
+      assert.deepEqual(managerCalls(result.events), []);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "a unit only the user manager knows about",
+      service: { platform: "linux", managerOnly: true, state: "activating" },
+    },
+    {
+      name: "an enabled unit and no user bus",
+      service: { platform: "linux", noUserBus: true },
+    },
+  ] as const)("finds $name", ({ service }) =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, { service, readyAt: 5_000 });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.isFalse(spawned(result.events));
+    }),
+  );
+
+  it.effect("waits for the launch lock while its holder may be waiting for the service", () =>
+    Effect.gen(function* () {
+      // Past the lock wait a launch without a service allows.
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "linux", state: "activating" },
+        launchLocks: { lock: `${process.pid}\n`, releaseAt: 400_000 },
+        readyAt: 400_000,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.isAtLeast(result.now, 400_000);
+    }),
+  );
+
+  it.effect("gives up, starting no server, when a started service does not stay running", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "linux", startCrashes: true },
+        allowFailure: true,
+      });
+      assert.notEqual(result.status, 0);
+      assert.include(result.stderr, "did not stay running");
+      assert.isFalse(spawned(result.events));
+      assert.equal(
+        managerCalls(result.events).filter((call) => call.includes(" start ")).length,
+        1,
+      );
+    }),
+  );
+
+  it.effect("gives up, starting no server, when the service never becomes ready", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "linux", state: "activating" },
+        clockJump: 400_000,
+        allowFailure: true,
+      });
+      assert.notEqual(result.status, 0);
+      assert.include(result.stderr, "did not become ready");
+      assert.isFalse(spawned(result.events));
+    }),
+  );
+
+  it.effect("says to log in when nobody is logged in on the Mac", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        service: { platform: "darwin", loggedOut: true },
+        allowFailure: true,
+      });
+      assert.notEqual(result.status, 0);
+      assert.include(result.stderr, "Log in on that Mac");
+      assert.isFalse(spawned(result.events));
+    }),
+  );
+
+  it.effect.each([
+    // Each budget without a service, plus a 330s service wait for the lock holder and for this launch.
+    { name: "a node script", runner: { nodeScriptPath: "/fake/server.ts" }, seconds: 675 + 660 },
+    { name: "a release archive", runner: { archiveVersion: "1.2.3" }, seconds: 1_140 + 660 },
+    {
+      name: "a source build",
+      runner: { archiveVersion: `1.2.3-dev.${"a".repeat(40)}` },
+      seconds: 1_575 + 660,
+    },
+  ])("gives the SSH launch time for a service restart ($name)", ({ runner, seconds }) =>
+    Effect.gen(function* () {
+      const spawnedSsh = yield* Deferred.make<void>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Deferred.succeed(spawnedSsh, undefined).pipe(
+          Effect.as(makeRunningProcess(() => undefined)),
+        ),
+      );
+      const launch = yield* SshTunnel.launchOrReuseRemoteServer(
+        { alias: "devbox", hostname: "devbox", username: null, port: null },
+        undefined,
+        runner,
+      ).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          ),
+        ),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(spawnedSsh);
+      yield* TestClock.adjust(Duration.hours(1));
+      const error = yield* Fiber.join(launch);
+      assert.equal(error.message, `SSH command timed out after ${seconds * 1000}ms.`);
+    }),
   );
 });
 
