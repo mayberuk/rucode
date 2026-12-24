@@ -174,6 +174,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         const child = NodeChildProcess.spawn("/bin/sh", ["-s", "--", STATE_KEY], {
           env: {
             HOME: home,
+            // Keeps the launch's `systemctl --user` off the service manager of this machine.
+            XDG_RUNTIME_DIR: NodePath.join(home, "no-user-bus"),
             PATH: `${NodePath.dirname(process.execPath)}:/usr/bin:/bin`,
             FAKE_PIDS: pidsFile,
             ...env,

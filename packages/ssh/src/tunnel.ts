@@ -992,18 +992,37 @@ const REMOTE_BOOT_SERVICE_SCRIPT = `SERVICE_PLIST=""
 serves_this_home() {
   [ -n "$1" ] && [ "$1" -ef "$DEFAULT_SERVER_HOME" ]
 }
+unit_serves_this_home() {
+  serves_this_home "$(sed -n 's/^Environment=T3CODE_HOME=//p' "$1" 2>/dev/null | sed 's/[[:space:]]*$//; s/^"\\(.*\\)"$/\\1/; s/\\\\\\(.\\)/\\1/g; s/%%/%/g')"
+}
+# Older macOS prints \`true\` for a disabled label. The user domain answers when nobody is logged in.
+launch_agent_disabled() {
+  { launchctl print-disabled "gui/$(id -u)" || launchctl print-disabled "user/$(id -u)"; } 2>/dev/null |
+    grep -Eq '"com\\.t3tools\\.t3code\\.service" => (true|disabled)'
+}
 boot_service_installed() {
   case "$(uname -s 2>/dev/null || true)" in
     Darwin)
       SERVICE_PLIST="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
       [ -f "$SERVICE_PLIST" ] || return 1
-      serves_this_home "$(sed -n '/<key>T3CODE_HOME<\\/key>/{n;s/^[[:space:]]*<string>\\(.*\\)<\\/string>[[:space:]]*$/\\1/p;}' "$SERVICE_PLIST" 2>/dev/null | sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\\&/g')"
+      serves_this_home "$(sed -n '/<key>T3CODE_HOME<\\/key>/{n;s/^[[:space:]]*<string>\\(.*\\)<\\/string>[[:space:]]*$/\\1/p;}' "$SERVICE_PLIST" 2>/dev/null | sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\\&/g')" || return 1
+      # launchd refuses to load a disabled agent, and enabling it would change the login setting.
+      launchctl print "gui/$(id -u)/com.t3tools.t3code.service" >/dev/null 2>&1 || ! launch_agent_disabled
       ;;
     Linux)
+      # The manager may read units from a config directory this shell does not know.
+      UNIT_SHOWN="$(user_systemctl show -p FragmentPath -p ActiveState -p UnitFileState t3code.service 2>/dev/null || true)"
+      UNIT_FILE="$(printf '%s\\n' "$UNIT_SHOWN" | sed -n 's/^FragmentPath=//p')"
+      if [ -n "$UNIT_FILE" ]; then
+        unit_serves_this_home "$UNIT_FILE" || return 1
+        case "$UNIT_SHOWN" in
+          *UnitFileState=enabled* | *ActiveState=active* | *ActiveState=activating* | *ActiveState=deactivating* | *ActiveState=reloading*) return 0 ;;
+          *) return 1 ;;
+        esac
+      fi
       for UNIT_DIR in "\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" "$HOME/.config/systemd/user"; do
-        # Enabling links the unit here. A file check needs no user bus, unlike is-enabled.
-        [ -L "$UNIT_DIR/default.target.wants/t3code.service" ] || continue
-        if serves_this_home "$(sed -n 's/^Environment=T3CODE_HOME=//p' "$UNIT_DIR/t3code.service" 2>/dev/null | sed 's/[[:space:]]*$//; s/^"\\(.*\\)"$/\\1/; s/\\\\\\(.\\)/\\1/g; s/%%/%/g')"; then
+        # Enabling links the unit here, which shows it without a user bus.
+        if [ -L "$UNIT_DIR/default.target.wants/t3code.service" ] && unit_serves_this_home "$UNIT_DIR/t3code.service"; then
           return 0
         fi
       done
@@ -1057,11 +1076,17 @@ wait_for_boot_service() {
       SERVICE_DOWN=$((SERVICE_DOWN + 1))
     fi
     if [ "$SERVICE_DOWN" -gt @@T3_SERVICE_DOWN_GRACE_SECONDS@@ ]; then
+      # A disabled or uninstalled service that has stopped is no longer waited for or started.
+      boot_service_installed || return 0
       if [ "$SERVICE_STARTED" -eq 1 ]; then
         printf 'The RuCode service for %s was started but did not stay running, so no second server was started. Run \`t3 service status\` on this machine, then retry the connection.\\n' "$DEFAULT_SERVER_HOME" >&2
         exit 1
       fi
       if ! start_boot_service; then
+        if [ -n "$SERVICE_PLIST" ] && ! launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+          printf 'The RuCode service for %s runs only while you are logged in on this Mac, and nobody is. Log in on that Mac, then retry the connection. No second server was started.\\n' "$DEFAULT_SERVER_HOME" >&2
+          exit 1
+        fi
         printf 'The RuCode service for %s is installed but stopped and could not be started, so no second server was started. Run \`t3 service status\` on this machine, then retry the connection.\\n' "$DEFAULT_SERVER_HOME" >&2
         exit 1
       fi

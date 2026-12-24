@@ -94,12 +94,21 @@ export function runLauncher(
       readonly platform: "linux" | "darwin";
       // How the unit names its home: as `.t3`, through a symlink to it, or some other directory.
       readonly serves?: "symlink" | "other";
-      // Linux: not enabled. macOS: loaded in launchd with no process.
-      readonly disabled?: boolean;
+      // Linux: not enabled. macOS: `launchctl disable`d, which older releases print as `true`.
+      readonly disabled?: boolean | "true";
+      // macOS: loaded in launchd with no process.
       readonly loaded?: boolean;
-      // The manager still has it running or restarting.
-      readonly running?: boolean;
+      // What the manager reports before anything starts it; absent is stopped.
+      readonly state?: "active" | "activating" | "deactivating";
+      readonly stopsAt?: number;
       readonly startFails?: boolean;
+      // The start succeeds, but the server exits at once.
+      readonly startCrashes?: boolean;
+      // Linux: the unit sits where only the user manager looks.
+      readonly managerOnly?: boolean;
+      readonly noUserBus?: boolean;
+      // macOS: nobody is logged in, so there is no gui domain.
+      readonly loggedOut?: boolean;
     };
     // The desktop publishes runtime and removes the marker right after the first runtime read.
     readonly publishAfterFirstRuntimeRead?: boolean;
@@ -216,36 +225,68 @@ fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
     // Always faked, so no launcher run can reach the service manager of the machine running tests.
+    const serviceState = `STATE="$TEST_SERVICE_STATE"
+if [ "$(cat "$HOME/clock")" -ge "$TEST_SERVICE_STOPS_AT" ]; then STATE=; fi`;
+    const publishRuntime = `if [ "$TEST_SERVICE_START_CRASHES" = 1 ]; then exit 0; fi
+mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.json"`;
     executable(
       "systemctl",
-      `if [ "$*" = "--user is-active t3code.service" ]; then
-  if [ "$TEST_SERVICE_RUNNING" = 1 ]; then printf 'activating\\n'; exit 0; fi
-  printf 'inactive\\n'; exit 3
-fi
+      `if [ -z "$TEST_SERVICE_BUS" ]; then printf 'Failed to connect to bus.\\n' >&2; exit 1; fi
+${serviceState}
+case "$*" in
+  "--user is-active t3code.service")
+    printf '%s\\n' "\${STATE:-inactive}"
+    if [ "$STATE" = active ]; then exit 0; fi
+    exit 3 ;;
+  "--user show -p FragmentPath -p ActiveState -p UnitFileState t3code.service")
+    printf 'ActiveState=%s\\nFragmentPath=%s\\nUnitFileState=%s\\n' "\${STATE:-inactive}" "$TEST_SERVICE_FRAGMENT" "$TEST_SERVICE_UNIT_STATE"
+    exit 0 ;;
+esac
 printf 'service systemctl %s\\n' "$*" >> "$HOME/events"
 if [ "$*" = "--user start t3code.service" ]; then
   if [ "$TEST_SERVICE_START_FAILS" = 1 ]; then printf 'Unit failed to start.\\n' >&2; exit 1; fi
-  mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.json"
+  ${publishRuntime}
 fi`,
     );
     executable(
       "launchctl",
-      `if [ "$1" = print ]; then
-  if [ "$TEST_SERVICE_RUNNING" = 1 ]; then printf '\\tpid = 42\\n'; exit 0; fi
-  if [ "$TEST_SERVICE_LOADED" = 1 ]; then printf '\\tstate = waiting\\n'; exit 0; fi
-  exit 113
-fi
+      `${serviceState}
+GUI="gui/$(id -u)"
+case "$1 \${2:-}" in
+  "print-disabled $GUI" | "print-disabled user/$(id -u)")
+    if [ -n "$TEST_SERVICE_LOGGED_OUT" ] && [ "$2" = "$GUI" ]; then exit 125; fi
+    printf 'disabled services = {\\n\\t"com.t3tools.t3code.service" => %s\\n}\\n' "\${TEST_SERVICE_DISABLED_AS:-enabled}"
+    exit 0 ;;
+  "print $GUI")
+    if [ -n "$TEST_SERVICE_LOGGED_OUT" ]; then exit 125; fi
+    exit 0 ;;
+  "print $GUI/com.t3tools.t3code.service")
+    if [ -n "$STATE" ]; then printf '\\tpid = 42\\n'; exit 0; fi
+    if [ "$TEST_SERVICE_LOADED" = 1 ]; then printf '\\tstate = waiting\\n'; exit 0; fi
+    exit 113 ;;
+esac
 printf 'service launchctl %s\\n' "$*" >> "$HOME/events"
+if [ "$1" = enable ]; then touch "$HOME/enabled"; exit 0; fi
+if [ -n "$TEST_SERVICE_LOGGED_OUT" ]; then printf 'Bootstrap failed: 125\\n' >&2; exit 125; fi
+if [ "$1" = bootstrap ] && [ -n "$TEST_SERVICE_DISABLED_AS" ] && [ ! -e "$HOME/enabled" ]; then
+  printf 'Bootstrap failed: 119: Service is disabled\\n' >&2; exit 119
+fi
 if [ "$TEST_SERVICE_START_FAILS" = 1 ]; then printf 'Bootstrap failed: 5\\n' >&2; exit 5; fi
-mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.json"`,
+${publishRuntime}`,
     );
     const service = options.service;
     let plistPath = "";
+    let unitPath = "";
     if (service) {
       const os = service.platform === "darwin" ? "Darwin" : "Linux";
       executable(
         "uname",
         `if [ "\${1:-}" = -s ]; then printf '${os}\\n'; else exec /usr/bin/uname "$@"; fi`,
+      );
+      // The service wait's deadline follows the fake clock.
+      executable(
+        "date",
+        `if [ "$*" = "+%s" ]; then awk '{ printf "%d\\n", $1 / 1000 }' "$HOME/clock"; else PATH=/usr/bin:/bin exec date "$@"; fi`,
       );
       const t3Home = NodePath.join(home, ".t3");
       let served = t3Home;
@@ -258,18 +299,17 @@ mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.
         NodeFS.mkdirSync(served);
       }
       if (service.platform === "linux") {
-        const units = NodePath.join(home, ".config/systemd/user");
+        const config = service.managerOnly ? "manager-config" : ".config";
+        const units = NodePath.join(home, config, "systemd/user");
         NodeFS.mkdirSync(NodePath.join(units, "default.target.wants"), { recursive: true });
         const value = /\s/.test(served) ? `"${served}"` : served;
+        unitPath = NodePath.join(units, "t3code.service");
         NodeFS.writeFileSync(
-          NodePath.join(units, "t3code.service"),
+          unitPath,
           `[Service]\nEnvironment=T3CODE_HOME=${value}\nExecStart=/fake/t3\n`,
         );
         if (!service.disabled)
-          NodeFS.symlinkSync(
-            NodePath.join(units, "t3code.service"),
-            NodePath.join(units, "default.target.wants/t3code.service"),
-          );
+          NodeFS.symlinkSync(unitPath, NodePath.join(units, "default.target.wants/t3code.service"));
       } else {
         const agents = NodePath.join(home, "Library/LaunchAgents");
         NodeFS.mkdirSync(agents, { recursive: true });
@@ -366,11 +406,20 @@ ${script}`,
         ...process.env,
         HOME: home,
         XDG_CONFIG_HOME: "",
-        XDG_RUNTIME_DIR: "",
+        // Unset would default to the real user bus, should a real `systemctl` ever be reached.
+        XDG_RUNTIME_DIR: NodePath.join(home, "no-user-bus"),
         DBUS_SESSION_BUS_ADDRESS: "",
-        TEST_SERVICE_RUNNING: service?.running ? "1" : "0",
+        TEST_SERVICE_STATE: service?.state ?? "",
+        TEST_SERVICE_STOPS_AT: String(service?.stopsAt ?? 1_000_000_000),
+        TEST_SERVICE_BUS: service?.platform === "linux" && !service.noUserBus ? "1" : "",
+        TEST_SERVICE_FRAGMENT: unitPath,
+        TEST_SERVICE_UNIT_STATE: service?.disabled ? "disabled" : "enabled",
         TEST_SERVICE_LOADED: service?.loaded ? "1" : "0",
+        TEST_SERVICE_DISABLED_AS:
+          service?.disabled === "true" ? "true" : service?.disabled ? "disabled" : "",
+        TEST_SERVICE_LOGGED_OUT: service?.loggedOut ? "1" : "",
         TEST_SERVICE_START_FAILS: service?.startFails ? "1" : "0",
+        TEST_SERVICE_START_CRASHES: service?.startCrashes ? "1" : "0",
         NODE_COMPILE_CACHE: NodePath.join(home, "compile-cache"),
         PATH: `${bin}:/usr/bin:/bin`,
         TEST_REAL_NODE: process.execPath,

@@ -189,6 +189,9 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | SSH launch waits for the installed service | SSH launch waits for the installed service | `packages/ssh/src/tunnel.test.ts` | `starts a service that stays down through its manager ($name)` | `"systemd"`<br>`"an unloaded launch agent"`<br>`"a loaded launch agent"` |
 | SSH launch waits for the installed service | SSH launch waits for the installed service | `packages/ssh/src/tunnel.test.ts` | `starts its own server beside $name` | `"a systemd unit for another home"`<br>`"a disabled systemd unit"`<br>`"a launch agent for another home"` |
 | SSH launch waits for the installed service | SSH launch waits for the installed service | `apps/server/src/cloud/bootService.test.ts` | `tells SSH launches to wait before it stops the service` | - |
+| SSH launch waits for the installed service | SSH launch waits for the installed service | `packages/ssh/src/tunnel.test.ts` | `waits for a disabled unit that is still %s` | `"active"`<br>`"activating"`<br>`"deactivating"` |
+| SSH launch waits for the installed service | SSH launch waits for the installed service | `packages/ssh/src/tunnel.test.ts` | `leaves a disabled launch agent's login setting alone and starts its own server ($name)` | `"printed as disabled"`<br>`"printed as true"` |
+| SSH launch waits for the installed service | SSH launch waits for the installed service | `packages/ssh/src/tunnel.test.ts` | `finds $name` | `"a unit only the user manager knows about"`<br>`"an enabled unit and no user bus"` |
 
 ## Adoption exceptions
 
