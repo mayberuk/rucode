@@ -156,7 +156,7 @@ export const SidebarProfile = Schema.Struct({
   coordinatorEnvironmentId: Schema.NullOr(EnvironmentId),
 });
 export type SidebarProfile = typeof SidebarProfile.Type;
-/** A thread tagged with this prefix and a workspace id belongs to that workspace. */
+/** @public A thread tagged with this prefix and a workspace id belongs to that workspace. */
 export const SIDEBAR_PROFILE_TAG_PREFIX = "profile:";
 
 const decodeSidebarProfile = Schema.decodeUnknownOption(SidebarProfile);
