@@ -164,6 +164,7 @@ import * as DispatchPairStore from "./dispatchPair/DispatchPairStore.ts";
 import * as IntentExecutor from "./dispatchPair/IntentExecutor.ts";
 import * as RestartGuard from "./dispatchPair/RestartGuard.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
+import * as SafeRestart from "./restart/SafeRestart.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
 import * as JarvisCli from "./jarvis/JarvisCli.ts";
@@ -307,6 +308,7 @@ import * as UsageLedgerRecorder from "./usage/ledger/UsageLedgerRecorder.ts";
 import * as UsageLedgerStore from "./usage/ledger/UsageLedgerStore.ts";
 import * as UsageLimitSampler from "./usage/ledger/UsageLimitSampler.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
+import * as AdoptedBackgroundWork from "./orchestration-v2/AdoptedBackgroundWork.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
@@ -680,6 +682,8 @@ const layerDispatchPair = Layer.mergeAll(DispatchPairBridge.layer, RestartGuard.
     Layer.mergeAll(DispatchPairState.layer, DispatchPairActions.layer, IntentExecutor.layer),
   ),
   Layer.provideMerge(DispatchPairStore.layer),
+  // Without the finder every background shell would count as work a restart cuts off.
+  Layer.provide(AdoptedBackgroundWork.layerTaskProcessFinder),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),
 );
@@ -876,23 +880,27 @@ const layerServerRestart = Layer.effect(
 );
 
 // The same log directory `t3 service` resolves, so the app and the CLI name one service log.
-const layerBootServiceControl = BootServiceControl.layer.pipe(
-  Layer.provide(
-    Layer.unwrap(
-      Effect.gen(function* () {
-        const config = yield* ServerConfig.ServerConfig;
-        return BootService.layer({
-          baseDir: config.baseDir,
-          logsDir: config.logsDir,
-          cliVersion: packageJson.version,
-        });
-      }),
-    ).pipe(
-      Layer.provide(ActivationGuard.layerInProcess),
-      Layer.provide(ProcessRunner.layer),
-      Layer.provide(FetchHttpClient.layer),
-    ),
-  ),
+const layerBootService = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    return BootService.layer({
+      baseDir: config.baseDir,
+      logsDir: config.logsDir,
+      cliVersion: packageJson.version,
+    });
+  }),
+).pipe(
+  Layer.provide(ActivationGuard.layerInProcess),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provide(layerDispatchPair),
+);
+
+const layerBootServiceControl = BootServiceControl.layer.pipe(Layer.provide(layerBootService));
+
+// It takes the launch hold on the fence `layerApplication` provides, the one the orchestrator reads.
+const layerSafeRestart = SafeRestart.layer.pipe(
+  Layer.provide(layerBootService),
   Layer.provide(layerDispatchPair),
 );
 
@@ -947,6 +955,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerServerRestart),
   ),
   layerBootServiceControl,
+  layerSafeRestart,
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
