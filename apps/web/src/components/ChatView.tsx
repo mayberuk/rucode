@@ -3332,7 +3332,12 @@ export default function ChatView(props: ChatViewProps) {
       serverThread?.interactionMode === "plan"
         ? [
             planModeBannerItem(
-              { environmentId, threadId: serverThread.id, canOperate: canOperateThread },
+              {
+                environmentId,
+                threadId: serverThread.id,
+                canOperate: canOperateThread,
+                onError: (error) => setThreadError(serverThread.id, error),
+              },
               messages,
             ),
           ]

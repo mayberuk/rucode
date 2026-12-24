@@ -24,6 +24,7 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
+import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import { DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -285,6 +286,7 @@ beforeEach(() => {
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
+  state.thread.interactionMode = "default";
   state.projection = null;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
@@ -306,6 +308,41 @@ beforeEach(() => {
   state.answer.mockResolvedValue(AsyncResult.success(undefined));
   state.dismiss.mockResolvedValue(AsyncResult.success(undefined));
   state.feedback.mockResolvedValue(AsyncResult.success({ feedbackId: "feedback" }));
+});
+
+describe("mobile resume", () => {
+  it("resumes a plan thread without leaving Plan mode", async () => {
+    state.thread.interactionMode = "plan";
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const thread = {
+      environmentId: EnvironmentId.make("secondary"),
+      id: ThreadId.make("thread"),
+      runtimeMode: "full-access",
+      interactionMode: "plan",
+    } as const;
+    const command = () => vi.fn(async () => AsyncResult.success(undefined));
+    const setInteractionMode = command();
+    const startTurn = command();
+    // The arguments ThreadRouteScreen's Resume builds from the composer.
+    await resumeThread({
+      thread,
+      resumableRunId: RunId.make("run"),
+      queueHeld: false,
+      runtimeMode: composer.runtimeMode ?? thread.runtimeMode,
+      interactionMode: composer.interactionMode ?? thread.interactionMode,
+      modelSelection: composer.modelSelection,
+      messageId: MessageId.make("message"),
+      createdAt: "2026-09-05T00:00:00.000Z",
+      setRuntimeMode: command(),
+      setInteractionMode,
+      startTurn,
+      resumeQueue: command(),
+    });
+    expect(setInteractionMode).not.toHaveBeenCalled();
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ input: expect.objectContaining({ interactionMode: "plan" }) }),
+    );
+  });
 });
 
 describe("mobile task permissions", () => {

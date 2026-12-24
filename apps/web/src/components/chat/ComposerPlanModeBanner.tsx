@@ -1,5 +1,10 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { mSource, msg } from "gt-react";
+import { mSource, msg, useMessages } from "gt-react";
 import { ClipboardListIcon } from "lucide-react";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -13,19 +18,29 @@ function LeavePlanModeButton(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly label: string;
+  readonly onError: (error: string | null) => void;
 }) {
-  const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode);
+  const m = useMessages();
+  const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
+    reportFailure: false,
+  });
+  const leave = async () => {
+    props.onError(null);
+    const result = await setInteractionMode({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, interactionMode: DEFAULT_INTERACTION_MODE },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      props.onError(thrownErrorMessage(error, m) ?? m(msg("Could not turn off Plan mode.")));
+    }
+  };
   return (
     <Button
       size="xs"
       variant="ghost"
       onPointerDown={(event) => event.preventDefault()}
-      onClick={() =>
-        void setInteractionMode({
-          environmentId: props.environmentId,
-          input: { threadId: props.threadId, interactionMode: DEFAULT_INTERACTION_MODE },
-        })
-      }
+      onClick={() => void leave()}
     >
       {props.label}
     </Button>
@@ -38,6 +53,7 @@ export function planModeBannerItem(
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly canOperate: boolean;
+    readonly onError: (error: string | null) => void;
   },
   resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem {
@@ -53,6 +69,7 @@ export function planModeBannerItem(
               environmentId={input.environmentId}
               threadId={input.threadId}
               label={resolve(msg("Turn off"))}
+              onError={input.onError}
             />
           ),
         }
