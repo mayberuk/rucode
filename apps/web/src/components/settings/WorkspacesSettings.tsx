@@ -4,6 +4,7 @@ import {
   resolveThreadProfiles,
   seedProfiles,
 } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import { isServerConfigPending } from "@t3tools/client-runtime/state/shared-settings";
 import type { SidebarProfile } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
@@ -83,11 +84,8 @@ export function WorkspacesSettings({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<SidebarProfile | null>(null);
 
-  const loading =
-    !isReady ||
-    environments.some(
-      ({ serverConfig, connection }) => serverConfig === null && connection.phase === "connecting",
-    );
+  const loading = !isReady || environments.some(isServerConfigPending);
+  const primaryListUnknown = !usePrimaryEnvironment()?.serverConfig;
   const title = setting("workspaces");
 
   if (isReady && primaryEnvironmentId === null) {
@@ -165,7 +163,7 @@ export function WorkspacesSettings({
         }
         control={
           workspaces.length === 0 ? (
-            <Button size="sm" disabled={loading} onClick={setUp}>
+            <Button size="sm" disabled={loading || primaryListUnknown} onClick={setUp}>
               {loading ? gt`Loading machines…` : gt`Set up workspaces`}
             </Button>
           ) : (

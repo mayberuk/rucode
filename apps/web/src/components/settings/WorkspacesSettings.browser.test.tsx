@@ -124,6 +124,8 @@ interface Options {
   readonly offline?: ReadonlyArray<EnvironmentId>;
   readonly coordinatorOn?: EnvironmentId;
   readonly connecting?: ReadonlyArray<EnvironmentId>;
+  /** Connected, with its config not yet received. */
+  readonly arriving?: ReadonlyArray<EnvironmentId>;
 }
 
 function connectionState(phase: "connected" | "connecting" | "offline") {
@@ -147,6 +149,7 @@ function seedServers({
   offline = [],
   coordinatorOn,
   connecting = [],
+  arriving = [],
 }: Options) {
   localStorage.clear();
   setTheme("t3-chat");
@@ -180,7 +183,8 @@ function seedServers({
         ? "connecting"
         : "connected";
     seed(environmentCatalog.stateAtom(machine.id), connectionState(phase));
-    seed(configs.get(machine.id)!, phase === "connected" ? configOf(machine, profiles) : null);
+    const heard = phase === "connected" && !arriving.includes(machine.id);
+    seed(configs.get(machine.id)!, heard ? configOf(machine, profiles) : null);
   }
   if (coordinatorOn) {
     seed(
@@ -300,6 +304,20 @@ describe("WorkspacesSettings", () => {
     await using _screen = await open({ connecting: [OFFICE] });
     await expect.element(button("Loading machines…")).toBeDisabled();
     await expect.element(setUp()).not.toBeInTheDocument();
+  });
+
+  it("waits for a connected machine whose config is still arriving", async () => {
+    await using _screen = await open({ arriving: [OFFICE] });
+    await expect.element(button("Loading machines…")).toBeDisabled();
+    await expect.element(setUp()).not.toBeInTheDocument();
+
+    await act(() => appAtomRegistry.set(configs.get(OFFICE)!, configOf(MACHINES.office, [])));
+    await expect.element(setUp()).toBeEnabled();
+  });
+
+  it("does not offer to set up while the primary's list is unknown", async () => {
+    await using _screen = await open({ offline: [HOME] });
+    await expect.element(setUp()).toBeDisabled();
   });
 
   it("keeps the empty state after a refused save, then shows what the server has", async () => {
