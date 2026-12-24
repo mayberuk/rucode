@@ -3555,11 +3555,14 @@ function isClaudeJarvisAllowedTool(toolName: string): boolean {
 }
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve T3 tools for headless modes,
-// limited to annotated read-only tools in read-only sandboxes.
+// limited to annotated read-only tools in read-only sandboxes, and to tools that change nothing
+// outside the thread in Plan and Supervised, where a pre-approval would skip the prompt.
 
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
+  /** Plan mode, or a Supervised thread that can prompt. */
+  readonly asksBeforeWrites?: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
   /**
    * Set for a Jarvis thread, with Jarvis's server when Jarvis is reachable. The user's own servers
@@ -3598,7 +3601,9 @@ export function claudeMcpQueryOverrides(input: {
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+    : input.asksBeforeWrites === true
+      ? CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS
+      : [CLAUDE_T3_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
@@ -16685,6 +16690,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             mcpSession,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
+            // Full access stays pre-approved even where it runs in default for lack of bypass.
+            asksBeforeWrites:
+              queryPolicy.permissionMode === "plan" ||
+              (queryPolicy.permissionMode === "default" &&
+                turnInput.runtimePolicy.runtimeMode !== "full-access"),
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),

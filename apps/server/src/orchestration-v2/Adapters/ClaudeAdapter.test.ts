@@ -2127,6 +2127,85 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     ]);
   });
 
+  const openWithT3Tools = (
+    runtimePolicy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>,
+    turn: ClaudeTurnOptions = {},
+  ) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+      yield* h.startTurn("Tidy up the threads.", turn);
+      return h;
+    });
+
+  it.effect.each([
+    { name: "approval-required", policy: { runtimeMode: "approval-required" } },
+    { name: "full access in plan", policy: { interactionMode: "plan" } },
+    {
+      name: "approval-required in plan",
+      policy: { runtimeMode: "approval-required", interactionMode: "plan" },
+    },
+  ] as const)("asks before a T3 tool that writes on an $name thread", ({ policy }) =>
+    Effect.gen(function* () {
+      const h = yield* openWithT3Tools(policy);
+      const options = h.claude.latestOptions();
+      assert.deepEqual(options?.allowedTools, [
+        ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+        "mcp__t3-code__coordinator_report_status",
+        "mcp__t3-code__request_secret",
+      ]);
+
+      const decision = yield* h.claude
+        .requestToolPermission({
+          toolName: "mcp__t3-code__t3_thread_send",
+          toolInput: { threadId: "thread-other", message: "go" },
+          toolUseID: "tool-thread-send",
+        })
+        .pipe(Effect.forkScoped);
+      const first = yield* Effect.raceFirst(
+        h.harness.awaitRequest().pipe(Effect.map((req) => ({ type: "request", req }) as const)),
+        Fiber.join(decision).pipe(Effect.map((result) => ({ type: "decision", result }) as const)),
+      );
+      assert.equal(first.type, "request", "the tool ran without asking");
+      if (first.type !== "request") return;
+      yield* h.runtime.respondToRuntimeRequest({ requestId: first.req.id, decision: "decline" });
+      assert.equal((yield* Fiber.join(decision))?.behavior, "deny");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // Delegated children and coordinators run in Full access and have nobody watching for a prompt.
+  it.effect.each([
+    { name: "full access", policy: {}, child: false },
+    { name: "delegated child", policy: {}, child: true },
+    { name: "auto-accept-edits", policy: { runtimeMode: "auto-accept-edits" }, child: false },
+    { name: "auto", policy: { runtimeMode: "auto" }, child: false },
+    {
+      name: "restricted dontAsk",
+      policy: { runtimeMode: "approval-required", approvalPolicy: "never" },
+      child: false,
+    },
+  ] as const)("keeps every T3 tool pre-approved for a $name thread", ({ policy, child }) =>
+    Effect.gen(function* () {
+      const h = yield* openWithT3Tools(
+        policy,
+        child
+          ? {
+              appThread: {
+                lineage: {
+                  rootThreadId: ThreadId.make("thread-parent"),
+                  parentThreadId: ThreadId.make("thread-parent"),
+                  relationshipToParent: "subagent",
+                },
+              },
+            }
+          : {},
+      );
+      assert.deepEqual(h.claude.latestOptions()?.allowedTools, [
+        ClaudeAdapter.CLAUDE_T3_MCP_TOOL_WILDCARD,
+      ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({ runtimePolicy: { runtimeMode: "auto-accept-edits" } });
