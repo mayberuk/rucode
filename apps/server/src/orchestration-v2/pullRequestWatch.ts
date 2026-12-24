@@ -55,10 +55,11 @@ const isFailedCheck = (check: PullRequestCheck) =>
 
 // A GitHub Actions job's URL extends its workflow run's URL; their names need not match.
 const workflowRunOf = (url: string | null) => url?.match(/^.*\/actions\/runs\/\d+/)?.[0] ?? null;
-// CI jobs end, if only by timing out. Another system's check, such as a review bot's, may stay
-// pending forever, so waiting for one could hold a failure back for good.
+// A running CI job ends, if only by timing out. An idle one or another system's check, such as a
+// review bot's, may stay pending forever, so waiting for one could hold a failure back for good.
 const isRunningCiJob = (check: PullRequestCheck) =>
   check.status === "pending" &&
+  check.idle !== true &&
   check.url !== null &&
   (workflowRunOf(check.url) !== null || /\/-\/(?:jobs|pipelines)\/\d+/.test(check.url));
 const approvalKey = (check: PullRequestCheck) => workflowRunOf(check.url) ?? check.name;

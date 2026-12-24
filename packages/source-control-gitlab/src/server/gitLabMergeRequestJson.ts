@@ -333,6 +333,10 @@ function toPipelineStatus(value: string | null | undefined): PullRequestCheckSta
   }
 }
 
+// `created` waits for an earlier stage, which a manual job can block for good.
+const isIdleStatus = (value: string | null | undefined) =>
+  /^(?:created|scheduled)$/i.test(value?.trim() ?? "");
+
 // GitLab passes a pipeline "with warnings" when an allowed-to-fail job failed or was cancelled,
 // so both read like `manual`.
 function withAllowedFailure(
@@ -523,7 +527,9 @@ function toJobCheck(
 ): ProviderCheck {
   // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
   const downstream = job.downstreamPipeline;
-  const status = toPipelineStatus(downstream ? downstream.status : job.status);
+  const rawStatus = downstream ? downstream.status : job.status;
+  const status = toPipelineStatus(rawStatus);
+  const external = job.id?.includes("/GenericCommitStatus/") === true;
   // Stage jobs also include external commit statuses and bridges with job-shaped URLs.
   // Only a native build has a trace and retry endpoint on the pipeline's project (possibly a fork).
   const jobId = /^gid:\/\/gitlab\/Ci::Build\/([1-9]\d*)$/.exec(job.id ?? "")?.[1];
@@ -539,13 +545,15 @@ function toJobCheck(
     ...(downstream || context.projectId === undefined || jobId === undefined
       ? {}
       : { nativeId: `${context.projectId}/${jobId}` }),
+    ...(status === "pending" && (external || isIdleStatus(rawStatus)) ? { idle: true } : {}),
   };
 }
 
 /**
  * A trigger job as its child pipeline's jobs. Its own row, carrying the child's status, stays
  * wherever the jobs do not explain that status: none created yet, more than one page, or a child
- * that failed on its configuration.
+ * that failed on its configuration. Jobs behind a manual gate the child stopped at read like the
+ * gate, because GitLab counts such a child as done until someone plays it.
  */
 function toTriggerJobChecks(
   job: typeof RawStageJobSchema.Type,
@@ -558,18 +566,18 @@ function toTriggerJobChecks(
   const whole =
     child?.jobs?.pageInfo?.hasNextPage !== true &&
     listed.every((node) => node !== null && trimmed(node.name) !== null);
+  const gated = toPipelineStatus(child?.status) === "neutral";
   const jobs = (whole ? listed : (child?.failed?.nodes ?? [])).flatMap((node) => {
     const jobName = trimmed(node?.name);
-    return node === null || jobName === null || node.retried === true
-      ? []
-      : [
-          toJobCheck(node, {
-            name: `${name} / ${jobName}`,
-            projectId: projectIdOf(child?.project),
-            allowFailure: job.allowFailure,
-            link,
-          }),
-        ];
+    if (node === null || jobName === null || node.retried === true) return [];
+    const { idle, ...check } = toJobCheck(node, {
+      name: `${name} / ${jobName}`,
+      projectId: projectIdOf(child?.project),
+      allowFailure: job.allowFailure,
+      link,
+    });
+    if (idle !== true) return [check];
+    return [gated ? { ...check, status: "neutral" as const } : { ...check, idle }];
   });
   const explained =
     whole &&
@@ -624,6 +632,7 @@ export function decodePipelineStageChecksJson(
         status: toPipelineStatus(stage.status),
         description: trimmed(stage.detailedStatus?.label),
         url: link(trimmed(stage.detailedStatus?.detailsPath) ?? trimmed(pipeline?.path)),
+        ...(isIdleStatus(stage.status) ? { idle: true } : {}),
       });
       continue;
     }

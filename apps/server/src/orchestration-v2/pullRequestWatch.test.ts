@@ -526,6 +526,14 @@ describe("evaluatePullRequestWatch", () => {
     );
     assert.deepEqual(onlyBot.changes, [{ kind: "checks-failed", failed: [unit] }]);
 
+    const deploy = { ...job("deploy", "pending"), idle: true };
+    const onlyIdle = evaluatePullRequestWatch(
+      second.next,
+      read(lint, unit, job("e2e", "success"), deploy),
+      noRemarks,
+    );
+    assert.deepEqual(onlyIdle.changes, [{ kind: "checks-failed", failed: [unit] }]);
+
     const settled = read(lint, unit, job("e2e", "success"), check("CodeRabbit", "success"));
     const finished = { kind: "checks-finished" as const, passed: 2, failing: [lint, unit] };
     for (const before of [second, onlyBot]) {
