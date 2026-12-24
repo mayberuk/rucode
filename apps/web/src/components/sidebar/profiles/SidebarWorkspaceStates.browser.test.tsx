@@ -1215,6 +1215,10 @@ it("stops a sweep at the last row a docked shelf shows", async () => {
 
   sweep("release", "Un-settle thread", bottom + 2000).release();
 
+  // The commands leave one at a time, each after a device storage write, so wait for each in turn.
+  for (const id of expected) {
+    await vi.waitFor(() => expect(sentTo("thread.unsettle")).toContain(id));
+  }
   await vi.waitFor(() => expect(sentTo("thread.unsettle")).toEqual(expected));
 });
 
