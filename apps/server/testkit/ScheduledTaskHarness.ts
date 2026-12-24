@@ -35,6 +35,7 @@ import * as ThreadManagementService from "../src/orchestration-v2/ThreadManageme
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
+import * as ProviderProcesses from "../src/process/providerProcesses.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
@@ -236,6 +237,9 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
       runEffectWorker: false,
       ...(options.policy === undefined ? {} : { managedPolicy: options.policy }),
     },
+  ).pipe(
+    // Turns off the adopted-wakes queue, whose 1s lock refresh makes multi-day TestClock jumps hang.
+    Layer.provide(Layer.succeed(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: true })),
   );
   const layerReceipts = CommandReceiptStore.layer.pipe(
     Layer.provide(NodeCrypto.layerDigest),
