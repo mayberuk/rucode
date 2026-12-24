@@ -26,9 +26,11 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { HttpServer } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
+import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -76,7 +78,7 @@ import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as FenceReleaseRecovery from "./FenceReleaseRecovery.ts";
-import { LaunchFence, refuseLaunch } from "./LaunchFence.ts";
+import { LaunchFence, make, refuseLaunch } from "./LaunchFence.ts";
 
 const record = {
   v: 1,
@@ -189,6 +191,57 @@ it.effect("recovers once when a launch is refused between two open samples", () 
     yield* TestClock.adjust("10 seconds");
     assert.equal(yield* Ref.get(passes), 1);
   }),
+);
+
+it.effect("recovers the work the restart hold refused once it is released", () =>
+  Effect.gen(function* () {
+    const { firstRead, activation, passes } = yield* fixture;
+    // Answers without real I/O, so each sample finishes inside the clock step that woke it.
+    const noRecord = {
+      ...(yield* FileSystem.FileSystem),
+      readFileString: (path: string) =>
+        Effect.fail(
+          PlatformError.systemError({
+            _tag: "NotFound",
+            module: "FileSystem",
+            method: "readFileString",
+            pathOrDescriptor: path,
+          }),
+        ),
+    } satisfies FileSystem.FileSystem;
+    const fence = yield* make({ dir: "/fence", account: "scratch", enforced: false }).pipe(
+      Effect.provideService(FileSystem.FileSystem, noRecord),
+    );
+    const sampled = {
+      ...fence,
+      read: fence.read.pipe(Effect.tap(() => Deferred.succeed(firstRead, undefined))),
+    };
+    yield* FenceReleaseRecovery.start({
+      initiallyHeld: false,
+      recover: Ref.update(passes, (count) => count + 1),
+    }).pipe(
+      Effect.provideService(LaunchFence, sampled),
+      Effect.provideService(ServerActivation, Deferred.await(activation)),
+    );
+    yield* Deferred.succeed(activation, undefined);
+    yield* Deferred.await(firstRead);
+
+    yield* fence.restartHold.acquire;
+    const refusal = yield* refuseLaunch.pipe(
+      Effect.provideService(LaunchFence, sampled),
+      Effect.flip,
+    );
+    assert.equal(refusal._tag, "LaunchFenceHeldError");
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Ref.get(passes), 0);
+
+    yield* fence.restartHold.release;
+    yield* refuseLaunch.pipe(Effect.provideService(LaunchFence, sampled));
+    yield* TestClock.adjust("5 seconds");
+    assert.equal(yield* Ref.get(passes), 1);
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Ref.get(passes), 1);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("recovers a boot hold released before activation once the server activates", () =>
