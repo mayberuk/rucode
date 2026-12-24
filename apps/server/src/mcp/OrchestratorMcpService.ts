@@ -38,6 +38,7 @@ import {
   type OrchestratorMcpTarget,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
+  type OrchestratorMcpTaskRole,
   type OrchestratorMcpUpdateScheduledTaskInput,
   type OrchestratorMcpListScheduledTasksInput,
   type ProjectId,
@@ -56,6 +57,7 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
@@ -208,6 +210,12 @@ const THREAD_RESULT_MAX_BYTES = 30_000;
 
 function promptTitle(prompt: string): string {
   return graphemePrefix(firstLineTitle(prompt) ?? "", 80);
+}
+
+interface ProfiledTarget {
+  readonly target: OrchestratorMcpTarget | undefined;
+  /** The profile that supplied `target`, so a refusal can name it. */
+  readonly profileName?: string;
 }
 
 interface ResolvedTarget {
@@ -1970,7 +1978,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(threadManagementFailure));
 
   const resolveTargetRechecking = (
-    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
+    input: Parameters<typeof resolveTarget>[0] &
+      ProfiledTarget & { readonly cwd: string | undefined },
   ) => {
     const instanceId =
       input.target?.providerInstanceId ??
@@ -1997,8 +2006,115 @@ const make = Effect.gen(function* () {
             ),
           ),
       ),
+      Effect.mapError((error) =>
+        input.profileName === undefined
+          ? error
+          : failure(
+              error.code,
+              `Delegate profile "${input.profileName}" cannot be used: ${error.message}`,
+            ),
+      ),
     );
   };
+
+  const refuseRemoteProfile = (scope: McpInvocationScope, target: OrchestratorMcpTarget) =>
+    target.profile === undefined ||
+    PeerForwarding.remoteTarget(scope, target.environmentId) === undefined
+      ? Effect.void
+      : Effect.fail(
+          failure(
+            "invalid_request",
+            "Nothing was started: delegate profiles are local to this server, so target.profile cannot be used with target.environmentId. Pass target.model instead; orchestrator_capabilities with this environmentId lists models.",
+          ),
+        );
+
+  /** Fills in the provider, model and options of the delegate profile this launch selects, if any. */
+  const applyDelegateProfile = Effect.fn("OrchestratorMcpService.applyDelegateProfile")(
+    function* (input: {
+      readonly scope: McpInvocationScope;
+      readonly projectId: ProjectId;
+      readonly target: OrchestratorMcpTarget | undefined;
+      readonly role?: OrchestratorMcpTaskRole | undefined;
+    }): Effect.fn.Return<ProfiledTarget, OrchestratorMcpFailure> {
+      const { target, role } = input;
+      const name = target?.profile;
+      if (target !== undefined) yield* refuseRemoteProfile(input.scope, target);
+      if (name === undefined && target?.model !== undefined) return { target };
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const configured = Object.entries(settings.providerInstances).flatMap(
+        ([instanceId, { delegateProfile: profile }]) =>
+          profile === undefined
+            ? []
+            : [{ instanceId: ProviderInstanceId.make(instanceId), profile }],
+      );
+      if (name !== undefined && !configured.some(({ profile }) => profile.name === name)) {
+        const names = [...new Set(configured.map(({ profile }) => profile.name))];
+        return yield* failure(
+          "invalid_request",
+          `Nothing was started: no delegate profile is named "${name}". ${names.length === 0 ? "None is configured." : `Configured profiles: ${names.join(", ")}.`}`,
+        );
+      }
+
+      let chosen: (typeof configured)[number] | undefined;
+      if (target?.providerInstanceId !== undefined || target?.driverKind !== undefined) {
+        if (target.model !== undefined) return { target };
+        chosen = configured.find(({ instanceId }) => instanceId === target.providerInstanceId);
+      } else {
+        const claimants = configured.filter(({ profile }) =>
+          name === undefined
+            ? role !== undefined && profile.roles?.includes(role) === true
+            : profile.name === name,
+        );
+        const enabled = claimants.filter(({ instanceId }) =>
+          resolveProjectProviderInstanceEnabled(settings, input.projectId, instanceId),
+        );
+        const claim = name === undefined ? `role "${role}"` : `delegate profile "${name}"`;
+        if (enabled.length > 1) {
+          return yield* failure(
+            "invalid_request",
+            `Nothing was started: more than one enabled provider instance claims ${claim}: ${enabled.map(({ instanceId }) => instanceId).join(", ")}. Pass target.providerInstanceId and target.model.`,
+          );
+        }
+        if (claimants.length > 0 && enabled.length === 0) {
+          return yield* failure(
+            "provider_unavailable",
+            `Nothing was started: no provider instance that claims ${claim} is enabled for this project: ${claimants.map(({ instanceId, profile }) => `${instanceId} (profile "${profile.name}")`).join(", ")}.`,
+          );
+        }
+        chosen = enabled[0];
+      }
+      if (chosen === undefined) return { target };
+
+      const { instanceId, profile } = chosen;
+      const model = target?.model ?? profile.model;
+      const requested = target?.options;
+      const inherited = model === profile.model ? profile.options : undefined;
+      const options =
+        requested === undefined || requested.length === 0
+          ? (requested ?? inherited)
+          : [
+              ...(inherited ?? []).filter(({ id }) => !requested.some((given) => given.id === id)),
+              ...requested,
+            ];
+      return {
+        profileName: profile.name,
+        target: {
+          ...target,
+          providerInstanceId: instanceId,
+          model,
+          ...(options === undefined ? {} : { options }),
+        },
+      };
+    },
+  );
+
+  // A retry replays its accepted command, so a profile changed since must not refuse it.
+  const applyDelegateProfileOnRetry = (input: Parameters<typeof applyDelegateProfile>[0]) =>
+    applyDelegateProfile(input).pipe(
+      Effect.orElseSucceed((): ProfiledTarget => ({ target: undefined })),
+    );
 
   const refuseMissingModel = Effect.fn("OrchestratorMcpService.refuseMissingModel")(function* (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
@@ -3426,6 +3542,7 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        yield* refuseRemoteProfile(scope, input.target);
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3467,9 +3584,17 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const profiled = yield* (
+        isRetryOfAcceptedDelegation ? applyDelegateProfileOnRetry : applyDelegateProfile
+      )({
+        scope,
+        projectId: parent.thread.projectId,
+        target: input.target,
+        role: input.role,
+      });
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        ...profiled,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -3886,10 +4011,17 @@ const make = Effect.gen(function* () {
         const createCommandId = (index: number) =>
           stableCommandId({ scope, requestKey: key, operation: "create-thread", index });
         const missingModels: Array<string> = [];
+        const profiledTargets: Array<ProfiledTarget> = [];
         for (const [index, request] of input.threads.entries()) {
-          if (request.target?.model !== undefined) continue;
-          if (yield* threadManagement.hasReceipt(createCommandId(index))) continue;
-          missingModels.push(`threads[${index}].target.model`);
+          const isRetry = yield* threadManagement.hasReceipt(createCommandId(index));
+          const profiled = yield* (isRetry ? applyDelegateProfileOnRetry : applyDelegateProfile)({
+            scope,
+            projectId: parent.thread.projectId,
+            target: request.target,
+          });
+          profiledTargets.push(profiled);
+          if (!isRetry && profiled.target?.model === undefined)
+            missingModels.push(`threads[${index}].target.model`);
         }
         if (missingModels.length > 0) return yield* refuseMissingModel(parent, missingModels);
         const created = yield* Effect.forEach(
@@ -3910,13 +4042,14 @@ const make = Effect.gen(function* () {
                 : null;
               const target = yield* resolveTargetRechecking({
                 parent,
-                target:
-                  committedThread === null
-                    ? request.target
-                    : {
+                ...(committedThread === null
+                  ? profiledTargets[index]!
+                  : {
+                      target: {
                         ...request.target,
                         providerInstanceId: committedThread.modelSelection.instanceId,
                       },
+                    }),
                 providers,
                 cwd,
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,

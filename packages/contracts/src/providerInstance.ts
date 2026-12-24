@@ -75,6 +75,32 @@ export type ResolvedProviderInstanceEnvironment = ReadonlyArray<
 export const ProviderUsageAccess = Schema.Literals(["allowed", "denied"]);
 export type ProviderUsageAccess = typeof ProviderUsageAccess.Type;
 
+export const OrchestratorMcpTaskRole = Schema.Literals([
+  "implementation",
+  "research",
+  "review",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestratorMcpTaskRole = typeof OrchestratorMcpTaskRole.Type;
+
+/** What `delegate_task` and `create_threads` run on this instance when a launch asks for the profile. */
+const ProviderInstanceDelegateProfile = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  roles: Schema.optionalKey(Schema.Array(OrchestratorMcpTaskRole)),
+  model: TrimmedNonEmptyString,
+  // The shape of model.ts's ProviderOptionSelection. That module loads after this one, so importing it is a cycle.
+  options: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        value: Schema.Union([TrimmedNonEmptyString, Schema.Boolean]),
+      }),
+    ),
+  ),
+});
+
 /** Drivers decode their own config; unknown-driver envelopes round-trip verbatim across versions. */
 export const ProviderInstanceConfig = Schema.Struct({
   driver: ProviderDriverKind,
@@ -83,6 +109,7 @@ export const ProviderInstanceConfig = Schema.Struct({
   environment: Schema.optionalKey(ProviderInstanceEnvironment),
   enabled: Schema.optionalKey(Schema.Boolean),
   usageAccess: Schema.optionalKey(ProviderUsageAccess),
+  delegateProfile: Schema.optionalKey(ProviderInstanceDelegateProfile),
   config: Schema.optionalKey(Schema.Unknown),
 });
 export type ProviderInstanceConfig = typeof ProviderInstanceConfig.Type;

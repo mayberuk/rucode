@@ -5356,6 +5356,487 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  describe("delegate profiles", () => {
+    const codex = ProviderDriverKind.make("codex");
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const reviewId = ProviderInstanceId.make("claude-review");
+    const spareId = ProviderInstanceId.make("claude-spare");
+    const reviewer = {
+      name: "reviewer",
+      roles: ["review", "design"],
+      model: "opus",
+      options: [
+        { id: "effort", value: "high" },
+        { id: "fastMode", value: true },
+      ],
+    } as const;
+    const reviewerSelection = {
+      instanceId: reviewId,
+      model: "opus",
+      options: reviewer.options,
+    };
+    const configured = {
+      providerInstances: {
+        [codexInstanceId]: { driver: codex, enabled: true },
+        [reviewId]: { driver: claude, enabled: true, delegateProfile: reviewer },
+        [spareId]: {
+          driver: claude,
+          enabled: true,
+          delegateProfile: { name: "tester", roles: ["test"], model: "sonnet" },
+        },
+      },
+    } as const satisfies TestServerSettingsInput;
+    const withSpare = (spare: { enabled: boolean; name: string; roles: ReadonlyArray<"review"> }) =>
+      ({
+        providerInstances: {
+          ...configured.providerInstances,
+          [spareId]: {
+            driver: claude,
+            enabled: spare.enabled,
+            delegateProfile: { name: spare.name, roles: spare.roles, model: "sonnet" },
+          },
+        },
+      }) satisfies TestServerSettingsInput;
+    const claudeSnapshot = (instanceId: ProviderInstanceId): ServerProvider => ({
+      ...providerSnapshot({ instanceId, driver: claude }),
+      models: ["opus", "sonnet"].map((slug) => ({
+        slug,
+        name: slug,
+        isCustom: false,
+        capabilities: null,
+      })),
+    });
+    const codexSnapshot: ServerProvider = {
+      ...providerSnapshot({ instanceId: codexInstanceId, driver: codex }),
+      models: ["gpt-5.4", "gpt-5.5"].map((slug) => ({
+        slug,
+        name: slug,
+        isCustom: false,
+        capabilities: null,
+      })),
+    };
+    const run = <A>(
+      use: (
+        service: OrchestratorMcpService.OrchestratorMcpService["Service"],
+      ) => Effect.Effect<A, OrchestratorMcpFailure>,
+      options: {
+        readonly settings?: TestServerSettingsInput;
+        readonly providers?: ReadonlyArray<ServerProvider>;
+      } = {},
+    ) =>
+      Effect.gen(function* () {
+        const providers = options.providers ?? [
+          codexSnapshot,
+          claudeSnapshot(reviewId),
+          claudeSnapshot(spareId),
+        ];
+        const commands: Array<OrchestrationV2ServerCommand> = [];
+        const refreshed: Array<ProviderInstanceId> = [];
+        const task = makeSubagent({
+          id: taskId,
+          threadId: parentThreadId,
+          childThreadId,
+          status: "running",
+        });
+        const outcome = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.flatMap(use),
+          Effect.result,
+          Effect.provide(
+            layerOrchestratorMcp({
+              settings: options.settings ?? configured,
+              wrapProviderRegistry: (real) =>
+                ProviderRegistry.ProviderRegistry.of({
+                  ...real,
+                  getProviders: Effect.succeed(providers),
+                  refreshInstance: (instanceId) =>
+                    Effect.sync(() => {
+                      refreshed.push(instanceId);
+                      return providers;
+                    }),
+                }),
+              adapterInstanceIds: [codexInstanceId, reviewId, spareId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId
+                        ? parentProjection(commands.length > 0 ? [task] : [])
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+            }),
+          ),
+        );
+        return { outcome, commands, refreshed };
+      });
+
+    it.effect.each([
+      {
+        name: "a profile name picks its instance, model and options",
+        input: { target: { profile: "reviewer" } },
+        expected: reviewerSelection,
+      },
+      {
+        name: "a role alone picks the profile that lists it",
+        input: { role: "design" },
+        expected: reviewerSelection,
+      },
+      {
+        name: "a named profile wins over the role's",
+        input: { role: "review", target: { profile: "tester" } },
+        expected: { instanceId: spareId, model: "sonnet" },
+      },
+      {
+        name: "a named instance without a model uses its own profile, whatever the role",
+        input: { role: "test", target: { providerInstanceId: reviewId } },
+        expected: reviewerSelection,
+      },
+      {
+        name: "a named instance and model win over the role's profile",
+        input: {
+          role: "review",
+          target: { providerInstanceId: codexInstanceId, model: "gpt-5.5" },
+        },
+        expected: { instanceId: codexInstanceId, model: "gpt-5.5" },
+      },
+      {
+        name: "a named instance and model win over a named profile",
+        input: {
+          target: { providerInstanceId: codexInstanceId, model: "gpt-5.5", profile: "reviewer" },
+        },
+        expected: { instanceId: codexInstanceId, model: "gpt-5.5" },
+      },
+      {
+        name: "the profile's own instance and model, both named, are used without its options",
+        input: { target: { providerInstanceId: reviewId, model: "opus", profile: "reviewer" } },
+        expected: { instanceId: reviewId, model: "opus" },
+      },
+      {
+        name: "a named driver and model win over the role's profile",
+        input: { role: "review", target: { driverKind: codex, model: "gpt-5.5" } },
+        expected: { instanceId: codexInstanceId, model: "gpt-5.5" },
+      },
+      {
+        name: "a model alone keeps the caller's instance, whatever the role",
+        input: { role: "review", target: { model: "gpt-5.5" } },
+        expected: { instanceId: codexInstanceId, model: "gpt-5.5" },
+      },
+      {
+        name: "a model beside a profile replaces its model and drops its options",
+        input: { target: { profile: "reviewer", model: "sonnet" } },
+        expected: { instanceId: reviewId, model: "sonnet" },
+      },
+      {
+        name: "given options override the profile's one by one",
+        input: { role: "review", target: { options: [{ id: "effort", value: "low" }] } },
+        expected: {
+          instanceId: reviewId,
+          model: "opus",
+          options: [
+            { id: "fastMode", value: true },
+            { id: "effort", value: "low" },
+          ],
+        },
+      },
+      {
+        name: "empty options clear the profile's",
+        input: { target: { profile: "reviewer", options: [] } },
+        expected: { instanceId: reviewId, model: "opus", options: [] },
+      },
+      {
+        name: "this server's own environment id still reads its profiles",
+        input: { target: { profile: "reviewer", environmentId: scope.environmentId } },
+        expected: reviewerSelection,
+      },
+      {
+        name: "a disabled instance does not compete for a name or role",
+        settings: withSpare({ enabled: false, name: "reviewer", roles: ["review"] }),
+        input: { role: "review" },
+        expected: reviewerSelection,
+      },
+    ] as const)("$name", ({ input, expected, ...options }) =>
+      Effect.gen(function* () {
+        const { outcome, commands } = yield* run(
+          (service) => service.delegateTask(scope, { task: "Check the change.", ...input }),
+          options,
+        );
+        assert.isTrue(Result.isSuccess(outcome), JSON.stringify(outcome));
+        assert.deepEqual(
+          commands.map((command) =>
+            command.type === "delegated_task.request" ? command.modelSelection : command.type,
+          ),
+          [expected],
+        );
+      }),
+    );
+
+    const noModel = {
+      code: "invalid_request",
+      message:
+        'Nothing was started: pass target.model, for example "gpt-5.4", the model this thread runs. orchestrator_capabilities lists others.',
+    };
+    it.effect.each([
+      { name: "a role no profile serves", input: { role: "research" }, expected: noModel },
+      { name: "no role, profile or model", input: {}, expected: noModel },
+      {
+        name: "an instance without a profile, though the role has one",
+        input: { role: "review", target: { providerInstanceId: codexInstanceId } },
+        expected: noModel,
+      },
+      {
+        name: "a driver without a model, though the role has a profile",
+        input: { role: "review", target: { driverKind: claude } },
+        expected: noModel,
+      },
+      {
+        name: "an unknown profile",
+        input: { role: "review", target: { profile: "auditor" } },
+        expected: {
+          code: "invalid_request",
+          message:
+            'Nothing was started: no delegate profile is named "auditor". Configured profiles: reviewer, tester.',
+        },
+      },
+      {
+        name: "an unknown profile beside a named instance and model",
+        input: {
+          target: { providerInstanceId: codexInstanceId, model: "gpt-5.5", profile: "auditor" },
+        },
+        expected: {
+          code: "invalid_request",
+          message:
+            'Nothing was started: no delegate profile is named "auditor". Configured profiles: reviewer, tester.',
+        },
+      },
+      {
+        name: "a profile when none is configured",
+        settings: {},
+        input: { target: { profile: "reviewer" } },
+        expected: {
+          code: "invalid_request",
+          message:
+            'Nothing was started: no delegate profile is named "reviewer". None is configured.',
+        },
+      },
+      {
+        name: "a profile name two enabled instances claim",
+        settings: withSpare({ enabled: true, name: "reviewer", roles: [] }),
+        input: { target: { profile: "reviewer" } },
+        expected: {
+          code: "invalid_request",
+          message:
+            'Nothing was started: more than one enabled provider instance claims delegate profile "reviewer": claude-review, claude-spare. Pass target.providerInstanceId and target.model.',
+        },
+      },
+      {
+        name: "a role two enabled instances claim",
+        settings: withSpare({ enabled: true, name: "second reviewer", roles: ["review"] }),
+        input: { role: "review" },
+        expected: {
+          code: "invalid_request",
+          message:
+            'Nothing was started: more than one enabled provider instance claims role "review": claude-review, claude-spare. Pass target.providerInstanceId and target.model.',
+        },
+      },
+      {
+        name: "a role whose instance is off for the project",
+        settings: {
+          ...configured,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [reviewId]: { enabled: false } } },
+          },
+        },
+        input: { role: "review" },
+        expected: {
+          code: "provider_unavailable",
+          message:
+            'Nothing was started: no provider instance that claims role "review" is enabled for this project: claude-review (profile "reviewer").',
+        },
+      },
+      {
+        name: "a named profile whose instance is off",
+        settings: withSpare({ enabled: false, name: "tester", roles: [] }),
+        input: { target: { profile: "tester" } },
+        expected: {
+          code: "provider_unavailable",
+          message:
+            'Nothing was started: no provider instance that claims delegate profile "tester" is enabled for this project: claude-spare (profile "tester").',
+        },
+      },
+      {
+        name: "a role whose instance is signed out, after checking that instance again",
+        providers: [
+          codexSnapshot,
+          { ...claudeSnapshot(reviewId), auth: { status: "unauthenticated" } },
+          claudeSnapshot(spareId),
+        ],
+        input: { role: "review" },
+        refreshed: [reviewId],
+        expected: {
+          code: "provider_unavailable",
+          message:
+            'Delegate profile "reviewer" cannot be used: Provider claude-review cannot run a child task: Provider is not authenticated.',
+        },
+      },
+      {
+        name: "a profile for a linked environment, even with a model",
+        input: {
+          target: {
+            profile: "reviewer",
+            model: "opus",
+            environmentId: EnvironmentId.make("environment:linked"),
+          },
+        },
+        expected: {
+          code: "invalid_request",
+          message:
+            "Nothing was started: delegate profiles are local to this server, so target.profile cannot be used with target.environmentId. Pass target.model instead; orchestrator_capabilities with this environmentId lists models.",
+        },
+      },
+    ] as const)("refuses $name", ({ input, expected, ...rest }) =>
+      Effect.gen(function* () {
+        const { outcome, commands, refreshed } = yield* run(
+          (service) => service.delegateTask(scope, { task: "Check the change.", ...input }),
+          rest,
+        );
+        assert.isTrue(Result.isFailure(outcome));
+        if (Result.isFailure(outcome)) {
+          const { code, message } = outcome.failure;
+          assert.deepEqual({ code, message }, expected);
+        }
+        assert.deepEqual(commands, []);
+        assert.deepEqual(refreshed, "refreshed" in rest ? [...rest.refreshed] : []);
+      }),
+    );
+
+    it.effect("create_threads reads a named profile, has no role default, and still retries", () =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-profile-threads");
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "MCP parent",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Create threads.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          const refusal = (threads: ReadonlyArray<{ readonly target?: OrchestratorMcpTarget }>) =>
+            service.createThreads(scope, { threads }).pipe(
+              Effect.flip,
+              Effect.map(({ code, message }) => ({ code, message })),
+            );
+          assert.deepEqual(yield* refusal([{ target: { profile: "reviewer" } }, {}]), {
+            code: "invalid_request",
+            message:
+              'Nothing was started: pass threads[1].target.model, for example "gpt-5.4", the model this thread runs. orchestrator_capabilities lists others.',
+          });
+          assert.deepEqual(
+            yield* refusal([{ target: { model: "gpt-5.4" } }, { target: { profile: "auditor" } }]),
+            {
+              code: "invalid_request",
+              message:
+                'Nothing was started: no delegate profile is named "auditor". Configured profiles: reviewer, tester.',
+            },
+          );
+          assert.deepEqual(
+            yield* refusal([
+              {
+                target: {
+                  profile: "reviewer",
+                  environmentId: EnvironmentId.make("environment:linked"),
+                },
+              },
+            ]),
+            {
+              code: "invalid_request",
+              message:
+                "Nothing was started: delegate profiles are local to this server, so target.profile cannot be used with target.environmentId. Pass target.model instead; orchestrator_capabilities with this environmentId lists models.",
+            },
+          );
+
+          const request = {
+            threads: [
+              { target: { profile: "reviewer" } },
+              { target: { profile: "reviewer", model: "sonnet" } },
+            ],
+            clientRequestId: "profile-threads",
+          };
+          const created = yield* service.createThreads(scope, request);
+          const selections = yield* Effect.forEach(created.threads, ({ threadId }) =>
+            orchestrator
+              .getThreadProjection(threadId)
+              .pipe(Effect.map(({ thread }) => thread.modelSelection)),
+          );
+          assert.deepEqual(selections, [
+            reviewerSelection,
+            { instanceId: reviewId, model: "sonnet" },
+          ]);
+          const delegation = {
+            task: "Check the change.",
+            target: { profile: "reviewer", model: "sonnet" },
+            clientRequestId: "profile-task",
+          };
+          const delegated = yield* service.delegateTask(scope, delegation);
+
+          yield* settings.updateSettings({
+            providerInstances: {
+              [codexInstanceId]: { driver: codex, enabled: true },
+              [reviewId]: { driver: claude, enabled: true },
+            },
+          });
+          assert.deepEqual(yield* service.createThreads(scope, request), created);
+          assert.equal((yield* service.delegateTask(scope, delegation)).taskId, delegated.taskId);
+          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.deepEqual(
+            parent.subagents.map(({ id }) => id),
+            [delegated.taskId],
+          );
+        }).pipe(
+          Effect.provide(
+            layerIsolatedMcpEnvironment({
+              name: "mcp-profile-threads",
+              runtimePolicyOverride: { cwd },
+              adapters: [
+                makeStubAdapter(codexInstanceId, codex),
+                makeStubAdapter(reviewId, claude),
+              ],
+              settings: configured,
+              providers: [codexSnapshot, claudeSnapshot(reviewId)],
+            }),
+          ),
+        );
+      }),
+    );
+  });
+
   it.effect("a task may pick the agent's own mode only from a full-access parent", () =>
     Effect.gen(function* () {
       const agentId = ProviderInstanceId.make("acp-agent");
