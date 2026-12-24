@@ -5716,6 +5716,136 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    it.effect.each([
+      {
+        name: "a profile with a model, after the child changed provider",
+        slug: "moved-profile",
+        input: { target: { profile: "reviewer", model: "sonnet" } },
+        change: "move",
+      },
+      {
+        name: "a named profile whose instance was disabled",
+        slug: "disabled-profile",
+        input: { target: { profile: "reviewer" } },
+        change: "disable",
+      },
+      {
+        name: "a role default whose instance was disabled",
+        slug: "disabled-role",
+        input: { role: "review" },
+        change: "disable",
+      },
+      {
+        name: "a named profile whose instance was deleted",
+        slug: "deleted-profile",
+        input: { target: { profile: "reviewer" } },
+        change: "delete",
+      },
+      {
+        name: "a role default whose instance was deleted",
+        slug: "deleted-role",
+        input: { role: "review" },
+        change: "delete",
+      },
+      {
+        name: "a driver alone, after the child moved to another driver",
+        slug: "moved-driver",
+        input: { target: { driverKind: claude, model: "sonnet" } },
+        // Only a delegation accepted before models were required names a driver alone.
+        retry: { target: { driverKind: claude } },
+        change: "move",
+      },
+    ] as const)("replays the accepted task for $name", ({ slug, input, change, ...rest }) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace(`mcp-retry-${slug}`);
+        const providers: Array<ServerProvider> = [codexSnapshot, claudeSnapshot(reviewId)];
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "MCP parent",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Delegate.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          const request = { task: "Check the change.", clientRequestId: slug };
+          const accepted = yield* service.delegateTask(scope, { ...request, ...input });
+          const childThreadId = accepted.childThreadId!;
+          if (change === "move") {
+            yield* orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("child:stop"),
+              threadId: childThreadId,
+            });
+            yield* orchestrator.dispatch({
+              type: "provider.switch",
+              commandId: CommandId.make("child:switch"),
+              threadId: childThreadId,
+              modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            });
+          } else {
+            const disabled = change === "disable";
+            providers.splice(
+              1,
+              1,
+              ...(disabled ? [{ ...claudeSnapshot(reviewId), enabled: false }] : []),
+            );
+            yield* settings.updateSettings({
+              providerInstances: {
+                [codexInstanceId]: { driver: codex, enabled: true },
+                ...(disabled
+                  ? { [reviewId]: { driver: claude, enabled: false, delegateProfile: reviewer } }
+                  : {}),
+              },
+            });
+          }
+          const retried = yield* service.delegateTask(scope, {
+            ...request,
+            ...("retry" in rest ? rest.retry : input),
+          });
+          assert.equal(retried.taskId, accepted.taskId);
+          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+          assert.deepEqual(
+            parent.subagents.map(({ id }) => id),
+            [accepted.taskId],
+          );
+        }).pipe(
+          Effect.provide(
+            layerIsolatedMcpEnvironment({
+              name: `mcp-retry-${slug}`,
+              runtimePolicyOverride: { cwd },
+              adapters: [
+                makeStubAdapter(codexInstanceId, codex),
+                makeStubAdapter(reviewId, claude),
+              ],
+              settings: configured,
+              providers,
+            }),
+          ),
+        );
+      }),
+    );
+
     it.effect("create_threads reads a named profile, has no role default, and still retries", () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-profile-threads");

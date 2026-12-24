@@ -3585,42 +3585,28 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      const profiled = yield* (
-        isRetryOfAcceptedDelegation ? applyDelegateProfileOnRetry : applyDelegateProfile
-      )({
-        scope,
-        projectId: parent.thread.projectId,
-        target: input.target,
-        role: input.role,
-      });
-      const reliedOnProfile =
-        input.target?.model === undefined ||
-        (input.target.profile !== undefined &&
-          input.target.providerInstanceId === undefined &&
-          input.target.driverKind === undefined);
-      const committedThread =
-        isRetryOfAcceptedDelegation && reliedOnProfile
-          ? yield* threadManagement
-              .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
-              .pipe(Effect.mapError(threadManagementFailure))
-          : null;
-      const target = yield* resolveTargetRechecking({
-        parent,
-        // The profile's model may have changed since, so such a retry resolves without the profile.
-        ...(committedThread === null
-          ? profiled
-          : {
-              target: {
-                ...input.target,
-                providerInstanceId:
-                  input.target?.providerInstanceId ?? committedThread.modelSelection.instanceId,
-              },
-            }),
-        providers,
-        cwd: yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-      });
+      const committedThread = isRetryOfAcceptedDelegation
+        ? yield* threadManagement
+            .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
+            .pipe(Effect.mapError(threadManagementFailure))
+        : null;
+      // Dispatch replays the stored command, so resolving an accepted retry could only refuse it.
+      const target =
+        committedThread === null
+          ? yield* resolveTargetRechecking({
+              parent,
+              ...(yield* applyDelegateProfile({
+                scope,
+                projectId: parent.thread.projectId,
+                target: input.target,
+                role: input.role,
+              })),
+              providers,
+              cwd: yield* parentWorkspaceCwd(parent),
+              skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+              skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+            })
+          : { modelSelection: committedThread.modelSelection, supportedRuntimeModes: undefined };
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
