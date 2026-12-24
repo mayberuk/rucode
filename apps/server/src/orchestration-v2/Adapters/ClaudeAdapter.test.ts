@@ -1254,7 +1254,27 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
     const unprompted = ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS;
 
-    assert.include(unprompted, "mcp__t3-code__pull_request_read");
+    // Spelled out so that pre-approving another tool is a deliberate edit here too.
+    assert.deepEqual(unprompted, [
+      ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+      "mcp__t3-code__ci_logs",
+      "mcp__t3-code__coordinator_flags",
+      "mcp__t3-code__coordinator_handover_context",
+      "mcp__t3-code__coordinator_overview",
+      "mcp__t3-code__list_issues",
+      "mcp__t3-code__list_notes",
+      "mcp__t3-code__list_thread_issues",
+      "mcp__t3-code__list_thread_pull_requests",
+      "mcp__t3-code__preview_status",
+      "mcp__t3-code__pull_request_list",
+      "mcp__t3-code__pull_request_read",
+      "mcp__t3-code__read_issue",
+      "mcp__t3-code__read_pull_request_guide",
+      "mcp__t3-code__t3_slack_search",
+      "mcp__t3-code__tool_search",
+      "mcp__t3-code__coordinator_report_status",
+      "mcp__t3-code__request_secret",
+    ]);
     // The two that only reach the person or report on this thread's own run.
     assert.deepEqual(
       unprompted.filter((tool) => !readOnly.has(tool)),

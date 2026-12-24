@@ -3496,13 +3496,13 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 ];
 
 // Not added to the list above, which read-only sandboxes and Jarvis share. device_list,
-// device_screenshot and usage_read stay out: each can start background work.
+// device_screenshot, usage_read, coordinator_machine and t3_slack_read stay out: each can start work.
 const CLAUDE_ASKING_THREAD_T3_MCP_READS: ReadonlyArray<string> = [
   "mcp__t3-code__ci_logs",
-  "mcp__t3-code__coordinator_directory",
+
   "mcp__t3-code__coordinator_flags",
   "mcp__t3-code__coordinator_handover_context",
-  "mcp__t3-code__coordinator_machine",
+
   "mcp__t3-code__coordinator_overview",
   "mcp__t3-code__list_issues",
   "mcp__t3-code__list_notes",
@@ -3513,7 +3513,7 @@ const CLAUDE_ASKING_THREAD_T3_MCP_READS: ReadonlyArray<string> = [
   "mcp__t3-code__pull_request_read",
   "mcp__t3-code__read_issue",
   "mcp__t3-code__read_pull_request_guide",
-  "mcp__t3-code__t3_slack_read",
+
   "mcp__t3-code__t3_slack_search",
   "mcp__t3-code__tool_search",
 ];
