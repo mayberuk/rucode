@@ -1,4 +1,7 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -20,6 +23,7 @@ import * as Schema from "effect/Schema";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
 import * as ServerConfig from "../config.ts";
+import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
@@ -1493,9 +1497,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }).pipe(Effect.as(false)),
     ),
   );
+  // SSH launchers that predate their service check wait only on this marker; it expires by itself.
+  const markLaunchWait = DesktopUpdateMarker.publish(
+    path.join(input.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
+  ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true }));
   const stopForRestart = (steps: ReadonlyArray<BootServiceStep>, queued = false) =>
     Effect.acquireUseRelease(
-      markRestart,
+      markLaunchWait.pipe(Effect.andThen(markRestart)),
       () => runSteps(steps),
       (marked, exit) =>
         // When a restart is queued, the outgoing server still needs to read the marker.
