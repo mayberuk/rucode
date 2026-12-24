@@ -13,7 +13,7 @@ const SavedRoute = Schema.Struct({
   /** The thread the route opens, by `scopedThreadKey`; null for a draft or another page. */
   threadKey: Schema.NullOr(Schema.String),
 });
-export type SavedRoute = typeof SavedRoute.Type;
+type SavedRoute = typeof SavedRoute.Type;
 
 const ActiveProfileState = Schema.Struct({
   activeId: Schema.NullOr(Schema.String),
@@ -23,7 +23,7 @@ const ActiveProfileState = Schema.Struct({
     Schema.Struct({ route: Schema.NullOr(SavedRoute), scrollTop: Schema.Finite }),
   ),
 });
-export type ActiveProfileState = typeof ActiveProfileState.Type;
+type ActiveProfileState = typeof ActiveProfileState.Type;
 
 const NOTHING_SAVED: ActiveProfileState = { activeId: null, places: {} };
 
