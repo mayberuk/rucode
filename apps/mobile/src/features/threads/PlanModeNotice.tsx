@@ -1,8 +1,4 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
@@ -24,19 +20,14 @@ export function PlanModeNotice(props: {
     label: "leave plan mode",
     reportFailure: false,
   });
-  const leave = async () => {
-    const result = await setInteractionMode({
+  const leave = () =>
+    leavePlanMode({
       environmentId: props.environmentId,
-      input: { threadId: props.threadId, interactionMode: "default" },
+      threadId: props.threadId,
+      setInteractionMode,
+      resolve: m,
+      onError: (detail) => Dialog.alert(gt`Could not turn off Plan mode`, detail ?? gt`Try again.`),
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        gt`Could not turn off Plan mode`,
-        errorDisplayMessage(error, m) ?? gt`Try again.`,
-      );
-    }
-  };
   return (
     <View className="px-4 pb-3">
       <Notice

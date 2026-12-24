@@ -150,7 +150,7 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { sendMessage } from "../../state/threads.ts";
+import { environmentThreadShells, sendMessage, turnOffPlanMode } from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -455,6 +455,8 @@ function ComposerNotice(props: {
   readonly detail?: string;
   readonly tone?: "danger";
   readonly onDismiss?: () => void;
+  /** A notice with a button stays up, so it takes a surface to read over the timeline. */
+  readonly action?: { readonly label: string; readonly onPress: () => void } | undefined;
 }) {
   const theme = useTheme();
   const color = props.tone === "danger" ? theme.danger : theme.muted;
@@ -467,6 +469,7 @@ function ComposerNotice(props: {
         paddingLeft: 16,
         paddingRight: props.onDismiss ? 4 : 16,
       }}
+      style={props.action ? { background: theme.card, cornerRadius: 16 } : {}}
     >
       <Icon name={props.icon} size={12} color={color} />
       <View layout={{ flex: 1, gap: 2, paddingTop: 4, paddingBottom: 4 }}>
@@ -479,6 +482,16 @@ function ComposerNotice(props: {
           </Text>
         ) : null}
       </View>
+      {props.action ? (
+        <Pressable
+          onPress={props.action.onPress}
+          layout={{ minHeight: 44, justifyContent: "center", paddingLeft: 6 }}
+        >
+          <Text fontSize={13} fontWeight="medium" color={theme.primaryText}>
+            {props.action.label}
+          </Text>
+        </Pressable>
+      ) : null}
       {props.onDismiss ? (
         <Pressable
           onPress={props.onDismiss}
@@ -855,6 +868,10 @@ export const Composer = memo(function Composer(props: {
     (presentation) => presentation?.connection.phase === "connected",
   );
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const interactionMode = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom(props.threadRef),
+    (shell) => shell?.interactionMode,
+  );
   const operateDenied = connected && !canOperate;
   const modelUnavailable =
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
@@ -1955,6 +1972,17 @@ export const Composer = memo(function Composer(props: {
             {m(msg("Model unavailable. Open model settings."))}
           </Text>
         </Pressable>
+      ) : null}
+      {props.run !== undefined && interactionMode === "plan" ? (
+        <ComposerNotice
+          icon="doc.text"
+          text={m(msg("Plan mode"))}
+          action={
+            canOperate
+              ? { label: m(msg("Turn off")), onPress: () => void turnOffPlanMode(props.threadRef) }
+              : undefined
+          }
+        />
       ) : null}
       {freshSession && local.offersFreshSession && queuedEdit === null && !redirectsApproval ? (
         <ComposerNotice

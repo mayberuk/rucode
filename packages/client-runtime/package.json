@@ -85,6 +85,7 @@
     "./media-actions": "./src/mediaActions.ts",
     "./errors": "./src/errors/index.ts",
     "./rpc": "./src/rpc/index.ts",
+    "./state/plan-mode": "./src/state/planMode.ts",
     "./state/resume-thread": "./src/state/resumeThread.ts",
     "./operations": "./src/operations/index.ts",
     "./operations/projects": "./src/operations/projects.ts",
