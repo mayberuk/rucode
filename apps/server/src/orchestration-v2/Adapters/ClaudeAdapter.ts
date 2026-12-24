@@ -3495,12 +3495,12 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_submit_output",
 ];
 
-// The read list plus the tools that only reach the person or report on this thread's own run.
-export const CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
-  ...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
-  "mcp__t3-code__coordinator_report_status",
-  "mcp__t3-code__request_secret",
-];
+export const CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = Array.from(
+  new Set([
+    ...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+    ...McpProviderSession.T3_PERSON_REPORT_TOOLS.map((tool) => `mcp__t3-code__${tool}`),
+  ]),
+);
 
 // What work left over from before a switch to Plan mode may still call.
 const CLAUDE_PLAN_LEFTOVER_TOOLS = new Set<string>([

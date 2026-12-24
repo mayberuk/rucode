@@ -19,6 +19,13 @@ export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 /** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct pair. */
 export const MCP_DIRECT_TOOLS_HEADER = "t3-direct-tools";
 export const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"] as const;
+
+/** RuCode tools that only reach the person or report on the thread's own run. */
+export const T3_PERSON_REPORT_TOOLS: ReadonlyArray<string> = [
+  "coordinator_report_status",
+  "request_secret",
+  "send_to_user",
+];
 export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
   CODEX_DIRECT_ONLY_T3_TOOLS,
 );

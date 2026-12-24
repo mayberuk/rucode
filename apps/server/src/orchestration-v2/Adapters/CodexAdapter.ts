@@ -7487,12 +7487,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // RuCode asks only when a person has to answer, so its own request is never
             // answered here: a turn's runtime mode alone does not say the thread is in Full access.
             // Plan mode keeps the thread's runtime mode, and RuCode's tools can still write there.
+            const tool = persistableCodexMcpTool(payload);
             if (
               ownRequest === undefined &&
               context.input.runtimePolicy.runtimeMode === "full-access" &&
               !(
                 context.input.runtimePolicy.interactionMode === "plan" &&
-                CODEX_T3_MCP_SERVERS.has(payload.serverName)
+                CODEX_T3_MCP_SERVERS.has(payload.serverName) &&
+                !McpProviderSession.T3_PERSON_REPORT_TOOLS.includes(tool ?? "")
               )
             ) {
               return acceptance;
@@ -7503,7 +7505,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ? payload.elicitationId
                 : `mcp-elicitation:${payload.serverName}`;
             const described = describeMcpElicitation(payload);
-            const tool = persistableCodexMcpTool(payload);
             const server = payload.serverName;
             const projectApproval: CodexMcpToolApproval | undefined =
               ownRequest === undefined &&
