@@ -33,6 +33,10 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as Gate from "../coordinator/AgentMessageGate.ts";
+import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
+import { WakeRules } from "../coordinator/WakeRules.ts";
+import { WakeScheduler } from "../coordinator/WakeScheduler.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -429,7 +433,7 @@ const layerNamedProjectsRoot = Layer.effect(
  * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
  * as one that link started.
  */
-const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
+const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>, gate = closedGate()) =>
   Effect.gen(function* () {
     const layerConfig = ServerConfig.layerTest(process.cwd(), {
       prefix: "t3-peer-forwarding-box-",
@@ -469,6 +473,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       Layer.provide(layerBoxSupport),
       Layer.provide(layerBoxCore),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Layer.provide(Layer.succeed(Gate.AgentMessageGate, gate)),
     );
     return yield* servePeer(box, tools);
   });
@@ -533,7 +538,7 @@ const seedLaptopThreads = Layer.effectDiscard(
  * Environment A: its own orchestrator toolkit with forwarding, and a thread
  * caller whose modes the test picks. Its local threads never matter here.
  */
-const makeLaptop = Effect.gen(function* () {
+const makeLaptop = Effect.fnUntraced(function* (gate = closedGate()) {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const layerLaptopCore = layerOrchestrationCore("peer-forwarding-laptop").pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -557,6 +562,7 @@ const makeLaptop = Effect.gen(function* () {
       ),
     ),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provide(Layer.succeed(Gate.AgentMessageGate, gate)),
     Layer.fresh,
   );
   const here = yield* Layer.build(layerHere);
@@ -604,12 +610,38 @@ const makeLaptop = Effect.gen(function* () {
   return { links: Context.get(linking, PeerLinks.PeerLinks), call, callAsClient };
 });
 
-const setupLinked = (access: AuthMcpClientAccess = "auto") =>
+/** Each environment needs its own holder: both servers run in this one process. */
+const closedGate = () => ({
+  batch: (): Effect.Effect<string | null> => Effect.succeed(null),
+  coordinates: (_threadId: ThreadId): Effect.Effect<boolean> => Effect.succeed(false),
+});
+
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; the gate under test and the link between the two servers are real. */
+const installGate = (gate: ReturnType<typeof closedGate>, coordinator: ThreadId) =>
+  Gate.layerInstall.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(CoordinatorRegistry)({ coordinatorThreadId: Effect.succeed(coordinator) }),
+        Layer.mock(WakeRules)({ agentMessage: () => Effect.void }),
+        Layer.mock(WakeScheduler)({ nextBatchAt: Effect.succeed("2026-12-13T11:09:00.000Z") }),
+      ),
+    ),
+    Layer.build,
+    Effect.provideService(Gate.AgentMessageGate, gate),
+  );
+/* oxlint-enable t3code/no-mock-soup-in-tests */
+
+const setupLinked = (
+  access: AuthMcpClientAccess = "auto",
+  gates: { readonly box?: ReturnType<typeof closedGate> } & {
+    readonly laptop?: ReturnType<typeof closedGate>;
+  } = {},
+) =>
   Effect.gen(function* () {
     const seen = yield* Ref.make<Seen>(nothingSeen);
     const linkSession = yield* Ref.make("");
-    const b = yield* serveBox(seen, linkSession);
-    const a = yield* makeLaptop;
+    const b = yield* serveBox(seen, linkSession, gates.box);
+    const a = yield* makeLaptop(gates.laptop);
     yield* linkTo(a.links, b, access);
     yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
     return { a, b, seen };
@@ -693,6 +725,36 @@ it.effect("an agent here works on a linked environment's threads within its own 
         `thread.stop ${boxThread}`,
         `delegated-tasks.stop ${boxThread}`,
       ]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("only a linked coordinator's steer reaches a coordinator without waiting", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const gates = { box: closedGate(), laptop: closedGate() };
+      yield* installGate(gates.box, boxThread);
+      yield* installGate(gates.laptop, ThreadId.make("thread:laptop-full"));
+      const { a, seen } = yield* setupLinked("auto", gates);
+      const send = (caller: string, mode: string) =>
+        a
+          .call(caller, "t3_thread_send", {
+            environmentId: box.environmentId,
+            threadId: boxThread,
+            message: `${mode} from ${caller}`,
+            mode,
+          })
+          .pipe(Effect.map((sent) => sent.structuredContent));
+
+      for (const mode of ["auto", "queue"])
+        expect(yield* send("thread:laptop-full", mode)).toMatchObject({ delivery: "batched" });
+      for (const mode of ["steer", "restart"])
+        expect(yield* send("thread:laptop-other", mode)).toMatchObject({ delivery: "batched" });
+      expect((yield* Ref.get(seen)).sends).toEqual([]);
+
+      expect(yield* send("thread:laptop-full", "restart")).toMatchObject({ delivery: "batched" });
+      expect(yield* send("thread:laptop-full", "steer")).toMatchObject({ delivery: "started" });
+      expect((yield* Ref.get(seen)).sends.map((input) => input.mode)).toEqual(["steer"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -979,7 +1041,7 @@ it.effect("trims an agent's read of a linked thread here, without telling the li
         return nativeFetch(input, init);
       };
       yield* Effect.gen(function* () {
-        const a = yield* makeLaptop;
+        const a = yield* makeLaptop();
         yield* linkTo(a.links, b, "auto");
         yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
         const read = (args: object) =>

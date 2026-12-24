@@ -77,6 +77,9 @@ model.
   read. A command that waited for another one's turn is checked again, who asked, file and
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
+- **`pull_request_create` pushes only from a repository someone added here.** Its `checkout` must
+  share a Git directory with a project of this environment, since the push uses the server's
+  credentials.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

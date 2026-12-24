@@ -4544,6 +4544,9 @@ const make = Effect.gen(function* () {
           messageId,
           createdBy: "agent",
           linked: scope.client?.linked === true || parent?.thread.linkOrigin !== undefined,
+          mode,
+          senderCoordinates: scope.client?.senderCoordinates === true,
+          startsNewTurn: input.freshContext === true || input.outputSchema !== undefined,
           selfRefresh: input.freshContext === true && parent?.thread.id === input.threadId,
           senderThreadId: parent?.thread.id ?? linked?.threadId ?? null,
           senderTitle: parent?.thread.title ?? linked?.title ?? scope.client?.label ?? "Agent",
@@ -4560,8 +4563,8 @@ const make = Effect.gen(function* () {
           note,
         } satisfies OrchestratorMcpThreadSendResult;
       }
-      const result = yield* threadManagement
-        .sendToThread({
+      const deliver = (sendMode: typeof mode) =>
+        threadManagement.sendToThread({
           projectId: target.thread.projectId,
           commandId: stableCommandId({
             scope,
@@ -4577,27 +4580,41 @@ const make = Effect.gen(function* () {
           messageId,
           text: input.message,
           attachments: [],
-          mode,
+          mode: sendMode,
           ...(input.freshContext ? { freshContext: true } : {}),
           ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
           createdBy: "agent",
           creationSource: "mcp",
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            error._tag === "LaunchFenceHeldError"
-              ? dispatchFailure(error)
-              : isThreadManagementError(error)
-                ? threadManagementFailure(error)
-                : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
-                    error._tag === "OrchestratorSubagentThreadReadOnlyError"
-                  ? failure("thread_not_sendable", error.message)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-          ),
-        );
+        });
+      // The gate let this past the batch, so a coordinator with no turn to take it gets a turn
+      // of its own rather than a refusal that loses the message.
+      const interrupts =
+        scope.client?.senderCoordinates === true &&
+        mode === "steer" &&
+        (yield* gate.coordinates(input.threadId));
+      const result = yield* deliver(mode).pipe(
+        Effect.catchIf(
+          (error) =>
+            interrupts &&
+            (error._tag === "ThreadManagementNoSteerableRunError" ||
+              error._tag === "OrchestratorSteerBlockedByQuestionError"),
+          (error) =>
+            deliver(error._tag === "OrchestratorSteerBlockedByQuestionError" ? "queue" : "auto"),
+        ),
+        Effect.mapError((error) =>
+          error._tag === "LaunchFenceHeldError"
+            ? dispatchFailure(error)
+            : isThreadManagementError(error)
+              ? threadManagementFailure(error)
+              : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
+                  error._tag === "OrchestratorSubagentThreadReadOnlyError"
+                ? failure("thread_not_sendable", error.message)
+                : failure(
+                    "orchestration_error",
+                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                  ),
+        ),
+      );
       // The key alone names the send, so a replay under it would drop a different message unseen.
       // Compare with what the first send stored, not the message a user may since have edited;
       // with its events pruned, the replay stands.

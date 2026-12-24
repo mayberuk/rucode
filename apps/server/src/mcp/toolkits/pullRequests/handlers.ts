@@ -574,6 +574,47 @@ const make = Effect.gen(function* () {
     });
   });
 
+  // The push runs with the server's credentials, so only a repository added here is taken.
+  const projectOfCheckout = Effect.fn("PullRequestsToolkit.projectOfCheckout")(function* (
+    checkout: string,
+    own: OrchestrationProjectShell,
+  ) {
+    // Resolved once: a symlink swapped while a person approves hooks must not move the push.
+    const cwd = path.isAbsolute(checkout)
+      ? yield* fileSystem.realPath(checkout).pipe(Effect.orElseSucceed(() => null))
+      : null;
+    const directory = cwd === null ? null : yield* git.repositoryDirectory(cwd);
+    if (cwd !== null && directory !== null) {
+      const all = yield* projects
+        .listShells()
+        .pipe(
+          Effect.mapError(
+            (cause) => new PullRequestForgeError({ local: "project-unreadable", cause }),
+          ),
+        );
+      for (const project of [own, ...all]) {
+        // A project without an identity may be a plain folder that holds several repositories.
+        const held =
+          project.repositoryIdentity != null
+            ? []
+            : yield* workspaceFolders.forThread({ projectId: project.id, worktreePath: null }).pipe(
+                Effect.map(({ folders }) =>
+                  folders.filter((folder) => folder.isGitRepository).map((folder) => folder.path),
+                ),
+                Effect.orElseSucceed(() => []),
+              );
+        for (const folder of [project.workspaceRoot, ...held]) {
+          if ((yield* git.repositoryDirectory(folder)) === directory) {
+            return { project, cwd, directory };
+          }
+        }
+      }
+    }
+    return yield* new PullRequestForgeError({
+      detail: `checkout must be an absolute path in the repository of a project on this machine, and ${checkout} is not. Nothing was pushed.`,
+    });
+  });
+
   const resolvePullRequestDestination = Effect.fn(
     "PullRequestsToolkit.resolvePullRequestDestination",
   )(function* (cwd: string, head: string | undefined) {
@@ -671,6 +712,7 @@ const make = Effect.gen(function* () {
       readonly draft?: boolean | undefined;
       readonly confirmRepository?: string | undefined;
       readonly head?: string | undefined;
+      readonly checkout?: string | undefined;
     },
   ) {
     const identity = yield* identities
@@ -711,7 +753,7 @@ const make = Effect.gen(function* () {
     if (input.confirmRepository?.toLowerCase() === target.toLowerCase()) return validated;
 
     return yield* new PullRequestForgeError({
-      detail: `This PR would open on ${target}. This thread's own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
+      detail: `This PR would open on ${target}. ${input.checkout === undefined ? "This thread's" : "That checkout's"} own repository is ${own}. Pass confirmRepository: "${target}" only if the user asked for a PR on that repository.`,
     });
   });
 
@@ -1621,13 +1663,18 @@ const make = Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined, false).pipe(
           Effect.mapError(projectUnreadable),
         );
-        const project = yield* projectOf(thread, PullRequestForgeError).pipe(
+        const threadProject = yield* projectOf(thread, PullRequestForgeError).pipe(
           Effect.mapError(projectUnreadable),
         );
-        if (project === undefined) {
+        if (threadProject === undefined) {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
-        const cwd = yield* pullRequestCwd(thread, project);
+        const checkout =
+          input.checkout === undefined
+            ? undefined
+            : yield* projectOfCheckout(input.checkout, threadProject);
+        const project = checkout?.project ?? threadProject;
+        const cwd = checkout?.cwd ?? (yield* pullRequestCwd(thread, threadProject));
         const draft = input.draft ?? true;
         const checkRepository = () => requirePullRequestRepository(cwd, { ...input, draft });
         const validated = yield* checkRepository();
@@ -1660,6 +1707,14 @@ const make = Effect.gen(function* () {
                     : `The PR destination changed from ${validated.key} to ${current.host}/${current.repository}. Nothing was pushed.`,
               });
             }
+          }
+          if (
+            checkout !== undefined &&
+            (yield* git.repositoryDirectory(cwd)) !== checkout.directory
+          ) {
+            return yield* new PullRequestForgeError({
+              detail: `${input.checkout} is no longer in the repository it was checked in. Nothing was pushed.`,
+            });
           }
           return yield* git
             .createPullRequest({
