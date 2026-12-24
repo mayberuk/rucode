@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type CoordinatorError,
   EnvironmentId,
+  GitManagerError,
   GitRefName,
   type GrantEntry,
   GrantEntryId,
@@ -336,6 +337,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
                 );
           return { detail, activity, diff: diffResult };
         }),
+      hasReadyPullRequest: () => Effect.succeed(false),
       ...options.git,
     }),
     Layer.succeed(
@@ -2569,6 +2571,55 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("asks to confirm a defaulted draft that would push to a sibling's ready PR", () =>
+      Effect.gen(function* () {
+        const asked: Array<unknown> = [];
+        const pushed: Array<unknown> = [];
+        const harness = yield* makeHarness({
+          thread,
+          project: makeProject(fork),
+          resolveIdentity: resolveIdentity(sameOwner),
+          git: {
+            hasReadyPullRequest: (input) =>
+              Effect.sync(() => asked.push(input)).pipe(Effect.as(true)),
+            createPullRequest: (request) =>
+              Effect.sync(() => pushed.push([request.draft, request.draftDefaulted])).pipe(
+                Effect.as(created),
+              ),
+          },
+        });
+        const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
+        expectRefusal(error, sameOwner.origin.canonicalKey);
+        expect(pushed).toEqual([]);
+        expect(asked).toEqual([{ cwd, headBranch: undefined, private: undefined }]);
+
+        yield* harness.call("pull_request_create", { ...args, confirmRepository: "Acme/App" });
+        expect(pushed).toEqual([[true, true]]);
+      }),
+    );
+
+    it.effect("pushes nothing when it cannot tell whether the branch has a ready PR", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread,
+          resolveIdentity: resolveIdentity(sameOwner),
+          git: {
+            hasReadyPullRequest: () =>
+              Effect.fail(
+                new GitManagerError({
+                  operation: "createPullRequest",
+                  cwd,
+                  detail: "The host did not answer.",
+                }),
+              ),
+            createPullRequest: () => Effect.die("must not push"),
+          },
+        });
+        const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
+        expect(error.message).toContain("The host did not answer.");
+      }),
+    );
+
     it.effect("does not share a confirmation with concurrent calls", () =>
       Effect.gen(function* () {
         const pushes = yield* Ref.make(0);
@@ -2844,6 +2895,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
     const createHarness = (
       repository: string | null,
       coordinator: Layer.Layer<CoordinatorService> | undefined,
+      git: Partial<GitManager.GitManager["Service"]> = {},
     ) => {
       const pushes: Array<string> = [];
       const identity = repository === null ? null : originIdentity(repository);
@@ -2864,12 +2916,45 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
                 title: input.title,
               }),
             ),
+          ...git,
         },
       }).pipe(Effect.map((harness) => ({ harness, pushes })));
     };
 
     const args = { title: "Add tools", body: "Adds tools." };
     const caller = { kind: "thread", threadId: THREAD_ID };
+
+    it.effect.each(["the thread's worktree", "a named checkout"] as const)(
+      "holds a coordinator's defaulted draft to the grant when %s has a ready PR",
+      (where) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const checkout = yield* fs.realPath(
+            yield* fs.makeTempDirectoryScoped({ prefix: "t3-pr-ready-" }),
+          );
+          const named = where === "a named checkout";
+          const asked: Array<string> = [];
+          const coordinator = makeCoordinator(true);
+          const { harness, pushes } = yield* createHarness("mayberuk/rucode", coordinator.layer, {
+            repositoryDirectory: () => Effect.succeed(`${checkout}/.git`),
+            hasReadyPullRequest: (input) =>
+              Effect.sync(() => asked.push(input.cwd)).pipe(Effect.as(true)),
+          });
+          const error = yield* harness
+            .call("pull_request_create", named ? { ...args, checkout } : args)
+            .pipe(Effect.flip);
+          expect((error as { detail?: string }).detail).toContain("outside_grant");
+          expect(coordinator.checks.map((check) => check.request)).toEqual([
+            {
+              action: "open-pull-request",
+              repository: "github.com/mayberuk/rucode",
+              draft: false,
+            },
+          ]);
+          expect(asked).toEqual([named ? checkout : "/workspace/worktree"]);
+          expect(pushes).toEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
 
     it.effect("merges inside the grant and records one use", () =>
       Effect.gen(function* () {

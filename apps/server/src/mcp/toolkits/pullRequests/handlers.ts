@@ -1676,7 +1676,14 @@ const make = Effect.gen(function* () {
         const project = checkout?.project ?? threadProject;
         const cwd = checkout?.cwd ?? (yield* pullRequestCwd(thread, threadProject));
         const draft = input.draft ?? true;
-        const checkRepository = () => requirePullRequestRepository(cwd, { ...input, draft });
+        // A push reaches a ready PR whatever the default says, so it is checked as a non-draft.
+        const checkedDraft =
+          input.draft ??
+          !(yield* git
+            .hasReadyPullRequest({ cwd, headBranch: input.head, private: input.private })
+            .pipe(Effect.mapError((error) => createFailure(error))));
+        const checkRepository = () =>
+          requirePullRequestRepository(cwd, { ...input, draft: checkedDraft });
         const validated = yield* checkRepository();
         yield* requireGrant(
           thread.id,
@@ -1685,7 +1692,7 @@ const make = Effect.gen(function* () {
             : {
                 action: "open-pull-request",
                 repository: validated.key,
-                draft,
+                draft: checkedDraft,
               },
         );
         const create = Effect.fnUntraced(function* (

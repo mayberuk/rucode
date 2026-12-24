@@ -4031,6 +4031,54 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("hasReadyPullRequest reads the pull requests the branch a push reaches has", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+      yield* runGit(repoDir, ["checkout", "-b", "feature/ready"]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "feature/ready"]);
+      const worktreeRoot = yield* makeTempDir("t3code-git-manager-worktrees-");
+      yield* runGit(repoDir, ["worktree", "add", "-b", "other", `${worktreeRoot}/other`, "main"]);
+      const open = {
+        number: 7,
+        title: "Feature",
+        url: "https://github.com/pingdotgg/codething-mvp/pull/7",
+        baseRefName: "main",
+        headRefName: "feature/ready",
+      };
+      const draft = { ...open, isDraft: true };
+      const intoDevelop = { ...open, number: 8, baseRefName: "develop", isDraft: false };
+
+      for (const { listed, ready } of [
+        { listed: [], ready: false },
+        { listed: [draft], ready: false },
+        // A host leaves isDraft out of a ready pull request.
+        { listed: [open], ready: true },
+        { listed: [draft, intoDevelop], ready: true },
+      ]) {
+        const { manager } = yield* makeManager({ providerScenario: { prListOtherwise: listed } });
+        expect(yield* manager.hasReadyPullRequest({ cwd: repoDir })).toBe(ready);
+        expect(yield* manager.hasReadyPullRequest({ cwd: repoDir, private: true })).toBe(ready);
+      }
+
+      // A named head is looked up from its own worktree, whatever `cwd` has checked out.
+      const { manager, providerCalls } = yield* makeManager({
+        providerScenario: { prListByHeadSelector: { "feature/ready": [open] } },
+      });
+      expect(
+        yield* manager.hasReadyPullRequest({
+          cwd: `${worktreeRoot}/other`,
+          headBranch: "feature/ready",
+        }),
+      ).toBe(true);
+      expect(yield* manager.hasReadyPullRequest({ cwd: `${worktreeRoot}/other` })).toBe(false);
+      expect(created(providerCalls)).toEqual([]);
+    }),
+  );
+
   it.effect("createPullRequest pushes the branch before opening its PR", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
