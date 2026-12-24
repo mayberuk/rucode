@@ -18,6 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -124,6 +125,11 @@ const sendResult = (input: OrchestratorMcpThreadSendInput) => ({
   delivery: input.mode === "steer" ? ("steered" as const) : ("started" as const),
 });
 
+// The testkit's layer builds a database-backed thread service, too slow for a harness per call.
+const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
+  getThreadShell: (threadId) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(threadId)),
+});
+
 // Every data method records its arguments and, unless a test scripts it, fails with `reached`, so
 // "the role was accepted and the service was called" is observable without building large results.
 const makeHarness = (script: Script = {}) => {
@@ -179,7 +185,7 @@ const makeHarness = (script: Script = {}) => {
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(orchestrator),
     Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
-    Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+    Layer.provide(liveThreadsLayer),
     Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
   );
   return { calls, sends, layer: toolkit.pipe(Layer.provide(service)) };
@@ -682,7 +688,7 @@ it.effect("fails every tool as not configured when the coordinator service is ab
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
         Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
-        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(liveThreadsLayer),
         Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
       ),
     ),
