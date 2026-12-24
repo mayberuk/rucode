@@ -2258,18 +2258,20 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("leaves T3 tools that write to be denied on an approval-required thread that never asks", () =>
-    Effect.gen(function* () {
-      const h = yield* openWithT3Tools({
-        runtimeMode: "approval-required",
-        approvalPolicy: "never",
-      });
-      const options = h.claude.latestOptions();
-      assert.equal(options?.permissionMode, "dontAsk");
-      assert.deepEqual(options?.allowedTools, [
-        ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
-      ]);
-    }).pipe(Effect.provide(layerAdapterTest)),
+  it.effect(
+    "leaves T3 tools that write to be denied on an approval-required thread that never asks",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* openWithT3Tools({
+          runtimeMode: "approval-required",
+          approvalPolicy: "never",
+        });
+        const options = h.claude.latestOptions();
+        assert.equal(options?.permissionMode, "dontAsk");
+        assert.deepEqual(options?.allowedTools, [
+          ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
+        ]);
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
