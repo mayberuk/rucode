@@ -213,6 +213,14 @@ describe("a waiting row", () => {
     expect(width()).toBeLessThanOrEqual(1);
     using _coarse = forceCoarsePointer();
     expect(width()).toBeGreaterThan(20);
+
+    const button = dismissButton(screen.container)!;
+    const box = button.getBoundingClientRect();
+    const at = (y: number) => document.elementFromPoint(box.left + box.width / 2, y);
+    expect(at(box.top + 0.5)).toBe(button);
+    expect(at(box.top + 23.5)).toBe(button);
+    const title = screen.getByText("Fix login").element().getBoundingClientRect();
+    expect(at(title.bottom - 0.5)).not.toBe(button);
   });
 
   it("dismisses by pointer and by keyboard without opening the thread", async () => {

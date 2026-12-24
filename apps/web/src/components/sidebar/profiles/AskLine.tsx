@@ -63,6 +63,8 @@ export function AskLine({
         // Screen-reader-only rather than hidden, so it stays a keyboard stop while out of sight.
         <span className="sr-only shrink-0 focus-within:not-sr-only group-hover/ask:not-sr-only group-focus-visible/sidebar-row:not-sr-only group-has-[:focus-visible]/sidebar-row:not-sr-only group-any-hover/sidebar-row:not-sr-only any-pointer-coarse:not-sr-only">
           <InlineButton
+            // A 24px tap target that grows downward, clear of the title line above.
+            className="any-pointer-coarse:relative any-pointer-coarse:after:absolute any-pointer-coarse:after:inset-x-0 any-pointer-coarse:after:top-0 any-pointer-coarse:after:h-6"
             tone="muted"
             aria-label={gt`Dismiss possible question`}
             onClick={(event) => {
