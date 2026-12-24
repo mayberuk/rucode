@@ -6159,6 +6159,8 @@
   "78a41fc3f77873fb": ["Otwórz wątek w środowisku ", ["label"]],
   "a11ac76703e592b9": ["Otwórz agenta nadrzędnego na ", ["label"]],
   "d888e308d64709c6": "Otwórz agenta nadrzędnego w powiązanym środowisku",
+  "71d2e3a3f909062e": ["Overseen by ", ["coordinator"]],
+  "d8f850a0426db5cc": "Open the coordinator's chat",
   "2f1833ad03b2c8e2": "Poprzedni agenci",
   "d04dc28cff411ddc": "Przejęto z",
   "095094e2545d9e93": "Przekazano do",

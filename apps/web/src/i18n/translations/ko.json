@@ -4945,6 +4945,8 @@
   "78a41fc3f77873fb": [["label"], "에서 스레드 열기"],
   "a11ac76703e592b9": [["label"], "에서 상위 에이전트 열기"],
   "d888e308d64709c6": "연결된 환경에서 상위 에이전트 열기",
+  "71d2e3a3f909062e": ["Overseen by ", ["coordinator"]],
+  "d8f850a0426db5cc": "Open the coordinator's chat",
   "2f1833ad03b2c8e2": "이전 에이전트",
   "d04dc28cff411ddc": "인계한 스레드",
   "095094e2545d9e93": "인계받은 스레드",
