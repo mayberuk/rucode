@@ -4,13 +4,16 @@ import {
   EventId,
   MessageId,
   NodeId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -18,10 +21,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
 import * as DispatchPairState from "./DispatchPairState.ts";
 import * as RestartGuard from "./RestartGuard.ts";
 
@@ -37,6 +43,10 @@ const layerProjections = ProjectionStore.layer.pipe(
 const addThread = Effect.fnUntraced(function* (
   name: string,
   statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
+  overrides: {
+    readonly thread?: Partial<OrchestrationV2AppThread>;
+    readonly run?: Partial<OrchestrationV2Run>;
+  } = {},
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -68,6 +78,7 @@ const addThread = Effect.fnUntraced(function* (
       settledAt: null,
       lastVisitedAt: null,
       deletedAt: null,
+      ...overrides.thread,
     },
   });
   for (const [index, status] of statuses.entries()) {
@@ -98,6 +109,7 @@ const addThread = Effect.fnUntraced(function* (
         completedAt: status === "completed" ? now : null,
         checkpointId: null,
         contextHandoffId: null,
+        ...overrides.run,
       },
     });
   }
@@ -109,6 +121,11 @@ const putBackgroundItem = Effect.fnUntraced(function* (
   runIndex: number,
   kind: "shell" | "subagent",
   status: "running" | "completed" = "running",
+  options: {
+    readonly origin?: "app_owned" | "provider_native";
+    readonly providerThreadId?: ProviderThreadId;
+    readonly nativeId?: string;
+  } = {},
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -129,9 +146,12 @@ const putBackgroundItem = Effect.fnUntraced(function* (
       threadId,
       runId,
       nodeId,
-      providerThreadId: null,
+      providerThreadId: options.providerThreadId ?? null,
       providerTurnId: null,
-      nativeItemRef: null,
+      nativeItemRef:
+        options.nativeId === undefined
+          ? null
+          : { driver, nativeId: options.nativeId, strength: "strong" },
       parentItemId: null,
       ordinal: kind === "shell" ? 1 : 2,
       title: kind,
@@ -144,7 +164,7 @@ const putBackgroundItem = Effect.fnUntraced(function* (
         : {
             type: "subagent",
             subagentId: NodeId.make(`node:${name}:subagent`),
-            origin: "app_owned",
+            origin: options.origin ?? "app_owned",
             driver,
             providerInstanceId,
             childThreadId: ThreadId.make(`thread:${name}:subagent`),
@@ -158,22 +178,28 @@ const putBackgroundItem = Effect.fnUntraced(function* (
 const addProviderThread = Effect.fnUntraced(function* (
   threadId: ThreadId,
   pendingBackgroundTasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+  native?: { readonly driver: string; readonly sessionId: string },
 ) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
+  const threadDriver = native === undefined ? driver : ProviderDriverKind.make(native.driver);
+  const providerThreadId = ProviderThreadId.make(`provider-${threadId}`);
   yield* store.apply({
     id: EventId.make(`event:${threadId}:provider`),
     type: "provider-thread.updated",
     threadId,
     occurredAt: now,
     payload: {
-      id: ProviderThreadId.make(`provider-${threadId}`),
-      driver,
+      id: providerThreadId,
+      driver: threadDriver,
       providerInstanceId,
       providerSessionId: null,
       appThreadId: threadId,
       ownerNodeId: null,
-      nativeThreadRef: null,
+      nativeThreadRef:
+        native === undefined
+          ? null
+          : { driver: threadDriver, nativeId: native.sessionId, strength: "strong" },
       nativeConversationHeadRef: null,
       status: "idle",
       firstRunOrdinal: null,
@@ -185,6 +211,143 @@ const addProviderThread = Effect.fnUntraced(function* (
       pendingBackgroundTasks,
     },
   });
+  return providerThreadId;
+});
+
+const addRequest = Effect.fnUntraced(function* (
+  name: string,
+  runIndex: number,
+  request: Pick<OrchestrationV2RuntimeRequest, "kind" | "status">,
+) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const threadId = ThreadId.make(`thread:${name}`);
+  const nodeId = NodeId.make(`node:${name}:request`);
+  yield* store.apply({
+    id: EventId.make(`event:${name}:request-node`),
+    type: "node.updated",
+    threadId,
+    nodeId,
+    occurredAt: now,
+    payload: {
+      id: nodeId,
+      threadId,
+      runId: RunId.make(`run:${name}:${runIndex}`),
+      parentNodeId: null,
+      rootNodeId: nodeId,
+      kind: "user_input_request",
+      status: "waiting",
+      countsForRun: false,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      runtimeRequestId: null,
+      checkpointScopeId: null,
+      startedAt: now,
+      completedAt: null,
+    },
+  });
+  yield* store.apply({
+    id: EventId.make(`event:${name}:request`),
+    type: "runtime-request.updated",
+    threadId,
+    nodeId,
+    occurredAt: now,
+    payload: {
+      id: RuntimeRequestId.make(`request:${name}`),
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      responseCapability: { type: "message" },
+      createdAt: now,
+      resolvedAt: request.status === "pending" ? null : now,
+      ...request,
+    },
+  });
+});
+
+const addPullRequestWatch = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const { thread } = yield* store.getThreadProjection(threadId);
+  const now = yield* DateTime.now;
+  const timestamp = DateTime.formatIso(now);
+  yield* store.apply({
+    id: EventId.make(`event:${threadId}:linked`),
+    type: "thread.pull-request-synced",
+    threadId,
+    occurredAt: now,
+    payload: {
+      ...thread,
+      pullRequests: [
+        {
+          host: "github.com",
+          repository: "owner/repository",
+          number: 42,
+          url: "https://github.com/owner/repository/pull/42",
+          source: "manual",
+          linkedAt: timestamp,
+          snapshot: null,
+          stack: null,
+          watch: {
+            startedAt: timestamp,
+            headSha: null,
+            failedChecks: [],
+            passedChecks: [],
+            passed: false,
+            remarksThrough: timestamp,
+            remarkIds: [],
+            conflicting: false,
+            wakes: 0,
+            checksPending: true,
+          },
+        },
+      ],
+    },
+  });
+});
+
+const addTask = Effect.fnUntraced(function* (input: {
+  readonly id: string;
+  readonly threadId: ThreadId | null;
+  readonly status: string;
+  readonly webhook?: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+  const at = DateTime.formatIso(now);
+  const due = DateTime.formatIso(DateTime.subtract(now, { hours: 1 }));
+  yield* sql`
+    INSERT INTO scheduled_tasks (
+      task_id, title, prompt, enabled, schedule_json, project_id, thread_id,
+      workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
+      created_by, creation_source, created_at, updated_at, next_run_at, last_run_at,
+      last_run_status, last_run_error, run_count
+    ) VALUES (
+      ${input.id}, 'task', 'prompt', 1, '{}', 'project:guard', ${input.threadId},
+      '{}', '{}', 'full-access', 'default',
+      'user', 'web', ${at}, ${at}, ${due}, NULL, ${input.status}, NULL, 0
+    )
+  `;
+  if (input.webhook === undefined) return;
+  yield* sql`
+    INSERT INTO scheduled_task_webhook_pending (
+      delivery_id, task_id, coalesce_key, due_at, state, task_json, request_json, delivery_ids_json
+    ) VALUES (${`delivery:${input.id}`}, ${input.id}, 'key', 0, ${input.webhook}, '{}', '{}', '[]')
+  `;
+});
+
+const addOutboxRow = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`
+    INSERT INTO orchestration_v2_effect_outbox (
+      effect_id, command_id, thread_id, effect_type, payload_json, status,
+      available_at, created_at, updated_at
+    ) VALUES (
+      'effect:pending', 'command:pending', ${threadId}, 'provider-turn.start', '{}',
+      'pending', ${at}, ${at}, ${at}
+    )
+  `;
 });
 
 const pair = (environmentId: string | null, partsRunning: number) => ({
@@ -192,7 +355,7 @@ const pair = (environmentId: string | null, partsRunning: number) => ({
   progress: { partsRunning },
 });
 
-const guardWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null) =>
+const guardWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null, status = "ready") =>
   RestartGuard.RestartGuard.pipe(
     Effect.provide(
       RestartGuard.layer.pipe(
@@ -200,7 +363,7 @@ const guardWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null) =>
           Layer.mergeAll(
             Layer.mock(DispatchPairState.DispatchPairState)({
               latest: Effect.succeed(
-                pairs === null ? null : ({ snapshot: { status: "ready", pairs } } as never),
+                pairs === null ? null : ({ snapshot: { status, pairs } } as never),
               ),
             }),
             Layer.mock(ServerEnvironment.ServerEnvironment)({
@@ -324,44 +487,8 @@ it.effect("does not count a provider roster when there is no latest run", () =>
 
 it.effect("does not count a completed thread that only has a pull request watch", () =>
   Effect.gen(function* () {
-    const store = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addThread("watch", ["queued", "completed"]);
-    const { thread } = yield* store.getThreadProjection(threadId);
-    const now = yield* DateTime.now;
-    const timestamp = DateTime.formatIso(now);
-    yield* store.apply({
-      id: EventId.make("event:watch:linked"),
-      type: "thread.pull-request-synced",
-      threadId,
-      occurredAt: now,
-      payload: {
-        ...thread,
-        pullRequests: [
-          {
-            host: "github.com",
-            repository: "owner/repository",
-            number: 42,
-            url: "https://github.com/owner/repository/pull/42",
-            source: "manual",
-            linkedAt: timestamp,
-            snapshot: null,
-            stack: null,
-            watch: {
-              startedAt: timestamp,
-              headSha: null,
-              failedChecks: [],
-              passedChecks: [],
-              passed: false,
-              remarksThrough: timestamp,
-              remarkIds: [],
-              conflicting: false,
-              wakes: 0,
-              checksPending: true,
-            },
-          },
-        ],
-      },
-    });
+    yield* addPullRequestWatch(threadId);
     expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
@@ -414,4 +541,410 @@ it.effect("discards the thread count when one recovery projection cannot be read
     );
     expect(work).toEqual({ workingThreads: 0, runningParts: 2 });
   }).pipe(Effect.provide(layerProjections)),
+);
+
+const blockersWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null = [], status?: string) =>
+  guardWith(pairs, status).pipe(Effect.flatMap((guard) => guard.restartBlockers));
+
+const blocks = (kind: RestartGuard.RestartBlocker["kind"], name: string) => ({
+  kind,
+  threadId: ThreadId.make(`thread:${name}`),
+  title: name,
+});
+
+const part = { kind: "dispatch_part", threadId: null, title: null };
+const none = { blockers: [], unreadable: false };
+
+const withProcesses = (processes: ReadonlyArray<Pick<ClaudeTaskProcess, "sessionId" | "taskId">>) =>
+  Effect.provideService(AdoptedBackgroundWork.TaskProcessFinder, {
+    find: Effect.succeed(
+      processes.map((process, index) => ({
+        ...process,
+        pid: 4100 + index,
+        startTime: "777",
+        outputPath: `/tmp/claude/project/${process.sessionId}/tasks/${process.taskId}.output`,
+        scopeUnit: "t3code-claude-aaaa1111.scope",
+      })),
+    ),
+    isAlive: () => Effect.die("listing blockers only searches for processes"),
+    stopScope: () => Effect.die("listing blockers must not stop a scope"),
+    readOutputTail: () => Effect.die("listing blockers must not read output"),
+  });
+
+it.effect.each(["preparing", "starting", "running"] as const)(
+  "lists a thread with a %s run as a turn, whatever else it has open",
+  (status) =>
+    Effect.gen(function* () {
+      yield* addThread("busy", ["completed", status]);
+      yield* addRequest("busy", 1, { kind: "user_input", status: "pending" });
+      yield* putBackgroundItem("busy", 0, "shell");
+      yield* addThread("done", ["completed"]);
+      expect(yield* blockersWith()).toEqual({
+        blockers: [blocks("turn", "busy")],
+        unreadable: false,
+      });
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each([
+  { request: "an open question", kind: "user_input", status: "pending", runIndex: 1, listed: true },
+  { request: "an open approval", kind: "command", status: "pending", runIndex: 1, listed: true },
+  {
+    request: "an answered question",
+    kind: "user_input",
+    status: "resolved",
+    runIndex: 1,
+    listed: false,
+  },
+  {
+    request: "an open question of an ended run",
+    kind: "user_input",
+    status: "pending",
+    runIndex: 0,
+    listed: false,
+  },
+] as const)(
+  "a waiting run with $request is a question blocker: $listed",
+  ({ kind, status, runIndex, listed }) =>
+    Effect.gen(function* () {
+      yield* addThread("asking", ["completed", "waiting"]);
+      yield* addRequest("asking", runIndex, { kind, status });
+      expect(yield* blockersWith()).toEqual({
+        blockers: listed ? [blocks("question", "asking")] : [],
+        unreadable: false,
+      });
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each(["completed", "waiting"] as const)(
+  "lists a native subagent that outlives its %s run",
+  (status) =>
+    Effect.gen(function* () {
+      yield* addThread("item", [status]);
+      yield* putBackgroundItem("item", 0, "subagent", "running", { origin: "provider_native" });
+      const rosterThreadId = yield* addThread("roster", [status]);
+      yield* addProviderThread(rosterThreadId, [{ kind: "subagent", taskId: "agent" }]);
+      expect(yield* blockersWith()).toEqual({
+        blockers: [blocks("subagent", "item"), blocks("subagent", "roster")],
+        unreadable: false,
+      });
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists a delegated child and never the parent that waits on it", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    yield* addThread("parent", ["waiting"]);
+    yield* putBackgroundItem("parent", 0, "subagent");
+    const childThreadId = yield* addThread("parent:subagent", ["running"]);
+    const guard = yield* guardWith([]);
+    expect(yield* guard.restartBlockers).toEqual({
+      blockers: [blocks("turn", "parent:subagent")],
+      unreadable: false,
+    });
+
+    const child = (yield* store.getThreadProjection(childThreadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    yield* store.apply({
+      id: EventId.make("event:child:ended"),
+      type: "run.updated",
+      threadId: childThreadId,
+      runId: child.id,
+      occurredAt: now,
+      payload: { ...child, status: "completed", completedAt: now },
+    });
+    expect(yield* guard.restartBlockers).toEqual(none);
+
+    yield* putBackgroundItem("parent", 0, "subagent", "completed");
+    expect(yield* guard.restartBlockers).toEqual(none);
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists a parent for its own shell while it also waits on a delegated task", () =>
+  Effect.gen(function* () {
+    yield* addThread("parent", ["waiting"]);
+    yield* putBackgroundItem("parent", 0, "subagent");
+    yield* putBackgroundItem("parent", 0, "shell");
+    expect(yield* blockersWith()).toEqual({
+      blockers: [blocks("background_shell", "parent")],
+      unreadable: false,
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists a thread once per kind of background work", () =>
+  Effect.gen(function* () {
+    const threadId = yield* addThread("busy", ["completed"]);
+    yield* addProviderThread(threadId, [
+      { kind: "command", taskId: "first" },
+      { kind: "monitor", taskId: "second" },
+      { kind: "subagent", taskId: "agent" },
+    ]);
+    expect(yield* blockersWith()).toEqual({
+      blockers: [blocks("background_shell", "busy"), blocks("subagent", "busy")],
+      unreadable: false,
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("still lists an ended run's shell when a queued run comes after it", () =>
+  Effect.gen(function* () {
+    yield* addThread("queued-after", ["completed", "queued"]);
+    yield* putBackgroundItem("queued-after", 0, "shell");
+    expect(yield* blockersWith()).toEqual({
+      blockers: [blocks("background_shell", "queued-after")],
+      unreadable: false,
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+const claudeSession = { driver: "claudeAgent", sessionId: "session" };
+const at = DateTime.makeUnsafe("2026-12-12T12:00:00.000Z");
+const shellCases: ReadonlyArray<{
+  readonly shell: string;
+  readonly kind?: "command" | "monitor" | "background_task";
+  readonly driver?: string;
+  readonly process?: Pick<ClaudeTaskProcess, "sessionId" | "taskId">;
+  readonly thread?: Partial<OrchestrationV2AppThread>;
+  readonly listed: boolean;
+}> = [
+  { shell: "a command the finder finds", listed: false },
+  { shell: "a monitor the finder finds", kind: "monitor", listed: false },
+  {
+    shell: "a command found under another session",
+    process: { sessionId: "other", taskId: "shell" },
+    listed: true,
+  },
+  {
+    shell: "a command when only another task is found",
+    process: { sessionId: "session", taskId: "other" },
+    listed: true,
+  },
+  { shell: "a command of a provider without adoption", driver: "codex", listed: true },
+  { shell: "a background tool, which is never adopted", kind: "background_task", listed: true },
+  { shell: "a command on an archived thread", thread: { archivedAt: at }, listed: true },
+  { shell: "a command on a settled thread", thread: { settledAt: at }, listed: true },
+  {
+    shell: "a command on a thread marked settled",
+    thread: { settledOverride: "settled" },
+    listed: true,
+  },
+];
+
+it.effect.each(shellCases)(
+  "$shell is a blocker: $listed",
+  ({
+    kind = "command",
+    driver: threadDriver = "claudeAgent",
+    process = { sessionId: "session", taskId: "shell" },
+    thread = {},
+    listed,
+  }) =>
+    Effect.gen(function* () {
+      const threadId = yield* addThread("shell", ["completed"], { thread });
+      yield* addProviderThread(threadId, [{ kind, taskId: "shell" }], {
+        driver: threadDriver,
+        sessionId: "session",
+      });
+      const { blockers, unreadable } = yield* blockersWith().pipe(withProcesses([process]));
+      expect(blockers.map((blocker) => [blocker.kind, blocker.threadId])).toEqual(
+        listed ? [["background_shell", threadId]] : [],
+      );
+      expect(unreadable).toBe(false);
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each([
+  { link: "its task id", nativeId: "shell", task: {} },
+  { link: "its native item id", nativeId: "tool-use", task: { nativeItemId: "tool-use" } },
+  {
+    link: "its item id",
+    nativeId: "tool-use",
+    task: { itemId: TurnItemId.make("item:linked:shell") },
+  },
+  {
+    link: "its item id as native",
+    nativeId: "tool-use",
+    task: { nativeItemId: "item:linked:shell" },
+  },
+])("leaves out an adoptable shell's open item, matched by $link", ({ nativeId, task }) =>
+  Effect.gen(function* () {
+    const threadId = yield* addThread("linked", ["waiting"]);
+    const providerThreadId = yield* addProviderThread(
+      threadId,
+      [{ kind: "command", taskId: "shell", ...task }],
+      claudeSession,
+    );
+    yield* putBackgroundItem("linked", 0, "shell", "running", { nativeId, providerThreadId });
+    expect(
+      yield* blockersWith().pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
+    ).toEqual(none);
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each([
+  { item: "of another command", nativeId: "unrelated", owner: "provider-thread:mixed" },
+  { item: "of another provider thread", nativeId: "shell", owner: "provider-other" },
+])("still lists an open shell item $item beside an adoptable shell", ({ nativeId, owner }) =>
+  Effect.gen(function* () {
+    const threadId = yield* addThread("mixed", ["completed"]);
+    yield* addProviderThread(threadId, [{ kind: "command", taskId: "shell" }], claudeSession);
+    yield* putBackgroundItem("mixed", 0, "shell", "running", {
+      nativeId,
+      providerThreadId: ProviderThreadId.make(owner),
+    });
+    expect(
+      yield* blockersWith().pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
+    ).toEqual({ blockers: [blocks("background_shell", "mixed")], unreadable: false });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("leaves out work that is stored: watches, queued and held runs, wakes, the outbox", () =>
+  Effect.gen(function* () {
+    yield* addPullRequestWatch(yield* addThread("watch", ["completed"]));
+    const rosterThreadId = yield* addThread("roster-watch", ["completed"]);
+    yield* addProviderThread(rosterThreadId, [
+      { kind: "monitor", taskId: "pull-request-watch:github.com/owner/repository#42" },
+    ]);
+    yield* addThread("queued", ["queued"]);
+    yield* addThread("held", ["queued"], { run: { queueHeld: true } });
+    const owedThreadId = yield* addThread("owed", ["completed"], {
+      run: {
+        delegatedCompletion: {
+          disposition: "open",
+          nextGeneration: 2,
+          delivery: {
+            generation: 1,
+            messageId: MessageId.make("message:owed:delivery"),
+            taskIds: [NodeId.make("node:owed:task")],
+          },
+        },
+      },
+    });
+    yield* addOutboxRow(owedThreadId);
+    expect(yield* blockersWith()).toEqual(none);
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists running scheduled tasks and webhooks once each, and not ones only due", () =>
+  Effect.gen(function* () {
+    const threadId = yield* addThread("scheduled", ["completed"]);
+    const webhookThreadId = yield* addThread("webhook", ["completed"]);
+    yield* addTask({ id: "task:1", threadId, status: "running" });
+    yield* addTask({ id: "task:2", threadId: null, status: "running", webhook: "running" });
+    yield* addTask({
+      id: "task:3",
+      threadId: webhookThreadId,
+      status: "idle",
+      webhook: "running",
+    });
+    yield* addTask({ id: "task:4", threadId, status: "idle" });
+    yield* addTask({ id: "task:5", threadId, status: "idle", webhook: "pending" });
+    yield* addTask({ id: "task:6", threadId, status: "succeeded", webhook: "dispatching" });
+    expect(yield* blockersWith()).toEqual({
+      blockers: [
+        blocks("scheduled_task", "scheduled"),
+        { kind: "scheduled_task", threadId: null, title: null },
+        blocks("scheduled_task", "webhook"),
+      ],
+      unreadable: false,
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists each running part of this environment's pairs without a thread", () =>
+  Effect.gen(function* () {
+    expect(
+      yield* blockersWith([pair("env-1", 2), pair("env-2", 5), pair(null, 7), pair("env-1", 0)]),
+    ).toEqual({ blockers: [part, part], unreadable: false });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each([
+  { status: "unreadable", unreadable: true },
+  { status: "dp-incompatible", unreadable: true },
+  { status: "dp-missing", unreadable: false },
+])("keeps the last known parts when dp is $status, unreadable: $unreadable", (row) =>
+  Effect.gen(function* () {
+    expect(yield* blockersWith([pair("env-1", 1)], row.status)).toEqual({
+      blockers: [part],
+      unreadable: row.unreadable,
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("reports unreadable before the first dp read", () =>
+  Effect.gen(function* () {
+    expect(yield* blockersWith(null)).toEqual({ blockers: [], unreadable: true });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+const unreadable = () =>
+  Effect.fail(new ProjectionStore.ProjectionStoreSetupError({ cause: "unreadable" }));
+
+it.effect("keeps the other blockers when the working threads cannot be read", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addThread("scheduled", ["running"]);
+    yield* addTask({ id: "task:1", threadId, status: "running" });
+    expect(
+      yield* blockersWith([pair("env-1", 1)]).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          ...store,
+          getRecoveryThreadIds: unreadable,
+        }),
+      ),
+    ).toEqual({ blockers: [blocks("scheduled_task", "scheduled"), part], unreadable: true });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("keeps the other threads when one thread cannot be read", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addThread("busy", ["running"]);
+    expect(
+      yield* blockersWith().pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          ...store,
+          getRecoveryThreadIds: () => Effect.succeed([ThreadId.make("thread:missing"), threadId]),
+        }),
+      ),
+    ).toEqual({ blockers: [blocks("turn", "busy")], unreadable: true });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("keeps a blocker whose title cannot be read", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    yield* addThread("busy", ["running"]);
+    expect(
+      yield* blockersWith().pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+          ...store,
+          getThreadShell: unreadable,
+        }),
+      ),
+    ).toEqual({ blockers: [{ ...blocks("turn", "busy"), title: null }], unreadable: true });
+  }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect.each(["scheduled_task_webhook_pending", "scheduled_tasks"])(
+  "keeps the threads when %s cannot be read",
+  (table) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* addThread("busy", ["running"]);
+      yield* sql.unsafe("DROP TABLE scheduled_task_webhook_pending");
+      if (table === "scheduled_tasks") yield* sql.unsafe("DROP TABLE scheduled_tasks");
+      expect(yield* blockersWith()).toEqual({
+        blockers: [blocks("turn", "busy")],
+        unreadable: true,
+      });
+    }).pipe(Effect.provide(layerProjections)),
+);
+
+it.effect("lists nothing for the idle guard", () =>
+  Effect.gen(function* () {
+    expect(yield* RestartGuard.idle.restartBlockers).toEqual(none);
+  }),
 );
