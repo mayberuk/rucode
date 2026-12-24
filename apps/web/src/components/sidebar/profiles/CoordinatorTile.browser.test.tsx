@@ -158,7 +158,7 @@ describe("CoordinatorTile", () => {
   });
 
   it.each([
-    ["approval", "Waiting for approval"],
+    ["approval", "Needs approval"],
     ["failed", "Run failed"],
   ] as const)("words a %s ask that has no text, and counts the rest", async (kind, words) => {
     await using screen = await render(

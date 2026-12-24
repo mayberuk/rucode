@@ -9,6 +9,21 @@ import { InlineButton } from "../../ui/button";
 
 const stopRow = (event: SyntheticEvent) => event.stopPropagation();
 
+/** The ask's own text, or what its kind says when it has none. */
+export function useAskWords(ask: ThreadAsk): string {
+  const gt = useGT();
+  const fallback: Record<ThreadAsk["kind"], string> = {
+    question: gt`Has a question`,
+    "possible-question": gt`Has a question`,
+    approval: gt`Needs approval`,
+    action: gt`Waiting on you`,
+    request: gt`Has a request`,
+    decision: gt`Needs a decision`,
+    failed: gt`Run failed`,
+  };
+  return ask.text ?? fallback[ask.kind];
+}
+
 /** A waiting tile's third line: what is asked, how many more wait behind it, and for how long. */
 export function AskLine({
   ask,
@@ -24,16 +39,7 @@ export function AskLine({
   const gt = useGT();
   const messages = useMessages();
   const Icon = ask.kind === "approval" ? ShieldQuestionIcon : MessageCircleQuestionIcon;
-  const fallback: Record<ThreadAsk["kind"], string> = {
-    question: gt`Has a question`,
-    "possible-question": gt`Has a question`,
-    approval: gt`Needs approval`,
-    action: gt`Waiting on you`,
-    request: gt`Has a request`,
-    decision: gt`Needs a decision`,
-    failed: gt`Run failed`,
-  };
-  const text = ask.text ?? fallback[ask.kind];
+  const text = useAskWords(ask);
   const count = ask.more;
   const spokenMore =
     ask.kind === "action"

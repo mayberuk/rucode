@@ -205,7 +205,7 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
 
       await names(screen, text.translated(msg`Open workspace settings`));
       await shows(screen, text.translated(msg`Waiting for first report`));
-      await shows(screen, text.translated(msg`Waiting for your decision`));
+      await shows(screen, text.translated(msg`Needs a decision`));
       await names(
         screen,
         text.translated(

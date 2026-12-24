@@ -23,6 +23,7 @@ import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorFeed } from "../../coordinator/coordinatorView.logic";
 import { Button, InlineButton } from "../../ui/button";
+import { useAskWords } from "./AskLine";
 import { LivePillBadge } from "./LivePillBadge";
 
 export interface CoordinatorTileProps {
@@ -78,26 +79,6 @@ const hasFailed = (connection: CoordinatorTileProps["connection"]) =>
 
 function Line({ className, children }: { className?: string; children: ReactNode }) {
   return <span className={cn("flex min-w-0 items-center gap-1.5", className)}>{children}</span>;
-}
-
-function useAskWords(ask: ThreadAsk): string {
-  const gt = useGT();
-  if (ask.text !== null) return ask.text;
-  switch (ask.kind) {
-    case "question":
-    case "possible-question":
-      return gt`Waiting for your answer`;
-    case "approval":
-      return gt`Waiting for approval`;
-    case "action":
-      return gt`Waiting for your action`;
-    case "request":
-      return gt`Waiting on a request`;
-    case "decision":
-      return gt`Waiting for your decision`;
-    case "failed":
-      return gt`Run failed`;
-  }
 }
 
 function Question({ ask, nowMs }: { ask: ThreadAsk; nowMs: number }) {
