@@ -2722,7 +2722,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const { providers } = yield* service.capabilities(scope);
       assert.deepEqual(providers[0]!.constraints, [
-        "Couldn't reach [address]: ECONNREFUSED [address] for [redacted].",
+        "Couldn't reach [address]: ECONNREFUSED [address] for [address].",
       ]);
     }).pipe(
       Effect.provide(
