@@ -90,9 +90,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
-  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
-    reportFailure: false,
-  });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
   const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =

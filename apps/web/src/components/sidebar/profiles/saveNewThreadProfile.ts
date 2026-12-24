@@ -7,7 +7,7 @@ export interface SaveNewThreadProfileInput {
   /** The workspace open when the person pressed send. */
   readonly activeProfileId: string | null;
   readonly profiles: ReadonlyArray<SidebarProfile>;
-  /** `threadEnvironment.setTag`, run without its own failure report. */
+  /** `threadEnvironment.setTag`; a failure is logged and nothing more. */
   readonly setTag: (target: {
     readonly environmentId: EnvironmentId;
     readonly input: {
@@ -19,8 +19,8 @@ export interface SaveNewThreadProfileInput {
 }
 
 /**
- * Saves a chat the composer just created in a workspace. A failure is dropped: the thread still
- * resolves to a workspace by its login, and a filing error would interrupt a message already sent.
+ * Saves a chat the composer just created in a workspace. A failure shows no error: the thread still
+ * resolves to a workspace by its login, and one would interrupt a message already sent.
  */
 export async function saveNewThreadProfile({
   environmentId,

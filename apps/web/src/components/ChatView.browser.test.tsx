@@ -2882,6 +2882,13 @@ function openWorkWorkspace(): Disposable {
 const tagCommands = () =>
   dispatchedCommands().filter((command) => command.type === "thread.tag.set");
 
+const expectTagFailureLogged = (warn: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } }) =>
+  vi.waitFor(() =>
+    expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
+      expect.stringMatching(/^\[atom-command\] .* failed$/),
+    ),
+  );
+
 /** Succeeds every call to `method` once `release` is called. */
 function holdSuccess<Input>(method: string, value: unknown) {
   const held = Promise.withResolvers<void>();
@@ -2927,7 +2934,9 @@ it("saves a first message's new chat in the workspace that was open at send", as
     ]),
   );
 
+  using warn = vi.spyOn(console, "warn");
   await rejectPendingCommand("Tag refused");
+  await expectTagFailureLogged(warn);
   await expect.element(editor).not.toHaveTextContent("File this chat");
   await expect.element(page.getByText("Message not sent")).not.toBeInTheDocument();
   expect(tagCommands()).toHaveLength(1);
@@ -2940,6 +2949,7 @@ it("saves each chat one message starts with several models in the open workspace
     providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
     settings: { sidebarProfiles: SIDEBAR_PROFILES },
     acceptCommands: true,
+    holdCommand: (command) => command.type === "thread.tag.set",
   });
   using _workspace = openWorkWorkspace();
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
@@ -3000,6 +3010,9 @@ it("saves each chat one message starts with several models in the open workspace
       ),
     ),
   );
+  using warn = vi.spyOn(console, "warn");
+  await rejectPendingCommand("Tag refused");
+  await expectTagFailureLogged(warn);
 });
 
 it("saves a dictated first message in the workspace open when send was pressed", async () => {
