@@ -162,14 +162,21 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         alreadyDeliveredItemIds: input.alreadyDeliveredItemIds,
         budget: budgetFor(writtenSummaries(handoffs).length > 0),
       });
-    let offered = pending;
-    let selection = select(offered);
-    for (const [index, handoff] of pending.entries()) {
-      if (selection.summariesFit) break;
-      const extract = asExtract(handoff);
-      if (extract === undefined) continue;
-      offered = offered.with(index, extract);
-      selection = select(offered);
+    let selection = select(pending);
+    if (!selection.summariesFit) {
+      const written = pending.filter((handoff) => asExtract(handoff) !== undefined);
+      // One alone may be what is too long, so the others are given up only after that.
+      for (const replaced of [
+        ...written.map((handoff) => [handoff]),
+        ...written.slice(1).map((_, index) => written.slice(0, index + 2)),
+      ]) {
+        selection = select(
+          pending.map((handoff) =>
+            replaced.includes(handoff) ? (asExtract(handoff) ?? handoff) : handoff,
+          ),
+        );
+        if (selection.summariesFit) break;
+      }
     }
     const { selected, fits } = selection;
     if (!fits) {

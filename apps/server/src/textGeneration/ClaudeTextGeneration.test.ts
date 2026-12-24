@@ -79,6 +79,7 @@ function withFakeClaudeEnv<A, E, R>(
     imageAttemptLog?: string;
     configDirMustBe?: string;
     cwdMustNotBe?: string;
+    cwdMustBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
     instanceId?: ProviderInstanceId;
@@ -106,6 +107,7 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
+      T3_FAKE_CLAUDE_CWD_MUST_BE: input.cwdMustBe,
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
     };
@@ -450,6 +452,39 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           expect(`${trace}${Cause.pretty(Cause.fail(result))}`).not.toContain("PRIVATE");
         }),
       ),
+  );
+
+  it.effect(
+    "writes a handoff summary under the project's settings, like the session it is for",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-project-" });
+        const summary = {
+          goal: "Ship it",
+          standingRules: [],
+          standingApprovals: [],
+          usedApprovals: [],
+          decisions: [],
+          done: [],
+          inProgress: [],
+          blocked: [],
+          errorsAndFixes: [],
+          openItems: [],
+          nextStep: "",
+        };
+        const written = yield* withFakeClaudeEnv(
+          { output: JSON.stringify({ structured_output: summary }), cwdMustBe: project },
+          (textGeneration) =>
+            textGeneration.generateHandoffSummary!({
+              cwd: project,
+              transcript: "USER:\nShip it",
+              maxWords: 100,
+              modelSelection: titleInput.modelSelection,
+            }),
+        );
+        expect(written.goal).toBe("Ship it");
+      }),
   );
 
   /** Collects what a text generation hands the usage ledger. */

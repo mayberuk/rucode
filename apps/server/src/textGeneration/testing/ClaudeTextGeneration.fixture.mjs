@@ -51,6 +51,10 @@ const cwdMustNotBe = process.env.T3_FAKE_CLAUDE_CWD_MUST_NOT_BE;
 if (cwdMustNotBe && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(cwdMustNotBe)) {
   fail("text generation ran in the project directory", 11);
 }
+const cwdMustBe = process.env.T3_FAKE_CLAUDE_CWD_MUST_BE;
+if (cwdMustBe && NodeFS.realpathSync(process.cwd()) !== NodeFS.realpathSync(cwdMustBe)) {
+  fail("text generation ran outside the project directory", 12);
+}
 
 let stdinContent = "";
 if (!process.stdin.isTTY) {

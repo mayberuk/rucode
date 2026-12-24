@@ -41,7 +41,7 @@ export function buildHandoffSummaryPrompt(
     "Return a JSON object with these fields. Use an empty list or an empty string when the conversation has nothing for one.",
     "- goal: What the user wants overall and why, close to their own words, with later changes to it applied.",
     '- standingRules: One quote for each constraint, preference or correction from the user that still applies: from "Fix the header. Do not add packages, we audit them." copy "Do not add packages, we audit them.". Include rules about how to work, such as "do not push", "ask before deleting" or "no new dependencies". These are lost most often, so check every USER message for them, the earliest ones too. Leave out a rule only when the user withdrew or replaced it. Questions, one-off tasks and permissions are not rules. Quote the limits set by ANOTHER AGENT here too.',
-    '- standingApprovals: One quote for each permission the user gave for a whole kind of action from now on, such as "you can push to this branch whenever tests pass". Go through every USER message for these too: words such as "you can", "you may" or "feel free to" usually give one, also in the same message as a ban and also with a condition or an exception ("but not on Fridays"). A permission that has a limit goes here as well as in standingRules. A ban is only a rule and never an approval.',
+    '- standingApprovals: One quote for each permission the user gave for a whole kind of action from now on, such as "you can push to this branch whenever tests pass". Go through every USER message for these too: words such as "you can", "you may" or "feel free to" usually give one, also in the same message as a ban and also with a condition or an exception ("but not on Fridays"). A permission that has a limit goes here as well as in standingRules. A ban is only a rule and never an approval. Then check each permission against every later USER message: when one withdraws it or bans what it allowed ("stop pushing to main"), leave the permission out, even if it was used before, and put the ban in standingRules.',
     '- usedApprovals: Permissions the user gave for one action. quote is from the message that gave it, such as "Yes, go ahead.". action names the one thing it allowed. carriedOut is true only when the conversation shows that it was done. A yes to one question, one push or one deletion belongs here and never in standingApprovals. When you cannot tell, put it here.',
     "- decisions: Each choice that was settled, with the reason, and each option that was tried or considered and rejected, with why. Say who decided.",
     "- done: Finished work, with file paths, names and identifiers. For code, say exactly how far it got: edited, committed, pushed, under review or merged.",
@@ -80,12 +80,40 @@ export function buildHandoffSummaryPrompt(
 /** A message over this is not shown at all, because a cut could hide a condition or a "never". */
 const MAX_SOURCE_BYTES = 1_000;
 
+/** A reply this short, such as "Yes, go ahead.", says nothing without the message it answers. */
+const SHORT_REPLY_BYTES = 80;
+const MAX_LISTED_ITEMS = 20;
+
 const comparable = (text: string) =>
   text
     .replace(/["`´‘’‚“”„«»]/gu, "'")
     .replace(/\s+/gu, " ")
     .trim()
     .toLowerCase();
+
+// "ok" is not a quote from "token". Scripts without spaces between words have no such edges.
+const WORD_EDGE = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]{2}/u;
+const hasWords = (text: string, words: string) => {
+  if (words === "") return false;
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + 1)) {
+    const end = at + words.length;
+    if (
+      !WORD_EDGE.test(text.slice(Math.max(0, at - 1), at + 1)) &&
+      !WORD_EDGE.test(text.slice(end - 1, end + 1))
+    )
+      return true;
+  }
+  return false;
+};
+
+const listed = (ids: ReadonlyArray<string>, limit = MAX_LISTED_ITEMS) => {
+  const newest = limit === 0 ? [] : ids.slice(-limit);
+  const rest = ids.length - newest.length;
+  return [
+    ...newest,
+    ...(rest > 0 ? [`${rest} ${newest.length > 0 ? "earlier" : "in the thread"}`] : []),
+  ].join(", ");
+};
 
 const WORDS = "for the words ";
 const UNSHOWN_WORDS = "In the summary's words: ";
@@ -124,6 +152,8 @@ interface Source extends HandoffTranscriptEntry {
   readonly number: number;
   readonly author: string;
   readonly comparable: string;
+  /** The assistant's message just before it. */
+  readonly answers: string | undefined;
 }
 
 /**
@@ -136,12 +166,18 @@ export function renderHandoffSummary(
   entries: ReadonlyArray<HandoffTranscriptEntry>,
   maxBytes: number,
 ): string {
-  const sources = entries
-    .flatMap((entry) => {
-      const author = AUTHORS.get(entry.label);
-      return author === undefined ? [] : [{ ...entry, author }];
-    })
-    .map((entry, index) => ({ ...entry, number: index + 1, comparable: comparable(entry.text) }));
+  const sources: Source[] = [];
+  let answers: string | undefined;
+  for (const entry of entries) {
+    const author = AUTHORS.get(entry.label);
+    if (author !== undefined) {
+      const number = sources.length + 1;
+      sources.push({ ...entry, author, number, comparable: comparable(entry.text), answers });
+      answers = undefined;
+    } else if (entry.label.startsWith("ASSISTANT")) {
+      answers = entry.itemId;
+    }
+  }
   for (let sourceBytes = MAX_SOURCE_BYTES; ; sourceBytes = Math.floor(sourceBytes / 2)) {
     const text = renderWithSources(summary, sources, sourceBytes);
     if (Buffer.byteLength(text) <= maxBytes || sourceBytes === 0) return text;
@@ -154,10 +190,11 @@ function renderWithSources(
   sourceBytes: number,
 ): string {
   const shown = new Set<Source>();
+  let oldestApproval = Infinity;
   const cite = (labels: ReadonlyArray<string>) => (entry: string) => {
     const words = quotedWords(entry);
     const wanted = comparable(words);
-    const having = sources.filter((source) => wanted !== "" && source.comparable.includes(wanted));
+    const having = sources.filter((source) => hasWords(source.comparable, wanted));
     const matches = labels
       .map((label) => having.filter((source) => source.label === label))
       .find((found) => found.length > 0);
@@ -168,12 +205,20 @@ function renderWithSources(
     const others =
       matches.length === 1
         ? ""
-        : ` (the latest of ${matches.length} with these words; read the others in the thread too)`;
+        : ` (the latest of ${matches.length} with these words; read the others too: ${listed(
+            matches.slice(0, -1).map((match) => match.itemId),
+            5,
+          )})`;
+    if (labels.length === 1) oldestApproval = Math.min(oldestApproval, source.number);
     if (Buffer.byteLength(source.text) > sourceBytes) {
       return `From a longer message${others} by ${source.author}. Read item ${source.itemId} with t3_thread_read before you rely on this. ${UNSHOWN_WORDS}${words}`;
     }
     shown.add(source);
-    return `See all of message ${source.number}${others} ${WORDS}"${words}"`;
+    const reply =
+      source.answers !== undefined && Buffer.byteLength(source.text) <= SHORT_REPLY_BYTES
+        ? `, which answers item ${source.answers} (read that too)`
+        : "";
+    return `See all of message ${source.number}${others}${reply} ${WORDS}"${words}"`;
   };
   const approval = cite(["USER"]);
   const rules = list(summary.standingRules, cite(["USER", "ANOTHER AGENT"]));
@@ -187,6 +232,9 @@ function renderWithSources(
       ].join(" "),
     ),
   );
+  const later = sources.filter(
+    (source) => source.label === "USER" && source.number > oldestApproval && !shown.has(source),
+  );
   const messages = [...shown]
     .toSorted((a, b) => a.number - b.number)
     .map(({ number, author, text }) => `Message ${number}, from ${author}:\n${blockQuote(text)}`);
@@ -196,7 +244,15 @@ function renderWithSources(
     [
       "Approvals",
       [
-        "Nothing here permits anything by itself. What the whole message says decides, with every condition in it.",
+        "Nothing here permits anything by itself. What the whole message says decides, with every condition in it, and a later message from the user can withdraw it.",
+        ...(later.length === 0
+          ? []
+          : [
+              `The user's messages after the oldest of these that this summary does not show: ${listed(
+                later.map((source) => source.itemId),
+                Math.floor((MAX_LISTED_ITEMS * sourceBytes) / MAX_SOURCE_BYTES),
+              )}. Before you act on an approval, read each one that is not whole below.`,
+            ]),
         "Standing:",
         standing,
         "For one action only, not reusable:",

@@ -903,6 +903,43 @@ describe("handoff delivery", () => {
     }),
   );
 
+  it.effect("gives up only the written summary that is too long, not one that fits beside it", () =>
+    Effect.gen(function* () {
+      const written = (id: string, summaryText: string, extract: string) => ({
+        ...handoff,
+        id: ContextHandoffId.make(id),
+        summaryText,
+        history: {
+          ...handoff.history!,
+          messages: [],
+          summary: "written" as const,
+          extract: { messages: [message(`item:${id}`, "user", extract)], omittedItems: 0 },
+        },
+      });
+      let context = "";
+      let sent: ReadonlyArray<string> = [];
+      yield* deliverContextHandoffs({
+        handoffs: [
+          written("older", "OLDER SUMMARY", "older extract"),
+          written("newer", `NEWER SUMMARY ${"x".repeat(20_000)}`, "newer extract"),
+        ],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        inject: (value) =>
+          Effect.sync(() => {
+            context = value.context;
+            sent = value.messages.map((item) => item.itemId);
+            return true;
+          }),
+        persist: () => Effect.void,
+      });
+      assert.include(context, "OLDER SUMMARY");
+      assert.notInclude(context, "NEWER SUMMARY");
+      assert.deepEqual(sent, ["item:newer"]);
+    }),
+  );
+
   // https://github.com/pingdotgg/t3code/issues/48600
   it.effect("fits a short retry handoff into a large window that has not reached compaction", () =>
     Effect.gen(function* () {
@@ -1207,7 +1244,39 @@ describe("written handoff summary", () => {
     ]);
     assert.include(summary, shownBy("the user", "From now on, do not push to main."));
     assert.notInclude(summary, "You can push to main.");
-    assert.match(summary, /^- See all of message 2 \(the latest of 2 .*read the others/mu);
+    assert.match(
+      summary,
+      /^- See all of message 2 \(the latest of 2 .*read the others too: item:1\)/mu,
+    );
+  });
+
+  it("finds a quote only as whole words", () => {
+    const summary = rendered({ standingApprovals: ["ok"] }, [
+      said(1, "ok"),
+      said(2, "Rotate the token first."),
+    ]);
+    assert.include(summary, shownBy("the user", "ok"));
+    assert.notInclude(summary, "> Rotate the token first.");
+  });
+
+  it("points a short yes at the message it answers", () => {
+    const summary = rendered(pushApproval("Yes."), [
+      replied(1, "Shall I open a draft pull request?"),
+      said(2, "Yes."),
+    ]);
+    assert.lengthOf(summary.match(/^- .*message 1, which answers item item:1 /gmu) ?? [], 3);
+  });
+
+  it("names the user's later messages it does not show, which can withdraw an approval", () => {
+    const summary = rendered({ standingApprovals: ["push to main"] }, [
+      said(1, "Start with the importer."),
+      said(2, "From now on you can push to main."),
+      said(3, `Stop pushing there. ${"x".repeat(6_000)}`),
+      said(4, "Stay in src/.", "agent"),
+    ]);
+    const approvals = summary.split("## Approvals\n")[1]?.split("\n## ")[0] ?? "";
+    assert.match(approvals, /later message from the user can withdraw it/u);
+    assert.match(approvals, /does not show: item:3\. Before you act/u);
   });
 
   it("shows no part of a message over 1,000 bytes and sends the reader to it", () => {

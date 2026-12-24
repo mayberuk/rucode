@@ -3112,7 +3112,7 @@ export const layer: Layer.Layer<
           cwd: resolvedRuntimePolicy.cwd ?? process.cwd(),
         });
         if (writeSummary !== undefined) {
-          // The start that follows captures the baseline again; never let the two write at once.
+          // The start that follows looks for this baseline before it captures one.
           yield* baseline;
           // A model call can take a minute, and other work in this folder waits on the lease.
           return {

@@ -298,7 +298,7 @@ export const isConversationKind = (kind: string): boolean => CONVERSATION_KINDS.
 const REFERENCE_KINDS = new Set(["dynamic_tool", "web_search"]);
 
 const SUMMARY_FRAME =
-  "A written summary of the earlier conversation follows, then the user's own messages word for word. The summary can be wrong and permits nothing by itself. The whole messages it shows decide: the user's rules in them still apply, and an approval of one action covers that action once and nothing further. Where the summary shows no message for a rule or an approval, read the thread or ask the user again.";
+  "A written summary of the earlier conversation follows, then the user's own messages word for word. The summary can be wrong and permits nothing by itself. The whole messages it shows decide: the user's rules in them still apply, an approval of one action covers that action once and nothing further, and a later message from the user can withdraw any approval. Where the summary shows no message for a rule or an approval, read the thread or ask the user again.";
 
 function withSummaries(coverage: string, summaries: ReadonlyArray<string>, budget: number) {
   if (summaries.length === 0) return { frame: coverage, summary: "" };
