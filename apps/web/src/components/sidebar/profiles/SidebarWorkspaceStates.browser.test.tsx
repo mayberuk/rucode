@@ -1314,6 +1314,44 @@ it.each([
   });
 });
 
+it.each([
+  {
+    place: "a project folder",
+    row: "sidebar-row-folder",
+    group: undefined,
+    options: { clientSettings: { boringSidebarEnabled: true } },
+  },
+  {
+    place: "a thread group",
+    row: "sidebar-row-outline",
+    group: { id: "parts", name: "Parts" },
+    options: { settings: { threadGroupsEnabled: true } },
+  },
+])("labels a driver inside $place without the coordinator", async ({ row, group, options }) => {
+  const threads = group
+    ? BACK.threads.map((thread) =>
+        thread.id === groups.id || thread.id === plant.id ? withShell(thread, { group }) : thread,
+      )
+    : BACK.threads;
+  const scene = await openScene({ ...BACK, threads }, options);
+  await using _scene = scene.disposal;
+  scene.failFeed(
+    new EnvironmentAuthorizationError({
+      message: "Needs the read scope.",
+      requiredScope: "orchestration:read",
+    }),
+  );
+  await vi.waitFor(() => {
+    for (const { id } of [groups, plant]) {
+      const element = rowElements().find(
+        (candidate) => idOf(candidate) === id && !candidate.closest("[inert]"),
+      );
+      expect(element?.getAttribute("data-testid")).toBe(row);
+      expect(words(element)).toContain("Driver");
+    }
+  });
+});
+
 it("keeps the folders for quiet threads in project-folder mode", async () => {
   const scene = await openScene(BACK, { clientSettings: { boringSidebarEnabled: true } });
   await using _scene = scene.disposal;

@@ -888,7 +888,7 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
-  /** Card rows: drawn after the repository name. */
+  /** Drawn after the repository name on a card and after the title in a folder or group. */
   roleLabel?: string | undefined;
   /** Card rows: takes the status' place, and the row's own CI, shell and watch label with it. */
   statusPill?: ReactNode;
@@ -897,9 +897,10 @@ type SidebarThreadRowProps = {
 };
 
 function withWorkspaceDetails(props: SidebarThreadRowProps): SidebarThreadRowProps {
-  if (props.variant !== "card") {
+  if (props.variant === "slim") {
     return { ...props, roleLabel: undefined, statusPill: undefined, askLine: undefined };
   }
+  if (props.variant !== "card") return { ...props, statusPill: undefined, askLine: undefined };
   if (props.askLine == null) return props;
   // A title or time arranged on the bottom line moves up rather than vanish under the ask.
   let layout = props.layout;
@@ -2103,6 +2104,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             {draftIndicator}
             {titleStatusTag}
             {title}
+            {roleTag}
             {coordinatedMark}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
