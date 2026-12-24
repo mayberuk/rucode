@@ -233,6 +233,31 @@ describe("ProfileSwitcher", () => {
     expect(expectItemsInsideRow()).toHaveLength(5);
   });
 
+  // 192px is the row inside the sidebar at its 208px minimum width.
+  it.each([
+    { state: "in contact", lost: null },
+    { state: "with another out of contact", lost: "work" },
+    { state: "itself out of contact", lost: "personal" },
+  ])("keeps the open one of three workspaces whole, $state", async ({ lost }) => {
+    const items = ["personal", "work", "lab"].map((id) =>
+      item(
+        { ...PERSONAL, id, name: id },
+        { waitingCount: 3, lostSince: id === lost ? HEARD : null },
+      ),
+    );
+    await using _screen = await openSwitcher(items, { width: 192 });
+    expect(expectItemsInsideRow()).toHaveLength(4);
+    const open = page.getByRole("button", { pressed: true }).element();
+    const box = open.getBoundingClientRect();
+    const parts = open.querySelectorAll("svg, [data-slot=badge], span.tabular-nums > span");
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) {
+      expect(part.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left - 0.5);
+      expect(part.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5);
+      expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+    }
+  });
+
   it("keeps a two-digit count whole on the open one of eight workspaces", async () => {
     const items = Array.from({ length: 8 }, (_, index) =>
       item(index === 0 ? PERSONAL : { ...PERSONAL, id: `other-${index}` }, { waitingCount: 12 }),
