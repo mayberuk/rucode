@@ -74,6 +74,12 @@ openssl rand -hex 32
 
 Restart `vp run dev --share` and open its printed pairing URL once per browser profile. Never commit or publish the token or startup URLs. Desktop and non-dev servers ignore it; see [environment auth](../internals/04_environment-auth.md#reusable-dev-credential).
 
+## Share a test copy on your network
+
+To try a build from a source checkout on your phone or another computer, without touching the RuCode you are using, build it with `mise exec -- vp run --filter t3 build`, then run `scripts/lan-copy.sh`. It needs the gitty plugin, with the checkout registered in it, and prints a network address, a pairing link, and the time the copy stops.
+
+The pairing link works once and expires after 5 minutes. The copy has no projects or history of its own, but agents you start in it run on this machine with your provider logins. It uses plain HTTP, so share it only on a network you trust. It stops after 4 hours (change this with `--ttl-hours 8`) or when you press Ctrl-C. Each checkout can share one copy at a time.
+
 ## Checks
 
 - `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, i18n catalogs, lint and type check of the affected packages, nearby tests, and React Compiler coverage).

@@ -7,6 +7,7 @@ import {
   OrchestratorMcpFailure,
   type ProjectId,
   type SecretRef,
+  type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -16,12 +17,17 @@ import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as SafeRestart from "../../../restart/SafeRestart.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import { assertNotLinked } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
+import { maskedProviderMessage } from "./providerMessage.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 function cutInstructions(text: string, limit: number) {
@@ -280,6 +286,30 @@ const machine = Effect.gen(function* () {
   };
 });
 
+const providerError = (provider: ServerProvider) =>
+  provider.status === "ready" ? null : (maskedProviderMessage(provider) ?? null);
+
+const restartNext = (
+  { state, unreadable }: SafeRestart.SafeRestartStatus,
+  scope: McpInvocationContext.McpInvocationScope,
+) => {
+  if (state === "idle") {
+    return "No restart is under way: `lastOutcome` says how the last request ended, and a later `serverStartedAt` means the server did restart.";
+  }
+  if (state === "restarting") {
+    return "The server is restarting now: ask again with action `status`, where a later `serverStartedAt` means it did.";
+  }
+  const blocked =
+    unreadable.length === 0
+      ? ""
+      : `Some running work cannot be read (${unreadable.join(", ")}), so the wait cannot end until it can be; the server log says why. `;
+  return `${blocked}${
+    scope.thread === undefined
+      ? "Ask again with action `status`, where a later `serverStartedAt` means the server did restart."
+      : "End your turn, because your own turn is one of those being waited for, and ask again later with action `status`."
+  }`;
+};
+
 const access = Effect.gen(function* () {
   const context = yield* readCaller();
   const environment = yield* Environment.ServerEnvironment;
@@ -378,5 +408,50 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         ? update
         : executor.withLock(scope.thread.threadId, update);
     }),
+  ),
+  t3_environment_diagnose: McpToolAccess.reads(({ environmentId }) =>
+    Effect.gen(function* () {
+      // It signs in there as this environment, which work a link started here may not do.
+      yield* assertNotLinked(yield* access, "use this environment's links");
+      const peers = yield* PeerMcpClient.PeerMcpClient;
+      return yield* peers.diagnose(environmentId);
+    }),
+  ),
+  t3_provider_status: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      yield* access;
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      const providers = yield* registry.getProviders;
+      return {
+        providers: providers.map((provider) => ({
+          instanceId: provider.instanceId,
+          driver: provider.driver,
+          displayName: provider.displayName ?? null,
+          enabled: provider.enabled,
+          status: provider.status,
+          authStatus: provider.auth.status,
+          account: provider.auth.email ?? provider.auth.label ?? null,
+          checkedAt: provider.checkedAt,
+          lastError: providerError(provider),
+        })),
+      };
+    }),
+  ),
+  t3_environment_restart: McpToolAccess.writesEnvironment(
+    ({ action = "start", waitMinutes = 30 }) =>
+      Effect.gen(function* () {
+        const { scope } = yield* access;
+        const restarts = yield* SafeRestart.SafeRestart;
+        const status =
+          action === "status"
+            ? yield* restarts.status
+            : action === "cancel"
+              ? yield* restarts.cancel
+              : yield* restarts
+                  .request({ waitMinutes })
+                  .pipe(Effect.mapError((refused) => invalid(refused.message)));
+        return { ...status, next: restartNext(status, scope) };
+      }),
+    { linkedCallers: "allowed" },
   ),
 });

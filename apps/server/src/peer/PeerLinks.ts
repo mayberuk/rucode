@@ -7,6 +7,8 @@ import {
   type ExecutionEnvironmentCapabilities,
   managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
+  type OrchestratorMcpLinkDiagnosis,
+  type OrchestratorMcpLinkReason,
   type PeerLink,
   type PeerLinkCreateInput,
   PeerLinkError,
@@ -89,6 +91,7 @@ export interface ResolvedPeerLink {
   readonly token: string;
   /** What the peer said it can do when it answered. */
   readonly capabilities: ExecutionEnvironmentCapabilities;
+  readonly serverVersion?: string;
 }
 
 /** What a link's session is called in the peer's Connections, before this environment's label. */
@@ -131,14 +134,34 @@ export class PeerLinks extends Context.Service<
     readonly unlink: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly removed: boolean; readonly endedThere: boolean }, PeerLinkError>;
-    /** An address that answers as the linked peer, with its token, ready to call. */
+    /**
+     * An address that answers as the linked peer, with its token, ready to call.
+     * `readOnly` runs the same checks and stores nothing.
+     */
     readonly resolve: (
       environmentId: EnvironmentId,
+      options?: { readonly readOnly: boolean },
     ) => Effect.Effect<ResolvedPeerLink, PeerLinkError>;
-    /** Records the outcome of a call, so listing shows whether the peer answered last time. */
+    /** What is stored or remembered about a link, without asking the peer. */
+    readonly inspect: (environmentId: EnvironmentId) => Effect.Effect<
+      {
+        readonly label: string;
+        readonly savedLogin: boolean;
+        readonly lastRefusal: OrchestratorMcpLinkDiagnosis["lastRefusal"];
+      },
+      PeerLinkError
+    >;
+    /**
+     * Records the outcome of a call, so listing shows whether the peer answered last time.
+     * A `transient` failure is only remembered until restart, never listed as the last error.
+     */
     readonly recordOutcome: (
       environmentId: EnvironmentId,
-      outcome: { readonly error: string | null },
+      outcome: {
+        readonly error: string | null;
+        readonly reason?: OrchestratorMcpLinkReason;
+        readonly transient?: boolean;
+      },
     ) => Effect.Effect<void>;
     /** Records a later end the peer gives the link's session: using a link renews it there. */
     readonly recordExpiry: (
@@ -206,6 +229,7 @@ const peerOrigin = (url: string) => {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",
+        linkReason: "offline",
         // Never the address as given: it may hold a username, password or query.
         message: "That address is not an http or https address.",
       }),
@@ -219,6 +243,7 @@ const peerOrigin = (url: string) => {
     return Effect.fail(
       new PeerLinkError({
         reason: "unreachable",
+        linkReason: "offline",
         message: `${parsed.origin} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
       }),
     );
@@ -238,7 +263,8 @@ const probeFailure = (
   error: HttpClientError.HttpClientError | Schema.SchemaError | Cause.TimeoutError,
   timeout: Duration.Duration,
 ) => {
-  const unreachable = (message: string) => new PeerLinkError({ reason: "unreachable", message });
+  const unreachable = (message: string) =>
+    new PeerLinkError({ reason: "unreachable", linkReason: "offline", message });
   const certificate = certificateErrorCode(error);
   if (certificate !== undefined) {
     return unreachable(`${origin} presented a certificate this machine rejected (${certificate}).`);
@@ -252,8 +278,11 @@ const probeFailure = (
       code === undefined ? `${origin} did not answer.` : `${origin} did not answer (${code}).`,
     );
   }
+  const gatewayError =
+    HttpClientError.isHttpClientError(error) && (error.response?.status ?? 0) >= 500;
   return new PeerLinkError({
     reason: "not_a_t3_environment",
+    linkReason: gatewayError ? "offline" : "version_skew",
     message: `${origin} answered, but not as a RuCode environment this version understands.`,
   });
 };
@@ -387,6 +416,13 @@ const originPort = (origin: string) => {
   return url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
 };
 
+/**
+ * The one reason for a link none of whose addresses passed: an address that answered and was
+ * refused says more than one that did not answer.
+ */
+const refusalReason = (refusals: ReadonlyArray<PeerLinkError>): OrchestratorMcpLinkReason =>
+  refusals.find((refusal) => refusal.linkReason !== "offline")?.linkReason ?? "offline";
+
 /** Whether a peer holds a linked agent to its limits and keeps its work within its link. */
 const linkLimitsHold = (peer: { readonly capabilities: ExecutionEnvironmentCapabilities }) =>
   peer.capabilities.mcpModeLimitHeader === true && peer.capabilities.linkFence === true;
@@ -402,6 +438,11 @@ const make = Effect.gen(function* () {
   const isOwnLoopback = yield* LoopbackHost;
   const fileSystem = yield* FileSystem.FileSystem;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  // In memory, so a restart forgets why a link was last refused.
+  const lastRefusals = new Map<
+    EnvironmentId,
+    NonNullable<OrchestratorMcpLinkDiagnosis["lastRefusal"]>
+  >();
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -483,7 +524,11 @@ const make = Effect.gen(function* () {
     const login = expectedLogin ?? (addressOnly ? (listenerLogin(owner) ?? undefined) : undefined);
     const refusal = loopbackOwnerRefusal(origin, owner, login);
     if (refusal !== undefined) {
-      return yield* new PeerLinkError({ reason: "unreachable", message: refusal });
+      return yield* new PeerLinkError({
+        reason: "unreachable",
+        linkReason: "loopback_refused",
+        message: refusal,
+      });
     }
     return login;
   });
@@ -495,15 +540,16 @@ const make = Effect.gen(function* () {
     name: string = environmentId,
   ) {
     if (isLoopback(origin)) {
-      const notIt = (cause: string) =>
+      const notIt = (cause: string, linkReason: OrchestratorMcpLinkReason = "offline") =>
         new PeerLinkError({
           reason: "unreachable",
+          linkReason,
           message: `${origin} is a loopback address here, and it did not prove it is ${name}: ${cause}`,
         });
       // Anything here may answer as the one picked, with this machine's key too: both
       // are public. The login that owns the port is what sets the picked server apart.
       const descriptor = yield* probe(origin).pipe(
-        Effect.mapError((error) => notIt(error.message)),
+        Effect.mapError((error) => notIt(error.message, error.linkReason)),
       );
       if (descriptor.environmentId !== environmentId) {
         return yield* notIt(`it answered as ${descriptor.label} (${descriptor.environmentId}).`);
@@ -531,6 +577,7 @@ const make = Effect.gen(function* () {
     if (descriptor.environmentId !== environmentId) {
       return yield* new PeerLinkError({
         reason: "unreachable",
+        linkReason: "offline",
         message: `${origin} answered as another environment, ${descriptor.label}.`,
         answeredAs: descriptor.label,
       });
@@ -630,6 +677,7 @@ const make = Effect.gen(function* () {
       if (redirect === null) {
         return yield* new PeerLinkError({
           reason: "incompatible",
+          linkReason: "version_skew",
           message: `${origin} answered the sign-in with an address this version cannot read. Update both environments.`,
         });
       }
@@ -673,6 +721,7 @@ const make = Effect.gen(function* () {
             Effect.fail(
               new PeerLinkError({
                 reason: "incompatible",
+                linkReason: "version_skew",
                 message: `${origin} answered in a shape this version does not understand. Update both environments.`,
                 cause,
               }),
@@ -681,6 +730,7 @@ const make = Effect.gen(function* () {
             Effect.fail(
               new PeerLinkError({
                 reason: "unreachable",
+                linkReason: "offline",
                 message: `${origin} stopped answering while linking.`,
                 cause,
               }),
@@ -723,6 +773,7 @@ const make = Effect.gen(function* () {
       const answeredAs = failures.find((failure) => failure.answeredAs !== undefined)?.answeredAs;
       return yield* new PeerLinkError({
         reason: "unreachable",
+        linkReason: refusalReason(failures),
         message: `This environment could not reach ${name}: ${failures.map((failure) => failure.message).join(" ")}`,
         ...(answeredAs === undefined ? {} : { answeredAs }),
       });
@@ -749,6 +800,7 @@ const make = Effect.gen(function* () {
       if (machineKey === undefined || peer.host?.machineKey !== machineKey) {
         return yield* new PeerLinkError({
           reason: "unreachable",
+          linkReason: "offline",
           message: `${primary} did not prove it is on this machine.`,
         });
       }
@@ -811,6 +863,7 @@ const make = Effect.gen(function* () {
     if (!linkLimitsHold(peer)) {
       return yield* new PeerLinkError({
         reason: "incompatible",
+        linkReason: "version_skew",
         message: `${peer.label} runs a RuCode version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
@@ -877,6 +930,7 @@ const make = Effect.gen(function* () {
         yield* revokeAtPeer(peer.environmentId, previous.value.urls_json, credential.value);
       }
     }
+    lastRefusals.delete(peer.environmentId);
     return { link: linked, alreadyLinked: false };
   });
 
@@ -894,6 +948,18 @@ const make = Effect.gen(function* () {
           WHERE environment_id = ${link.environmentId}
         `.pipe(Effect.ignoreCause({ log: true }), Effect.as({ ...link, label }));
 
+  /** A loopback link that recorded no login cannot pass the owner check on Linux. */
+  const lacksLogin = Effect.fn("PeerLinks.lacksLogin")(function* (
+    link: PeerLink,
+    credential: LinkCredential | undefined,
+  ) {
+    return (
+      credential?.expectedLogin === undefined &&
+      link.urls.some(isLoopback) &&
+      (yield* HostProcess.Platform) === "linux"
+    );
+  });
+
   const statusOf = Effect.fn("PeerLinks.statusOf")(function* (
     row: PeerLinkRow,
     now: DateTime.Utc,
@@ -903,19 +969,38 @@ const make = Effect.gen(function* () {
     if (disabled !== undefined) {
       return { ...link, status: expired ? "expired" : "unreachable", lastError: disabled };
     }
-    if (expired) return { ...link, status: "expired" };
+    if (expired) return { ...link, status: "expired", reason: "credential_rejected" };
     // A race over no addresses never settles.
-    if (link.urls.length === 0) return { ...link, status: "unreachable" };
+    if (link.urls.length === 0) return { ...link, status: "unreachable", reason: "offline" };
     const credential = link.urls.some(isLoopback)
       ? Option.getOrUndefined(
           yield* readCredential(row.secret_name).pipe(Effect.orElseSucceed(Option.none)),
         )
       : undefined;
+    const refusals: Array<PeerLinkError> = [];
     const answered = yield* Effect.raceAll(
-      link.urls.map((url) => answersAs(url, link.environmentId, credential)),
+      link.urls.map((url) =>
+        answersAs(url, link.environmentId, credential).pipe(
+          Effect.tapError((error) => Effect.sync(() => refusals.push(error))),
+        ),
+      ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
-    if (Option.isNone(answered)) return { ...link, status: "unreachable" };
-    return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
+    if (Option.isNone(answered)) {
+      return {
+        ...link,
+        status: "unreachable",
+        reason: (yield* lacksLogin(link, credential)) ? "no_saved_login" : refusalReason(refusals),
+      };
+    }
+    const reachable = {
+      ...(yield* withLabel(link, answered.value.label)),
+      status: "reachable" as const,
+    };
+    // Only the refusal behind the listed error: the address has just answered.
+    const refusal = lastRefusals.get(link.environmentId);
+    return refusal !== undefined && refusal.message === link.lastError
+      ? { ...reachable, reason: refusal.reason }
+      : reachable;
   });
 
   const list: PeerLinks["Service"]["list"] = Effect.gen(function* () {
@@ -984,6 +1069,7 @@ const make = Effect.gen(function* () {
       let endedThere = false;
       for (const row of deleted) {
         // Unreadable only skips the revocation; the secret is still removed below.
+        lastRefusals.delete(environmentId);
         const credential = yield* readCredential(row.secret_name).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
@@ -1000,15 +1086,33 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
+  const notLinkedTo = (environmentId: EnvironmentId) =>
+    new PeerLinkError({
+      reason: "unknown_link",
+      message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,
+    });
+
+  const inspect: PeerLinks["Service"]["inspect"] = Effect.fn("PeerLinks.inspect")(
     function* (environmentId) {
+      const row = yield* readRow(environmentId);
+      if (Option.isNone(row)) return yield* notLinkedTo(environmentId);
+      const credential = yield* readCredential(row.value.secret_name).pipe(
+        Effect.catch(failStorage),
+      );
+      return {
+        label: row.value.label,
+        savedLogin: Option.isSome(credential),
+        lastRefusal: lastRefusals.get(environmentId) ?? null,
+      };
+    },
+  );
+
+  const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
+    function* (environmentId, options) {
       if (disabled !== undefined) {
         return yield* new PeerLinkError({ reason: "disabled", message: disabled });
       }
-      const notLinked = new PeerLinkError({
-        reason: "unknown_link",
-        message: `This environment is not linked to ${environmentId}. t3_environment_links lists the linked ones.`,
-      });
+      const notLinked = notLinkedTo(environmentId);
       let row = yield* readRow(environmentId);
       if (Option.isNone(row)) return yield* notLinked;
       let link = yield* toLink(row.value);
@@ -1017,6 +1121,7 @@ const make = Effect.gen(function* () {
         if (DateTime.isLessThanOrEqualTo(link.expiresAt, yield* DateTime.now)) {
           return yield* new PeerLinkError({
             reason: "expired",
+            linkReason: "credential_rejected",
             message: `The link to ${link.label} expired. Link it again with a new pairing code from ${link.label}.`,
           });
         }
@@ -1033,42 +1138,42 @@ const make = Effect.gen(function* () {
         }
         return yield* new PeerLinkError({
           reason: "unknown_link",
+          linkReason: "no_saved_login",
           message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
       if (Option.isNone(stored)) {
         return yield* new PeerLinkError({
           reason: "unknown_link",
+          linkReason: "no_saved_login",
           message: `The link to ${link.label} lost its credential. Link it again.`,
         });
       }
       // The token goes only to an address that still answers as this peer,
       // so one that now answers as another machine never receives it. The
       // addresses race, so a silent one never delays one that answers.
-      const refusals: Array<string> = [];
+      const refusals: Array<PeerLinkError> = [];
       const answered =
         link.urls.length === 0
           ? Option.none()
           : yield* Effect.raceAll(
               link.urls.map((url) =>
                 answersAs(url, environmentId, stored.value, link.label).pipe(
-                  Effect.tapError((error) => Effect.sync(() => refusals.push(error.message))),
+                  Effect.tapError((error) => Effect.sync(() => refusals.push(error))),
                   Effect.map((peer) => ({ url, peer })),
                 ),
               ),
             ).pipe(Effect.option);
       if (Option.isNone(answered)) {
-        const missingLogin =
-          stored.value.expectedLogin === undefined &&
-          link.urls.some(isLoopback) &&
-          (yield* HostProcess.Platform) === "linux";
+        const missingLogin = yield* lacksLogin(link, stored.value);
         return yield* new PeerLinkError({
           reason: "unreachable",
+          linkReason: missingLogin ? "no_saved_login" : refusalReason(refusals),
           message: missingLogin
             ? `The link to ${link.label} has no saved login. Link it again with a new pairing code.`
             : refusals.length === 0
               ? `${link.label} did not answer at ${link.urls.join(", ")}.`
-              : `${link.label} could not be reached: ${refusals.join(" ")}`,
+              : `${link.label} could not be reached: ${refusals.map((error) => error.message).join(" ")}`,
         });
       }
       const { url, peer } = answered.value;
@@ -1077,22 +1182,36 @@ const make = Effect.gen(function* () {
       if (!linkLimitsHold(peer)) {
         return yield* new PeerLinkError({
           reason: "incompatible",
+          linkReason: "version_skew",
+          linkedServerVersion: peer.serverVersion,
+          answeredOrigin: url,
           message: `${link.label} runs a RuCode version that cannot keep a linked agent's limits. Update it, then link again.`,
         });
       }
       return {
-        link: yield* withLabel(link, peer.label),
+        link: options?.readOnly === true ? link : yield* withLabel(link, peer.label),
         url,
         token: stored.value.token,
         capabilities: peer.capabilities,
+        serverVersion: peer.serverVersion,
       };
     },
   );
 
   const recordOutcome: PeerLinks["Service"]["recordOutcome"] = (environmentId, outcome) =>
     DateTime.now.pipe(
-      Effect.flatMap((now) =>
-        outcome.error === null
+      Effect.flatMap((now) => {
+        if (outcome.error === null) {
+          lastRefusals.delete(environmentId);
+        } else if (outcome.reason !== undefined) {
+          lastRefusals.set(environmentId, {
+            reason: outcome.reason,
+            message: outcome.error,
+            at: DateTime.formatIso(now),
+          });
+        }
+        if (outcome.transient === true) return Effect.void;
+        return outcome.error === null
           ? sql`
               UPDATE peer_environment_links
               SET last_reached_at = ${DateTime.formatIso(now)}, last_error = NULL
@@ -1101,8 +1220,8 @@ const make = Effect.gen(function* () {
           : sql`
               UPDATE peer_environment_links SET last_error = ${outcome.error}
               WHERE environment_id = ${environmentId}
-            `,
-      ),
+            `;
+      }),
       Effect.asVoid,
       Effect.ignoreCause({ log: true }),
     );
@@ -1122,6 +1241,7 @@ const make = Effect.gen(function* () {
     get,
     unlink,
     resolve,
+    inspect,
     recordOutcome,
     recordExpiry,
   });

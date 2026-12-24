@@ -371,7 +371,10 @@ const cancelBackgroundOnlyTask = (
             ...scope,
             thread: { ...scope.thread!, threadId: task.childThreadId! },
           };
-          const delegated = yield* service.delegateTask(childScope, { task: "Reply OK." });
+          const delegated = yield* service.delegateTask(childScope, {
+            task: "Reply OK.",
+            target: { model: modelSelection.model },
+          });
           assert.equal(delegated.status, "starting");
           return undefined;
         }

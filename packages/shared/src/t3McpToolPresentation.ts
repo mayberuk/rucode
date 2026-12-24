@@ -460,6 +460,15 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Forget", "Forgetting", "Forgot", "a linked environment"],
     "environment-unlink",
   ),
+  t3_environment_diagnose: tool(
+    ["Diagnose", "Diagnosing", "Diagnosed", "a linked environment"],
+    "environment-links",
+  ),
+  t3_provider_status: tool(["Check", "Checking", "Checked", "provider logins"], "capabilities"),
+  t3_environment_restart: tool(
+    ["Manage", "Managing", "Managed", "a server restart"],
+    "environment-update",
+  ),
   t3_environment_preferences_update: tool(
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",

@@ -2,11 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  clearedSourceControlHostSettings,
+  isSourceControlHostFieldSet,
   readHostCredentialSettings,
   sourceControlClients,
   sourceControlHostSettingsFields,
   sourceControlProviderReady,
   sourceControlProviderSummary,
+  visibleSourceControlHostFields,
   type SourceControlDefinition,
   type SourceControlHostCredentials,
   type SourceControlHostSettings,
@@ -22,6 +25,7 @@ import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { sourceControlEnvironment } from "../../../state/sourceControl";
@@ -293,6 +297,10 @@ export function SourceControlHostFieldsForm(props: {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const fields = sourceControlHostSettingsFields(props.settings);
+  const shown = visibleSourceControlHostFields(fields, (key) => {
+    const value = drafts[key] ?? saved[key];
+    return typeof value === "string" ? value : "";
+  });
   const isSet = (key: string) => {
     const value = saved[key];
     return typeof value === "string" ? value.length > 0 : value !== undefined;
@@ -321,9 +329,23 @@ export function SourceControlHostFieldsForm(props: {
   };
   return (
     <View className="gap-4 p-4">
-      {fields.map((field) => (
+      {shown.map((field) => (
         <View key={field.key} className="gap-1.5">
-          {field.secret ? (
+          {field.control === "select" ? (
+            <>
+              <Text className="text-2xs font-t3-bold tracking-[0.8px] text-foreground-muted">
+                {field.label.toUpperCase()}
+              </Text>
+              <SegmentedControl
+                size="compact"
+                options={field.options}
+                selected={drafts[field.key] || String(saved[field.key] || field.defaultValue)}
+                onSelect={(value) => {
+                  if (!locked) setDrafts({ ...drafts, [field.key]: value });
+                }}
+              />
+            </>
+          ) : field.control === "password" ? (
             <>
               <Text className="text-2xs font-t3-bold tracking-[0.8px] text-foreground-muted">
                 {field.label.toUpperCase()}
@@ -366,13 +388,13 @@ export function SourceControlHostFieldsForm(props: {
         </Text>
       ) : null}
       <View className="flex-row flex-wrap justify-end gap-2">
-        {fields.some((field) => isSet(field.key)) ? (
+        {fields.some((field) => isSourceControlHostFieldSet(field, saved[field.key])) ? (
           <Button
             label={gt({ context: "verb, removes saved credentials" })`Remove`}
             tone="secondary"
             size="compact"
             disabled={locked}
-            onPress={() => void save(Object.fromEntries(fields.map((field) => [field.key, ""])))}
+            onPress={() => void save(clearedSourceControlHostSettings(fields))}
           />
         ) : null}
         <Button

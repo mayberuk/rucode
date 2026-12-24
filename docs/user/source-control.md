@@ -25,6 +25,42 @@ The choice covers RuCode's own GitHub reads and writes, and agents: Codex, Claud
 
 Update the server and every connected client before using these choices: an older client can drop them when it changes a host's account.
 
+### GitLab program
+
+RuCode reads and writes GitLab with `glab`. To use another program, open
+**Settings → Source control & issues → GitLab**:
+
+- **glab** (the default) runs `glab`, or the program named in the server's `T3CODE_GITLAB_COMMAND`
+  environment variable.
+- **Another program** runs the program path you save, which must take the same arguments as `glab`.
+  With the path left empty, it behaves like **glab**.
+- **Gateway for reads** reads merge requests through an MCP gateway's command-line program, and does
+  everything else with `glab`. See [Read GitLab through a gateway](#read-gitlab-through-a-gateway).
+
+The GitLab sign-in check on the **Source control & issues** page does not use the saved path. It runs `glab`, or the program
+`T3CODE_GITLAB_COMMAND` names.
+
+### Read GitLab through a gateway
+
+Choose this when your organization serves GitLab through an MCP gateway. Sign in to the gateway's
+program on the machine running your RuCode server, then choose **Gateway for reads** and set:
+
+- **Program path**: optional. A path saved here runs in place of `glab` under this choice too.
+- **Gateway program**: the program to run, `mcp-gateway` unless you change it.
+- **Gateway GitLab host**: the one host the gateway serves. Left empty, the gateway is used for every
+  GitLab host except gitlab.com. Merge requests on any other host are read with `glab`.
+
+Keep `glab` installed and signed in. RuCode still uses it for every change you make, such as
+comments, reviews, and merges, for reactions and approvals, and for a project's merge settings, which
+a merge request's page needs to open. Issues and [live watch updates](#linked-pull-requests-and-watching)
+do not use the gateway either.
+
+A gateway reports less than `glab` does. The list shows no approval, pipeline, or line-count columns,
+and searches one page at a time. A child pipeline's jobs are not listed. You cannot open a single commit's diff, change labels, or delete a
+source branch from RuCode.
+
+If the gateway is missing, signed out, or down, RuCode shows the error and does not switch to `glab`.
+
 ### Bitbucket tokens
 
 - **Access token**: Create it in the settings of the repository, project, or workspace it should reach. It reaches nothing else. Give it read and write access to repositories and pull requests. A read-only token can show pull requests but cannot open, comment on, or merge them. For agents to read the logs of a failed pipeline, also give it read access to Pipelines; to run the pipeline again, write access too. To publish new repositories, use a workspace access token and also give it the `repository:admin` scope. A repository or project access token cannot publish.
@@ -87,6 +123,7 @@ Without a supported hosting integration, the link is saved but its status cannot
 
 - **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the thread's repo using your configured sign-in (refusing merges if the head moved since last read).
 - **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes.
+  - The agent hears about the first failed CI job right away, then once more when every check has finished, with all failures listed. GitLab child pipelines report each of their jobs.
   - GitLab watches can update within seconds when your server's `settings.json` maps the GitLab host to a gitlab-streams origin, for example `"gitlabStreamHosts": { "gitlab.example.com": "https://gitlab-streams.example.com" }`.
     RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.

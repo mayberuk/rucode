@@ -105,6 +105,8 @@ Link two RuCode machines so agents on one can launch, message, delegate to, and 
 
 - **Access boundary**: Agents never get more permissions on the target than the link's access level or their own thread mode. Below Full access, linked agents can only modify threads they started and skip project setup scripts.
 - **Delegation**: Agents can target a linked machine with `delegate_task`, or ask you to link an unlinked machine via an in-thread approval card.
+- **A link that fails**: Ask an agent why a linked machine does not work. It can name the check that refused it.
+- **Restarting a linked server**: An agent with Full access can restart it over a Full access link. The restart waits for running work to finish, and no new work starts there in the meantime. It gives up after 30 minutes unless you ask for longer (up to 4 hours), without stopping anything. To call it off, ask the agent that asked for it to cancel. If the machine being restarted is the one that agent runs on, it can do so only while its turn is still running: after that the machine takes no new messages until it has restarted or the wait has given up. To restart sooner, run `t3 service restart` on that machine, which stops running work. The other machine must run RuCode as a background service, which rules out Windows and a server run by the desktop app.
 
 ### Read a linked machine's threads
 

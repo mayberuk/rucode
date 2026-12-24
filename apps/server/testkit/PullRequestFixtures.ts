@@ -88,6 +88,7 @@ export function gitManagerTestLayer(
 ): Layer.Layer<GitManager.GitManager> {
   return Layer.succeed(GitManager.GitManager, {
     createWorktree: unused("GitManager.createWorktree"),
+    repositoryDirectory: unused("GitManager.repositoryDirectory"),
     updateWorktreeSubmodules: () => Effect.void,
     status: unused("GitManager.status"),
     localStatus: unused("GitManager.localStatus"),
@@ -105,6 +106,7 @@ export function gitManagerTestLayer(
     preparePullRequestThread: unused("GitManager.preparePullRequestThread"),
     runStackedAction: unused("GitManager.runStackedAction"),
     createPullRequest: unused("GitManager.createPullRequest"),
+    hasReadyPullRequest: unused("GitManager.hasReadyPullRequest"),
     subscribePullRequestStateChanges: Effect.succeed(Stream.empty),
     ...overrides,
   });

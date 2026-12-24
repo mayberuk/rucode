@@ -289,6 +289,20 @@ export class GitManager extends Context.Service<
       input: GitRunStackedActionInput,
       options?: GitRunStackedActionOptions,
     ) => Effect.Effect<GitRunStackedActionResult, GitManagerServiceError>;
+    /**
+     * The real path of the Git directory `checkout` shares with its repository's other worktrees,
+     * or null outside a repository.
+     */
+    readonly repositoryDirectory: (checkout: string) => Effect.Effect<string | null>;
+    /**
+     * Whether the branch `createPullRequest` would push already has an open pull request, into any
+     * base, that is not a draft. With `private`, any such pull request from a branch of that name.
+     */
+    readonly hasReadyPullRequest: (input: {
+      readonly cwd: string;
+      readonly headBranch?: string | undefined;
+      readonly private?: boolean | undefined;
+    }) => Effect.Effect<boolean, GitManagerServiceError>;
     /** Pushes the checkout's branch when needed, then opens its PR or returns the one already open. */
     readonly createPullRequest: (input: {
       readonly cwd: string;
@@ -302,6 +316,8 @@ export class GitManager extends Context.Service<
       readonly body: string;
       readonly baseBranch?: string | undefined;
       readonly draft?: boolean | undefined;
+      /** `draft` was not asked for, so it never converts a pull request that was already open. */
+      readonly draftDefaulted?: boolean | undefined;
       /**
        * Opens it where only people with write access see it. The branch goes to the host's
        * private companion repository and never to the repository itself. Fails on a host
@@ -2634,6 +2650,7 @@ export const make = Effect.gen(function* () {
     >,
     ownerHeadSelector?: string,
     baseBranch?: string,
+    readyOnly = false,
   ) {
     const provider = yield* branchChangeRequestProvider(cwd, headContext.remoteName);
     const probe = headBranchProbe(provider, headContext.headSelectors, "open", ownerHeadSelector);
@@ -2642,15 +2659,16 @@ export const make = Effect.gen(function* () {
         cwd,
         headSelector,
         state: "open",
-        // Filtering by base happens after the host's limit, so one result can hide the match.
-        limit: baseBranch === undefined ? probe.limit : Math.max(probe.limit, 20),
+        // Filtering happens after the host's limit, so one result can hide the match.
+        limit: baseBranch === undefined && !readyOnly ? probe.limit : Math.max(probe.limit, 20),
       });
       const normalizedPullRequests = pullRequests.map(toPullRequestInfo);
 
       const firstPullRequest = normalizedPullRequests.find(
         (pullRequest) =>
           matchesBranchHeadContext(pullRequest, headContext) &&
-          (baseBranch === undefined || pullRequest.baseRefName === baseBranch),
+          (baseBranch === undefined || pullRequest.baseRefName === baseBranch) &&
+          (!readyOnly || pullRequest.isDraft !== true),
       );
       if (firstPullRequest) {
         return {
@@ -3694,6 +3712,24 @@ export const make = Effect.gen(function* () {
     return result;
   }, Effect.scoped);
 
+  const repositoryDirectory: GitManager["Service"]["repositoryDirectory"] = Effect.fn(
+    "GitManager.repositoryDirectory",
+  )(
+    function* (checkout: string) {
+      const result = yield* gitCore.execute({
+        operation: "GitManager.repositoryDirectory",
+        cwd: checkout,
+        args: ["rev-parse", "--git-common-dir"],
+      });
+      // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
+      // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
+      return yield* fileSystem.realPath(
+        path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
+      );
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const worktreeOfBranch = Effect.fn("GitManager.worktreeOfBranch")(function* (
     cwd: string,
     branch: string,
@@ -3723,23 +3759,8 @@ export const make = Effect.gen(function* () {
       );
     }
     // Git keeps the path of a worktree that was moved by hand, and anything may be there now.
-    const commonDir = Effect.fn("GitManager.worktreeOfBranch.commonDir")(
-      function* (checkout: string) {
-        const result = yield* gitCore.execute({
-          operation: "GitManager.worktreeOfBranch.commonDir",
-          cwd: checkout,
-          args: ["rev-parse", "--git-common-dir"],
-        });
-        // Without --path-format, which Git before 2.31 lacks: absolute, or from the physical
-        // `checkout`, so a symlinked subdirectory resolves `..` the way Git did.
-        return yield* fileSystem.realPath(
-          path.resolve(yield* fileSystem.realPath(checkout), result.stdout.replace(/\n$/, "")),
-        );
-      },
-      Effect.orElseSucceed(() => null),
-    );
-    const own = yield* commonDir(cwd);
-    if (own === null || own !== (yield* commonDir(worktree))) {
+    const own = yield* repositoryDirectory(cwd);
+    if (own === null || own !== (yield* repositoryDirectory(worktree))) {
       return yield* fail(
         "worktree-stale",
         `${worktree}, where Git lists ${branch}, is not a worktree of this repository now. Nothing was pushed. Run git worktree repair or prune, then try again.`,
@@ -3750,6 +3771,47 @@ export const make = Effect.gen(function* () {
 
   // A user is waiting on these, so a host's background rate-limit pause must not refuse them.
   const asUserAction = Effect.provideService(SourceControlRateLimit.Interactive, true);
+
+  const hasReadyPullRequest: GitManager["Service"]["hasReadyPullRequest"] = Effect.fn(
+    "GitManager.hasReadyPullRequest",
+  )(function* (input) {
+    const cwd =
+      input.headBranch === undefined
+        ? input.cwd
+        : yield* worktreeOfBranch(input.cwd, input.headBranch);
+    const status = yield* gitCore.statusDetailsRemote(cwd, {
+      refreshUpstream: false,
+      includeAheadOfDefault: false,
+    });
+    const branch = status.branch;
+    if (!branch) return false;
+    // Naming the private companion would make it, so this cannot narrow to its repository.
+    if (input.private === true) {
+      const provider = yield* sourceControlProvider(cwd);
+      const listed = yield* provider.listChangeRequests({
+        cwd,
+        headSelector: branch,
+        state: "open",
+        limit: 20,
+      });
+      return listed.some((pr) => pr.headRefName === branch && pr.isDraft !== true);
+    }
+    const target = yield* gitCore.resolvePushTarget(cwd, {
+      branch,
+      hasUpstream: status.hasUpstream,
+    });
+    const headContext = yield* resolveBranchHeadContext(
+      cwd,
+      target
+        ? {
+            branch,
+            upstreamRef: `${target.remoteName}/${target.branchName}`,
+            remoteName: target.remoteName,
+          }
+        : { branch, upstreamRef: status.upstreamRef },
+    );
+    return (yield* findOpenPr(cwd, headContext, undefined, undefined, true)) !== null;
+  }, asUserAction);
 
   const createPullRequest: GitManager["Service"]["createPullRequest"] = Effect.fn(
     "GitManager.createPullRequest",
@@ -3774,13 +3836,15 @@ export const make = Effect.gen(function* () {
       opened.status === "created" &&
       (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true &&
       !("isDraft" in opened && opened.isDraft === false);
+    const wantsDraft =
+      input.draft === true &&
+      !(input.draftDefaulted === true && opened.status === "opened_existing");
     // The pull request is open either way, so a draft that could not be made is reported with it.
-    const notDrafted =
-      input.draft === true && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
+    const notDrafted = wantsDraft && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
     const result =
       notDrafted !== undefined
         ? { ...opened, notDrafted }
-        : input.draft === true && "isDraft" in opened && opened.isDraft === false
+        : wantsDraft && "isDraft" in opened && opened.isDraft === false
           ? { ...opened, isDraft: true }
           : opened;
     if (input.labels === undefined) return result;
@@ -5242,6 +5306,8 @@ export const make = Effect.gen(function* () {
     preparePullRequestThread,
     runStackedAction,
     createPullRequest,
+    hasReadyPullRequest,
+    repositoryDirectory,
     subscribePullRequestStateChanges: PubSub.subscribe(pullRequestStateChanges).pipe(
       Effect.map((subscription) => Stream.fromSubscription(subscription)),
     ),

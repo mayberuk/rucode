@@ -6956,6 +6956,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ...(existing.endedWatch?.owedChecks !== undefined && {
                         owedChecks: existing.endedWatch.owedChecks,
                       }),
+                      ...(existing.endedWatch?.heldFailures !== undefined && {
+                        heldFailures: existing.endedWatch.heldFailures,
+                      }),
                       ...(existing.endedWatch?.awaitingApproval !== undefined && {
                         awaitingApproval: existing.endedWatch.awaitingApproval,
                       }),

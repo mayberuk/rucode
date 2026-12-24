@@ -26,9 +26,11 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { HttpServer } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
+import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -38,6 +40,8 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as DispatchPairState from "../dispatchPair/DispatchPairState.ts";
+import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
 import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -76,7 +80,7 @@ import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as FenceReleaseRecovery from "./FenceReleaseRecovery.ts";
-import { LaunchFence, refuseLaunch } from "./LaunchFence.ts";
+import { LaunchFence, make, refuseLaunch } from "./LaunchFence.ts";
 
 const record = {
   v: 1,
@@ -189,6 +193,57 @@ it.effect("recovers once when a launch is refused between two open samples", () 
     yield* TestClock.adjust("10 seconds");
     assert.equal(yield* Ref.get(passes), 1);
   }),
+);
+
+it.effect("recovers the work the restart hold refused once it is released", () =>
+  Effect.gen(function* () {
+    const { firstRead, activation, passes } = yield* fixture;
+    // Answers without real I/O, so each sample finishes inside the clock step that woke it.
+    const noRecord = {
+      ...(yield* FileSystem.FileSystem),
+      readFileString: (path: string) =>
+        Effect.fail(
+          PlatformError.systemError({
+            _tag: "NotFound",
+            module: "FileSystem",
+            method: "readFileString",
+            pathOrDescriptor: path,
+          }),
+        ),
+    } satisfies FileSystem.FileSystem;
+    const fence = yield* make({ dir: "/fence", account: "scratch", enforced: false }).pipe(
+      Effect.provideService(FileSystem.FileSystem, noRecord),
+    );
+    const sampled = {
+      ...fence,
+      read: fence.read.pipe(Effect.tap(() => Deferred.succeed(firstRead, undefined))),
+    };
+    yield* FenceReleaseRecovery.start({
+      initiallyHeld: false,
+      recover: Ref.update(passes, (count) => count + 1),
+    }).pipe(
+      Effect.provideService(LaunchFence, sampled),
+      Effect.provideService(ServerActivation, Deferred.await(activation)),
+    );
+    yield* Deferred.succeed(activation, undefined);
+    yield* Deferred.await(firstRead);
+
+    yield* fence.restartHold.acquire;
+    const refusal = yield* refuseLaunch.pipe(
+      Effect.provideService(LaunchFence, sampled),
+      Effect.flip,
+    );
+    assert.equal(refusal._tag, "LaunchFenceHeldError");
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Ref.get(passes), 0);
+
+    yield* fence.restartHold.release;
+    yield* refuseLaunch.pipe(Effect.provideService(LaunchFence, sampled));
+    yield* TestClock.adjust("5 seconds");
+    assert.equal(yield* Ref.get(passes), 1);
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Ref.get(passes), 1);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("recovers a boot hold released before activation once the server activates", () =>
@@ -434,7 +489,7 @@ const layerRecovery = Layer.merge(Orchestrator.layer, ProviderRuntimeRecovery.la
       }),
     ),
   ),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -826,4 +881,101 @@ it.effect(
         [[threadId, { type: "provider-turn.start", runId: run!.id }]],
       );
     }).pipe(Effect.provide(layerRecovery)),
+);
+
+const prompt = {
+  createdBy: "user",
+  creationSource: "web",
+  dispatchMode: { type: "start_immediately" },
+} as const;
+const watchWake = {
+  createdBy: "agent",
+  creationSource: "server",
+  dispatchMode: { type: "queue_after_active" },
+  notification: { source: { kind: "monitor" }, outcome: "updated", summary: "Checks passed" },
+} as const;
+
+it.effect.each([
+  { kind: "a person's prompt", message: prompt, blockers: [], after: "queued" },
+  { kind: "a pull request watch wake", message: watchWake, blockers: ["turn"], after: "cancelled" },
+] as const)(
+  "a restart waits for $kind caught by its hold unless the next server keeps it",
+  ({ message, blockers, after }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("caught-by-restart");
+      yield* createThread(threadId);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("caught"),
+        threadId,
+        messageId: MessageId.make("caught"),
+        text: "Caught between commit and claim",
+        attachments: [],
+        ...message,
+      });
+
+      const noRecord = {
+        ...(yield* FileSystem.FileSystem),
+        readFileString: (path: string) =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "FileSystem",
+              method: "readFileString",
+              pathOrDescriptor: path,
+            }),
+          ),
+      } satisfies FileSystem.FileSystem;
+      const fence = yield* make({ dir: "/fence", account: "scratch", enforced: false }).pipe(
+        Effect.provideService(FileSystem.FileSystem, noRecord),
+      );
+      yield* fence.restartHold.acquire;
+      yield* EffectWorker.OrchestrationEffectWorkerV2.use((worker) => worker.drain()).pipe(
+        Effect.provide(
+          EffectWorker.layer.pipe(
+            Layer.provide(Layer.succeed(LaunchFence, fence)),
+            Layer.provide(Layer.succeed(EffectOutbox.EffectOutboxV2, outbox)),
+            Layer.provide(
+              Layer.mock(EffectWorker.OrchestrationEffectExecutorV2)({
+                execute: () => Effect.die("the hold must defer the start"),
+              }),
+            ),
+          ),
+        ),
+      );
+
+      const guard = yield* RestartGuard.RestartGuard.pipe(
+        Effect.provide(
+          RestartGuard.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(DispatchPairState.DispatchPairState)({
+                  latest: Effect.succeed(null),
+                  read: Effect.succeed({
+                    snapshot: { status: "ready", detail: "", pairs: [] },
+                    pending: [],
+                    entries: [],
+                  }),
+                }),
+                Layer.mock(ServerEnvironment.ServerEnvironment)({
+                  getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      const listed = yield* guard.restartBlockers;
+      assert.deepEqual(
+        listed.blockers.map(({ kind }) => kind),
+        [...blockers],
+      );
+
+      yield* recovery.recover;
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      assert.equal(run?.status, after);
+    }).pipe(Effect.provide(Layer.merge(layerRecovery, NodeServices.layer))),
 );

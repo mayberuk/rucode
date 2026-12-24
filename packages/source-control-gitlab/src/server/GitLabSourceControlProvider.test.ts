@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, SourceControlProviderKind } from "@t3tools/contracts";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { refineUnknownRemoteProvider } from "@t3tools/source-control-core/server/discovery";
@@ -272,13 +272,20 @@ it.effect(
       let host = "other.example.test";
       let upstream = "";
       const api: string[][] = [];
+      const statusPrograms = new Set<string>();
+      const otherPrograms = new Set<string>();
       const layer = TestSourceControlHost.layer({
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sourceControlHosts: { gitlab: { transport: "command", command: "/opt/glab" } },
+        },
         process: {
           run: ({ command, args }) => {
             if (command === "git")
               return Effect.succeed(
                 processOutput(`${upstream}origin\thttps://${host}/team/source.git (fetch)\n`),
               );
+            (args[0] === "auth" ? statusPrograms : otherPrograms).add(command);
             if (args[0] === "config")
               return Effect.succeed(processOutput("default.example.test\n"));
             if (args[0] === "auth")
@@ -321,5 +328,8 @@ it.effect(
       assert.strictEqual(api.length, 2);
       upstream = "upstream\thttps://gitlab.com/team/source.git (fetch)\n";
       assert.isNull(yield* provider.publishHost!({ cwd }));
+      // The destination is confirmed by the same program that then creates the repository.
+      assert.deepStrictEqual([...statusPrograms], ["/opt/glab"]);
+      assert.deepStrictEqual([...otherPrograms], ["/opt/glab"]);
     }),
 );

@@ -11,6 +11,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
+import { configuredGitLabCommand } from "./GitLabCli.ts";
 
 /** How long a token is reused before `glab` is asked again. */
 const TOKEN_TTL = Duration.minutes(5);
@@ -42,20 +43,25 @@ export class GitLabCredentials extends Context.Service<
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const sourceControl = yield* SourceControlHost.SourceControlHost;
+  const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
 
   const run = (args: ReadonlyArray<string>, timeoutMs = 10_000) =>
-    process.run({
-      operation: "GitLabCredentials.get",
-      command: "glab",
-      args,
-      cwd: workingDirectory,
-      env: STORED_ONLY_ENV,
-      allowNonZeroExit: true,
-      timeoutMs,
-      maxOutputBytes: 64 * 1024,
-    });
+    configuredGitLabCommand(sourceControl, environment).pipe(
+      Effect.flatMap((command) =>
+        sourceControl.process.run({
+          operation: "GitLabCredentials.get",
+          command,
+          args,
+          cwd: workingDirectory,
+          env: STORED_ONLY_ENV,
+          allowNonZeroExit: true,
+          timeoutMs,
+          maxOutputBytes: 64 * 1024,
+        }),
+      ),
+    );
   const glab = (args: ReadonlyArray<string>) =>
     run(args).pipe(Effect.map((output) => output.stdout.trim()));
 

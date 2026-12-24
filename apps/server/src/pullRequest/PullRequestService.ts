@@ -527,6 +527,7 @@ function unavailableRequirement(
   requirementOf: UnavailableRequirementOf,
   error: PullRequestProviderError,
 ): string | undefined {
+  if (error.requirement !== undefined) return error.requirement;
   const requirement = requirementOf(error.provider);
   if (requirement === undefined) return undefined;
   if (error.reason === "missing-tool") return requirement.missing;

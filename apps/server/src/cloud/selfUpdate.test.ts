@@ -208,6 +208,8 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
               ? RestartGuard.idle.workInProgress
               : Effect.succeed(options.work),
           protectedWork: options.protectedWork ?? RestartGuard.idle.protectedWork,
+          restartBlockers: RestartGuard.idle.restartBlockers,
+          dpTooOld: RestartGuard.idle.dpTooOld,
         });
   const secrets = yield* ServerSecretStore.make.pipe(
     Effect.provideService(ServerConfig.ServerConfig, config),

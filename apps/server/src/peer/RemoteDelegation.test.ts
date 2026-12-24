@@ -27,6 +27,8 @@ import {
   type ServerProvider,
   ThreadId,
   TurnItemId,
+  LaunchFenceHeldError,
+  type LaunchFenceHold,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -73,6 +75,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -1243,6 +1246,14 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       // A retry with the same key launches nothing new and records nothing new.
       const retried = yield* delegateToBox(a);
       expect(retried.taskId).toBe(delegated.taskId);
+      // The task is already accepted, so a retry that names no model still finds it.
+      const unnamed = yield* a.call("delegate_task", {
+        task: "Run the full suite on the box.",
+        target: { environmentId: box.environmentId },
+        mode: "async",
+        clientRequestId: "suite-on-box",
+      });
+      expect(unnamed.structuredContent).toMatchObject({ taskId: delegated.taskId });
       expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
 
       // Its provider there has not started the turn yet.
@@ -1412,7 +1423,7 @@ it.effect("preserves remote observation guards with no active parent run", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("a task named only by environment inherits the parent's model, within the link", () =>
+it.effect("a task naming the parent's model keeps its options, within the link", () =>
   Effect.scoped(
     Effect.gen(function* () {
       // An explicit Standard must survive, or a Daybreak default there would replace it.
@@ -1431,7 +1442,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
 
       const result = yield* a.call("delegate_task", {
         task: "Run the suite on the box.",
-        target: { environmentId: box.environmentId },
+        target: { environmentId: box.environmentId, model: "gpt-5.4" },
       });
       expect(result.isError, JSON.stringify(result.content)).toBe(false);
       // The parent's model and options, and the link's modes rather than the parent's.
@@ -1445,7 +1456,7 @@ it.effect("a task named only by environment inherits the parent's model, within 
       // Asking for more than the link allows is still refused there.
       const broader = yield* a.call("delegate_task", {
         task: "Run the suite on the box.",
-        target: { environmentId: box.environmentId },
+        target: { environmentId: box.environmentId, model: "gpt-5.4" },
         runtimeMode: "full-access",
         clientRequestId: "broader",
       });
@@ -1458,7 +1469,7 @@ it.effect.each([
   { access: "auto-accept-edits", keepsMode: false },
   { access: "full-access", keepsMode: true },
 ] as const)(
-  "a task inheriting over a $access link carries the parent's agent mode: $keepsMode",
+  "a task on the parent's model over a $access link carries the parent's agent mode: $keepsMode",
   ({ access, keepsMode }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1471,7 +1482,7 @@ it.effect.each([
 
         const result = yield* a.call("delegate_task", {
           task: "Run the suite on the box.",
-          target: { environmentId: box.environmentId },
+          target: { environmentId: box.environmentId, model: "gpt-5.4" },
         });
         expect(result.isError, JSON.stringify(result.content)).toBe(false);
         expect((yield* Ref.get(thread.launchedWith))?.modelSelection.options).toEqual(
@@ -1480,6 +1491,83 @@ it.effect.each([
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect("a task that names no model is refused before the box is contacted", () =>
+  Effect.gen(function* () {
+    const nativeFetch = yield* FetchHttpClient.Fetch;
+    const requests: Array<unknown> = [];
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      requests.push(input);
+      return nativeFetch(input, init);
+    };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
+        for (const provider of [
+          {},
+          { providerInstanceId: boxClaude.instanceId },
+          { driverKind: boxClaude.driver },
+        ]) {
+          const refused = yield* a.call("delegate_task", {
+            task: "Run the suite on the box.",
+            target: { environmentId: box.environmentId, ...provider },
+          });
+          expect(refused.isError).toBe(true);
+          expect(refused.content).toEqual([
+            {
+              type: "text",
+              text: JSON.stringify({
+                _tag: "OrchestratorMcpFailure",
+                code: "invalid_request",
+                message:
+                  'Nothing was started: pass target.model, for example "gpt-5.4", the model this thread runs. orchestrator_capabilities with this environmentId lists others.',
+              }),
+            },
+          ]);
+        }
+        expect(requests).toEqual([]);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toEqual([]);
+
+        // The control: this fetch does see a delegate that reaches the box.
+        yield* delegateToBox(a);
+        expect(requests).not.toEqual([]);
+      }),
+    ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a held launch that names no model hears the hold, not the model refusal", () => {
+  let hold: LaunchFenceHold | null = null;
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      hold = { state: "closed", reason: "maintenance" };
+
+      const refused = yield* a.call("delegate_task", {
+        task: "Run the suite on the box.",
+        target: { environmentId: box.environmentId },
+      });
+      expect(refused.content).toEqual([
+        {
+          type: "text",
+          text: JSON.stringify({
+            _tag: "OrchestratorMcpFailure",
+            code: "invalid_request",
+            message: new LaunchFenceHeldError({ hold }).message,
+          }),
+        },
+      ]);
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+    }),
+  ).pipe(
+    Effect.provideService(LaunchFence.LaunchFence, {
+      enforced: false,
+      read: Effect.sync(() => hold),
+    }),
+    Effect.provide(NodeHttpServer.layerTest),
+  );
+});
 
 it.effect("a task naming another driver there never runs its model on the parent's instance", () =>
   Effect.scoped(
@@ -1596,7 +1684,7 @@ it.effect("a task's result is its own run's whole last reply, not a later run's"
       const result = yield* a.call("delegate_task", {
         task: "Review the diff.",
         role: "review",
-        target: { environmentId: box.environmentId },
+        target: { environmentId: box.environmentId, model: "gpt-5.4" },
         clientRequestId: "review-on-box",
       });
       expect(result.isError, JSON.stringify(result.content)).toBe(false);
@@ -1675,7 +1763,7 @@ it.effect("the same key from another provider session is another task", () =>
         "delegate_task",
         {
           task: "Run the full suite on the box.",
-          target: { environmentId: box.environmentId },
+          target: { environmentId: box.environmentId, model: "gpt-5.4" },
           clientRequestId: "suite-on-box",
         },
         { ...parentScope, requestNamespace: "provider-session:laptop-parent-2" },
@@ -1943,7 +2031,7 @@ it.effect("fails the task when its thread there is gone, or the link here is", (
       const forgotten = yield* a
         .call("delegate_task", {
           task: "Another one.",
-          target: { environmentId: box.environmentId },
+          target: { environmentId: box.environmentId, model: "gpt-5.4" },
           clientRequestId: "forgotten",
         })
         .pipe(Effect.map((result) => result.structuredContent as { taskId: NodeId }));

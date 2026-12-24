@@ -62,6 +62,9 @@ export const LaunchFenceHold = Schema.Struct({
 });
 export type LaunchFenceHold = typeof LaunchFenceHold.Type;
 
+/** The reason on a restarting server's own hold. The operator's records carry theirs in `record`. */
+export const RESTART_HOLD_REASON = "RuCode is restarting";
+
 const holdDetail = (hold: LaunchFenceHold) =>
   hold.state === "stale"
     ? " The fence has expired but has not been released."
@@ -74,6 +77,9 @@ export class LaunchFenceHeldError extends Schema.TaggedError<LaunchFenceHeldErro
   { hold: LaunchFenceHold },
 ) {
   override get message(): string {
+    if (this.hold.reason === RESTART_HOLD_REASON) {
+      return "RuCode is restarting and takes no new work until it has. It waits for running work to finish, and at its deadline (at most 4 hours after it was asked for) it gives up and takes work again. To restart now, which stops running work, run `t3 service restart` on the server's machine.";
+    }
     return `This account is paused for an update. Try again after the update finishes.${holdDetail(this.hold)}`;
   }
 }

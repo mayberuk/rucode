@@ -3,13 +3,18 @@ import { assert, it, afterEach, expect, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessSpawnError } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ServerSettingsError,
+  VcsProcessSpawnError,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
 
@@ -367,42 +372,145 @@ layer("GitLabCli.layer", (it) => {
       }),
   );
 
-  const makeWithEnvironment = (environment: NodeJS.ProcessEnv) =>
+  const testHost = (saved: Record<string, string> = {}) =>
+    TestSourceControlHost.layer({
+      settings: { ...DEFAULT_SERVER_SETTINGS, sourceControlHosts: { gitlab: saved } },
+      process: { run: mockedRun },
+    });
+  const makeWithEnvironment = (environment: NodeJS.ProcessEnv, saved?: Record<string, string>) =>
     GitLabCli.make.pipe(
-      Effect.provide(TestSourceControlHost.layer({ process: { run: mockedRun } })),
+      Effect.provide(testHost(saved)),
       Effect.provideService(HostProcess.Environment, environment),
     );
+  const environmentProgram = { T3CODE_GITLAB_COMMAND: "/env/glab" };
+  const spawned = () => mockedRun.mock.calls.map(([input]) => input.command);
 
   it.effect.each([
     {
-      name: "a path",
+      name: "an environment path",
       environment: { T3CODE_GITLAB_COMMAND: "/home/user/.local/bin/glab" },
+      saved: {},
       command: "/home/user/.local/bin/glab",
     },
     {
-      name: "a padded path",
+      name: "a padded environment path",
       environment: { T3CODE_GITLAB_COMMAND: " /home/user/.local/bin/glab\n" },
+      saved: {},
       command: "/home/user/.local/bin/glab",
     },
-    { name: "nothing", environment: {}, command: "glab" },
-    { name: "blank", environment: { T3CODE_GITLAB_COMMAND: "   " }, command: "glab" },
-  ])("spawns $command when T3CODE_GITLAB_COMMAND is $name", ({ environment, command }) =>
+    { name: "nothing set", environment: {}, saved: {}, command: "glab" },
+    {
+      name: "a blank environment value",
+      environment: { T3CODE_GITLAB_COMMAND: "   " },
+      saved: {},
+      command: "glab",
+    },
+    {
+      name: "a saved command over the environment",
+      environment: environmentProgram,
+      saved: { transport: "command", command: "/opt/glab" },
+      command: "/opt/glab",
+    },
+    {
+      name: "a saved command while the gateway is chosen",
+      environment: environmentProgram,
+      saved: { transport: "gateway", command: "/opt/glab" },
+      command: "/opt/glab",
+    },
+    {
+      name: "a command left over after choosing glab",
+      environment: environmentProgram,
+      saved: { transport: "glab", command: "/opt/glab" },
+      command: "/env/glab",
+    },
+    {
+      name: "a command left over and no environment",
+      environment: {},
+      saved: { transport: "glab", command: "/opt/glab" },
+      command: "glab",
+    },
+    {
+      name: "an empty saved command",
+      environment: environmentProgram,
+      saved: { transport: "command", command: "" },
+      command: "/env/glab",
+    },
+    {
+      name: "a blank saved command and no environment",
+      environment: {},
+      saved: { transport: "command", command: "  " },
+      command: "glab",
+    },
+  ])("spawns $command with $name", ({ environment, saved, command }) =>
     Effect.gen(function* () {
       mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
 
-      const glab = yield* makeWithEnvironment(environment);
+      const glab = yield* makeWithEnvironment(environment, saved);
       yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
 
-      assert.deepStrictEqual(
-        mockedRun.mock.calls.map(([input]) => input.command),
-        [command],
-      );
+      assert.deepStrictEqual(spawned(), [command]);
     }),
   );
 
-  it.effect("reports a configured program that cannot start as the GitLab CLI being missing", () =>
+  it.effect("applies a saved command to the next call", () =>
     Effect.gen(function* () {
-      const command = "/home/user/.local/bin/glab";
+      mockedRun.mockReturnValue(Effect.succeed(processOutput("{}")));
+      const glab = yield* GitLabCli.make.pipe(Effect.provideService(HostProcess.Environment, {}));
+      const saved = yield* TestSourceControlHost.TestSourceControlHostSettings;
+
+      yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
+      yield* saved.update({
+        sourceControlHosts: { gitlab: { transport: "command", command: "/opt/glab" } },
+      });
+      yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
+
+      assert.deepStrictEqual(spawned(), ["glab", "/opt/glab"]);
+    }).pipe(Effect.provide(testHost())),
+  );
+
+  it.effect.each([
+    { environment: environmentProgram, command: "/env/glab" },
+    { environment: {}, command: "glab" },
+  ])("spawns $command and warns when settings cannot be read", ({ environment, command }) => {
+    const logs: Array<unknown> = [];
+    return Effect.gen(function* () {
+      mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
+      const host = yield* SourceControlHost.SourceControlHost;
+      const glab = yield* GitLabCli.make.pipe(
+        Effect.provideService(SourceControlHost.SourceControlHost, {
+          ...host,
+          settings: {
+            ...host.settings,
+            get: Effect.fail(
+              new ServerSettingsError({ settingsPath: "/settings.json", operation: "read-file" }),
+            ),
+          },
+        }),
+        Effect.provideService(HostProcess.Environment, environment),
+      );
+
+      yield* glab.execute({ cwd: "/repo", args: ["api", "user"] });
+
+      assert.deepStrictEqual(spawned(), [command]);
+      assert.deepStrictEqual(logs, [
+        ["failed to read GitLab settings", { operation: "read-file" }],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          testHost({ transport: "command", command: "/opt/glab" }),
+          Logger.layer([Logger.make(({ message }) => void logs.push(message))]),
+        ),
+      ),
+    );
+  });
+
+  it.effect.each([
+    { source: "the environment", environment: { T3CODE_GITLAB_COMMAND: "/opt/glab" }, saved: {} },
+    { source: "settings", environment: {}, saved: { transport: "command", command: "/opt/glab" } },
+  ])("reports a missing GitLab CLI when the program from $source cannot start", (testCase) =>
+    Effect.gen(function* () {
+      const command = "/opt/glab";
       const cause = new VcsProcessSpawnError({
         operation: "GitLabCli.execute",
         command,
@@ -415,9 +523,10 @@ layer("GitLabCli.layer", (it) => {
       });
       mockedRun.mockReturnValueOnce(Effect.fail(cause));
 
-      const glab = yield* makeWithEnvironment({ T3CODE_GITLAB_COMMAND: command });
+      const glab = yield* makeWithEnvironment(testCase.environment, testCase.saved);
       const error = yield* glab.execute({ cwd: "/repo", args: ["api", "user"] }).pipe(Effect.flip);
 
+      assert.deepStrictEqual(spawned(), [command]);
       assert.strictEqual(error._tag, "GitLabCliUnavailableError");
       assert.deepInclude(error, { command: "glab", cause });
     }),

@@ -11,7 +11,7 @@ import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
-  OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadReadView,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -73,13 +73,14 @@ const delegatedResult = "Delegated API boundary inspected.";
 const cancellationPrompt = "Remain active until the parent cancels this delegated task.";
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
 const queuedFollowupResult = "Queued delegated follow-up completed.";
-const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadView);
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
+const decodeForkResult = Schema.decodeUnknownEffect(Schema.Struct({ targetThreadId: ThreadId }));
 const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 
 const codexSelection = {
@@ -228,7 +229,10 @@ describe("orchestrator MCP toolkit", () => {
       const layerAdapterRegistry = CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
         transcript,
       ).pipe(Layer.provide(McpProviderSessions.layer));
-      const layerTest = McpHttpServer.layerOrchestratorToolkit.pipe(
+      const layerTest = Layer.merge(
+        McpHttpServer.layerOrchestratorToolkit,
+        McpHttpServer.layerThreadToolkit,
+      ).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(layerAdapterRegistry),
         Layer.provide(layerProviderRegistry),
@@ -356,6 +360,16 @@ describe("orchestrator MCP toolkit", () => {
           latestTerminalResultContextTransferId: null,
         });
         expect(delegated.resultContextTransferId).not.toBeNull();
+        const retriedCall = yield* invoke("delegate_task", {
+          task: delegatedPrompt,
+          mode: "async",
+          clientRequestId: "delegate-codex-replay-1",
+        });
+        expect(retriedCall.structuredContent).toMatchObject({
+          taskId: delegated.taskId,
+          childThreadId: delegated.childThreadId,
+        });
+        expect((yield* orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
 
         const delegatedChild = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),
@@ -693,6 +707,60 @@ describe("orchestrator MCP toolkit", () => {
         } else {
           expect(read.structuredContent).toEqual(parentlessRead.structuredContent);
         }
+        const readWith = (args: object, as = invocation) =>
+          invoke(
+            "t3_thread_read",
+            { threadId: delegated.childThreadId, limit: 100, ...args },
+            as,
+          ).pipe(Effect.flatMap((answer) => decodeThreadRead(answer.structuredContent)));
+        const { thread, recentRuns, items, ...page } = yield* readWith(
+          {},
+          { ...invocation, thread: undefined },
+        );
+        const child = yield* orchestrator.getThreadProjection(delegated.childThreadId!);
+        expect(thread.sessionIds).toEqual([child.providerThreads[0]!.nativeThreadRef!.nativeId]);
+        expect(recentRuns).toBeDefined();
+        expect(recentRuns).not.toEqual([]);
+
+        const shortThread = {
+          threadId: delegated.childThreadId,
+          title: thread.title,
+          link: thread.link,
+          status: "completed",
+          itemCount: thread.itemCount,
+        };
+        const fullItem = items.find((item) => item.itemId === finalItem!.itemId)!;
+        expect(firstPage).toEqual({ ...page, thread: shortThread, items: expect.any(Array) });
+        expect(finalItem).toEqual({
+          position: fullItem.position,
+          type: "assistant_message",
+          createdBy: "agent",
+          text: result.slice(0, 500),
+          itemId: fullItem.itemId,
+          textTruncated: true,
+          nextTextOffset: 500,
+          updatedAt: fullItem.updatedAt,
+        });
+
+        const short = { ...page, thread: shortThread, items: firstPage.items };
+        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items });
+        expect(yield* readWith({ include: ["thread", "runs"] })).toEqual({
+          ...short,
+          thread,
+          recentRuns,
+        });
+        const { recentRuns: tenRuns } = yield* readWith(
+          { runLimit: 10 },
+          { ...invocation, thread: undefined },
+        );
+        expect(tenRuns!.length).toBeGreaterThan(recentRuns!.length);
+        expect(yield* readWith({ runLimit: 10 })).toEqual({ ...short, recentRuns: tenRuns });
+        expect(yield* readWith({ include: ["all"] })).toEqual({
+          ...page,
+          thread,
+          recentRuns,
+          items,
+        });
         let text = finalItem!.text ?? "";
         let nextTextOffset = finalItem?.nextTextOffset ?? null;
         while (nextTextOffset !== null) {
@@ -757,6 +825,16 @@ describe("orchestrator MCP toolkit", () => {
             .filter(({ fields }) => fields.includes("runs") || fields.includes("contextTransfers"))
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
+
+        const forkCall = yield* invoke("t3_thread_transfer", {
+          action: "fork",
+          threadId: delegated.childThreadId,
+        });
+        expect(forkCall.isError, JSON.stringify(forkCall.content)).not.toBe(true);
+        const { targetThreadId } = yield* decodeForkResult(forkCall.structuredContent);
+        const fork = yield* orchestrator.getThreadProjection(targetThreadId);
+        expect(fork.thread.modelSelection).toEqual(codexSelection);
+        expect(fork.thread.forkedFrom).toMatchObject({ threadId: delegated.childThreadId });
       }).pipe(Effect.provide(layerTest));
     }),
   );

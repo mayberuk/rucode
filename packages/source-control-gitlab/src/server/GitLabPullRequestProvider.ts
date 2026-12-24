@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts";
 
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
+import * as GitLabTransport from "./GitLabTransport.ts";
 import type { GitLabDiffRefs, GitLabMergeRequestListState } from "./gitLabMergeRequestJson.ts";
 import {
   PullRequestProviderError,
@@ -137,7 +138,7 @@ const isOutdated = (
     thread.headSha !== current.headSha);
 
 export const make = Effect.gen(function* () {
-  const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+  const cli = yield* GitLabTransport.GitLabTransport;
 
   // Keyed on the checkout as well: `glab` picks the host and the account to answer as from the
   // checkout's remote and config, so two checkouts may read the same project as different people.
@@ -248,6 +249,12 @@ export const make = Effect.gen(function* () {
       operation,
       ...gitLabProviderFailure(error),
       detail: error.detail,
+      // `UNAVAILABLE_REQUIREMENT` is about `glab`, so a gateway failure brings its own words.
+      ...((error._tag === "GitLabCliUnavailableError" ||
+        error._tag === "GitLabCliAuthenticationError") &&
+      error.command !== "glab"
+        ? { requirement: error.detail }
+        : {}),
       cause: error,
     });
 
@@ -554,7 +561,7 @@ export const make = Effect.gen(function* () {
     // Straight from the host, never the shared read: this is what a write is refused or let
     // through on, and access granted or withdrawn within the minute must count.
     getViewerPermissions: (input) =>
-      cli.getMergeRequestDetail({ ...input, downstreamChecks: false }).pipe(
+      cli.getMergeRequestForWrite({ ...input, downstreamChecks: false }).pipe(
         Effect.mapError(fail("getViewerPermissions")),
         Effect.map((detail) => ({ ...gitLabViewerPermissions(detail), headSha: detail.headSha })),
       ),

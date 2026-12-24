@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
@@ -56,7 +57,11 @@ import {
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  OrchestratorMcpTaskRole,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -142,7 +147,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   environmentId: Schema.optional(
     EnvironmentId.annotate({
       description:
-        "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
+        "Linked environment to run in. Provider defaults to yours; others and models come from `orchestrator_capabilities` with this `environmentId`.",
     }),
   ),
   projectId: Schema.optional(
@@ -151,6 +156,11 @@ export const OrchestratorMcpTarget = Schema.Struct({
         "With `environmentId`: its project to run in. Default: the one with this project's repository.",
     }),
   ),
+  // Annotated outside `optional`: the advertised schema drops a description on a trimmed string.
+  profile: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "Delegate profile from the user's settings. Supplies provider and model. Not with `environmentId`.",
+  }),
 });
 export type OrchestratorMcpTarget = typeof OrchestratorMcpTarget.Type;
 
@@ -162,16 +172,6 @@ export const OrchestratorMcpInteractionMode = Schema.Union([
   ProviderInteractionMode,
 ]);
 export type OrchestratorMcpInteractionMode = typeof OrchestratorMcpInteractionMode.Type;
-
-export const OrchestratorMcpTaskRole = Schema.Literals([
-  "implementation",
-  "research",
-  "review",
-  "design",
-  "test",
-  "general",
-]);
-export type OrchestratorMcpTaskRole = typeof OrchestratorMcpTaskRole.Type;
 
 export const OrchestratorMcpDelegatedTaskStatus = Schema.Literals([
   "queued",
@@ -201,7 +201,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
   ),
   title: Schema.optional(OrchestratorMcpTitle),
-  role: Schema.optional(OrchestratorMcpTaskRole),
+  role: Schema.optional(OrchestratorMcpTaskRole).annotate({
+    description: "With no provider, model, or profile, the profile serving this role applies.",
+  }),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
@@ -227,6 +229,15 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
+
+/** Why `delegate_task` or `create_threads` refused a launch that names no model. */
+export const orchestratorMcpModelRequired = (input: {
+  /** Paths of the missing fields, such as `target.model`. */
+  readonly fields: ReadonlyArray<string>;
+  readonly callerModel: string;
+  readonly onLinkedEnvironment: boolean;
+}): string =>
+  `Nothing was started: pass ${input.fields.join(", ")}, for example "${input.callerModel}", the model this thread runs. orchestrator_capabilities${input.onLinkedEnvironment ? " with this environmentId" : ""} lists others.`;
 
 /** Why `t3_thread_send` refused a thread whose turn waits on these live questions. */
 export const orchestratorMcpQuestionBlocksSend = (
@@ -584,10 +595,17 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
 
+export const OrchestratorMcpThreadReadField = Schema.Literals(["runs", "ids", "thread", "all"]);
+export type OrchestratorMcpThreadReadField = typeof OrchestratorMcpThreadReadField.Type;
+
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId.annotate({
     description: "Thread id (last segment of `t3-thread://v2/<envId>/<threadId>`).",
+  }),
+  include: Schema.optional(Schema.Array(OrchestratorMcpThreadReadField)).annotate({
+    description:
+      "Adds to the text, sender and time: `runs`, `ids` (item, run, message), `thread` (model, branch, worktree, PRs, `sessionIds`) or `all`.",
   }),
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
@@ -650,6 +668,11 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
+  /**
+   * The provider's own session ids, oldest first: what names a transcript file on disk.
+   * Absent from linked environments that predate it.
+   */
+  sessionIds: Schema.optional(Schema.Array(Schema.String)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -708,6 +731,29 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
+
+/** A read as an agent gets it: whatever `include` leaves out is absent. */
+export const OrchestratorMcpThreadReadView = OrchestratorMcpThreadReadResult.mapFields(
+  (fields) => ({
+    ...fields,
+    thread: OrchestratorMcpThreadDetail.mapFields((thread) => ({
+      ...Struct.map(thread, Schema.optional),
+      threadId: thread.threadId,
+      title: thread.title,
+      status: thread.status,
+    })),
+    recentRuns: Schema.optional(fields.recentRuns),
+    items: Schema.Array(
+      OrchestratorMcpThreadTimelineItem.mapFields((item) => ({
+        ...Struct.map(item, Schema.optional),
+        position: item.position,
+        type: item.type,
+        updatedAt: item.updatedAt,
+      })),
+    ),
+  }),
+);
+export type OrchestratorMcpThreadReadView = typeof OrchestratorMcpThreadReadView.Type;
 
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
@@ -1016,6 +1062,40 @@ export const OrchestratorMcpThreadFreshHandoffResult = Schema.Struct({
 export type OrchestratorMcpThreadFreshHandoffResult =
   typeof OrchestratorMcpThreadFreshHandoffResult.Type;
 
+/** Why a linked environment cannot be used. */
+export const OrchestratorMcpLinkReason = Schema.Literals([
+  "no_saved_login",
+  "version_skew",
+  "loopback_refused",
+  "credential_rejected",
+  "offline",
+]);
+export type OrchestratorMcpLinkReason = typeof OrchestratorMcpLinkReason.Type;
+
+/** What the checks a call runs say about one link now. */
+export const OrchestratorMcpLinkDiagnosis = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  /** The address that answered as the linked environment; null when none did. */
+  reachableOrigin: Schema.NullOr(Schema.String),
+  serverVersion: Schema.String,
+  linkedServerVersion: Schema.NullOr(Schema.String),
+  savedLogin: Schema.Boolean,
+  /** Null when the link works. */
+  reason: Schema.NullOr(OrchestratorMcpLinkReason),
+  check: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
+  /** The last refusal a call met since this server started. */
+  lastRefusal: Schema.NullOr(
+    Schema.Struct({
+      reason: OrchestratorMcpLinkReason,
+      message: Schema.String,
+      at: IsoDateTime,
+    }),
+  ),
+});
+export type OrchestratorMcpLinkDiagnosis = typeof OrchestratorMcpLinkDiagnosis.Type;
+
 export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
@@ -1025,6 +1105,7 @@ export const OrchestratorMcpEnvironmentLink = Schema.Struct({
   access: AuthMcpClientAccess,
   expiresAt: IsoDateTime,
   lastError: Schema.NullOr(Schema.String),
+  reason: Schema.optionalKey(Schema.NullOr(OrchestratorMcpLinkReason)),
 });
 export type OrchestratorMcpEnvironmentLink = typeof OrchestratorMcpEnvironmentLink.Type;
 
@@ -1037,6 +1118,15 @@ export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
 export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
+export const OrchestratorMcpDelegateProfile = Schema.Struct({
+  name: Schema.String,
+  roles: Schema.Array(OrchestratorMcpTaskRole),
+  providerInstanceId: ProviderInstanceId,
+  model: Schema.String,
+  enabledForProject: Schema.Boolean,
+});
+export type OrchestratorMcpDelegateProfile = typeof OrchestratorMcpDelegateProfile.Type;
+
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
@@ -1045,6 +1135,8 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  /** Absent when none is configured, or for a caller that is no thread here and so cannot use one. */
+  delegateProfiles: Schema.optionalKey(Schema.Array(OrchestratorMcpDelegateProfile)),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
     asyncPolling: Schema.Boolean,

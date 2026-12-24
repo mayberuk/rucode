@@ -343,6 +343,73 @@ it.layer(NodeServices.layer)("LaunchFence", (it) => {
       }),
   );
 
+  it.effect("refuses launches while the restart hold is taken and allows them once released", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { dir, file } = yield* fenceDir;
+      const fence = yield* fenceAt(dir);
+      const launch = refuseLaunch.pipe(Effect.provideService(LaunchFence, fence));
+      yield* launch;
+
+      yield* fence.restartHold.acquire;
+      const refused = yield* launch.pipe(Effect.flip);
+      assert.equal(refused._tag, "LaunchFenceHeldError");
+      assert.deepStrictEqual(refused.hold, { state: "closed", reason: "RuCode is restarting" });
+      assert.isNull(yield* fence.readRecord);
+      assert.isFalse(yield* fs.exists(file));
+
+      yield* fence.restartHold.release;
+      assert.isNull(yield* fence.read);
+      yield* launch;
+    }),
+  );
+
+  it.effect.each(states.filter(({ name }) => name !== null))(
+    "lets the operator's record win over the restart hold and outlive it ($state: $name)",
+    ({ name, state }) =>
+      Effect.gen(function* () {
+        const dir = yield* writeAndProvide(name);
+        const fence = yield* fenceAt(dir);
+        const launch = refuseLaunch.pipe(Effect.provideService(LaunchFence, fence), Effect.flip);
+        yield* fence.restartHold.acquire;
+        const held = yield* fence.read;
+        assert.equal(held?.state, state);
+        assert.notEqual(held?.reason, "RuCode is restarting");
+
+        yield* fence.restartHold.release;
+        assert.equal((yield* launch).hold.state, state);
+      }),
+  );
+
+  it.effect("never authorizes an update from the restart hold", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { dir, file } = yield* fenceDir;
+      yield* TestClock.setTime(noon);
+      const fence = yield* fenceAt(dir, true);
+      const authorize = requireValidClosedFence.pipe(Effect.provideService(LaunchFence, fence));
+      yield* fence.restartHold.acquire;
+      const refused = yield* authorize.pipe(Effect.flip);
+      assert.equal(refused.cause, "open");
+      assert.isUndefined(refused.hold);
+
+      yield* fs.writeFileString(file, yield* golden("closed.json"));
+      assert.equal((yield* authorize).record?.id, "f-1234abcd");
+    }),
+  );
+
+  it.effect("authorizes from read when a fence has no separate record reader", () =>
+    Effect.gen(function* () {
+      const hold = yield* requireValidClosedFence.pipe(
+        Effect.provideService(LaunchFence, {
+          enforced: true,
+          read: Effect.succeed({ state: "closed" as const }),
+        }),
+      );
+      assert.deepStrictEqual(hold, { state: "closed" });
+    }),
+  );
+
   it.effect("defaults to not enforced and an open fence when nothing provides it", () =>
     Effect.gen(function* () {
       const fence = yield* LaunchFence;

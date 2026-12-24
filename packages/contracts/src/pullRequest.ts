@@ -122,6 +122,11 @@ export const PullRequestCheck = Schema.Struct({
    * approval when that read fails, so nothing waits on it or counts it as passing.
    */
   placeholder: Schema.optional(Schema.Boolean),
+  /**
+   * Pending with nothing running it: it waits for a person, an earlier job or another system, so
+   * it may never finish.
+   */
+  idle: Schema.optional(Schema.Boolean),
 });
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 

@@ -15,6 +15,9 @@ const message = {
   messageId: MessageId.make("message:agent"),
   createdBy: "agent",
   linked: false,
+  mode: "auto",
+  senderCoordinates: false,
+  startsNewTurn: false,
   selfRefresh: false,
   senderThreadId: sender,
   senderTitle: "Build",
@@ -51,6 +54,9 @@ it.effect(
         assert.isNull(yield* gate.batch({ ...message, createdBy: "user" }));
         assert.isNull(yield* gate.batch({ ...message, selfRefresh: true }));
         assert.isNull(yield* gate.batch({ ...message, threadId: sender }));
+        assert.isNull(yield* gate.batch({ ...message, senderCoordinates: true, mode: "steer" }));
+        assert.isTrue(yield* gate.coordinates(target));
+        assert.isFalse(yield* gate.coordinates(sender));
         assert.equal(
           yield* gate.batch(message),
           "Queued for the coordinator's next wake (about 11:09Z). For a blocking question use coordinator_report_status with a question.",
@@ -62,9 +68,19 @@ it.effect(
           environmentLabel: "work",
           text: "linked",
         });
+        // Only a coordinator's own steer of the running turn interrupts; the rest still wait.
+        for (const held of [
+          { senderCoordinates: true, mode: "queue" },
+          { senderCoordinates: true, mode: "restart" },
+          { senderCoordinates: true, mode: "steer", startsNewTurn: true },
+          { senderCoordinates: false, mode: "steer" },
+          { senderCoordinates: false, mode: "restart" },
+        ] as const)
+          assert.isNotNull(yield* gate.batch({ ...message, ...held }));
       }).pipe(Effect.scoped);
       assert.isNull(yield* gate.batch(message));
-      assert.lengthOf(items, 2);
+      assert.isFalse(yield* gate.coordinates(target));
+      assert.lengthOf(items, 7);
       assert.equal(items[0]?.ruleId, "agent-message");
       assert.equal(items[0]?.message?.text, "x".repeat(4000));
       assert.notInclude(items[0]!.fact.text, "xxx");
@@ -74,5 +90,10 @@ it.effect(
         environmentLabel: "work",
         text: "linked",
       });
-    }).pipe(Effect.provideService(Gate.AgentMessageGate, { batch: () => Effect.succeed(null) })),
+    }).pipe(
+      Effect.provideService(Gate.AgentMessageGate, {
+        batch: () => Effect.succeed(null),
+        coordinates: () => Effect.succeed(false),
+      }),
+    ),
 );

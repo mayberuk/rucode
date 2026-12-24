@@ -794,6 +794,42 @@ it.effect("says when to retry a host whose viewer lookup is rate-limited", () =>
   }),
 );
 
+it.effect("tells a reader the requirement an error brings instead of the provider's own", () =>
+  Effect.gen(function* () {
+    const provider = SourceControlProviderKind.make("gitlab");
+    const service = yield* makeService({
+      projects: [
+        project({
+          id: "p1",
+          title: "app",
+          workspaceRoot: "/a",
+          repository: "acme/app",
+          provider: "gitlab",
+          host: "gitlab.example.com",
+        }),
+      ],
+      providers: [
+        fakePullRequestProvider(provider, {
+          unavailableRequirement: { missing: "Install glab." },
+          getViewer: () =>
+            Effect.fail(
+              new PullRequestProviderError({
+                provider,
+                operation: "getViewer",
+                reason: "missing-tool",
+                detail: "The gateway was not found.",
+                requirement: "Install the gateway.",
+              }),
+            ),
+        }),
+      ],
+    });
+
+    const error = yield* service.list({ state: "open" }).pipe(Effect.flip);
+    assert.strictEqual(error.message, "Install the gateway.");
+  }),
+);
+
 it.effect("retains an unavailable host's summary when it is the only queried host", () =>
   Effect.gen(function* () {
     for (const reason of ["missing-tool", "unauthenticated"] as const) {

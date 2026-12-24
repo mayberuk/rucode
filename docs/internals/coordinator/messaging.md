@@ -20,6 +20,22 @@ accident. The tools live in
   or pause) to keep the coordinator's own tool list short
   ([messages.ts](../../../apps/server/src/mcp/toolkits/coordinator/messages.ts)).
 
+## A linked coordinator can interrupt
+
+- Agent messages wait for the coordinator's next wake, because agents were waking it for work it
+  could not act on. A `steer` from another environment's coordinator goes through
+  ([AgentMessageGate.ts](../../../apps/server/src/coordinator/AgentMessageGate.ts)): it cannot use
+  `coordinator_report_status`, so it has no other way to be heard in time.
+- Its `restart` stays batched, since a restart stops a turn without checking for an open question.
+  So does a `steer` with `freshContext` or `outputSchema`, which would queue a new turn, and with
+  `freshContext` would drop the coordinator's context.
+- Past the batch, an idle coordinator gets a turn of its own, and a turn waiting on a question
+  gets the message queued behind it. A turn that cannot be steered for another reason still
+  returns an error. Only live steering checks for the question: a provider that steers by
+  restarting the turn restarts it.
+- The receiver cannot tell what the sender is, so the sending server says it, in
+  `T3-Sender-Coordinator`.
+
 ## Turn context is an app-context entry
 
 - The overseer, the standing orders and the quiet status tool reach an overseen thread as an

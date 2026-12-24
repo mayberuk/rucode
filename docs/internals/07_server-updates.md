@@ -37,6 +37,52 @@ On an enforced profile, updates, restarts, runtime publication, and pruning requ
 fence and quiet protected work. Stale or unreadable fences still block launches. Both maintenance
 requirements apply with `force`.
 
+## Restarting on an agent's request
+
+[`SafeRestart`](../../apps/server/src/restart/SafeRestart.ts) restarts the background service for an
+agent. It refuses new launches, waits until a restart would cut nothing off, then restarts. The
+request returns at once because the calling thread is itself mid-turn. The test is whether work
+lives in the database or in a process the restart ends.
+
+| Blocks the restart                                  | Safe to restart over                                              |
+| --------------------------------------------------- | ----------------------------------------------------------------- |
+| A turn preparing, starting or running               | Queued runs and owed wakes                                        |
+| A waiting run with a pending question or approval   | A parent waiting on delegated tasks; each child counts for itself |
+| A live native subagent                              | Pull request watches                                              |
+| A running scheduled task                            | Scheduled tasks that are not running                              |
+| A running dispatch part                             | A finished background shell                                       |
+| A background shell the next process would not adopt | A background shell the next process would adopt                   |
+
+A running dispatch part blocks because the server cannot prove that the part's process outlives it,
+and stopping one midway loses real work. Loosen this only with evidence. A closed pair (stopped,
+settled or declined) keeps its last part count and is ignored. A restart is called safe only on a
+fresh read of `dp`; while something else blocks, the list shows the cached pass, which can be a
+minute old.
+
+A starting run whose start is still pending in the outbox does not block when its prompt is a
+person's own: the hold defers that start, and the next process resends it or holds it as a queued
+message. Any other pending start blocks, because the next process may drop it unsent.
+
+Work that cannot be read counts as blocking. The status names the sources that cannot be read. A
+`dp` that does not know the pair commands cannot report parts and is refused at request time, since
+no wait for it could end. The log
+records the hold being taken, how it ended with counts by kind of blocker, and a source's
+readability only when it changes.
+
+The launch hold is in memory, not a record on disk, so it ends with the process and the new one
+starts open. A wait that times out or is cancelled reopens launches and stops nothing.
+
+On an enforced profile the hold authorizes nothing. The request needs the operator's valid closed
+fence, and the restart itself still requires quiet protected work, which counts stored work. Queued
+runs, held runs and pull request watches do not clear while launches are refused, so the request is
+refused up front and names their counts. Owed wakes, due scheduled tasks and deferred starts are not
+checked up front; they do not extend the wait, and the restart fails once nothing else blocks it.
+
+A refused launch says that RuCode is restarting and names `t3 service restart` and the 4-hour limit
+on the wait, not this wait's own deadline.
+Those are the ways out once the requesting agent's turn has ended, because no new message can start
+the turn that would cancel.
+
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.
