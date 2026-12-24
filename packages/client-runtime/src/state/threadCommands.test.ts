@@ -414,6 +414,9 @@ describe("remote thread lifecycle commands", () => {
     ["reorderActive", { orderKey: "b" }, { activeOrderKey: "b" }],
     // Hidden, not deleted: `deletedAt` closes the open thread, and the server can still refuse.
     ["delete", {}, { archivedAt: expect.any(Object), deletedAt: null }],
+    ["setTag", { tagged: true }, { tags: ["keep", "profile:work"] }],
+    ["setTag", { tag: "keep", tagged: true }, { tags: ["keep"] }],
+    ["setTag", { tag: "keep", tagged: false }, { tags: [] }],
   ] as const;
 
   it.effect.each(actions)(
@@ -427,6 +430,7 @@ describe("remote thread lifecycle commands", () => {
           threads: [
             {
               ...SNAPSHOT.threads[0]!,
+              ...(action === "setTag" ? { tags: ["keep"] } : {}),
               ...(action === "unsettle" || action === "pin"
                 ? { settledOverride: "settled" as const, settledAt: NOW }
                 : {}),
@@ -451,6 +455,8 @@ describe("remote thread lifecycle commands", () => {
                 enabled: false,
                 orderKey: "a",
                 snoozedUntil: "2099-01-01T00:00:00.000Z",
+                tag: "profile:work",
+                tagged: true,
                 ...input,
               },
             }),
@@ -471,6 +477,7 @@ describe("remote thread lifecycle commands", () => {
   it.effect.each([
     ["archive", "EnvironmentRpcUnavailableError"],
     ["pin", undefined],
+    ["setTag", "EnvironmentRpcUnavailableError"],
   ] as const)("rolls back %s when the connection drops, with the error %s", ([action, error]) =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
@@ -478,7 +485,7 @@ describe("remote thread lifecycle commands", () => {
         Effect.exit(
           h.commands[action].run(h.registry, {
             environmentId: ENVIRONMENT_ID,
-            input: { threadId: THREAD_ID, orderKey: "a" },
+            input: { threadId: THREAD_ID, orderKey: "a", tag: "profile:work", tagged: true },
           }),
         ),
         { startImmediately: true },
