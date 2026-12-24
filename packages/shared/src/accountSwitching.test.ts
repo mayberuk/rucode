@@ -33,7 +33,6 @@ import {
   type PoolCandidate,
   type TurnAccountPlan,
 } from "@t3tools/shared/accountSwitching";
-import { forecastPoolCoverage } from "@t3tools/shared/usageInsights";
 
 const devbox = EnvironmentId.make("devbox-biruk");
 const macBook = EnvironmentId.make("macbook");
@@ -231,7 +230,7 @@ describe("poolSwitchingState", () => {
     ["two accounts with rules at defaults", personalPool, rules, "automatic"],
     ["two accounts with the kill switch off", personalPool, killSwitchOff, "off"],
     ["a pool of one account", workPool, rules, "oneAccount"],
-    ["a Claude pool, whose automatic moves are off", claudePool, rules, "providerNotSwitchable"],
+    ["a Claude pool with rules at defaults", claudePool, rules, "automatic"],
     [
       "a provider outside the switching list",
       { ...personalPool, provider: "cursor" as AccountProvider },
@@ -1261,7 +1260,7 @@ describe("expectedPoolMoves", () => {
 describe("newThreadAccount", () => {
   it.each([
     ["Personal Codex", personalPool, rules, spare],
-    ["Personal Claude, whose automatic moves are off", claudePool, rules, null],
+    ["Personal Claude, where Max has signed out", claudePool, rules, claudePro],
     ["Personal Codex with the kill switch off", personalPool, killSwitchOff, null],
     ["Work, a pool of one", workPool, rules, null],
   ])("starts %s on the right account", (_name, target, settings, expected) => {
@@ -1543,7 +1542,7 @@ describe("canThreadSwitch", () => {
   });
 });
 
-describe("Claude accounts: moved by hand only", () => {
+describe("Claude accounts", () => {
   const claudeFleet = fleetOf(account(claudePro), account(claudeMax));
   const claudeLow = (sessionLeft: number) =>
     reading(
@@ -1575,10 +1574,6 @@ describe("Claude accounts: moved by hand only", () => {
     };
   };
 
-  it("reads its pool as not switchable", () => {
-    expect(poolSwitchingState(claudePool, claudeFleet, rules)).toBe("providerNotSwitchable");
-  });
-
   it("moves a thread to its pin", () => {
     expect(
       planTurnAccount(input({ mode: { _tag: "pinned", accountKey: claudeMax } })),
@@ -1599,21 +1594,20 @@ describe("Claude accounts: moved by hand only", () => {
     ).toMatchObject({ _tag: "move", reason: "returnAtReset", clearsMode: true });
   });
 
-  it("never moves on its own at 3% left", () => {
-    expect(planTurnAccount(input())).toEqual({ _tag: "stay" });
-    expect(planTurnAccount(input({ mode: { _tag: "automatic" } }))).toEqual({ _tag: "stay" });
+  it("moves on its own at 3% left", () => {
+    expect(planTurnAccount(input())).toMatchObject({
+      _tag: "move",
+      reason: "fiveHourLow",
+      to: { accountKey: claudeMax },
+    });
   });
 
-  it("stays through a usage limit instead of moving", () => {
-    expect(planTurnAccount(input({ midTurnLimit: true }))).toEqual({ _tag: "stay" });
-  });
-
-  it("stays when its sign-in was lost, since no automatic move exists", () => {
-    const lost = fleetOf(
-      account(claudePro, { signIns: [{ status: "expired" }] }),
-      account(claudeMax),
-    );
-    expect(planTurnAccount(input({ fleet: lost }))).toEqual({ _tag: "stay" });
+  it("moves when a turn stopped at a usage limit", () => {
+    expect(planTurnAccount(input({ midTurnLimit: true }))).toMatchObject({
+      _tag: "move",
+      reason: "limited",
+      to: { accountKey: claudeMax },
+    });
   });
 
   describe("on a machine signed in as another account", () => {
@@ -1622,10 +1616,11 @@ describe("Claude accounts: moved by hand only", () => {
       account(claudeMax),
     );
 
-    it("refuses rather than moving automatically", () => {
-      expect(planTurnAccount(input({ fleet: mismatched }))).toEqual({
-        _tag: "refuse",
-        reason: "signInMismatch",
+    it("moves to the account that is signed in", () => {
+      expect(planTurnAccount(input({ fleet: mismatched }))).toMatchObject({
+        _tag: "move",
+        reason: "signInLost",
+        to: { accountKey: claudeMax },
       });
     });
 
@@ -1636,40 +1631,6 @@ describe("Claude accounts: moved by hand only", () => {
         ),
       ).toMatchObject({ _tag: "move", reason: "pinned" });
     });
-  });
-
-  it("announces nothing even at the move point", () => {
-    expect(announceSwitch(input())).toBeNull();
-  });
-
-  it("assigns no account to a new thread", () => {
-    expect(
-      newThreadAccount(claudePool, claudeFleet, claudeReadings, rules, devbox, now),
-    ).toBeNull();
-  });
-
-  it("expects no moves", () => {
-    expect(expectedPoolMoves(claudePool, claudeFleet, claudeReadings, rules, now)).toEqual([]);
-  });
-
-  it("keeps the insights gap in the coverage forecast", () => {
-    const burning = [
-      reading(
-        claudePro,
-        [
-          window("session", 12, "Thu 15:40", {
-            pointsPerHour: 144 / 13,
-            runsOutAt: at("Thu 15:10"),
-          }),
-          window("weekly", 29, "Fri 09:00"),
-        ],
-        { activeSessions: 9 },
-      ),
-      claudeSpare,
-    ];
-    const switching = forecastSwitchingCoverage(claudePool, claudeFleet, burning, rules, now);
-    expect(switching).toEqual(forecastPoolCoverage(claudePool, claudeFleet, burning, now));
-    expect(switching.gap).not.toBeNull();
   });
 
   describe("chip data", () => {
@@ -1686,30 +1647,23 @@ describe("Claude accounts: moved by hand only", () => {
         now,
       });
 
-    it("is built, not switchable, with no announcement and both accounts as options", () => {
+    it("announces the move and offers both accounts", () => {
       const data = chip();
       expect(data).toMatchObject({
         accountKey: claudePro,
         poolKey: claudeKey,
-        poolState: "providerNotSwitchable",
+        poolState: "automatic",
         mode: { _tag: "automatic" },
-        announcement: null,
+        announcement: { imminent: true, toAccountKey: claudeMax },
       });
       expect(data?.options.map((entry) => entry.accountKey)).toEqual([claudeMax, claudePro]);
+      expect(canThreadSwitch({ chip: data! })).toBe(true);
     });
 
     it("keeps a pin and shows a pinned draft on it", () => {
       const mode = { _tag: "pinned", accountKey: claudeMax } as const;
       expect(chip({ mode })?.mode).toEqual(mode);
       expect(chip({ mode, isDraft: true })?.accountKey).toBe(claudeMax);
-    });
-
-    it("shows an automatic draft on the thread's own account", () => {
-      expect(chip({ isDraft: true })?.accountKey).toBe(claudePro);
-    });
-
-    it("cannot switch", () => {
-      expect(canThreadSwitch({ chip: chip()! })).toBe(false);
     });
   });
 });

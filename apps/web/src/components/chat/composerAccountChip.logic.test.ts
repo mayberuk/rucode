@@ -200,28 +200,14 @@ const pinRows = (chip: ReturnType<typeof chipFor>, isDraft = false) =>
 describe("Claude accounts", () => {
   const claude = (input: Parameters<typeof chipFor>[0] & { readonly fleet?: never } = {}) =>
     chipFor({ ...input, fleet: fleet({ provider: "claudeAgent" }), readings: readings(3) });
-  const claudeDescription = "Automatic switching is not available for Claude accounts yet";
 
-  it("builds a chip that is not switchable and announces nothing at 3% left", () => {
+  it("moves to Spare at 3% left, and still offers the pins", () => {
     const chip = claude();
-    expect(chip.poolState).toBe("providerNotSwitchable");
-    expect(chip.announcement).toBeNull();
-    expect(accountSwitchNotice(chip)).toBeNull();
-  });
-
-  it("keeps Automatic selectable, says why it moves nothing, and still offers the pins", () => {
-    const menu = accountMenu(claude(), false, formatTime);
-    expect(menu.checked).toBe("automatic");
-    expect(menu.automaticDescription).toBe(claudeDescription);
+    expect(chip.poolState).toBe("automatic");
+    expect(chip.announcement).toMatchObject({ imminent: true, toAccountKey: SPARE });
+    const menu = accountMenu(chip, false, formatTime);
+    expect(menu.automaticDescription).toBe("Moves this thread to Spare near Main's limit");
     expect(menu.pins.map((pin) => pin.label)).toEqual(["Pin to Main", "Pin to Spare"]);
-  });
-
-  it("gives the same line for a draft and for a pool of one", () => {
-    expect(accountMenu(claude({ isDraft: true }), true, formatTime).automaticDescription).toBe(
-      claudeDescription,
-    );
-    const alone = chipFor({ fleet: fleet({ provider: "claudeAgent", spare: false }) });
-    expect(accountMenu(alone, false, formatTime).automaticDescription).toBe(claudeDescription);
   });
 
   it("lets a pin be chosen", () => {

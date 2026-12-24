@@ -24,7 +24,7 @@ CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
 
 Add a second Claude instance in **Settings → Providers** (or **Add Claude account** on mobile) pointing **CLAUDE_CONFIG_DIR path** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
 
-- RuCode does not switch Claude accounts automatically. You can pin a thread to another Claude account in the same pool, and the new account then continues from a summary of the conversation. See [Accounts](./accounts.md#switching-between-accounts).
+- RuCode moves a thread to another Claude account in the same pool when its own runs low, and the new account continues from a summary of the conversation. You can pin a thread to an account to stop that. See [Accounts](./accounts.md#switching-between-accounts).
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
 - Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
 
@@ -42,7 +42,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 ## Steering, usage limits, and tasks
 
 - **Steering**: When you steer, RuCode immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, RuCode queues it for the next turn.
-- **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later. RuCode never picks another account for a Claude thread. Pinning the thread to another account sends its next turn there, but the pin is not a resume: the stopped turn continues when you send a message or press **Resume**, or at the reset if **Resume after usage limits** is on. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
+- **Usage limits**: Mid-turn limit hits display the window and reset time; the thread then continues on another account in the pool that has room. With no such account, it waits: resume it yourself, or turn on **Resume after usage limits** to continue at the reset. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
 

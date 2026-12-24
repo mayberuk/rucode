@@ -278,7 +278,7 @@ describe("accountGlance", () => {
         scope: "personal",
         name: null,
         defaultName: { scope: "personal", provider: "claudeAgent", ordinal: 1 },
-        switching: "providerNotSwitchable",
+        switching: "automatic",
         rows: [
           ["Main", { scope: "personal", ordinal: 1 }],
           ["Spare", { scope: "personal", ordinal: 2 }],
@@ -302,7 +302,7 @@ describe("accountGlance", () => {
         scope: "work",
         name: null,
         defaultName: { scope: "work", provider: "claudeAgent", ordinal: 1 },
-        switching: "providerNotSwitchable",
+        switching: "oneAccount",
         rows: [["Work", { scope: "work", ordinal: 1 }]],
       },
     ]);
@@ -389,22 +389,6 @@ describe("accountGlance", () => {
       ],
       [{ _tag: "idle" }, { _tag: "unusedAtReset", percent: 20 }],
     ]);
-  });
-
-  it("never hands a Claude pool off, even with switching on", () => {
-    const pools = glance(mockFleet, mockReadings);
-    expect(pools[0]!.coverage).toEqual({
-      coveredUntil: null,
-      gap: { start: at("Thu 15:10"), end: at("Thu 15:40") },
-      waiting: [main],
-    });
-    expect(rowOf(pools, main).state).toEqual({ _tag: "inUse", agents: 9 });
-    expect(rowOf(pools, main).forecast).toEqual({
-      _tag: "runsOut",
-      at: at("Thu 15:10"),
-      gapUntil: at("Thu 15:40"),
-    });
-    expect(rowOf(pools, spare).state).toEqual({ _tag: "idle" });
   });
 
   it("marks the hand-off destination next, not the account a new thread would get", () => {

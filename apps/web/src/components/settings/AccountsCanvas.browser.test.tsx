@@ -12,7 +12,6 @@ import {
   type UsageAccountReading,
 } from "@t3tools/contracts";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
-import { AUTOMATIC_SWITCHING_PROVIDERS } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 import { commands, page, userEvent } from "vite-plus/test/browser";
@@ -320,15 +319,14 @@ describe("AccountsCanvas", () => {
       ),
     ).toEqual([personalClaude, personalCodex, workClaude]);
 
-    // Claude pools switch by hand, so only the Codex pool names who takes new threads.
-    expect(screen.container.textContent?.match(/New threads/g) ?? []).toEqual(["New threads"]);
-    expect(accountCard(proKey).textContent).toContain("New threads");
     expect(accountCard(mainKey).textContent).toContain("9%");
-    expect(frame(personalClaude).querySelector("button")!.textContent).toContain("Manual");
+    expect(frame(personalClaude).querySelector("button")!.textContent).toContain("Automatic");
     expect(frame(personalCodex).querySelector("button")!.textContent).toContain("Automatic");
     expect(frame(workClaude).querySelector("button")!.textContent).toContain("One account");
     // Plus's sign-in expired, so Pro has nowhere to move.
-    expect(screen.container.textContent).not.toContain("% left · about");
+    await expect
+      .element(page.getByRole("button", { name: /^Pro moves to/ }))
+      .not.toBeInTheDocument();
     expect(
       Array.from(screen.container.querySelectorAll("[data-canvas-line]"), (line) => [
         line.getAttribute("data-canvas-line"),
@@ -354,42 +352,37 @@ describe("AccountsCanvas", () => {
     expect(machineNode("MacBook").element().textContent).toContain("No agents");
   });
 
-  it("tags Spare and Pro for new threads and draws Main's move to Spare when Claude switches automatically", async () => {
+  it("tags Spare and Pro for new threads and draws Main's move to Spare", async () => {
     await page.viewport(1280, 800);
-    Array.prototype.push.call(AUTOMATIC_SWITCHING_PROVIDERS, "claudeAgent");
-    try {
-      await using screen = await render(<Harness />);
+    await using screen = await render(<Harness />);
 
-      const pill = page.getByRole("button", { name: /^Main moves to Spare/ });
-      await expect.element(pill).toHaveTextContent("At 5% left · about 14:45");
-      expect(screen.container.querySelectorAll("[data-canvas-machine]")).toHaveLength(3);
-      expect(screen.container.querySelectorAll("[data-canvas-pool]")).toHaveLength(3);
-      expect(screen.container.textContent?.match(/New threads/g) ?? []).toEqual([
-        "New threads",
-        "New threads",
-      ]);
-      expect(accountCard(spareKey).textContent).toContain("New threads");
-      expect(accountCard(proKey).textContent).toContain("New threads");
-      expect(accountCard(mainKey).textContent).not.toContain("New threads");
-      expect(frame(personalClaude).querySelector("button")!.textContent).toContain("Automatic");
+    const pill = page.getByRole("button", { name: /^Main moves to Spare/ });
+    await expect.element(pill).toHaveTextContent("At 5% left · about 14:45");
+    expect(screen.container.querySelectorAll("[data-canvas-machine]")).toHaveLength(3);
+    expect(screen.container.querySelectorAll("[data-canvas-pool]")).toHaveLength(3);
+    expect(screen.container.textContent?.match(/New threads/g) ?? []).toEqual([
+      "New threads",
+      "New threads",
+    ]);
+    expect(accountCard(spareKey).textContent).toContain("New threads");
+    expect(accountCard(proKey).textContent).toContain("New threads");
+    expect(accountCard(mainKey).textContent).not.toContain("New threads");
+    expect(frame(personalClaude).querySelector("button")!.textContent).toContain("Automatic");
 
-      await pill.click();
+    await pill.click();
 
-      await expect
-        .element(page.getByRole("complementary", { name: "Switching rules" }))
-        .toBeVisible();
-    } finally {
-      Array.prototype.pop.call(AUTOMATIC_SWITCHING_PROVIDERS);
-    }
+    await expect
+      .element(page.getByRole("complementary", { name: "Switching rules" }))
+      .toBeVisible();
   });
 
   it("draws Pro's expected move to Plus, and its pill opens Switching rules", async () => {
     await page.viewport(1280, 800);
-    await using screen = await render(<Harness plusSignedIn />);
+    await using _screen = await render(<Harness plusSignedIn />);
 
     const pill = page.getByRole("button", { name: /^Pro moves to Plus/ });
     await expect.element(pill).toHaveTextContent("At 5% left · about 14:45");
-    expect(screen.container.textContent?.match(/New threads/g) ?? []).toEqual(["New threads"]);
+    expect(accountCard(proKey).textContent).not.toContain("New threads");
     expect(accountCard(plusKey).textContent).toContain("New threads");
 
     await pill.click();

@@ -794,26 +794,6 @@ describe("when the chip has nothing to offer", () => {
   });
 });
 
-describe("a Claude account", () => {
-  it("offers the pins and says Automatic does not move the thread", async () => {
-    setup({ provider: "claudeAgent", readings: readings(3) });
-    const onModeChange = vi.fn();
-    await using _screen = await render(<Composer onModeChange={onModeChange} />);
-    await expect.element(page.getByText(/% left/).first()).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Account: Main", exact: true }));
-    const items = page.getByRole("menuitemradio");
-    await expect
-      .element(items.nth(0))
-      .toMatchTextContent("Automatic switching is not available for Claude accounts yet");
-    await expect.element(items.nth(0)).toHaveAttribute("aria-checked", "true");
-    expect(items.elements()).toHaveLength(3);
-    await expect.element(page.getByRole("menuitem", { name: "Pool status" })).toBeVisible();
-
-    await userEvent.click(page.getByRole("menuitemradio", { name: /^Pin to Spare/ }));
-    expect(onModeChange).toHaveBeenCalledExactlyOnceWith({ _tag: "pinned", accountKey: SPARE });
-  });
-});
-
 describe("keeping the readings current", () => {
   const ACCOUNTS = { _tag: "accounts" };
   const completedAt = DateTime.formatIso(local(14, 40));

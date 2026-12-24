@@ -327,7 +327,7 @@ describe("composerAccountChip", () => {
     expect(chip?.announcement).toBeNull();
   });
 
-  it("keeps a Claude thread's chip without an announcement while Claude cannot switch", () => {
+  it("announces a Claude thread's move at 5% left", () => {
     const chip = composerAccountChip({
       thread: thread("claude-main"),
       fleet,
@@ -336,8 +336,8 @@ describe("composerAccountChip", () => {
       now: at("Thu 14:45"),
     });
     expect(chip?.accountKey).toBe(claudeMain);
-    expect(chip?.poolState).toBe("providerNotSwitchable");
-    expect(chip?.announcement).toBeNull();
+    expect(chip?.poolState).toBe("automatic");
+    expect(chip?.announcement).toMatchObject({ imminent: true, toAccountKey: claudeSpare });
   });
 
   it("shows the chip alone for a pool with no other account", () => {

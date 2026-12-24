@@ -7,6 +7,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
+  type ProviderInstanceConfig,
   type RunId,
   type ThreadAccountMode,
   type ThreadId,
@@ -40,6 +41,7 @@ import * as Schema from "effect/Schema";
 
 import { isBufferedProviderNotification } from "../../orchestration-v2/NotificationMailbox.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 
 export const AccountSwitchRefusalReason = Schema.Literals([
@@ -190,6 +192,51 @@ const withoutDisabled = (
   ),
 });
 
+// Where an instance signs in and which program it runs, not how the user set it up to behave.
+const LOGIN_SETTINGS = new Set([
+  "enabled",
+  "setupMode",
+  "binaryPath",
+  "homePath",
+  "shadowHomePath",
+  "CLAUDE_CONFIG_DIR",
+  "CODEX_HOME",
+]);
+
+const isUnset = (value: unknown) =>
+  value == null ||
+  value === "" ||
+  value === "default" ||
+  (Array.isArray(value) && value.length === 0);
+
+/** Equal for two instances that differ only in the account they sign in to. */
+function launchProfile(instance: ProviderInstanceConfig | undefined): string {
+  const behaviour = (entries: ReadonlyArray<readonly [string, unknown]>) =>
+    entries
+      .filter(([key, value]) => !LOGIN_SETTINGS.has(key) && !isUnset(value))
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return JSON.stringify([
+    behaviour(Object.entries(instance?.config ?? {})),
+    behaviour((instance?.environment ?? []).map(({ name, value }) => [name, value])),
+  ]);
+}
+
+/** Lists the instance itself first, then those that launch like it: the first eligible one is used. */
+const preferring = (
+  registry: AccountRegistrySnapshot,
+  instanceId: ModelSelection["instanceId"],
+  launchesAlike: (instanceId: ModelSelection["instanceId"]) => boolean,
+): AccountRegistrySnapshot => {
+  const rank = (candidate: ModelSelection["instanceId"]) =>
+    candidate === instanceId ? 0 : launchesAlike(candidate) ? 1 : 2;
+  return {
+    ...registry,
+    signIns: registry.signIns.toSorted(
+      (left, right) => rank(left.instanceId) - rank(right.instanceId),
+    ),
+  };
+};
+
 const refusal = (reason: AccountSwitchRefusalReason, account: AccountFleetAccount | null) =>
   new AccountSwitchRefusedError({
     reason,
@@ -215,6 +262,17 @@ const make = Effect.gen(function* () {
   const state = yield* AccountSwitchingState.AccountSwitchingState;
   const random = yield* SecureRandom.SecureRandom;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+
+  const launchesLike = Effect.fnUntraced(function* (instanceId: ModelSelection["instanceId"]) {
+    const instances = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.providerInstances),
+      Effect.orDie,
+    );
+    const profile = launchProfile(instances[instanceId]);
+    return (candidate: ModelSelection["instanceId"]) =>
+      launchProfile(instances[candidate]) === profile;
+  });
 
   // Read from the store: the records a caller passes in omit older runs and their messages.
   const typicalTurnMinutes = Effect.fn("AccountTurnPlanner.typicalTurnMinutes")(
@@ -299,7 +357,13 @@ const make = Effect.gen(function* () {
     // A named login that is signed in as another account is refused when its first turn starts.
     if (!settings.automatic && mode?._tag !== "pinned") return asNamed;
     const { pool } = bound;
-    const fleet = mergeAccountFleet([withoutDisabled(registry, input.isInstanceDisabled)]);
+    const launchesAlike = yield* launchesLike(input.modelSelection.instanceId);
+    const available = preferring(
+      withoutDisabled(registry, input.isInstanceDisabled),
+      input.modelSelection.instanceId,
+      launchesAlike,
+    );
+    const fleet = mergeAccountFleet([available]);
     const now = yield* DateTime.now;
     const candidates = poolCandidates(pool, fleet, readings, registry.environmentId);
     const instanceOf = (candidate: PoolCandidate | undefined) => candidate?.instanceId ?? null;
@@ -310,7 +374,9 @@ const make = Effect.gen(function* () {
         instanceOf(candidates.find((candidate) => candidate.accountKey === mode.accountKey)) ??
         instanceId;
     } else if (mode === undefined || mode._tag === "automatic") {
-      const picked = newThreadAccount(pool, fleet, readings, settings, registry.environmentId, now);
+      // Nothing is running low yet, so a new thread never gives up its launch settings for room.
+      const alike = mergeAccountFleet([withoutDisabled(available, (id) => !launchesAlike(id))]);
+      const picked = newThreadAccount(pool, alike, readings, settings, registry.environmentId, now);
       instanceId =
         instanceOf(candidates.find((candidate) => candidate.accountKey === picked)) ?? instanceId;
     }
@@ -361,7 +427,11 @@ const make = Effect.gen(function* () {
     const currentInstanceId = run.modelSelection.instanceId;
     // The current login keeps its standing: turning it off is no lost sign-in to move away from.
     const bound = boundAccountOf(
-      withoutDisabled(registry, (id) => id !== currentInstanceId && isInstanceDisabled(id)),
+      preferring(
+        withoutDisabled(registry, (id) => id !== currentInstanceId && isInstanceDisabled(id)),
+        currentInstanceId,
+        yield* launchesLike(currentInstanceId),
+      ),
       currentInstanceId,
     );
     if (bound === null) return stay;

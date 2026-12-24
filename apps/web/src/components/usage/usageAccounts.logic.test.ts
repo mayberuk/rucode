@@ -518,24 +518,6 @@ describe("poolSwitching", () => {
       moves: [],
     });
   });
-
-  it("never switches a Claude pool, so its gap stands with switching on", () => {
-    const claudeFleet = fleetOf(
-      { ...main, provider: "claudeAgent" },
-      { ...spare, provider: "claudeAgent" },
-    );
-    const claudePool = fleetPool(
-      {
-        key: effectivePoolKey({ ...main, provider: "claudeAgent" }),
-        provider: "claudeAgent",
-        scope: "personal",
-      },
-      claudeFleet,
-    );
-    expect(
-      poolSwitching(claudePool, claudeFleet, readings, DEFAULT_ACCOUNT_SWITCHING_SETTINGS, now),
-    ).toEqual({ state: "providerNotSwitchable", coverage: gap, next: null, moves: [] });
-  });
 });
 
 describe("handOffText", () => {
