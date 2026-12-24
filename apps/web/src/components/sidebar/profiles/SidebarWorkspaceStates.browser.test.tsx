@@ -758,6 +758,9 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   ]);
   await expectRows(rows);
   expect(rowWords("copy")).toContain("Notifier copy review");
+  const copyRow = () => page.elementLocator(row("copy"));
+  await vi.waitFor(() => expect(rowWords("copy")).toContain(time));
+  await expect.element(copyRow()).toHaveAccessibleDescription(`as of ${time}`);
   expect(document.querySelector("[data-snooze-blocker]")?.textContent).toBe(
     "Waiting on GitLab review",
   );
@@ -767,6 +770,8 @@ it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   await runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID);
   await vi.waitFor(() => expect(tile()!.dataset.coordinatorRow).toBe("live"));
   await expect.element(workspace("Work")).toBeVisible();
+  await vi.waitFor(() => expect(rowWords("copy")).not.toContain(time));
+  await expect.element(copyRow()).not.toHaveAccessibleDescription(`as of ${time}`);
   scene.publish({
     ...WORK_SCENE,
     threads: WORK_SCENE.threads.map((thread) =>

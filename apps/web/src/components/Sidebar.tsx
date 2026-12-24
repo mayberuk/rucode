@@ -311,6 +311,7 @@ import {
   useWorkspaceArrangement,
   useWorkspaceSections,
 } from "./sidebar/profiles/useWorkspaceArrangement";
+import { AsOfStamp } from "./sidebar/profiles/AsOfStamp";
 import { WorkspaceList, type WorkspaceRowDetails } from "./sidebar/profiles/WorkspaceList";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -4650,6 +4651,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       );
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
+                      const lostSince =
+                        section === "active" || section === "pinned"
+                          ? workspace.lostSince(thread.environmentId)
+                          : null;
                       const outline = outlines.get(threadKey);
                       const rowVariant = outline
                         ? "outline"
@@ -4740,7 +4745,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : undefined
                           }
                           askLine={details?.askLine}
-                          statusPill={details?.statusPill}
+                          statusPill={
+                            details?.statusPill ??
+                            (lostSince === null ? undefined : <AsOfStamp since={lostSince} />)
+                          }
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }

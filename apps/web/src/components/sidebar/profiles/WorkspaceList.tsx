@@ -61,7 +61,7 @@ interface WorkspaceListProps {
   readonly arrangement: WorkspaceArrangement;
   readonly workspace: Pick<
     WorkspaceArrangementState,
-    "recordOf" | "isLost" | "loginLabel" | "dismissQuestion" | "driversOpen" | "toggleDrivers"
+    "recordOf" | "lostSince" | "loginLabel" | "dismissQuestion" | "driversOpen" | "toggleDrivers"
   >;
   readonly waiting: ReadonlyArray<WaitingThread>;
   /** Unsent drafts, then the quiet threads with their group or project headings. */
@@ -118,12 +118,12 @@ export function WorkspaceList({
     AuthOrchestrationOperateScope,
   );
   const login = environmentId ?? profile.environmentIds[0];
-  const { driversOpen, isLost, recordOf } = workspace;
+  const { driversOpen, lostSince, recordOf } = workspace;
   const { coordinator, drivers } = arrangement;
 
   const nowIn = (id: EnvironmentId) => serverNow(id, nowMs);
   const pillOf = (thread: EnvironmentThreadShell): LivePill | null => {
-    if (isLost(thread.environmentId)) return null;
+    if (lostSince(thread.environmentId) !== null) return null;
     return resolveLivePill({
       threadKey: keyOf(thread),
       record: thread.environmentId === environmentId ? recordOf(thread) : null,

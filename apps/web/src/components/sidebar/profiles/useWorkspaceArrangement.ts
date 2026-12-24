@@ -145,7 +145,8 @@ export interface WorkspaceArrangementState {
   readonly rowsIn: (scopedProjectKeys: ReadonlySet<string> | null) => WorkspaceRows | null;
   /** What the overseeing coordinator last said about the thread. */
   readonly recordOf: (thread: ThreadRef) => CoordinatorThreadRecord | null;
-  readonly isLost: (environmentId: EnvironmentId) => boolean;
+  /** When contact with the login ended; null while its rows are live. */
+  readonly lostSince: (environmentId: EnvironmentId) => Date | null;
   /** Machine and login, as in "devbox · biruk". */
   readonly loginLabel: (environmentId: EnvironmentId) => string;
   /** The same, or null where the open workspace has only one login and naming it says nothing. */
@@ -509,7 +510,7 @@ export function useWorkspaceArrangement(
       };
     },
     recordOf: (thread) => records.get(keyOf(thread)) ?? null,
-    isLost: (environmentId) => lostLogins.has(environmentId),
+    lostSince: (environmentId) => lostLogins.get(environmentId)?.since ?? null,
     loginLabel,
     rowLogin: (environmentId) => (namesLogins ? loginLabel(environmentId) : null),
     dismissQuestion: async ({ environmentId, id: threadId, source }) => {
