@@ -45,6 +45,12 @@ Free T3 Connect accounts can link up to **3 host machines** (phones and browsers
 - **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint (T3 Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
+### Share a test copy on your network
+
+To try a build from a source checkout on your phone or another computer, without touching the RuCode you are using, build it with `mise exec -- vp run --filter t3 build`, then run `scripts/lan-copy.sh`. It needs the gitty plugin, with the checkout registered in it, and prints a network address, a pairing link, and the time the copy stops.
+
+The pairing link works once and expires after 5 minutes. The copy has no projects or history of its own, but agents you start in it run on this machine with your provider logins. It uses plain HTTP, so share it only on a network you trust. It stops after 4 hours (change this with `--ttl-hours 8`) or when you press Ctrl-C. Each checkout can share one copy at a time.
+
 ### Reach one machine several ways
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). RuCode learns LAN and Tailscale routes from any host that has T3 Connect or network access on. It reconnects over the route that worked last, then moves to a higher-priority route once that one is connected, so switching never interrupts your session. Reorder or add routes in **Settings → Environments** (**Add route**).
