@@ -282,8 +282,8 @@ printf() {
 }
 ${script}`,
       encoding: "utf8",
-      // The archive launch loads the server's source in eight new Node processes: 18 s on a passing CI
-      // runner, over 30 s on a failing one. Below the test timeout, so a hang still shows its events.
+      // The "waits for" tests load the server's source in eight new Node processes and take 18 s on a
+      // passing CI runner, over 30 s on a loaded one. Below the test timeout, so a hang still shows its events.
       timeout: 50_000,
       env: {
         ...process.env,

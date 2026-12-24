@@ -726,7 +726,10 @@ jobs:
 
       # Homebrew has no Intel openjdk, so ktlint and detekt run on the image's Java.
       # libexec/ktlint skips Homebrew's wrapper, which hard-codes its own openjdk.
+      # No upgrades: swiftlint has no Intel bottle, so a newer one would build from source.
       - name: Install mobile native static analysis tools
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
         run: |
           brew install --ignore-dependencies $(brew bundle list --formula --file apps/mobile/Brewfile)
           echo "$(brew --prefix ktlint)/libexec" >> "$GITHUB_PATH"
