@@ -18,6 +18,7 @@ import {
   type AccountSwitchingSettings,
   type ModelSelection,
   type OrchestrationV2TurnItem,
+  type ProviderInstanceEnvironment,
   type ServerSettings as ServerSettingsValue,
   type ThreadAccountMode,
   type UsageAccountReading,
@@ -605,7 +606,7 @@ const driverConfig = { launchArgs: "--disallowedTools Workflow", autoCompactWind
 
 // Main is signed in as a plain login and as the Driver preset; Spare as a plain login, then
 // optionally as the same preset.
-const presets = (spareHasPreset: boolean) => {
+const presets = (spareHasPreset: boolean, environment: ProviderInstanceEnvironment = []) => {
   const base = asClaude(registry());
   return {
     registry: {
@@ -619,7 +620,11 @@ const presets = (spareHasPreset: boolean) => {
     instances: {
       [mainInstance]: { driver: claudeDriver, config: { homePath: "", launchArgs: "" } },
       [spareInstance]: { driver: claudeDriver, config: { homePath: "/homes/spare" } },
-      [driverInstance]: { driver: claudeDriver, config: { homePath: "", ...driverConfig } },
+      [driverInstance]: {
+        driver: claudeDriver,
+        environment,
+        config: { homePath: "", ...driverConfig },
+      },
       [spareDriverInstance]: {
         driver: claudeDriver,
         config: { homePath: "/homes/spare", ...driverConfig },
@@ -643,23 +648,130 @@ it.effect.each([
     expected: spareDriverInstance,
   },
   {
-    name: "keeps its preset when the other account has none like it",
+    name: "carries its preset to an account with none like it",
     spareHasPreset: false,
+    readings: mainLowWeek,
+    expected: spareInstance,
+    launchInstanceId: driverInstance,
+  },
+  {
+    name: "stays when a login variable keeps its preset from being carried",
+    spareHasPreset: false,
+    environment: [{ name: "ANTHROPIC_API_KEY", value: "", sensitive: true, valueRedacted: true }],
     readings: mainLowWeek,
     expected: driverInstance,
   },
-])("a new thread on a preset $name", ({ spareHasPreset, readings, expected }) =>
-  withPlanner(layerFor({ ...presets(spareHasPreset), readings }), (planner) =>
-    Effect.gen(function* () {
-      const planned = yield* planner.planThreadCreate({
-        isInstanceDisabled: noneDisabled,
-        modelSelection: selection(driverInstance),
-        accountMode: undefined,
-      });
-      assert.deepEqual(planned.modelSelection, selection(expected));
-    }),
-  ),
+] satisfies ReadonlyArray<{
+  name: string;
+  spareHasPreset: boolean;
+  environment?: ProviderInstanceEnvironment;
+  readings: ReadonlyArray<UsageAccountReading>;
+  expected: ProviderInstanceId;
+  launchInstanceId?: ProviderInstanceId;
+}>)(
+  "a new thread on a preset $name",
+  ({ spareHasPreset, environment, readings, expected, launchInstanceId }) =>
+    withPlanner(layerFor({ ...presets(spareHasPreset, environment), readings }), (planner) =>
+      Effect.gen(function* () {
+        const planned = yield* planner.planThreadCreate({
+          isInstanceDisabled: noneDisabled,
+          modelSelection: selection(driverInstance),
+          accountMode: undefined,
+        });
+        assert.deepEqual(planned.modelSelection, selection(expected));
+        assert.strictEqual(planned.launchInstanceId, launchInstanceId);
+      }),
+    ),
 );
+
+// Plus is signed in through one instance, which launches like none of the others.
+it.effect.each([
+  {
+    name: "remembers the preset it leaves",
+    on: driverInstance,
+    to: spareKey,
+    expected: { instanceId: spareInstance, launchInstanceId: driverInstance },
+  },
+  {
+    name: "remembers nothing when the destination launches alike",
+    spareHasPreset: true,
+    on: driverInstance,
+    to: spareKey,
+    expected: { instanceId: spareDriverInstance },
+  },
+  {
+    name: "keeps the first preset when it moves again",
+    on: spareInstance,
+    remembered: driverInstance,
+    to: plusKey,
+    expected: { instanceId: plusInstance, launchInstanceId: driverInstance },
+  },
+  {
+    name: "goes back to the preset's own instance",
+    on: spareInstance,
+    remembered: driverInstance,
+    to: mainKey,
+    expected: { instanceId: driverInstance },
+  },
+  {
+    name: "remembers a hand-picked instance over the preset before it",
+    on: spareInstance,
+    remembered: driverInstance,
+    picked: mainInstance,
+    to: plusKey,
+    expected: { instanceId: plusInstance, launchInstanceId: mainInstance },
+  },
+  {
+    name: "remembers the settings in use once the preset was deleted",
+    on: spareInstance,
+    remembered: ProviderInstanceId.make("deleted"),
+    to: plusKey,
+    expected: { instanceId: plusInstance, launchInstanceId: spareInstance },
+  },
+] satisfies ReadonlyArray<{
+  name: string;
+  spareHasPreset?: boolean;
+  on: ProviderInstanceId;
+  remembered?: ProviderInstanceId;
+  picked?: ProviderInstanceId;
+  to: AccountKey;
+  expected: { instanceId: ProviderInstanceId; launchInstanceId?: ProviderInstanceId };
+}>)("an account move $name", ({ spareHasPreset = false, on, remembered, picked, to, expected }) => {
+  const { registry: base, instances } = presets(spareHasPreset);
+  const { thread, ...records } = turnThread({ mode: { _tag: "pinned", accountKey: to } });
+  return withPlanner(
+    layerFor({
+      registry: {
+        ...base,
+        signIns: base.signIns.map((entry) =>
+          entry.instanceId === plusInstance ? signIn(plusInstance, plusKey) : entry,
+        ),
+      },
+      instances: {
+        ...instances,
+        [plusInstance]: {
+          driver: claudeDriver,
+          config: { homePath: "/homes/plus", launchArgs: "--verbose" },
+        },
+      },
+      readings: [mainKey, spareKey, plusKey].map((key) => reading(key, 10, 10)),
+    }),
+    (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          isInstanceDisabled: noneDisabled,
+          thread: {
+            ...records,
+            thread: { ...thread, providerInstanceId: on, launchInstanceId: remembered },
+          },
+          run: turnRun({ modelSelection: selection(picked ?? on) }),
+        });
+        if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+        assert.strictEqual(decision.modelSelection.instanceId, expected.instanceId);
+        assert.strictEqual(decision.launchInstanceId, expected.launchInstanceId);
+      }),
+  );
+});
 
 it.effect.each([
   { name: "the same preset", spareHasPreset: true, expected: spareDriverInstance },

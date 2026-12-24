@@ -670,24 +670,44 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
 
 describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () => {
   it.each([
-    ["a fresh session", false, false, undefined, true, false],
-    ["a resumed session", true, false, undefined, true, true],
-    ["a resumed restricted session", true, true, undefined, true, true],
+    ["a fresh session", false, false, undefined, true, "2.1.358", false],
+    ["a resumed session", true, false, undefined, true, "2.1.346", true],
+    [
+      "a resumed session on a version without the flag",
+      true,
+      false,
+      undefined,
+      true,
+      "2.1.340",
+      false,
+    ],
+    ["a resumed session on an unknown version", true, false, undefined, true, undefined, false],
+    ["a resumed restricted session", true, true, undefined, true, "2.1.358", true],
     [
       "a resumed session that already passes the flag",
       true,
       false,
       "--allow-account-switch",
       true,
+      "2.1.358",
       true,
     ],
-    ["a resumed session while native account resume is off", true, false, undefined, false, false],
+    [
+      "a resumed session while native account resume is off",
+      true,
+      false,
+      undefined,
+      false,
+      "2.1.358",
+      false,
+    ],
     [
       "a resumed restricted session while native account resume is off",
       true,
       true,
       undefined,
       false,
+      "2.1.358",
       false,
     ],
     [
@@ -696,16 +716,18 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       false,
       "--allow-account-switch",
       false,
+      "2.1.358",
       true,
     ],
   ] as const)(
     "passes allow-account-switch only to %s",
-    (_name, resume, restrictedLaunch, launchArgs, nativeResume, expected) => {
+    (_name, resume, restrictedLaunch, launchArgs, nativeResume, cliVersion, expected) => {
       claudeNativeSwitch.value = nativeResume;
       const options = ClaudeAdapter.makeClaudeQueryOptions({
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         nativeThreadId: "native-account-switch",
         resume,
+        cliVersion,
         cwd: "/workspace",
         restrictedLaunch,
         settings: { ...AUTO_COMPACT_CLAUDE_SETTINGS, launchArgs: launchArgs ?? "" },

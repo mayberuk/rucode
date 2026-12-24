@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { resolveLaunchInstance } from "../provider/launchSettings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -205,11 +206,16 @@ export const layerFromProjectStore: Layer.Layer<
           );
         // A GitHub token set on the provider instance itself names who that agent is.
         const readEnvironment = serverSettings.getSettings.pipe(
-          Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
+          Effect.map((settings) => {
+            const { instanceId } = resolveLaunchInstance(
+              settings,
+              input.thread,
+              input.modelSelection.instanceId,
+            );
+            return (settings.providerInstances[instanceId]?.environment ?? []).some(
               (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
-            ),
-          ),
+            );
+          }),
           Effect.orElseSucceed(() => false),
           Effect.flatMap((instanceSetsToken) =>
             instanceSetsToken ? Effect.succeed({}) : agentEnvironment.forCheckout(cwd),

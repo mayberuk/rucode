@@ -15,6 +15,7 @@ import * as FiberMap from "effect/FiberMap";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { isClaudeInstance, resolveLaunchInstance } from "../provider/launchSettings.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -69,12 +70,12 @@ export const make = Effect.gen(function* () {
         if (threadId === (yield* coordinator.read)) return;
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
-        const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
-          ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
-          : thread.providerInstanceId === "claudeAgent";
-        const mode = resolveIdleCompaction(current, thread.providerInstanceId);
+        const mode = resolveIdleCompaction(
+          current,
+          resolveLaunchInstance(current, thread).instanceId,
+        );
         if (
-          !claudeInstance ||
+          !isClaudeInstance(current, thread.providerInstanceId) ||
           mode === "off" ||
           !resolveProjectProviderInstanceEnabled(
             current,
@@ -114,7 +115,10 @@ export const make = Effect.gen(function* () {
             contextTransferStatuses: ["pending"],
           },
         );
-        const recordsMode = resolveIdleCompaction(current, records.thread.providerInstanceId);
+        const recordsMode = resolveIdleCompaction(
+          current,
+          resolveLaunchInstance(current, records.thread).instanceId,
+        );
         if (
           recordsMode === "off" ||
           (recordsMode !== "beforeCacheExpires" && nextRunMs === null) ||

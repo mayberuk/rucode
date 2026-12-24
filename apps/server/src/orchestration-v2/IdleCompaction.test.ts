@@ -375,8 +375,9 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
+    { mode: "beforeCacheExpires", launchedWith: "off", reads: 0 },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$coordinator/$override/$projectDisabled/$instance/$unconfigured",
+    "loads history only for eligible idle compaction: $mode/$coordinator/$override/$projectDisabled/$instance/$unconfigured/$launchedWith",
     (scenario) => {
       const test = {
         override: "default",
@@ -389,6 +390,7 @@ describe("IdleCompactionService", () => {
           "instance" in test ? test.instance : "claudeAgent",
         );
         const driver = ProviderDriverKind.make("driver" in test ? test.driver : "claudeAgent");
+        const presetInstance = ProviderInstanceId.make("driver");
         const base = records({ cacheExpiresInMs: 2 * MINUTE_MS });
         const data: IdleCompactionRecords = {
           ...base,
@@ -396,6 +398,7 @@ describe("IdleCompactionService", () => {
             ...base.thread,
             providerInstanceId: selectedInstance,
             modelSelection: { ...base.thread.modelSelection, instanceId: selectedInstance },
+            ...("launchedWith" in test && { launchInstanceId: presetInstance }),
           },
           runs: base.runs.map((run) => ({
             ...run,
@@ -436,6 +439,9 @@ describe("IdleCompactionService", () => {
                       enabled: true,
                       config: { idleCompaction: test.override },
                     },
+                    ...("launchedWith" in test && {
+                      [presetInstance]: { driver, config: { idleCompaction: test.launchedWith } },
+                    }),
                   },
             projectSettingsOverrides: test.projectDisabled
               ? {

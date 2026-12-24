@@ -50,11 +50,11 @@ export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = [
  */
 export const CODEX_ACCOUNT_SWITCH_NATIVE: boolean = false;
 /**
- * While false, Claude moves hand the conversation over as a summary and no home links its
- * transcripts to another. Set it back to true once the claude-sdk-shared-projects-resume probe passes.
+ * Claude moves resume the whole conversation where the two homes share their transcripts. While
+ * false, every Claude move is a summary, and homes already linked stay linked.
  * @public
  */
-export const CLAUDE_ACCOUNT_SWITCH_NATIVE: boolean = false;
+export const CLAUDE_ACCOUNT_SWITCH_NATIVE: boolean = true;
 /** @public */
 export const SWITCH_ANNOUNCE_MARGIN_PERCENT = 3;
 /** @public */

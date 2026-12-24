@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type ProviderInstanceConfig,
+  type ProviderInstanceId,
   type RunId,
   type ThreadAccountMode,
   type ThreadId,
@@ -41,6 +42,7 @@ import * as Schema from "effect/Schema";
 
 import { isBufferedProviderNotification } from "../../orchestration-v2/NotificationMailbox.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { isClaudeInstance, loginVariableIn } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 
@@ -91,11 +93,13 @@ export type TurnStartDecision =
       readonly clearsMode: boolean;
       /** The turn can run where it is when making the move now would cost the user something. */
       readonly canStay: boolean;
+      /** The instance whose launch settings move along; absent when the destination's own apply. */
+      readonly launchInstanceId?: ProviderInstanceId;
     }
   | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError };
 
 /** Whether the thread's project, or this machine, turned a provider instance off. */
-type IsInstanceDisabled = (instanceId: ModelSelection["instanceId"]) => boolean;
+type IsInstanceDisabled = (instanceId: ProviderInstanceId) => boolean;
 
 export interface TurnStartInput {
   readonly thread: Pick<
@@ -126,11 +130,14 @@ export class AccountTurnPlanner extends Context.Service<
     readonly planThreadCreate: (input: {
       readonly modelSelection: ModelSelection;
       readonly accountMode: ThreadAccountMode | undefined;
+      /** Launch settings the thread starts with, when they are not the named instance's own. */
+      readonly launchInstanceId?: ProviderInstanceId | undefined;
       readonly isInstanceDisabled: IsInstanceDisabled;
     }) => Effect.Effect<
       {
         readonly modelSelection: ModelSelection;
         readonly accountMode: ThreadAccountMode | undefined;
+        readonly launchInstanceId?: ProviderInstanceId;
       },
       AccountSwitchRefusedError
     >;
@@ -221,14 +228,29 @@ function launchProfile(instance: ProviderInstanceConfig | undefined): string {
   ]);
 }
 
-/** Lists the instance itself first, then those that launch like it: the first eligible one is used. */
+const programOf = (instance: ProviderInstanceConfig | undefined) => {
+  const { binaryPath } = (instance?.config ?? {}) as { readonly binaryPath?: unknown };
+  return isUnset(binaryPath) || binaryPath === "claude" ? null : binaryPath;
+};
+
+/**
+ * Lists the current instance first, then the one the launch settings come from, then those that
+ * launch like it: the first eligible one is used.
+ */
 const preferring = (
   registry: AccountRegistrySnapshot,
-  instanceId: ModelSelection["instanceId"],
-  launchesAlike: (instanceId: ModelSelection["instanceId"]) => boolean,
+  instanceId: ProviderInstanceId,
+  launchInstanceId: ProviderInstanceId,
+  launchesAlike: (instanceId: ProviderInstanceId) => boolean,
 ): AccountRegistrySnapshot => {
-  const rank = (candidate: ModelSelection["instanceId"]) =>
-    candidate === instanceId ? 0 : launchesAlike(candidate) ? 1 : 2;
+  const rank = (candidate: ProviderInstanceId) =>
+    candidate === instanceId
+      ? 0
+      : candidate === launchInstanceId
+        ? 1
+        : launchesAlike(candidate)
+          ? 2
+          : 3;
   return {
     ...registry,
     signIns: registry.signIns.toSorted(
@@ -264,14 +286,31 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
-  const launchesLike = Effect.fnUntraced(function* (instanceId: ModelSelection["instanceId"]) {
-    const instances = yield* serverSettings.getSettings.pipe(
-      Effect.map((settings) => settings.providerInstances),
-      Effect.orDie,
-    );
-    const profile = launchProfile(instances[instanceId]);
-    return (candidate: ModelSelection["instanceId"]) =>
+  /** What a thread on `instanceId` launches with, given the settings an earlier move carried. */
+  const readLaunch = Effect.fnUntraced(function* (
+    instanceId: ProviderInstanceId,
+    remembered: ProviderInstanceId | undefined,
+  ) {
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const instances = settings.providerInstances;
+    const launchInstanceId =
+      remembered !== undefined && isClaudeInstance(settings, remembered) ? remembered : instanceId;
+    const launch = instances[launchInstanceId];
+    const profile = launchProfile(launch);
+    const launchesAlike = (candidate: ProviderInstanceId) =>
       launchProfile(instances[candidate]) === profile;
+    const isClaude = isClaudeInstance(settings, launchInstanceId);
+    return {
+      instanceId: launchInstanceId,
+      launchesAlike,
+      canCarry: isClaude && loginVariableIn(launch?.environment) === undefined,
+      carriedTo: (destination: ProviderInstanceId) =>
+        !isClaude ||
+        destination === launchInstanceId ||
+        (launchesAlike(destination) && programOf(instances[destination]) === programOf(launch))
+          ? {}
+          : { launchInstanceId },
+    };
   });
 
   // Read from the store: the records a caller passes in omit older runs and their messages.
@@ -342,12 +381,18 @@ const make = Effect.gen(function* () {
   const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (input: {
     readonly modelSelection: ModelSelection;
     readonly accountMode: ThreadAccountMode | undefined;
+    readonly launchInstanceId?: ProviderInstanceId | undefined;
     readonly isInstanceDisabled: IsInstanceDisabled;
   }) {
     const { registry, readings, settings } = yield* state.snapshot;
     const bound = boundAccountOf(registry, input.modelSelection.instanceId);
     const mode = input.accountMode;
-    const asNamed = { modelSelection: input.modelSelection, accountMode: mode };
+    const launch = yield* readLaunch(input.modelSelection.instanceId, input.launchInstanceId);
+    const asNamed = {
+      modelSelection: input.modelSelection,
+      accountMode: mode,
+      ...launch.carriedTo(input.modelSelection.instanceId),
+    };
     if (bound === null) {
       if (mode !== undefined && mode._tag !== "automatic") {
         return yield* refusal("unboundThread", null);
@@ -357,11 +402,11 @@ const make = Effect.gen(function* () {
     // A named login that is signed in as another account is refused when its first turn starts.
     if (!settings.automatic && mode?._tag !== "pinned") return asNamed;
     const { pool } = bound;
-    const launchesAlike = yield* launchesLike(input.modelSelection.instanceId);
     const available = preferring(
       withoutDisabled(registry, input.isInstanceDisabled),
       input.modelSelection.instanceId,
-      launchesAlike,
+      launch.instanceId,
+      launch.launchesAlike,
     );
     const fleet = mergeAccountFleet([available]);
     const now = yield* DateTime.now;
@@ -375,8 +420,17 @@ const make = Effect.gen(function* () {
         instanceId;
     } else if (mode === undefined || mode._tag === "automatic") {
       // Nothing is running low yet, so a new thread never gives up its launch settings for room.
-      const alike = mergeAccountFleet([withoutDisabled(available, (id) => !launchesAlike(id))]);
-      const picked = newThreadAccount(pool, alike, readings, settings, registry.environmentId, now);
+      const keepsLaunch = launch.canCarry
+        ? fleet
+        : mergeAccountFleet([withoutDisabled(available, (id) => !launch.launchesAlike(id))]);
+      const picked = newThreadAccount(
+        pool,
+        keepsLaunch,
+        readings,
+        settings,
+        registry.environmentId,
+        now,
+      );
       instanceId =
         instanceOf(candidates.find((candidate) => candidate.accountKey === picked)) ?? instanceId;
     }
@@ -399,6 +453,7 @@ const make = Effect.gen(function* () {
     return {
       modelSelection: { ...input.modelSelection, instanceId },
       accountMode: input.accountMode,
+      ...launch.carriedTo(instanceId),
     };
   });
 
@@ -425,12 +480,20 @@ const make = Effect.gen(function* () {
     if (holdsBufferedOutput(run.message)) return stay;
     const { registry, readings, settings } = yield* state.snapshot;
     const currentInstanceId = run.modelSelection.instanceId;
+    // A run that names another instance was picked by hand and launches as that instance does.
+    const launch = yield* readLaunch(
+      currentInstanceId,
+      thread.thread.providerInstanceId === currentInstanceId
+        ? thread.thread.launchInstanceId
+        : undefined,
+    );
     // The current login keeps its standing: turning it off is no lost sign-in to move away from.
     const bound = boundAccountOf(
       preferring(
         withoutDisabled(registry, (id) => id !== currentInstanceId && isInstanceDisabled(id)),
         currentInstanceId,
-        yield* launchesLike(currentInstanceId),
+        launch.instanceId,
+        launch.launchesAlike,
       ),
       currentInstanceId,
     );
@@ -557,6 +620,7 @@ const make = Effect.gen(function* () {
       record,
       clearsMode: plan.clearsMode,
       canStay: plan.reason !== "pinned" && !limited && signIn.status !== "mismatch",
+      ...launch.carriedTo(plan.to.instanceId),
     } as const;
   });
 

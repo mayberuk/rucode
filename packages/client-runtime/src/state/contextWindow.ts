@@ -338,11 +338,15 @@ export function compactBeforeSendTokens(input: {
 }): number | null {
   const { projection } = input;
   const provider = input.providers.find((entry) => entry.instanceId === input.selection.instanceId);
+  const { thread } = projection;
+  const launchInstanceId =
+    (thread.providerInstanceId === input.selection.instanceId && thread.launchInstanceId) ||
+    input.selection.instanceId;
   if (
     provider === undefined ||
     !input.threadIdle ||
     COMPACT_COMMAND_PATTERN.test(input.text) ||
-    resolveIdleCompaction(input.settings, provider.instanceId) === "off" ||
+    resolveIdleCompaction(input.settings, launchInstanceId) === "off" ||
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||

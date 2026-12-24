@@ -95,21 +95,33 @@ and permission claims match what the protocol can enforce.
   account key already set is never relabelled. The hashed account id read from a
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
-- **Account switching.** Every account move, Claude or Codex, hands the conversation to the new
-  account as a summary, whatever started it: the turn planner, a pin, a model-picker pick or a queued
-  message. `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two
-  instances of one driver differ and that driver's switch is false, so no caller can reach a native
-  resume. Native resume stays off until two live probes pass: `CODEX_ACCOUNT_SWITCH_NATIVE`
-  (Codex resuming across homes) and `CLAUDE_ACCOUNT_SWITCH_NATIVE` (Claude resuming over shared
-  transcripts), both in `@t3tools/shared/accountSwitching`. While the Claude switch is false no home
-  links its transcripts to another. When it is true, `ClaudeTranscriptOverlay` makes each pool's homes
-  share one `projects` folder, so the continuation key (the real path of `projects`) matches across the
-  pool while the credential key (the real path of the config folder) still differs; the transition
-  policy then picks a native resume only where transcripts are shared. The overlay creates the anchor
-  home's `projects` folder when missing and puts a symlink in every other home whose entry is missing or
-  an empty folder. A home that holds its own transcripts, or whose link leaves the pool's homes, is left
-  unlinked and falls back to a summary. It reads only directory names, never a transcript or credential
-  file. Background work holds a move back only when the move would end a native session, so while native
+- **Account switching.** A Claude move resumes the whole conversation when the two homes share their
+  transcripts; any other move, and every Codex move, hands it over as a summary. That holds whatever
+  started the move: the turn planner, a pin, a model-picker pick or a queued message.
+  `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two instances of
+  one driver differ and that driver's switch in `@t3tools/shared/accountSwitching` is false.
+  `CODEX_ACCOUNT_SWITCH_NATIVE` stays false until a live probe shows Codex resuming across homes.
+  `ClaudeTranscriptOverlay` makes each pool's homes share one `projects` folder, so the continuation
+  key (the real path of `projects`) matches across the pool while the credential key (the real path of
+  the config folder) still differs. Claude Code refuses to resume a session another account wrote
+  unless it is started with `--allow-account-switch`, which the adapter passes.
+  A home the user configured is only linked while its `projects` is missing or empty; otherwise it
+  falls back to a summary. A home RuCode created for an added account also shares the anchor home's
+  instructions, settings, skills and plugins, from an allow-list, because an entry nobody listed may
+  hold a login. A settings file whose keys pick a login is not shared, and a session refuses to open
+  while a shared one has gained such a key. What such a home already held is merged or set aside in the
+  same home, never deleted, and a used home changes only at startup, before a session can have those
+  files open. A home that leaves its pool is unlinked at the next start; its earlier conversations stay
+  where they were written. The overlay never reads a credential file.
+- **Launch settings on a move.** An instance is both a login and launch settings, so an automatic move
+  would otherwise drop the settings a thread was started with, including limits such as disallowed
+  tools. The thread keeps its own record of the instance those settings come from, and the session opens
+  with that instance's settings on the account's login. Whatever in those settings picks a login is left
+  out and the rest still applies, also when the instance is turned off, because dropping it could lift a
+  limit. Only deleting the instance, or picking another one by hand, ends it.
+- **Older Claude Code.** Versions before `--allow-account-switch` exit when they are given it, so the
+  adapter passes it only when the probed version is known to take it.
+- **Moves and background work.** Background work holds a move back only when the move would end a native session, so while native
   resume is off it holds none back; a turn started by a provider notification always stays on its
   account. Only the server's turn planner acts on `planTurnAccount`. The chip and banner reuse its
   planning through `announceSwitch`; Usage forecasts and Canvas use the module's helpers and their own

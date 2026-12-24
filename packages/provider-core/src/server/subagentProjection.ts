@@ -76,10 +76,15 @@ export function makeSubagentChildThread(input: {
     launchedFrom: _launchedFrom,
     handoff: _handoff,
     group: _group,
+    launchInstanceId,
     ...inherited
   } = withoutQuestions(input.parentThread);
   return {
     ...inherited,
+    ...(launchInstanceId !== undefined &&
+    input.providerInstanceId === input.parentThread.providerInstanceId
+      ? { launchInstanceId }
+      : {}),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

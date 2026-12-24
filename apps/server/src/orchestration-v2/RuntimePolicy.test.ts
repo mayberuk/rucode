@@ -7,6 +7,7 @@ import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
@@ -250,10 +251,20 @@ it.effect(
   },
 );
 
-it.effect("leaves a provider instance's own GitHub token in charge of its agents", () =>
+it.effect.each([
+  { tokenOn: "its own instance", instanceId: modelSelection.instanceId, launched: undefined },
+  {
+    tokenOn: "the instance it launches with",
+    instanceId: ProviderInstanceId.make("driver"),
+    launched: ProviderInstanceId.make("driver"),
+  },
+])("leaves a GitHub token on $tokenOn in charge of a thread's agent", ({ instanceId, launched }) =>
   Effect.gen(function* () {
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
-    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    const thread = {
+      ...makeThread({ now: yield* DateTime.now, worktreePath: null }),
+      ...(launched && { launchInstanceId: launched }),
+    };
     const turn = yield* policy.resolve({ thread, modelSelection });
     assert.isUndefined(turn.environment);
   }).pipe(
@@ -269,8 +280,8 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
         ),
         settings: {
           providerInstances: {
-            [modelSelection.instanceId]: {
-              driver: "codex",
+            [instanceId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
               environment: [{ name: "GH_TOKEN", value: "instance-token", sensitive: true }],
             },
           },
