@@ -54,6 +54,6 @@ it("refuses a t3_thread_fresh_handoff without a file", () => {
 
 it("asks for a model on delegate_task and on every create_threads entry", () => {
   const { delegate_task: delegate, create_threads: create } = OrchestratorToolkit.tools;
-  expect(delegate.description).toContain("It needs `target.model`");
-  expect(create.description).toContain("Each entry needs `target.model`");
+  expect(delegate.description).toContain("Needs `target.model` unless");
+  expect(create.description).toContain("Each entry needs `target.model` unless");
 });
