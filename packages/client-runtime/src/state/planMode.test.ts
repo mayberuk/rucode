@@ -4,7 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
-import { leavePlanMode, sendModes } from "./planMode.ts";
+import { leavePlanMode } from "./planMode.ts";
 
 const environmentId = EnvironmentId.make("env");
 const threadId = ThreadId.make("thread");
@@ -24,17 +24,6 @@ async function leave(result: AsyncResult.Success<void> | AsyncResult.Failure<voi
   });
   return { requests, errors };
 }
-
-describe("sendModes", () => {
-  it("keeps a plan thread in Plan mode, whatever permissions were picked", () => {
-    const thread = { runtimeMode: "full-access", interactionMode: "plan" } as const;
-    expect(sendModes(thread, {})).toEqual(thread);
-    expect(sendModes(thread, { runtimeMode: "approval-required" })).toEqual({
-      runtimeMode: "approval-required",
-      interactionMode: "plan",
-    });
-  });
-});
 
 describe("leavePlanMode", () => {
   it("switches the thread back to the default mode", async () => {

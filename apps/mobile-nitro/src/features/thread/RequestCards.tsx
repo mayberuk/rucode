@@ -332,6 +332,7 @@ export function PendingUserInputCard(props: {
   readonly canOperate: boolean;
   readonly onStop: (() => void) | null;
   readonly composerShowsStop: boolean;
+  readonly planNoticeShown: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -403,7 +404,7 @@ export function PendingUserInputCard(props: {
   }
 
   return (
-    <ScreenBoundCard>
+    <ScreenBoundCard extraReserve={props.planNoticeShown ? PLAN_NOTICE_RESERVE : 0}>
       {canRespond ? null : (
         <Text fontSize={14} lineHeight={20} color={theme.muted}>
           {m(NO_LONGER_AVAILABLE)}
@@ -570,18 +571,26 @@ export function PendingUserInputCard(props: {
 
 // The composer pill at its largest, its bottom gutter, and the gaps around the card.
 const COMPOSER_RESERVE = 96;
+// Composer's Plan mode notice between the card and the pill: its 44pt button row and a 6pt gap.
+const PLAN_NOTICE_RESERVE = 50;
 const MIN_CARD_HEIGHT = 200;
 
 /**
  * A Card that stops below the navigation bar instead of growing under it. Reads the top inset
  * here so the nav bar's per-frame minimize animation re-renders only this wrapper.
  */
-function ScreenBoundCard(props: { readonly children: React.ReactNode }) {
+function ScreenBoundCard(props: {
+  readonly children: React.ReactNode;
+  readonly extraReserve: number;
+}) {
   const theme = useTheme();
   const { height } = useScreenSize();
   const insets = useSafeArea("top");
   const bottomInset = useBottomInset();
-  const maxHeight = Math.max(MIN_CARD_HEIGHT, height - insets.top - bottomInset - COMPOSER_RESERVE);
+  const maxHeight = Math.max(
+    MIN_CARD_HEIGHT,
+    height - insets.top - bottomInset - COMPOSER_RESERVE - props.extraReserve,
+  );
   return (
     <View
       layout={{ gap: 10, padding: 16, borderWidth: 1, maxHeight }}

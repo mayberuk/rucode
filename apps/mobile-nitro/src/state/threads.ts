@@ -22,7 +22,7 @@ import {
   unloadedOlderSettledCount,
 } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { leavePlanMode, sendModes } from "@t3tools/client-runtime/state/plan-mode";
+import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type ChatAttachment,
@@ -419,7 +419,8 @@ export function sendMessage(
           activeTurnDefault: readPreferences().followUpBehavior,
           ...(input.canSteer === undefined ? {} : { canSteer: input.canSteer }),
         });
-  const { runtimeMode, interactionMode } = sendModes(thread.projection.thread, settings);
+  const runtimeMode = settings.runtimeMode ?? thread.projection.thread.runtimeMode;
+  const interactionMode = thread.projection.thread.interactionMode;
   const compaction = input.compactFirst
     ? runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {
         environmentId: input.environmentId,

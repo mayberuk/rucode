@@ -188,7 +188,7 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `apps/web/src/components/ChatView.browser.test.tsx` | `keeps a plan thread in Plan mode when a message is sent to it` | - |
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts` | `leaves a plan thread in Plan mode` | - |
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `apps/mobile/src/state/thread-task-permissions.test.ts` | `resumes a plan thread without leaving Plan mode` | - |
-| Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `packages/client-runtime/src/state/planMode.test.ts` | `keeps a plan thread in Plan mode, whatever permissions were picked` | - |
+| Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `apps/mobile-nitro/src/state/composerAttachments.test.ts` | `sends a message without leaving the thread's Plan mode` | - |
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `packages/client-runtime/src/state/planMode.test.ts` | `switches the thread back to the default mode` | - |
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `packages/client-runtime/src/state/planMode.test.ts` | `reports a failed command, but not an interrupted one` | - |
 

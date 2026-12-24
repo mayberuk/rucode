@@ -872,6 +872,7 @@ export const Composer = memo(function Composer(props: {
     environmentThreadShells.quietThreadShellAtom(props.threadRef),
     (shell) => shell?.interactionMode,
   );
+  const planNoticeShown = props.run !== undefined && interactionMode === "plan";
   const operateDenied = connected && !canOperate;
   const modelUnavailable =
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
@@ -1914,6 +1915,7 @@ export const Composer = memo(function Composer(props: {
           canOperate={canOperate}
           onStop={onStop}
           composerShowsStop={showStop}
+          planNoticeShown={planNoticeShown}
         />
       ) : null}
       {queuedEdit === null ? null : (
@@ -1973,7 +1975,7 @@ export const Composer = memo(function Composer(props: {
           </Text>
         </Pressable>
       ) : null}
-      {props.run !== undefined && interactionMode === "plan" ? (
+      {planNoticeShown ? (
         <ComposerNotice
           icon="doc.text"
           text={m(msg("Plan mode"))}
