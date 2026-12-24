@@ -2,7 +2,9 @@ import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ProcessRunner from "../../processRunner.ts";
 
@@ -10,22 +12,22 @@ import * as ProcessRunner from "../../processRunner.ts";
 const nullableStrings = Schema.NullOr(Schema.Array(Schema.String));
 const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
-const optionalShowField = <S extends Schema.Constraint>(schema: S) =>
-  Schema.optionalKey(
-    Schema.NullOr(schema).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
-  );
-
 const Stages = Schema.Array(
   Schema.Struct({
     number: Schema.Number,
     state: Schema.String,
     branches: nullableStrings,
     plans: Schema.Struct({ written: Schema.Number, total: Schema.Number }),
-    draftingDue: optionalText,
+    draftingDue: Schema.optionalKey(Schema.Boolean),
     needsPerson: Schema.Boolean,
     approval: Schema.optionalKey(
       Schema.NullOr(
-        Schema.Struct({ actor: Schema.String, at: optionalText, summary: optionalText }),
+        Schema.Struct({
+          actor: Schema.String,
+          at: optionalText,
+          summary: optionalText,
+          stale: Schema.optionalKey(Schema.Boolean),
+        }),
       ),
     ),
   }),
@@ -83,12 +85,37 @@ const InitiativeShow = Schema.Struct({
   deliveries: Schema.optionalKey(
     Schema.NullOr(Schema.Array(Schema.Struct({ part_id: Schema.String, mr: Schema.String }))),
   ),
-  stages: optionalShowField(Stages),
-  backlog: optionalShowField(Backlog),
+  // Decoded on their own, so that a bad one does not discard the rest of the state.
+  stages: Schema.optionalKey(Schema.Unknown),
+  backlog: Schema.optionalKey(Schema.Unknown),
   closed: Schema.Boolean,
 });
 
-const decodeInitiativeShow = Schema.decodeUnknownOption(Schema.fromJsonString(InitiativeShow));
+const decodeInitiativeShow = Schema.decodeUnknownResult(Schema.fromJsonString(InitiativeShow));
+const decodeStages = Schema.decodeUnknownResult(Stages);
+const decodeBacklog = Schema.decodeUnknownResult(Backlog);
+
+// Paths only: the formatted messages can quote the rejected input.
+const failingPaths = (error: Schema.SchemaError, ...root: ReadonlyArray<string>) =>
+  SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map(({ path }) =>
+    [...root, ...(path ?? [])].join("."),
+  );
+
+const decodeShowField = Effect.fnUntraced(function* <A>(
+  slug: string,
+  field: string,
+  decode: (value: unknown) => Result.Result<A, Schema.SchemaError>,
+  value: unknown,
+) {
+  if (value === undefined || value === null) return null;
+  const decoded = decode(value);
+  if (Result.isSuccess(decoded)) return decoded.success;
+  yield* Effect.logWarning("dp initiative show returned an unreadable field", {
+    slug,
+    paths: failingPaths(decoded.failure, field),
+  });
+  return null;
+});
 
 export interface DispatchInitiativeStage {
   readonly number: number;
@@ -162,11 +189,16 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
     .pipe(Effect.option);
   if (Option.isNone(output) || output.value.code !== 0) return null;
   const decoded = decodeInitiativeShow(output.value.stdout);
-  if (Option.isNone(decoded)) {
-    yield* Effect.logWarning("dp initiative show returned unreadable JSON", { slug });
+  if (Result.isFailure(decoded)) {
+    yield* Effect.logWarning("dp initiative show returned unreadable JSON", {
+      slug,
+      paths: failingPaths(decoded.failure),
+    });
     return null;
   }
-  const state = decoded.value;
+  const state = decoded.success;
+  const stages = yield* decodeShowField(slug, "stages", decodeStages, state.stages);
+  const backlog = yield* decodeShowField(slug, "backlog", decodeBacklog, state.backlog);
   return {
     initiative: { ...state.initiative, repos: state.initiative.repos ?? [] },
     parts: (state.parts ?? []).map((part) => ({ ...part, zone: part.zone ?? [] })),
@@ -178,14 +210,14 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
     })),
     deliveries: (state.deliveries ?? []).map(({ part_id, mr }) => ({ part: part_id, mr })),
     stages:
-      state.stages?.map(({ number, state, branches, plans, needsPerson, approval }) => ({
+      stages?.map(({ number, state, branches, plans, needsPerson, approval }) => ({
         number,
         state,
         branches: branches ?? [],
         plans,
         needsPerson,
         approval:
-          approval?.actor === "person" || approval?.actor === "coordinator"
+          !approval?.stale && (approval?.actor === "person" || approval?.actor === "coordinator")
             ? {
                 actor: approval.actor,
                 at: approval.at ?? null,
@@ -193,7 +225,7 @@ export const readInitiativeState = Effect.fn("DispatchReader.readInitiativeState
               }
             : null,
       })) ?? null,
-    backlog: (state.backlog ?? []).map(({ part, stage, outcome, interfaces, dependsOn }) => ({
+    backlog: (backlog ?? []).map(({ part, stage, outcome, interfaces, dependsOn }) => ({
       part,
       stage,
       outcome: outcome ?? null,
