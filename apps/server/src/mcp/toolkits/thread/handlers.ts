@@ -18,6 +18,7 @@ import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
+import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -535,6 +536,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             code: "invalid_request",
             message:
               "No saved workspace has that `workspaceId`. `t3_environment_read` lists them in `sidebarProfiles`.",
+          });
+        }
+        // The app files a coordinator thread by the chosen login, ahead of any tag.
+        const { environmentId } = yield* McpInvocationContext.McpInvocationContext;
+        const fixed = sidebarProfiles.find(
+          (profile) => profile.coordinatorEnvironmentId === environmentId,
+        );
+        if (
+          fixed !== undefined &&
+          fixed.id !== workspaceId &&
+          (yield* CoordinatorService.isCoordinatorThread(projection.thread.id))
+        ) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              'The coordinator thread stays in the workspace that runs it. Change that workspace\'s "Coordinator runs on" setting.',
           });
         }
         return yield* replaceTag(

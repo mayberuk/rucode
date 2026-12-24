@@ -31,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as CoordinatorService from "../../coordinator/CoordinatorService.ts";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
@@ -556,6 +557,8 @@ const organize = (
   args: Record<string, unknown>,
   target: OrchestrationV2ThreadShell,
   invocation: McpInvocationContext.McpInvocationScope = scope,
+  // Which workspace runs on this login, when the target is its coordinator thread.
+  coordinatedWorkspaceId?: string,
 ) => {
   const sequences: Array<number> = [];
   let threads!: ThreadManagement.ThreadManagementService["Service"];
@@ -576,7 +579,13 @@ const organize = (
     Effect.provide(
       layerThreadServer({
         seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId), target],
-        settings: { sidebarProfiles: workspaces },
+        settings: {
+          sidebarProfiles: workspaces.map((workspace) =>
+            workspace.id === coordinatedWorkspaceId
+              ? { ...workspace, coordinatorEnvironmentId: environmentId }
+              : workspace,
+          ),
+        },
         wrapThreads: (real) => {
           threads = real;
           return {
@@ -622,6 +631,44 @@ it.effect.each([
     expect(declaredFailure(result)).toMatchObject({ code: "invalid_request" });
     expect(sequences).toEqual([]);
     expect(tags).toEqual(["profile:work"]);
+  }),
+);
+
+const organizeCoordinator = (workspaceId: string, chosen: string | undefined) =>
+  organize(
+    { action: "move_to_workspace", workspaceId },
+    organizedThread({ tags: ["profile:work"] }),
+    scope,
+    chosen,
+  ).pipe(
+    Effect.provide(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server.
+      Layer.mock(CoordinatorService.CoordinatorService)({
+        isCoordinatorThread: (id) => Effect.succeed(id === organizedThreadId),
+      }),
+    ),
+  );
+
+it.effect("refuses to move a coordinator thread that its login keeps in one workspace", () =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organizeCoordinator("personal", "work");
+    expect(declaredFailure(result)).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("Coordinator runs on"),
+    });
+    expect(sequences).toEqual([]);
+    expect(tags).toEqual(["profile:work"]);
+  }),
+);
+
+it.effect.each([
+  { name: "into the workspace it runs for", workspaceId: "work", chosen: "work" },
+  { name: "when no workspace runs on its login", workspaceId: "personal", chosen: undefined },
+])("moves a coordinator thread $name", ({ workspaceId, chosen }) =>
+  Effect.gen(function* () {
+    const { result, tags } = yield* organizeCoordinator(workspaceId, chosen);
+    expect(result.isError).toBe(false);
+    expect(tags).toEqual([`profile:${workspaceId}`]);
   }),
 );
 
