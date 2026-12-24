@@ -43,6 +43,7 @@ import {
 } from "../../../../test/fakeEnvironment";
 import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "../../threadSidebarWidth";
 import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
+import { OPEN_SHELVES_KEY } from "./openShelves";
 
 await installFakeDriver();
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
@@ -456,7 +457,6 @@ async function openScene(
   };
 }
 
-const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
 const tile = () => document.querySelector<HTMLElement>("[data-coordinator-row]");
 const rowElements = () => [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")];
 const idOf = (row: Element | null) =>

@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
+import { coordinatorLoginTakenBy } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import {
   type EnvironmentId,
   type SidebarProfile,
@@ -299,10 +300,7 @@ export function ProfileEditor({ profileId, onClose }: { profileId: string; onClo
           <SelectPopup>
             <SelectItem value={NO_COORDINATOR}>{gt`No coordinator`}</SelectItem>
             {coordinatorChoices.map(({ environmentId, label }) => {
-              const takenBy = profiles.find(
-                (other) =>
-                  other.id !== profileId && other.coordinatorEnvironmentId === environmentId,
-              );
+              const takenBy = coordinatorLoginTakenBy(profiles, profileId, environmentId);
               return (
                 <SelectItem key={environmentId} value={environmentId} disabled={!!takenBy}>
                   {label}{" "}

@@ -63,8 +63,6 @@ interface SidebarProfilesState {
   /** Their tag is still to be written, before the thread they continue is archived. */
   readonly continuations: ReadonlyArray<Continuation>;
   readonly switchTo: (profileId: string) => void;
-  /** Saves the open page as its workspace's last one. Navigation does this by itself. */
-  readonly rememberRoute: () => void;
   /** Call as the thread list scrolls. */
   readonly rememberScroll: (viewport: ScrollViewport) => void;
   /** Call once the active workspace's rows are laid out. */
@@ -164,9 +162,6 @@ export function useSidebarProfiles(): SidebarProfilesState {
       activateProfile(profileId);
       switchTheme(next.theme);
       void router.navigate({ href: hrefToOpen(registry, profileId) });
-    },
-    rememberRoute: () => {
-      if (isSettled(router)) syncWithRoute(router, registry);
     },
     rememberScroll: (viewport) => {
       if (active !== null) rememberScrollTop(active.id, viewport.scrollTop);

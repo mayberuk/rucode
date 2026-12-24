@@ -38,8 +38,6 @@ export interface DriverFoldListProps {
   readonly coordinatorThreadId: ThreadId;
   readonly nowMs: number;
   readonly compact: boolean;
-  /** Contact is lost, so nothing may look as if it is still running. */
-  readonly stale: boolean;
 }
 
 const rowClassName =
@@ -139,7 +137,6 @@ function OpenDrivers({
   coordinatorThreadId,
   nowMs,
   compact,
-  stale,
 }: Omit<DriverFoldListProps, "id" | "open">) {
   const gt = useGT();
   const [held, setHeld] = useState<ReadonlyArray<string>>([]);
@@ -157,11 +154,7 @@ function OpenDrivers({
         const item = byKey.get(key)!;
         return (
           <RailItem key={key} last={hidden === 0 && index === shown.length - 1}>
-            <DriverRow
-              item={stale ? { ...item, pill: null } : item}
-              nowMs={nowMs}
-              compact={compact}
-            />
+            <DriverRow item={item} nowMs={nowMs} compact={compact} />
           </RailItem>
         );
       })}

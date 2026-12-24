@@ -391,7 +391,6 @@ function Fold(props: Partial<DriverFoldListProps>) {
         coordinatorThreadId={COORDINATOR}
         nowMs={NOW}
         compact={false}
-        stale={false}
         {...props}
       />
     </div>
@@ -515,13 +514,10 @@ describe("DriverFoldList", () => {
     expect(rowTexts(screen)).toEqual(["Driver 0CI"]);
   });
 
-  it("drops the title's status prefix, and its pill once contact is lost", async () => {
+  it("drops the title's status prefix", async () => {
     const items = [driver(0, { thread: shell("driver-0", "(wip) Sync upstream"), pill: gate })];
     await using screen = await render(<Fold drivers={items} />);
     expect(rowTexts(screen)).toEqual(["Sync upstreamGate"]);
-
-    await screen.rerender(<Fold drivers={items} stale />);
-    expect(rowTexts(screen)).toEqual(["Sync upstream"]);
   });
 
   it("shows a cut-off fact in full when the row is focused", async () => {

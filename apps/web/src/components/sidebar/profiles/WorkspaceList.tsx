@@ -262,7 +262,6 @@ export function WorkspaceList({
           coordinatorThreadId={coordinator.thread.id}
           nowMs={tileNowMs}
           compact={compact}
-          stale={isLost(environmentId)}
         />
       </li>
     ),

@@ -133,26 +133,22 @@ export function arrangeWorkspace(input: ArrangeWorkspaceInput): WorkspaceArrange
 }
 
 /**
- * Pinned threads in the given order, then the rest beside others of their project, both by newest
- * conversation. Only a person's message or a new thread moves a row.
+ * Threads beside others of their project, both by newest conversation. Only a person's message or a
+ * new thread moves a row.
  */
 export function quietThreadOrder(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   projectKeyOf: (thread: EnvironmentThreadShell) => string,
 ): ReadonlyArray<EnvironmentThreadShell> {
-  const pinned = threads.filter((thread) => thread.pinnedAt !== null);
   const byProject = new Map<string, EnvironmentThreadShell[]>();
-  for (const thread of sortNewestFirst(
-    threads.filter((candidate) => candidate.pinnedAt === null),
-    conversationTime,
-  )) {
+  for (const thread of sortNewestFirst(threads, conversationTime)) {
     const key = projectKeyOf(thread);
     const members = byProject.get(key);
     if (members === undefined) byProject.set(key, [thread]);
     else members.push(thread);
   }
   // Newest first, so each project was met at its newest thread and the map is already in order.
-  return [...pinned, ...[...byProject.values()].flat()];
+  return [...byProject.values()].flat();
 }
 
 const keyOf = (thread: EnvironmentThreadShell) =>

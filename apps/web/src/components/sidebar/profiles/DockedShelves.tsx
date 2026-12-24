@@ -1,19 +1,14 @@
 import { THREAD_LIST_SETTLED_PAGE_COUNT } from "@t3tools/client-runtime/state/thread-list";
-import * as Schema from "effect/Schema";
 import { plural, part, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { Fragment, type ReactNode, useLayoutEffect, useState } from "react";
 
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { CollapsibleSectionHeader } from "../../ui/collapsible-section-header";
 import { sidebarCardHeightRem } from "../SidebarThreadRow";
-
-const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
-const OpenShelves = Schema.Array(Schema.String);
-const NONE_OPEN: ReadonlyArray<string> = [];
+import { useOpenShelves } from "./openShelves";
 
 const HEADING_REM = 2;
 /** The tallest thread row, with its list padding. */
@@ -61,7 +56,7 @@ export function DockedShelves({
   settled,
 }: DockedShelvesProps) {
   const gt = useGT();
-  const [openIds, setOpenIds] = useLocalStorage(OPEN_SHELVES_KEY, NONE_OPEN, OpenShelves);
+  const [openIds, setOpenIds] = useOpenShelves();
   const [inline, setInline] = useState(false);
 
   const settledGroups = [

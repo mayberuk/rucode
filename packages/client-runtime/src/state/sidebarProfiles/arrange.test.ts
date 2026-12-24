@@ -342,23 +342,25 @@ describe("arrangeWorkspace", () => {
 
 describe("quietThreadOrder", () => {
   const project = (id: string) => ({ projectId: ProjectId.make(id) });
-  const quiet = [
-    shell("api-old", { ...project("api"), latestUserMessageAt: at("06:00") }),
+  const pinned = [
     shell("pin-old", { ...project("web"), pinnedAt: at("01:00") }),
-    shell("web-middle", { ...project("web"), latestUserMessageAt: at("08:00") }),
-    shell("api-new", { ...project("api"), latestUserMessageAt: at("09:00") }),
     shell("pin-new", {
       ...project("api"),
       pinnedAt: at("02:00"),
       latestUserMessageAt: at("11:00"),
     }),
+  ];
+  const quiet = [
+    shell("api-old", { ...project("api"), latestUserMessageAt: at("06:00") }),
+    shell("web-middle", { ...project("web"), latestUserMessageAt: at("08:00") }),
+    shell("api-new", { ...project("api"), latestUserMessageAt: at("09:00") }),
     shell("docs-unsent", { ...project("docs"), createdAt: at("07:00") }),
   ];
-  const order = ["pin-old", "pin-new", "api-new", "api-old", "web-middle", "docs-unsent"];
+  const order = ["api-new", "api-old", "web-middle", "docs-unsent"];
 
   it("keeps pinned threads first and a project's threads together, by newest conversation", () => {
     expect(ids(quietThreadOrder(quiet, projectKeyOf))).toEqual(order);
-    expect(ids(arrange(quiet).quiet)).toEqual([
+    expect(ids(arrange([...pinned, ...quiet]).quiet)).toEqual([
       "pin-new",
       "pin-old",
       "api-new",

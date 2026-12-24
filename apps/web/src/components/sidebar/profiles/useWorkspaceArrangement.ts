@@ -41,7 +41,6 @@ import {
 } from "@t3tools/contracts";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -55,7 +54,6 @@ import {
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../../connection/catalog";
-import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
 import { environmentPresentations } from "../../../state/presentation";
 import { readEnvironmentScope } from "../../../state/session";
@@ -82,6 +80,7 @@ import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
 import { watcherLabel } from "../rowLabels.logic";
 import type { SidebarRouteReveal } from "../routeReveal";
 import { readActiveProfileState } from "./activeProfile";
+import { useOpenShelves } from "./openShelves";
 import type { ProfileSwitcherItem } from "./ProfileSwitcher";
 import { switchTheme } from "./switchTheme";
 import { moveThreadToProfile, sidebarProfilesAtom, useSidebarProfiles } from "./useSidebarProfiles";
@@ -192,10 +191,6 @@ const NO_GROUPS: Record<SettledGroup, ThreadShells> = {
   "put-away-today": [],
   earlier: [],
 };
-const NONE_OPEN: ReadonlyArray<string> = [];
-// `DockedShelves` owns this key and writes it.
-const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
-const OpenShelves = Schema.Array(Schema.String);
 const MOVE_PREFIX = "workspace:";
 
 export const isWorkspaceMoveId = (id: string | null): id is WorkspaceMoveId =>
@@ -330,7 +325,7 @@ export function useWorkspaceArrangement(
   const snoozeClock = useSnoozeWakeClock(profiles.length === 0 ? NO_THREADS : allThreads);
   const loginLabels = useAtomValue(loginLabelsAtom);
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
-  const openShelves = useOpenShelves();
+  const [openShelves] = useOpenShelves();
   const [unfoldedIds, setUnfoldedIds] = useState<ReadonlyArray<string>>([]);
   const retryNow = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const [returning, setReturning] = useState<{
@@ -547,8 +542,6 @@ interface SidebarSections {
   readonly sectionByThreadKey: ReadonlyMap<string, SidebarSection>;
 }
 
-const useOpenShelves = () => useLocalStorage(OPEN_SHELVES_KEY, NONE_OPEN, OpenShelves)[0];
-
 const todayStartMs = () =>
   new Date(Date.parse(`${minuteTick.getSnapshot()}:00Z`)).setHours(0, 0, 0, 0);
 
@@ -588,7 +581,7 @@ export function useWorkspaceSections<T extends SidebarSections>(
   rows: WorkspaceRows | null,
   recordOf: WorkspaceArrangementState["recordOf"],
 ) {
-  const openShelves = useOpenShelves();
+  const [openShelves] = useOpenShelves();
   const midnightMs = useTodayStartMs();
   if (rows === null) return { ...base, waitingRows: NO_WAITING, settledGroups: NO_GROUPS };
   const isPinned = (thread: EnvironmentThreadShell) =>
