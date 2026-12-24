@@ -26,6 +26,7 @@ import "~/index.css";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
 import {
   addSecondEnvironment,
@@ -385,6 +386,7 @@ async function openScene(
   const uiState = useUiStateStore.getState();
   stack.defer(() => useUiStateStore.setState(uiState));
   useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [], sidebarProjectScopeKeys: [] });
+  stack.defer(() => useThreadSelectionStore.getState().clearSelection());
 
   const subscribers = new Set<Queue.Queue<CoordinatorSnapshot, FeedError>>();
   let records = scene.records;
@@ -859,25 +861,28 @@ it("moves with the arrow keys through the tile, the rows and the shelves as draw
   expect(idOf(document.activeElement)).toBe("coordinator");
 });
 
-it("says when a snoozed thread wakes, what it waits on, and what was proven finished today", async () => {
-  const merged: FakeThread = {
-    ...settled(chat("allow", "Livecheck allow-list", "cc-plugins", 60), 60),
-    pullRequests: [
-      {
-        ...underCi(scheduler, 14).pullRequests![0]!,
-        watch: undefined,
-        snapshot: {
-          state: "merged",
-          title: "Allow-list",
-          headBranch: "allow-list",
-          baseBranch: "main",
-          isDraft: false,
-          updatedAt: iso(60),
-          syncedAt: iso(60),
-        },
+/** Settled with its pull request merged, which proves it finished. */
+const finished = (id: string, title: string, minutesAgo: number): FakeThread => ({
+  ...settled(chat(id, title, "cc-plugins", minutesAgo), minutesAgo),
+  pullRequests: [
+    {
+      ...underCi(scheduler, 14).pullRequests![0]!,
+      watch: undefined,
+      snapshot: {
+        state: "merged",
+        title,
+        headBranch: id,
+        baseBranch: "main",
+        isDraft: false,
+        updatedAt: iso(minutesAgo),
+        syncedAt: iso(minutesAgo),
       },
-    ],
-  };
+    },
+  ],
+});
+
+it("says when a snoozed thread wakes, what it waits on, and what was proven finished today", async () => {
+  const merged = finished("allow", "Livecheck allow-list", 60);
   const aside = settled(chat("aside", "Try a new font", "rucode", 70), 70);
   const scene = await openScene(
     {
@@ -902,6 +907,128 @@ it("says when a snoozed thread wakes, what it waits on, and what was proven fini
   expect(rowWords("settled:more")).toEqual(["Show 25 more"]);
   await userEvent.click(row("settled:more"));
   await vi.waitFor(() => expect(rowWords("settled:more")).toEqual(["Show 17 more"]));
+});
+
+it("selects a range of settled rows in the order their groups draw them", async () => {
+  const scene = await openScene(
+    {
+      ...BACK,
+      threads: [
+        ...BACK.threads.filter(({ id }) => id !== "allow"),
+        finished("allow", "Livecheck allow-list", 60),
+        // Settled between the two finished ones, but drawn in the group after them.
+        settled(chat("aside", "Try a new font", "rucode", 70), 70),
+        finished("retry", "Retry flaky upload", 80),
+      ],
+    },
+    { openShelves: ["settled"], height: 1400 },
+  );
+  await using _scene = scene.disposal;
+  await vi.waitFor(() =>
+    expect(
+      listed()
+        .slice(listed().indexOf("shelf:snoozed") + 1, -1)
+        .slice(0, 3),
+    ).toEqual(["allow", "retry", "aside"]),
+  );
+  await userEvent.click(row("allow"), { modifiers: ["ControlOrMeta"] });
+  await userEvent.click(row("retry"), { modifiers: ["Shift"] });
+
+  // The open chat joins a selection that starts beside it.
+  expect(selected()).toEqual(["allow", "retry", "spend"]);
+});
+
+const selected = () =>
+  [...useThreadSelectionStore.getState().selectedThreadKeys]
+    .map((key) => key.replace(/^environment-\w+:/, ""))
+    .sort();
+
+/** Presses a row's hover action and drags to `y` before letting go, as a sweep over rows does. */
+function sweep(id: string, action: string, y: number) {
+  const button = row(id).querySelector<HTMLElement>(`button[aria-label="${action}"]`)!;
+  const start = button.getBoundingClientRect();
+  const x = start.x + start.width / 2;
+  const pointer = (type: string, toY: number, buttons: number) =>
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      isPrimary: true,
+      pointerId: 1,
+      button: 0,
+      buttons,
+      clientX: x,
+      clientY: toY,
+    });
+  button.dispatchEvent(pointer("pointerdown", start.y + start.height / 2, 1));
+  document.dispatchEvent(pointer("pointermove", y, 1));
+  return {
+    release: () => {
+      document.dispatchEvent(pointer("pointerup", y, 0));
+      // A scripted release makes no click, so the sensor would swallow the next test's first one.
+      document.dispatchEvent(pointer("pointerdown", y, 1));
+    },
+  };
+}
+
+const middleOf = (id: string) => {
+  const bounds = row(id).getBoundingClientRect();
+  return bounds.top + bounds.height / 2;
+};
+const sentTo = (type: string) =>
+  dispatchedCommands()
+    .flatMap((command) =>
+      command.type === type && "threadId" in command ? [command.threadId as string] : [],
+    )
+    .sort();
+
+it.each([
+  {
+    shelf: "settled",
+    action: "Un-settle thread",
+    command: "thread.unsettle",
+    from: "release",
+    to: "hook",
+    swept: ["hook", "release"],
+  },
+  {
+    shelf: "snoozed",
+    action: "Wake thread now",
+    command: "thread.unsnooze",
+    from: "plan",
+    to: "dns",
+    swept: ["dns", "plan"],
+  },
+])("sweeps only the rows dragged over in the docked $shelf shelf", async (at) => {
+  const scene = await openScene(BACK, { openShelves: [at.shelf], height: 1400 });
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(viewport().contains(row(at.to))).toBe(false));
+
+  const press = sweep(at.from, at.action, middleOf(at.to));
+  // The rows under a sweep, docked ones included, take no hover.
+  await vi.waitFor(() => expect(getComputedStyle(row(at.to)).pointerEvents).toBe("none"));
+  press.release();
+
+  await vi.waitFor(() => expect(sentTo(at.command)).toEqual(at.swept));
+});
+
+it("stops a sweep at the last row a docked shelf shows", async () => {
+  const scene = await openScene(BACK, { openShelves: ["settled"] });
+  await using _scene = scene.disposal;
+  await vi.waitFor(() => expect(viewport().contains(row("release"))).toBe(false));
+  const shelf = row("release").closest("ul")!;
+  const { bottom } = shelf.getBoundingClientRect();
+  const threads = [...shelf.querySelectorAll<HTMLElement>("li[data-thread-item]")];
+  const inView = threads.filter((item) => item.getBoundingClientRect().top < bottom);
+  expect(inView.length).toBeLessThan(threads.length);
+  // Every shown row from the pressed one down, and none that only scrolling would reach.
+  const expected = inView
+    .slice(inView.findIndex((item) => item.contains(row("release"))))
+    .map((item) => item.dataset.threadItem!.replace(/^environment-\w+:/, ""))
+    .sort();
+
+  sweep("release", "Un-settle thread", bottom + 2000).release();
+
+  await vi.waitFor(() => expect(sentTo("thread.unsettle")).toEqual(expected));
 });
 
 it("draws the shelves after the quiet rows where a short window cannot dock them", async () => {
@@ -1083,6 +1210,16 @@ it.each([
     for (const { id } of [scheduler, sync, groups, plant]) {
       expect(words(staying(id))?.slice(1, 3)).toEqual(["·", "Driver"]);
     }
+  });
+  // A driver asks its coordinator unless a record names the person, so only one thread asks here.
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await vi.waitFor(() => {
+    const asking = rowElements().filter(
+      (element) =>
+        !element.closest("[inert], [data-coordinator-pinned]") &&
+        /2 or 4 cores|Merge the 1\.5\.0 release|Renumber our migrations/.test(element.textContent!),
+    );
+    expect(asking.map(idOf)).toEqual(["coordinator"]);
   });
 });
 

@@ -1323,6 +1323,8 @@ function SidebarFrame(props: {
   readonly footer: ReactNode;
   readonly frameRef: RefCallback<HTMLDivElement>;
   readonly dockRef: RefCallback<HTMLDivElement> | null;
+  /** True while a press on a row's action sweeps over others, which must not react to the pointer. */
+  readonly sweeping: boolean;
   readonly children: ReactNode;
 }) {
   return (
@@ -1334,7 +1336,11 @@ function SidebarFrame(props: {
       >
         {props.children}
         {props.dockRef === null ? null : (
-          <div ref={props.dockRef} data-sidebar-dock="" className="contents" />
+          <div
+            ref={props.dockRef}
+            data-sidebar-dock=""
+            className={cn("contents", props.sweeping && "**:pointer-events-none")}
+          />
         )}
       </div>
       {props.footer}
@@ -1933,7 +1939,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     waitingThreadKeys,
     earlierJarvisThreadKeys: earlierJarvisSettledKeys,
     waitingRows,
-  } = useWorkspaceSections(sidebarThreads, workspaceRows);
+    settledGroups,
+  } = useWorkspaceSections(sidebarThreads, workspaceRows, workspace.recordOf);
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -2703,6 +2710,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           serverConfigs.has(thread.environmentId)
         );
       };
+      // A docked shelf scrolls on its own, outside the main list.
+      const shelf =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-sidebar-dock] ul")
+          : null;
+      const threadKeyAtY = (y: number) => {
+        if (shelf === null) {
+          return threadListRef.current && sidebarThreadKeyAtY(threadListRef.current, y);
+        }
+        // A detached shelf has no layout to read a row from.
+        if (!shelf.isConnected) return null;
+        const bounds = shelf.getBoundingClientRect();
+        return sidebarThreadKeyAtY(shelf, Math.min(Math.max(y, bounds.top), bounds.bottom - 1));
+      };
       let targetKey: string | null = null;
       let sweptKeys: string[] = [];
       const sweepTo = (key: string | null) => {
@@ -2733,8 +2754,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         },
         onPending: () => {},
         onStart: () => sweepTo(originKey),
-        onMove: ({ y }) =>
-          sweepTo(threadListRef.current && sidebarThreadKeyAtY(threadListRef.current, y)),
+        onMove: ({ y }) => sweepTo(threadKeyAtY(y)),
         onEnd: () => {
           const keys = sweptKeys.filter(canApply);
           if (action === "settle") {
@@ -4331,6 +4351,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       frameRef={attachWorkspaceFrame}
       dockRef={workspace.active === null ? null : attachWorkspaceDock}
+      sweeping={actionSweep !== null}
     >
       <SidebarContent
         ref={sidebarContentRef}
@@ -5073,7 +5094,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         snoozed={{ count: snoozedThreads.length, threads: visibleSnoozedThreads }}
                         settled={{
                           count: settledCount,
-                          threads: renderedSettledThreads,
+                          groups: settledGroups,
                           hiddenCount: hiddenSettledCount,
                           loading: olderSettledShelf.loading,
                           failed: olderSettledFailed,

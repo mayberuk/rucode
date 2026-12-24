@@ -11,7 +11,6 @@ import {
   resolveFoldPill,
   resolveLivePill,
   type SettledGroup,
-  settledGroupOf,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import {
@@ -70,8 +69,10 @@ interface WorkspaceListProps {
   /** Each shelf's count, and its threads while it is open. */
   readonly inProgress: ShelfRows;
   readonly snoozed: ShelfRows;
-  readonly settled: ShelfRows &
-    Pick<DockedShelvesProps["settled"], "hiddenCount" | "loading" | "failed" | "onShowMore">;
+  readonly settled: Pick<
+    DockedShelvesProps["settled"],
+    "count" | "hiddenCount" | "loading" | "failed" | "onShowMore"
+  > & { readonly groups: Readonly<Record<SettledGroup, ThreadShells>> };
   readonly renderThreadRow: (
     thread: EnvironmentThreadShell,
     section: SidebarSection,
@@ -158,11 +159,8 @@ export function WorkspaceList({
   const pillTitle = splitTitleStatus((pillSource ?? coordinator?.thread)?.title ?? "").title;
   const tileNowMs = environmentId === null ? nowMs : nowIn(environmentId).getTime();
 
-  const midnightMs = new Date(nowMs).setHours(0, 0, 0, 0);
   const settledIn = (group: SettledGroup) =>
-    settled.threads
-      .filter((thread) => settledGroup(thread, recordOf(thread), midnightMs) === group)
-      .map((thread) => renderThreadRow(thread, "settled"));
+    settled.groups[group].map((thread) => renderThreadRow(thread, "settled"));
   const shelves = (
     <DockedShelves
       container={frame}
@@ -300,29 +298,6 @@ function idleSinceMs(thread: EnvironmentThreadShell): number | null {
   if (isThreadWorking(thread)) return null;
   const endedMs = Date.parse(thread.latestRun?.completedAt ?? "");
   return Number.isNaN(endedMs) ? null : endedMs;
-}
-
-function settledGroup(
-  thread: EnvironmentThreadShell,
-  record: ReturnType<WorkspaceArrangementState["recordOf"]>,
-  midnightMs: number,
-): SettledGroup {
-  const settledAtMs = Date.parse(thread.settledAt ?? "");
-  return settledGroupOf({
-    settledAtMs: Number.isNaN(settledAtMs) ? null : settledAtMs,
-    midnightMs,
-    record,
-    pullRequests: thread.pullRequests,
-    hasOpenQuestion:
-      (thread.source.openQuestions?.length ?? 0) > 0 ||
-      thread.hasPendingUserInput ||
-      thread.hasPendingApprovals,
-    hasLiveWatch: watcherLabel(thread) !== null,
-    hasRunningDelegatedWork:
-      thread.remoteWorking === true ||
-      (thread.runningSubagentCount ?? 0) > 0 ||
-      thread.pendingBackgroundTasks.some(({ kind }) => kind === "subagent"),
-  });
 }
 
 function useIsCompact(frame: HTMLElement | null): boolean {

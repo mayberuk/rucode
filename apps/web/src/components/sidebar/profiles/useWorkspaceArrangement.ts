@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { minuteTick } from "@t3tools/client-runtime/clock";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -10,6 +11,10 @@ import {
   type WorkspaceArrangement,
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
 import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import {
+  type SettledGroup,
+  settledGroupOf,
+} from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import {
@@ -35,7 +40,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../../../connection/catalog";
@@ -64,6 +76,7 @@ import {
 import { joinMenuGroups } from "../../threadActionMenu.logic";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { earlierJarvisThreadKeys } from "../jarvisSidebar.logic";
+import { watcherLabel } from "../rowLabels.logic";
 import type { SidebarRouteReveal } from "../routeReveal";
 import { readActiveProfileState } from "./activeProfile";
 import type { ProfileSwitcherItem } from "./ProfileSwitcher";
@@ -171,6 +184,11 @@ interface LoginContact {
 
 const NO_THREADS: ThreadShells = [];
 const NO_WAITING: ReadonlyArray<WaitingThread> = [];
+const NO_GROUPS: Record<SettledGroup, ThreadShells> = {
+  today: [],
+  "put-away-today": [],
+  earlier: [],
+};
 const NONE_OPEN: ReadonlyArray<string> = [];
 // `DockedShelves` owns this key and writes it.
 const OPEN_SHELVES_KEY = "t3code:sidebar:docked-shelves-open";
@@ -475,6 +493,36 @@ interface SidebarSections {
 
 const useOpenShelves = () => useLocalStorage(OPEN_SHELVES_KEY, NONE_OPEN, OpenShelves)[0];
 
+const todayStartMs = () =>
+  new Date(Date.parse(`${minuteTick.getSnapshot()}:00Z`)).setHours(0, 0, 0, 0);
+
+/** Local midnight, which re-renders the caller when the day changes and not every minute. */
+const useTodayStartMs = () =>
+  useSyncExternalStore(minuteTick.subscribe, todayStartMs, todayStartMs);
+
+function settledGroup(
+  thread: EnvironmentThreadShell,
+  record: CoordinatorThreadRecord | null,
+  midnightMs: number,
+): SettledGroup {
+  const settledAtMs = Date.parse(thread.settledAt ?? "");
+  return settledGroupOf({
+    settledAtMs: Number.isNaN(settledAtMs) ? null : settledAtMs,
+    midnightMs,
+    record,
+    pullRequests: thread.pullRequests,
+    hasOpenQuestion:
+      (thread.source.openQuestions?.length ?? 0) > 0 ||
+      thread.hasPendingUserInput ||
+      thread.hasPendingApprovals,
+    hasLiveWatch: watcherLabel(thread) !== null,
+    hasRunningDelegatedWork:
+      thread.remoteWorking === true ||
+      (thread.runningSubagentCount ?? 0) > 0 ||
+      thread.pendingBackgroundTasks.some(({ kind }) => kind === "subagent"),
+  });
+}
+
 /**
  * The sidebar's sections, filled from the open workspace's rows, so selection, jumps, dragging and
  * row motion follow what is drawn. Without a workspace the sections come back as they are.
@@ -482,9 +530,11 @@ const useOpenShelves = () => useLocalStorage(OPEN_SHELVES_KEY, NONE_OPEN, OpenSh
 export function useWorkspaceSections<T extends SidebarSections>(
   base: T,
   rows: WorkspaceRows | null,
+  recordOf: WorkspaceArrangementState["recordOf"],
 ) {
   const openShelves = useOpenShelves();
-  if (rows === null) return { ...base, waitingRows: NO_WAITING };
+  const midnightMs = useTodayStartMs();
+  if (rows === null) return { ...base, waitingRows: NO_WAITING, settledGroups: NO_GROUPS };
   const isPinned = (thread: EnvironmentThreadShell) =>
     thread.pinnedAt !== null || base.sectionByThreadKey.get(keyOf(thread)) === "pinned";
   const waitingThreads = rows.waiting.map(({ thread }) => thread);
@@ -498,7 +548,20 @@ export function useWorkspaceSections<T extends SidebarSections>(
   const settledCount = rows.settled.length + base.settledCount - base.settledThreads.length;
   const visibleWorkingThreads = shownIn("working", rows.inProgress);
   const visibleSnoozedThreads = shownIn("snoozed", rows.snoozed);
-  const renderedSettledThreads = shownIn("settled", settledPage);
+  const settledGroups: Record<SettledGroup, EnvironmentThreadShell[]> = {
+    today: [],
+    "put-away-today": [],
+    earlier: [],
+  };
+  for (const thread of shownIn("settled", settledPage)) {
+    settledGroups[settledGroup(thread, recordOf(thread), midnightMs)].push(thread);
+  }
+  // The order the shelf draws its groups in, which selection and jumps must follow.
+  const renderedSettledThreads = [
+    ...settledGroups.today,
+    ...settledGroups["put-away-today"],
+    ...settledGroups.earlier,
+  ];
   const orderedThreads = [
     ...waitingThreads,
     ...pinnedThreads,
@@ -526,6 +589,7 @@ export function useWorkspaceSections<T extends SidebarSections>(
     visibleWorkingThreads,
     visibleSnoozedThreads,
     renderedSettledThreads,
+    settledGroups,
     settledCount,
     hiddenSettledCount: Math.max(0, settledCount - settledPage.length),
     // The docked shelves draw their own headings and list a group's threads one by one.
@@ -690,11 +754,14 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
       own(coordinators).find(
         ({ environmentId }) => environmentId === profile.coordinatorEnvironmentId,
       ) ?? null;
-    // Without its feed the tile has no fold, so drivers must be listed; its own question still counts.
+    // Without its feed the tile has no fold and shows no question, so drivers must be listed and an
+    // asking coordinator gets a waiting row.
     const unread = coordinator !== null && !input.readableLogins.has(coordinator.environmentId);
+    const activeThreads = own(partition.activeThreads);
     const arranged = arrangeWorkspace({
       pinnedThreads: own(partition.pinnedThreads),
-      activeThreads: own(partition.activeThreads),
+      activeThreads:
+        unread && askOf(coordinator) !== null ? [...activeThreads, coordinator] : activeThreads,
       workingThreads: own(partition.workingThreads),
       snoozedThreads: [...own(partition.snoozedThreads), ...coordinated.filter(heldSnoozed)],
       settledThreads: own(partition.settledThreads),
@@ -704,13 +771,8 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
       projectKeyOf: ({ environmentId, projectId }) => `${environmentId}:${projectId}`,
       now,
     });
-    const unreadAsk = unread ? askOf(coordinator) : null;
     const arrangement = unread
-      ? {
-          ...arranged,
-          coordinator: { thread: coordinator, ask: unreadAsk },
-          waitingCount: arranged.waitingCount + (unreadAsk === null ? 0 : 1),
-        }
+      ? { ...arranged, coordinator: { thread: coordinator, ask: null } }
       : arranged;
     const logins = [...listStates.keys()].filter(
       (environmentId) =>
