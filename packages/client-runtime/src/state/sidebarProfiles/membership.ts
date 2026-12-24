@@ -2,6 +2,7 @@ import {
   SIDEBAR_PROFILE_TAG_PREFIX,
   type EnvironmentId,
   type SidebarProfile,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
@@ -22,6 +23,7 @@ export function profileTag(profileId: string): string {
 export function resolveThreadProfiles(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   profiles: ReadonlyArray<SidebarProfile>,
+  coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId> = new Map(),
 ): ReadonlyMap<string, string> {
   const resolved = new Map<string, string>();
   if (profiles.length === 0) return resolved;
@@ -35,7 +37,10 @@ export function resolveThreadProfiles(
     while (profileId === undefined) {
       const key = keyOf(current);
       walked.add(key);
-      profileId = resolved.get(key) ?? taggedProfile(current, byTag);
+      profileId =
+        resolved.get(key) ??
+        coordinatedProfile(current, profiles, coordinatorThreadIds) ??
+        taggedProfile(current, byTag);
       if (profileId !== undefined) break;
       const next = leaderOf(current, byKey);
       if (next === undefined || walked.has(keyOf(next))) {
@@ -107,6 +112,19 @@ export function coordinatorLoginTakenBy(
 
 const keyOf = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+/**
+ * The workspace that chose this thread's login for its coordinator. It outranks tags and the login,
+ * which would file a shared login's coordinator elsewhere and leave it with no row anywhere.
+ */
+const coordinatedProfile = (
+  { environmentId, id }: EnvironmentThreadShell,
+  profiles: ReadonlyArray<SidebarProfile>,
+  coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId>,
+) =>
+  coordinatorThreadIds.get(environmentId) === id
+    ? profiles.find((profile) => profile.coordinatorEnvironmentId === environmentId)?.id
+    : undefined;
 
 /** A move adds the new tag before it removes the old one, so the last tag is the newest. */
 const taggedProfile = (thread: EnvironmentThreadShell, byTag: ReadonlyMap<string, string>) => {

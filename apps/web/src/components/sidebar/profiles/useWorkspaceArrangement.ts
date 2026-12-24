@@ -364,7 +364,11 @@ export function useWorkspaceArrangement(
     thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
   ): ReadonlyArray<ContextMenuItem<WorkspaceMoveId>> => {
     const current = threadProfiles.get(keyOf(thread));
-    const others = profiles.filter(({ id }) => id !== current);
+    // A chosen coordinator stays where it was chosen, so a move would do nothing.
+    const isChosenCoordinator =
+      input.coordinatorThreadIds.get(thread.environmentId) === thread.id &&
+      profiles.some((profile) => profile.coordinatorEnvironmentId === thread.environmentId);
+    const others = isChosenCoordinator ? [] : profiles.filter(({ id }) => id !== current);
     if (others.length === 0) return [];
     return [
       {

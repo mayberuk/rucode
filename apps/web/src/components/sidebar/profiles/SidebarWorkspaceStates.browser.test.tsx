@@ -631,6 +631,26 @@ const WORK_SCENE: Scene = {
   ],
 };
 
+it("keeps a chosen coordinator, its question and its drivers on a login listed first elsewhere", async () => {
+  const scene = await openScene(
+    {
+      threads: [coordinator, asks(sync, ["Renumber our migrations?", 22]), spendChat],
+      records: [record("coordinator", { gate: true }), syncRecord],
+    },
+    {
+      path: `/${ENVIRONMENT_ID}/coordinator`,
+      profiles: [
+        { ...PERSONAL, coordinatorEnvironmentId: null },
+        { ...WORK, environmentIds: [ENVIRONMENT_ID], coordinatorEnvironmentId: ENVIRONMENT_ID },
+      ],
+    },
+  );
+  await using _scene = scene.disposal;
+  await expect.element(workspace("Work, 2 waiting")).toHaveAttribute("aria-pressed", "true");
+  await expectRows(["coordinator", "sync"]);
+  expect(words(tile())).toContain("Merge the 1.5.0 release?");
+});
+
 it.each(WIDTHS)("Work, its contact lost, at $width px", async ({ width }) => {
   const scene = await openScene(WORK_SCENE, {
     width,

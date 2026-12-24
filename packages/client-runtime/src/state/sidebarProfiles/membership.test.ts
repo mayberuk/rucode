@@ -167,6 +167,22 @@ describe("resolveThreadProfiles", () => {
     expect(visits).toBe(1000);
   });
 
+  it("keeps a chosen coordinator and its drivers in the workspace that names its login", () => {
+    const hosting = [profile("personal", [shared]), profile("work", [shared], shared)];
+    const threads = [
+      shell("chief", shared, { tags: ["profile:personal"] }),
+      shell("driver", shared, overseenBy("chief")),
+      shell("other", shared),
+    ];
+    const coordinators = new Map([[shared, ThreadId.make("chief")]]);
+
+    expect(Object.fromEntries(resolveThreadProfiles(threads, hosting, coordinators))).toEqual({
+      "shared:chief": "work",
+      "shared:driver": "work",
+      "shared:other": "personal",
+    });
+  });
+
   it("gives no thread a workspace while none is set up", () => {
     expect(resolveThreadProfiles([boss], []).size).toBe(0);
   });

@@ -17,7 +17,7 @@ import {
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "../../state/environments";
-import { useCoordinatorHomes } from "../coordinator/useCoordinator";
+import { useCoordinatorHomes, useCoordinatorThreadIds } from "../coordinator/useCoordinator";
 import { useActiveProfileState } from "../sidebar/profiles/activeProfile";
 import { ProfileEditor } from "../sidebar/profiles/ProfileEditor";
 import { PROFILE_ICON_COLORS, PROFILE_ICONS } from "../sidebar/profiles/profileLook";
@@ -269,8 +269,9 @@ function RemoveWorkspaceDialog({
   const gt = useGT();
   const threads = useQuietThreadShells();
   const remaining = workspaces.filter(({ id }) => id !== removing.id);
-  const before = resolveThreadProfiles(threads, workspaces);
-  const after = resolveThreadProfiles(threads, remaining);
+  const coordinatorThreadIds = useCoordinatorThreadIds();
+  const before = resolveThreadProfiles(threads, workspaces, coordinatorThreadIds);
+  const after = resolveThreadProfiles(threads, remaining, coordinatorThreadIds);
   const destinations = new Set(
     threads.flatMap((thread) => {
       const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));

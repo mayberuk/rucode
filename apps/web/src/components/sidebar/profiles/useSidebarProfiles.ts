@@ -29,6 +29,7 @@ import { useContext, useEffect } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../../../composerDraftStore";
 import { environmentCatalog } from "../../../connection/catalog";
+import { coordinatorThreadIdsAtom } from "../../coordinator/useCoordinator";
 import {
   readThreadRouteTarget,
   subscribeThreadRouteTarget,
@@ -88,9 +89,14 @@ const profilesAtom = Atom.make((get) => get(primaryServerSettingsAtom).sidebarPr
 // Not the visible list: a hidden or moved parent still decides where its tasks belong.
 const memberThreadsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
 
-const threadProfilesAtom = Atom.make((get) =>
-  resolveThreadProfiles(get(memberThreadsAtom), get(profilesAtom)),
-).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
+const threadProfilesAtom = Atom.make((get) => {
+  const profiles = get(profilesAtom);
+  return resolveThreadProfiles(
+    get(memberThreadsAtom),
+    profiles,
+    profiles.length === 0 ? undefined : get(coordinatorThreadIdsAtom),
+  );
+}).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
 
 export function useSidebarProfiles(): SidebarProfilesState {
   const router = useRouter();
