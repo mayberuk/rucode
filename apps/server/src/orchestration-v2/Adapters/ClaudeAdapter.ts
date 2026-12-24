@@ -251,6 +251,7 @@ import {
   type ClaudeTaskProcess,
 } from "../../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
+import { withoutLoginSettings } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -3103,6 +3104,12 @@ function claudeStricterThreadSettings(settings: ClaudeSdkSettings): ClaudeSdkSet
   };
 }
 
+/** 2.1.340 exits on the flag as an unknown option; 2.1.346 is the oldest version seen to take it. */
+const CLAUDE_ACCOUNT_SWITCH_FLAG_VERSION = "2.1.346";
+
+const claudeAcceptsAccountSwitch = (version: string | undefined) =>
+  version !== undefined && compareSemverVersions(version, CLAUDE_ACCOUNT_SWITCH_FLAG_VERSION) >= 0;
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -3125,6 +3132,8 @@ export function makeClaudeQueryOptions(input: {
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly homeWidgetsAvailable?: boolean;
+  /** The version of the `claude` this launches, when a probe could read it. */
+  readonly cliVersion?: string | undefined;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -3221,12 +3230,11 @@ export function makeClaudeQueryOptions(input: {
       : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null && !restrictedLaunch) extraArgs["plugin-dir"] = null;
-  // Claude refuses to resume a session another account started. The flag lifts that refusal, so
-  // it is passed only while native account resume is proven; until then the refusal also stops a
-  // rebound instance from replaying an old session's history under a new login.
+  // Claude refuses to resume a session another account started unless this flag is passed.
   if (
     input.resume &&
     CLAUDE_ACCOUNT_SWITCH_NATIVE &&
+    claudeAcceptsAccountSwitch(input.cliVersion) &&
     extraArgs["allow-account-switch"] === undefined
   ) {
     extraArgs["allow-account-switch"] = null;
@@ -7215,6 +7223,9 @@ function claudeProposedPlan(input: unknown): string | null {
 
 export interface ClaudeAdapterOptions {
   readonly instanceId: ProviderInstanceId;
+  /** The instance `settings` came from, when an account move carried them to this login. */
+  readonly launchInstanceId?: ProviderInstanceId;
+  readonly cliVersion?: Effect.Effect<string | undefined>;
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly environment: NodeJS.ProcessEnv;
@@ -16351,7 +16362,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const idleCompaction = Option.isSome(serverSettings)
                 ? yield* serverSettings.value.getSettings.pipe(
                     Effect.map((settings) =>
-                      resolveIdleCompaction(settings, adapterOptions.instanceId),
+                      resolveIdleCompaction(
+                        settings,
+                        adapterOptions.launchInstanceId ?? adapterOptions.instanceId,
+                      ),
                     ),
                     Effect.orElseSucceed(() => adapterOptions.settings.idleCompaction),
                   )
@@ -16839,7 +16853,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 cwd: turnInput.runtimePolicy.cwd,
                 fileSystem,
                 path,
-              });
+              }).pipe(
+                Effect.map((settings) =>
+                  adapterOptions.launchInstanceId === undefined
+                    ? settings
+                    : withoutLoginSettings(settings),
+                ),
+              );
           let launchArgSettings = reuseLaunchSettings
             ? existing.launchArgSettings
             : yield* readLaunchSettings;
@@ -17032,6 +17052,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeThreadId,
             title: turnInput.appThread.title,
             resume: shouldResume,
+            cliVersion: shouldResume
+              ? yield* adapterOptions.cliVersion ?? Effect.undefined
+              : undefined,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
             ...(turnInput.runtimePolicy.workspace === undefined
@@ -19745,7 +19768,13 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterOptions,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "launchInstanceId"
+      | "cliVersion"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

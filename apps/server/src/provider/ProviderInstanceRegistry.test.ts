@@ -52,6 +52,8 @@ import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestra
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import { makeFakeClaudeQueryRunner } from "../orchestration-v2/Adapters/ClaudeQueryFake.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 
@@ -64,6 +66,8 @@ const layerTestHttpClient = Layer.succeed(
 
 // The mock CLIs from makeTildeProviderFixtures are scripts Windows cannot execute.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
 
@@ -492,6 +496,140 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* Fiber.join(retiredFiber);
     }).pipe(Effect.provide(layerTest)),
   );
+
+  describe("an account running another instance's launch settings", () => {
+    const accountId = ProviderInstanceId.make("claudeAgent_account_1");
+    const presetId = ProviderInstanceId.make("driver");
+    const driver = ClaudeDriver.driverKind;
+    const variable = (name: string, value: string) => ({ name, value, sensitive: false });
+    const account: ProviderInstanceConfig = {
+      driver,
+      environment: [variable("ACCOUNT_FLAG", "account")],
+      config: makeClaudeConfig({ homePath: "/homes/account-1", binaryPath: "/bin/account-claude" }),
+    };
+    const preset = (config: Partial<ClaudeSettings> = {}): ProviderInstanceConfig => ({
+      driver,
+      environment: [
+        variable("PRESET_FLAG", "preset"),
+        variable("CLAUDE_CONFIG_DIR", "/homes/preset-variable"),
+        variable("HOME", "/homes/preset-home"),
+        variable("ANTHROPIC_API_KEY", "preset-key"),
+        variable("claude_code_oauth_token", "preset-token"),
+      ],
+      config: makeClaudeConfig({
+        homePath: "/homes/preset",
+        binaryPath: "/bin/preset-claude",
+        autoCompactWindow: "333000",
+        launchArgs: "--disallowedTools Workflow",
+        ...config,
+      }),
+    });
+
+    const setup = Effect.fn("ProviderInstanceRegistry.test.launchAdapter")(function* (
+      presetConfig: ProviderInstanceConfig,
+      accountConfig = account,
+    ) {
+      const claude = yield* makeFakeClaudeQueryRunner();
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [ClaudeDriver],
+        configMap: { [accountId]: accountConfig, [presetId]: presetConfig },
+      }).pipe(
+        Effect.provide(claude.layer),
+        Effect.provideService(HostProcess.Environment, { HOME: "/homes/host", PATH: "/bin" }),
+      );
+      const launchAdapter = registry.getLaunchAdapter!(accountId, presetId);
+      /** The options of the Claude process a first turn starts. */
+      const launch = Effect.fnUntraced(function* () {
+        const harness = yield* AdapterHarness.open((yield* launchAdapter)!, {
+          modelSelection: { instanceId: accountId, model: "claude-sonnet-5-6" },
+        });
+        yield* (yield* harness.ensureThread()).turn("Hello");
+        expect(harness.session.instanceId).toBe(accountId);
+        return claude.controller.latestOptions()!;
+      }, Effect.scoped);
+      return { mutator, launchAdapter, launch };
+    });
+
+    it.effect("starts Claude with the preset's settings and the account's login", () =>
+      Effect.gen(function* () {
+        const { launch } = yield* setup(preset());
+        const options = yield* launch();
+        expect(options.pathToClaudeCodeExecutable).toBe("/bin/preset-claude");
+        expect(options.extraArgs).toMatchObject({ disallowedTools: "Workflow" });
+        expect(options.settings).toMatchObject({ autoCompactWindow: 333_000 });
+        expect(options.env).toMatchObject({
+          PRESET_FLAG: "preset",
+          CLAUDE_CONFIG_DIR: "/homes/account-1",
+          HOME: "/homes/host",
+        });
+        for (const name of ["ACCOUNT_FLAG", "ANTHROPIC_API_KEY", "claude_code_oauth_token"]) {
+          expect(options.env).not.toHaveProperty(name);
+        }
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("keeps the preset's limits but not the login its --settings brings", () =>
+      Effect.gen(function* () {
+        const { launch } = yield* setup(
+          preset({
+            launchArgs: `--disallowedTools Workflow --settings '{"env":{"ANTHROPIC_AUTH_TOKEN":"x"}}'`,
+          }),
+        );
+        const options = yield* launch();
+        expect(options.extraArgs).toMatchObject({ disallowedTools: "Workflow" });
+        expect(options.env).toMatchObject({ CLAUDE_CONFIG_DIR: "/homes/account-1" });
+        expect(encodeJson(options)).not.toContain("ANTHROPIC_AUTH_TOKEN");
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("refuses a session once a settings file it shares picks a login", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const homePath = path.join(stateDir, "accounts", "homes", accountId);
+        const shared = path.join(stateDir, "main-settings.json");
+        yield* fs.makeDirectory(homePath, { recursive: true });
+        yield* fs.writeFileString(shared, `{"model":"opus"}`);
+        yield* fs.symlink(shared, path.join(homePath, "settings.json"));
+        const { launch } = yield* setup(preset(), {
+          ...account,
+          config: makeClaudeConfig({ homePath, binaryPath: "/bin/account-claude" }),
+        });
+        yield* launch();
+
+        yield* fs.writeFileString(shared, `{"apiKeyHelper":"print-key"}`);
+        const refused = yield* Effect.flip(launch());
+        expect(String(refused.cause)).toContain(
+          "settings.json this account shares sets apiKeyHelper",
+        );
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect("retires with either instance and picks up an edited preset", () =>
+      Effect.gen(function* () {
+        const { mutator, launchAdapter, launch } = yield* setup(preset());
+        const first = (yield* launchAdapter)!;
+        expect(yield* launchAdapter).toBe(first);
+
+        const edited = preset({ autoCompactWindow: "444000" });
+        yield* mutator.reconcile({ [accountId]: account, [presetId]: edited });
+        yield* first.retired!;
+        expect((yield* launch()).settings).toMatchObject({ autoCompactWindow: 444_000 });
+
+        const second = (yield* launchAdapter)!;
+        yield* mutator.reconcile({
+          [accountId]: { ...account, environment: [] },
+          [presetId]: edited,
+        });
+        yield* second.retired!;
+        expect(yield* launchAdapter).not.toBe(second);
+
+        yield* mutator.reconcile({ [accountId]: account });
+        expect(yield* launchAdapter).toBeUndefined();
+      }).pipe(Effect.provide(layerTest)),
+    );
+  });
 
   it.effect("lists a blocked driver's instances as unavailable without running them", () =>
     Effect.gen(function* () {

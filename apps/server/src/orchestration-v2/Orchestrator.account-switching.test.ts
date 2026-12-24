@@ -216,7 +216,11 @@ const stubPlanner = (options: {
             Effect.succeed(options.pick === undefined ? input.modelSelection : options.pick(input))
           );
         }).pipe(
-          Effect.map((modelSelection) => ({ modelSelection, accountMode: input.accountMode })),
+          Effect.map((modelSelection) => ({
+            modelSelection,
+            accountMode: input.accountMode,
+            ...(input.launchInstanceId && { launchInstanceId: input.launchInstanceId }),
+          })),
         ),
       planTurnStart: (input) =>
         Effect.sync(() => {
@@ -376,6 +380,71 @@ it.effect(
         runId: second.id,
         method: "summaryHandoff",
       });
+    }).pipe(withPlanner(planner));
+  },
+);
+
+it.effect(
+  "a moved thread and its children keep their launch settings until another instance is picked",
+  () => {
+    const planner = stubPlanner({
+      turnStarts: [{ ...moveToSpare, launchInstanceId: mainInstanceId }],
+    });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const readParent = projections.getThreadProjection(threadId);
+      const pick = (modelSelection: ModelSelection) =>
+        orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`pick:${modelSelection.instanceId}:${modelSelection.model}`),
+          threadId,
+          modelSelection,
+        });
+      yield* orchestrator.dispatch(create(dueReturn));
+      yield* orchestrator.dispatch(send);
+      const moved = yield* readParent;
+      assert.strictEqual(moved.thread.providerInstanceId, spareInstanceId);
+      assert.strictEqual(moved.thread.launchInstanceId, mainInstanceId);
+
+      const run = moved.runs[0]!;
+      const childOn = Effect.fnUntraced(function* (modelSelection: ModelSelection) {
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make(`delegate:${modelSelection.instanceId}`),
+          parentThreadId: threadId,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          task: "Research the sources",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const task = (yield* readParent).subagents.find(
+          ({ providerInstanceId }) => providerInstanceId === modelSelection.instanceId,
+        );
+        return (yield* projections.getThreadProjection(task!.childThreadId!)).thread;
+      });
+      assert.strictEqual((yield* childOn(spareSelection)).launchInstanceId, mainInstanceId);
+      assert.isUndefined((yield* childOn(mainSelection)).launchInstanceId);
+
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt:moved"),
+        threadId,
+        runId: run.id,
+      });
+      yield* pick({ ...spareSelection, model: "gpt-5.4" });
+      assert.strictEqual((yield* readParent).thread.launchInstanceId, mainInstanceId);
+
+      yield* pick(mainSelection);
+      const picked = (yield* readParent).thread;
+      assert.deepEqual(picked.modelSelection, mainSelection);
+      assert.isUndefined(picked.launchInstanceId);
+      yield* pick(spareSelection);
+      assert.isUndefined((yield* readParent).thread.launchInstanceId);
     }).pipe(withPlanner(planner));
   },
 );
@@ -603,7 +672,9 @@ it.effect("a pin the planner accepts is recorded", () => {
 });
 
 it.effect("a queued run decides its account when it leaves the queue", () => {
-  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+  const planner = stubPlanner({
+    turnStarts: [{ _tag: "stay" }, { ...moveToSpare, launchInstanceId: mainInstanceId }],
+  });
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -648,6 +719,7 @@ it.effect("a queued run decides its account when it leaves the queue", () => {
       [queued!.id],
     );
     assert.deepEqual(projection.thread.accountMode, { _tag: "automatic" });
+    assert.strictEqual(projection.thread.launchInstanceId, mainInstanceId);
     const runItems = projection.turnItems
       .filter((item) => item.runId === queued!.id)
       .toSorted((left, right) => left.ordinal - right.ordinal);

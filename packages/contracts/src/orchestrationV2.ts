@@ -730,6 +730,11 @@ export const OrchestrationV2AppThread = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** Absent: automatic. */
   accountMode: Schema.optional(ThreadAccountMode),
+  /**
+   * The instance whose launch settings an account move carried here; the login is
+   * `providerInstanceId`'s. Absent: that instance's own settings.
+   */
+  launchInstanceId: Schema.optional(ProviderInstanceId),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),

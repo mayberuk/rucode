@@ -346,6 +346,7 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
     });
     assert.isTrue(sideChat.targetThread.lineage.sideChat);
     assert.equal(sideChat.targetThread.runtimeMode, "full-access");
+    const launchInstanceId = ProviderInstanceId.make("driver");
     for (const runtimeMode of [
       "approval-required",
       "auto-accept-edits",
@@ -357,11 +358,12 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
         sourceRun,
         {
           ...source,
-          thread: { ...source.thread, runtimeMode },
+          thread: { ...source.thread, runtimeMode, launchInstanceId },
         },
         { sideChat: true },
       );
       assert.equal(inherited.targetThread.runtimeMode, runtimeMode);
+      assert.equal(inherited.targetThread.launchInstanceId, launchInstanceId);
     }
 
     const sideChatSource = makeSourceProjection(sourceRun);

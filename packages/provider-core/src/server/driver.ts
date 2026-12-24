@@ -76,6 +76,13 @@ export interface ProviderInstance {
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
+  /**
+   * An adapter for this instance's login that launches with another instance's settings. It must
+   * never take a login or a home folder from `launch`.
+   */
+  readonly makeLaunchAdapter?: (
+    launch: ProviderLaunchSettings,
+  ) => Effect.Effect<ProviderAdapter.ProviderAdapter["Service"], never, Scope.Scope>;
   readonly textGeneration: ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
@@ -135,6 +142,15 @@ export interface ProviderDriverCreateInput<Config> {
   readonly usageAccess?: Effect.Effect<boolean>;
   readonly config: Config;
 }
+
+/** `config` is the decoded config of an instance of the same driver. */
+export type ProviderLaunchSettings = Pick<
+  ProviderDriverCreateInput<unknown>,
+  "instanceId" | "environment" | "config"
+> & {
+  /** The version of the program these settings launch, when a probe could read it. */
+  readonly cliVersion?: Effect.Effect<string | undefined>;
+};
 
 /** create calls with different instanceId/config must share no mutable state. */
 export interface ProviderDriver<Config, R = never, UsageR = never> {

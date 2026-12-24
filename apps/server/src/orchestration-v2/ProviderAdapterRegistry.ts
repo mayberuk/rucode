@@ -45,8 +45,10 @@ export const ProviderAdapterRegistryV2Error = Schema.Union([
 export type ProviderAdapterRegistryV2Error = typeof ProviderAdapterRegistryV2Error.Type;
 
 export interface ProviderAdapterRegistryV2Shape {
+  /** `launchInstanceId` names the instance whose launch settings run on `instanceId`'s login. */
   readonly get: (
     instanceId: ProviderInstanceId,
+    launchInstanceId?: ProviderInstanceId,
   ) => Effect.Effect<ProviderAdapter.ProviderAdapter["Service"], ProviderAdapterRegistryV2Error>;
   readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
@@ -75,18 +77,31 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const manifest = yield* ModelManifest.ModelManifest;
     return ProviderAdapterRegistryV2.of({
-      get: Effect.fn("ProviderAdapterRegistryV2.get")(function (instanceId) {
-        return instances.getInstance(instanceId).pipe(
-          Effect.flatMap((instance) => {
+      get: Effect.fn("ProviderAdapterRegistryV2.get")(function (
+        instanceId,
+        launchInstanceId = instanceId,
+      ) {
+        return Effect.all({
+          instance: instances.getInstance(instanceId),
+          launched: instances.getInstance(launchInstanceId),
+          launchAdapter:
+            launchInstanceId === instanceId
+              ? Effect.undefined
+              : (instances.getLaunchAdapter?.(instanceId, launchInstanceId) ?? Effect.undefined),
+        }).pipe(
+          Effect.flatMap(({ instance, launched, launchAdapter }) => {
             if (instance === undefined)
               return new ProviderAdapterRegistryLookupError({ instanceId });
-            const adapter = instance.orchestrationAdapter;
+            // Running without the settings could lift a limit they set, so the open fails instead.
+            if (launched === undefined || (launched !== instance && launchAdapter === undefined))
+              return new ProviderAdapterRegistryLookupError({ instanceId: launchInstanceId });
+            const adapter = launchAdapter ?? instance.orchestrationAdapter;
             const auth = instance.auth;
             const refuseBroken = Effect.fnUntraced(function* (snapshot: ServerProvider) {
               return snapshot.version
                 ? brokenRuntimeError({
-                    instanceId,
-                    name: snapshot.displayName ?? instance.displayName ?? adapter.driver,
+                    instanceId: launchInstanceId,
+                    name: snapshot.displayName ?? launched.displayName ?? adapter.driver,
                     version: snapshot.version,
                     advisory: ModelManifest.providerCompatibility(
                       yield* manifest.current,
@@ -101,9 +116,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
               openSession: (input) => {
                 const open = Effect.gen(function* () {
                   if (!adapter.checksVersionAtHandshake) {
-                    let refused = yield* refuseBroken(yield* instance.snapshot.getSnapshot);
+                    let refused = yield* refuseBroken(yield* launched.snapshot.getSnapshot);
                     // The last probe may predate an update, so look again before refusing.
-                    if (refused) refused = yield* refuseBroken(yield* instance.snapshot.refresh);
+                    if (refused) refused = yield* refuseBroken(yield* launched.snapshot.refresh);
                     if (refused) return yield* refused;
                   }
                   if (!auth) return yield* adapter.openSession(input);

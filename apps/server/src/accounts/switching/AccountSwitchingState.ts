@@ -2,6 +2,7 @@ import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   type AccountRegistrySnapshot,
   type AccountSwitchingSettings,
+  type ProviderInstanceId,
   type ServerProvider,
   type UsageAccountReading,
 } from "@t3tools/contracts";
@@ -20,7 +21,7 @@ import * as Stream from "effect/Stream";
 import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { ProviderInstanceRegistryMutator } from "../../provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
-import { forkParked } from "../../serverActivation.ts";
+import { forkParked, withoutParentSpan } from "../../serverActivation.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as UsageInsights from "../../usage/ledger/UsageInsights.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
@@ -120,20 +121,26 @@ const make = Effect.gen(function* () {
     return yield* Ref.get(state);
   }).pipe(Effect.withSpan("AccountSwitchingState.snapshot"));
 
-  // A Claude driver computes its continuation key when it is built, so a home linked just now
-  // still hands off by summary until its instance is rebuilt.
-  const linkTranscripts = Effect.fn("AccountSwitchingState.linkTranscripts")(function* () {
-    if (!CLAUDE_ACCOUNT_SWITCH_NATIVE) return;
-    const pools = yield* overlay.ensure();
-    const newlyLinked = pools.flatMap((pool) => pool.newlyLinkedInstanceIds);
-    if (newlyLinked.length > 0) yield* mutator.rebuild(newlyLinked);
-  });
+  const linkHomes = Effect.fn("AccountSwitchingState.linkHomes")(
+    function* (when: "startup" | "running") {
+      if (!CLAUDE_ACCOUNT_SWITCH_NATIVE) return [];
+      const pools = yield* overlay.ensure(when);
+      return pools.flatMap((pool) => pool.changedInstanceIds);
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not share Claude account homes", { cause }).pipe(Effect.as([])),
+    ),
+  );
+  // A Claude driver computes its continuation key when it is built, so a home linked or unlinked
+  // just now is still matched by its old folder until its instance is rebuilt.
+  const rebuild = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
+    instanceIds.length > 0 ? mutator.rebuild(instanceIds) : Effect.void;
 
   const onRegistry = Effect.fn("AccountSwitchingState.onRegistry")(function* (
     next: AccountRegistrySnapshot,
   ) {
     yield* Ref.update(state, (latest) => ({ ...latest, registry: next }));
-    yield* linkTranscripts();
+    yield* linkHomes("running").pipe(Effect.flatMap(rebuild));
     yield* refresh("registry");
   });
 
@@ -157,7 +164,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  yield* linkTranscripts().pipe(Effect.andThen(refresh("start")), forkParked);
+  // Not parked: files move here, and once the server activates its sessions write to these homes.
+  const linkedAtStartup = yield* linkHomes("startup");
+  // Rebuilding can wait for a vault unlock, which must not hold up the start.
+  yield* rebuild(linkedAtStartup).pipe(
+    withoutParentSpan,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  yield* refresh("start").pipe(forkParked);
   yield* registry.subscribe().pipe(
     Stream.filter((next) => next !== initialRegistry),
     Stream.runForEach(onRegistry),

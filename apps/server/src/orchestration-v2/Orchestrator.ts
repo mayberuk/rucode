@@ -1398,6 +1398,28 @@ function accountRefusalFailure(error: AccountSwitchRefusedError) {
   });
 }
 
+/**
+ * Puts a thread on a selection. Launch settings an account move carried here last until another
+ * instance is picked, or until the next move decides them again.
+ */
+function withModelSelection(
+  { launchInstanceId: carried, ...thread }: OrchestrationV2AppThread,
+  modelSelection: ModelSelection,
+  accountMove?: { readonly launchInstanceId?: ProviderInstanceId } | null,
+): OrchestrationV2AppThread {
+  const launchInstanceId = accountMove
+    ? accountMove.launchInstanceId
+    : thread.providerInstanceId === modelSelection.instanceId
+      ? carried
+      : undefined;
+  return {
+    ...thread,
+    providerInstanceId: modelSelection.instanceId,
+    modelSelection,
+    ...(launchInstanceId === undefined ? {} : { launchInstanceId }),
+  };
+}
+
 function queuedRunModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
@@ -4034,9 +4056,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      const switchedThread = withModelSelection(
+        projection.thread,
+        queuedRun.modelSelection,
+        accountSwitch,
+      );
       yield* writeSystemEvents(
         [
-          ...(selectionChanged
+          ...(selectionChanged ||
+          switchedThread.launchInstanceId !== projection.thread.launchInstanceId
             ? [
                 {
                   type:
@@ -4046,12 +4074,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   threadId,
                   providerInstanceId: queuedRun.providerInstanceId,
                   occurredAt: now,
-                  payload: {
-                    ...projection.thread,
-                    providerInstanceId: queuedRun.providerInstanceId,
-                    modelSelection: queuedRun.modelSelection,
-                    updatedAt: now,
-                  },
+                  payload: { ...switchedThread, updatedAt: now },
                 },
               ]
             : []),
@@ -4063,9 +4086,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   providerInstanceId: queuedRun.providerInstanceId,
                   occurredAt: now,
                   payload: {
-                    ...projection.thread,
-                    providerInstanceId: queuedRun.providerInstanceId,
-                    modelSelection: queuedRun.modelSelection,
+                    ...switchedThread,
                     accountMode: { _tag: "automatic" as const },
                     updatedAt: now,
                   },
@@ -5205,13 +5226,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     projectId: ProjectId,
     modelSelection: ModelSelection,
     accountMode: ThreadAccountMode | undefined,
+    launchInstanceId?: ProviderInstanceId,
   ) {
     const planner = accountPlanner.current;
-    if (planner === null) return modelSelection;
+    if (planner === null) {
+      return { modelSelection, ...(launchInstanceId === undefined ? {} : { launchInstanceId }) };
+    }
     const planned = yield* planner
       .planThreadCreate({
         modelSelection,
         accountMode,
+        launchInstanceId,
         isInstanceDisabled: yield* disabledInstancesFor(projectId),
       })
       .pipe(
@@ -5224,7 +5249,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-    return planned.modelSelection;
+    return planned;
   });
 
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
@@ -5264,7 +5289,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // A native import resumes a conversation stored in the named instance's home.
-    const modelSelection =
+    const planned =
       command.importedNativeThread === undefined
         ? yield* planNewThreadSelection(
             command,
@@ -5272,7 +5297,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             command.modelSelection,
             command.accountMode,
           )
-        : command.modelSelection;
+        : { modelSelection: command.modelSelection };
+    const { modelSelection } = planned;
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -5296,6 +5322,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
       ...(command.accountMode === undefined ? {} : { accountMode: command.accountMode }),
+      ...(planned.launchInstanceId === undefined
+        ? {}
+        : { launchInstanceId: planned.launchInstanceId }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests:
@@ -7055,12 +7084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return { ...thread, interactionMode: command.interactionMode, updatedAt: now };
         case "thread.model-selection.set":
         case "provider.switch":
-          return {
-            ...thread,
-            providerInstanceId: command.modelSelection.instanceId,
-            modelSelection: command.modelSelection,
-            updatedAt: now,
-          };
+          return { ...withModelSelection(thread, command.modelSelection), updatedAt: now };
       }
     })();
     if (command.type === "thread.pull-request-watch.checks-reopen") {
@@ -8519,9 +8543,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: input.modelSelection.instanceId,
           occurredAt: now,
           payload: {
-            ...input.projection.thread,
-            providerInstanceId: input.modelSelection.instanceId,
-            modelSelection: input.modelSelection,
+            ...withModelSelection(input.projection.thread, input.modelSelection),
             updatedAt: now,
           },
         });
@@ -8860,9 +8882,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: input.modelSelection.instanceId,
         occurredAt: now,
         payload: {
-          ...input.projection.thread,
-          providerInstanceId: input.modelSelection.instanceId,
-          modelSelection: input.modelSelection,
+          ...withModelSelection(input.projection.thread, input.modelSelection),
           updatedAt: now,
         },
       });
@@ -10941,9 +10961,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
+    const switchedThread = withModelSelection(projection.thread, modelSelection, accountSwitch);
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
-      projection.thread.providerInstanceId !== modelSelection.instanceId
+      projection.thread.providerInstanceId !== modelSelection.instanceId ||
+      projection.thread.launchInstanceId !== switchedThread.launchInstanceId
     ) {
       yield* emit(
         events,
@@ -10956,12 +10978,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
-        payload: {
-          ...projection.thread,
-          providerInstanceId: modelSelection.instanceId,
-          modelSelection,
-          updatedAt: now,
-        },
+        payload: { ...switchedThread, updatedAt: now },
       });
     }
     if (
@@ -12633,11 +12650,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
-      const modelSelection = yield* planNewThreadSelection(
+      const { thread: parentThread } = parentProjection;
+      const { modelSelection, launchInstanceId } = yield* planNewThreadSelection(
         command,
-        parentProjection.thread.projectId,
+        parentThread.projectId,
         command.modelSelection,
         undefined,
+        command.modelSelection.instanceId === parentThread.providerInstanceId
+          ? parentThread.launchInstanceId
+          : undefined,
       );
       const targetAdapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -12671,7 +12692,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
-          parentThread: parentProjection.thread,
+          parentThread,
           childThreadId,
           parentNodeId: taskNodeId,
           activeProviderThreadId: null,
@@ -12682,6 +12703,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: command.createdBy,
           creationSource: command.creationSource,
         }),
+        launchInstanceId,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),

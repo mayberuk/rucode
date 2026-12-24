@@ -31,7 +31,11 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type {
+  AnyProviderDriver,
+  ProviderInstance,
+  ProviderLaunchSettings,
+} from "@t3tools/provider-core/server/driver";
 import { ProviderAdapterOpenSessionError } from "@t3tools/provider-core/server/ProviderAdapter";
 
 export class ProviderInstanceRegistry extends Context.Service<
@@ -40,6 +44,14 @@ export class ProviderInstanceRegistry extends Context.Service<
     readonly getInstance: (
       instanceId: ProviderInstanceId,
     ) => Effect.Effect<ProviderInstance | undefined>;
+    /**
+     * The adapter that runs `instanceId`'s login with `launchInstanceId`'s settings: the
+     * instance's own when its driver cannot carry them, undefined when either is not live.
+     */
+    readonly getLaunchAdapter?: (
+      instanceId: ProviderInstanceId,
+      launchInstanceId: ProviderInstanceId,
+    ) => Effect.Effect<ProviderInstance["orchestrationAdapter"] | undefined>;
     readonly listInstances: Effect.Effect<ReadonlyArray<ProviderInstance>>;
     readonly listUnavailable: Effect.Effect<ReadonlyArray<ServerProvider>>;
     /** streamChanges subscribes on consumption; use subscribeChanges before forking to avoid missing the next publish. */
@@ -58,6 +70,12 @@ interface LiveEntry {
   readonly scope: Scope.Closeable;
   readonly entry: ProviderInstanceConfig;
   readonly secrets: InstanceSecrets;
+  readonly launch: ProviderLaunchSettings;
+  /** Held by a session for as long as it runs on this entry; false once the entry is draining. */
+  readonly lease: Effect.Effect<boolean, never, Scope.Scope>;
+  readonly launchAdapter: (
+    launch: LiveEntry,
+  ) => Effect.Effect<ProviderInstance["orchestrationAdapter"]>;
   readonly drain: (onClosed: () => void) => Effect.Effect<boolean>;
   readonly setPresentation: (entry: ProviderInstanceConfig) => void;
 }
@@ -403,18 +421,19 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
   const childScope = yield* Scope.fork(parentScope);
   let usageAccess = entry.usageAccess === "allowed";
 
+  const launch: ProviderLaunchSettings = {
+    instanceId,
+    environment: secrets.environment,
+    config:
+      secrets.config.length === 0 ? typedConfig : withSettingsSecrets(typedConfig, secrets.config),
+  };
   const createResult = yield* driver
     .create({
-      instanceId,
+      ...launch,
       displayName: entry.displayName,
       accentColor: entry.accentColor,
-      environment: secrets.environment,
       enabled,
       usageAccess: Effect.sync(() => usageAccess),
-      config:
-        secrets.config.length === 0
-          ? typedConfig
-          : withSettingsSecrets(typedConfig, secrets.config),
     })
     .pipe(Effect.provideService(Scope.Scope, childScope), Effect.result);
   if (createResult._tag === "Failure") {
@@ -460,24 +479,51 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
         return Scope.close(childScope, Exit.void);
       }),
   );
+  const launchAdapters = new Map<ProviderInstance, ProviderInstance["orchestrationAdapter"]>();
+  const admitting = (
+    adapter: ProviderInstance["orchestrationAdapter"],
+    admission: {
+      readonly leased: Effect.Effect<boolean, never, Scope.Scope>;
+      readonly retired: Deferred.Deferred<void>;
+      readonly superseded: Effect.Effect<void>;
+    },
+  ): ProviderInstance["orchestrationAdapter"] => ({
+    ...adapter,
+    retired: Deferred.await(admission.retired),
+    superseded: admission.superseded,
+    openSession: Effect.fn("ProviderInstanceRegistry.openSession")(function* (
+      input: Parameters<typeof adapter.openSession>[0],
+    ) {
+      if (!(yield* admission.leased) || (yield* Deferred.isDone(admission.retired))) {
+        return yield* new ProviderAdapterOpenSessionError({
+          driver: entry.driver,
+          providerSessionId: input.providerSessionId,
+          cause: "Provider configuration changed before session start.",
+        });
+      }
+      return yield* adapter.openSession(input);
+    }),
+  });
+
   const { instance, setPresentation } = withLivePresentation(
     {
       ...created,
       orchestrationAdapter: {
-        ...created.orchestrationAdapter,
-        retired: Deferred.await(retired),
-        superseded: Deferred.await(superseded),
-        openSession: Effect.fn("ProviderInstanceRegistry.openSession")(function* (
-          input: Parameters<typeof created.orchestrationAdapter.openSession>[0],
+        ...admitting(created.orchestrationAdapter, {
+          leased: lease,
+          retired,
+          superseded: Deferred.await(superseded),
+        }),
+        // Callers name the login's instance, whichever settings its session launched with.
+        needsOwnTurn: Effect.fn("ProviderInstanceRegistry.needsOwnTurn")(function* (
+          turn: Parameters<
+            NonNullable<ProviderInstance["orchestrationAdapter"]["needsOwnTurn"]>
+          >[0],
         ) {
-          if (!(yield* lease) || (yield* Deferred.isDone(retired))) {
-            return yield* new ProviderAdapterOpenSessionError({
-              driver: entry.driver,
-              providerSessionId: input.providerSessionId,
-              cause: "Provider configuration changed before session start.",
-            });
+          for (const adapter of [created.orchestrationAdapter, ...launchAdapters.values()]) {
+            if (adapter.needsOwnTurn && (yield* adapter.needsOwnTurn(turn))) return true;
           }
-          return yield* created.orchestrationAdapter.openSession(input);
+          return false;
         }),
       },
     },
@@ -488,6 +534,38 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
     setPresentation(next);
     usageAccess = next.usageAccess === "allowed";
   };
+  // The adapter closes with whichever instance closes first, so an edit to either one reaches it.
+  const launchAdapterPermit = yield* Semaphore.make(1);
+  const launchAdapter: LiveEntry["launchAdapter"] = Effect.fn(
+    "ProviderInstanceRegistry.launchAdapter",
+  )(function* (from) {
+    const existing = launchAdapters.get(from.instance);
+    if (existing !== undefined) return existing;
+    if (created.makeLaunchAdapter === undefined) return instance.orchestrationAdapter;
+    const scope = yield* Scope.fork(childScope);
+    const launchScope = yield* Scope.fork(from.scope);
+    const made = yield* created.makeLaunchAdapter(from.launch).pipe(Scope.provide(scope));
+    const launchRetired = yield* Deferred.make<void>();
+    yield* Scope.addFinalizer(scope, Scope.close(launchScope, Exit.void));
+    yield* Scope.addFinalizer(
+      scope,
+      Effect.suspend(() => {
+        launchAdapters.delete(from.instance);
+        return Deferred.done(launchRetired, Exit.void);
+      }),
+    );
+    const adapter = admitting(made, {
+      leased: Effect.zipWith(lease, from.lease, (own, launched) => own && launched),
+      retired: launchRetired,
+      superseded: Effect.raceFirst(
+        Deferred.await(superseded),
+        from.instance.orchestrationAdapter.superseded ?? Effect.never,
+      ),
+    });
+    launchAdapters.set(from.instance, adapter);
+    yield* Scope.addFinalizer(launchScope, Scope.close(scope, Exit.void));
+    return adapter;
+  }, launchAdapterPermit.withPermits(1));
   return {
     kind: "live" as const,
     live: {
@@ -495,6 +573,14 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
       scope: childScope,
       entry,
       secrets,
+      launch: {
+        ...launch,
+        cliVersion: Effect.suspend(() => created.snapshot.getSnapshot).pipe(
+          Effect.map((snapshot) => snapshot.version ?? undefined),
+        ),
+      },
+      lease,
+      launchAdapter,
       setPresentation: setLiveEntry,
       drain: (onClosed) =>
         Effect.suspend(() => {
@@ -879,6 +965,17 @@ export const makeProviderInstanceRegistry = Effect.fn(
 
   const registry: ProviderInstanceRegistry["Service"] = {
     getInstance: (id) => Ref.get(entries).pipe(Effect.map((map) => map.get(id)?.instance)),
+    getLaunchAdapter: Effect.fn("ProviderInstanceRegistry.getLaunchAdapter")(
+      function* (instanceId, launchInstanceId) {
+        const live = yield* Ref.get(entries);
+        const account = live.get(instanceId);
+        const launch = live.get(launchInstanceId);
+        if (account === undefined || launch === undefined) return undefined;
+        return account.entry.driver === launch.entry.driver
+          ? yield* account.launchAdapter(launch)
+          : account.instance.orchestrationAdapter;
+      },
+    ),
     listInstances: Ref.get(entries).pipe(
       Effect.map(
         (map) =>

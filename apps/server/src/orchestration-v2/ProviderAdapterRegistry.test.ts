@@ -102,6 +102,39 @@ it.effect("refuses a session only when a fresh probe still rates the version bro
   }),
 );
 
+it.effect("runs another instance's launch settings only on the adapter made for them", () =>
+  Effect.gen(function* () {
+    const launchAdapter = makeAdapter(personalId);
+    const deletedId = ProviderInstanceId.make("codex_deleted");
+    const layerWith = (made: ProviderAdapter.ProviderAdapter["Service"] | undefined) =>
+      layerRegistry.pipe(
+        Layer.provide(
+          Layer.effect(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (registry) => ({
+              ...registry,
+              getLaunchAdapter: () => Effect.succeed(made),
+            })),
+          ).pipe(Layer.provide(providerInstanceRegistryLayer(instances))),
+        ),
+      );
+    const lookUp = (made: typeof launchAdapter | undefined, launchInstanceId: ProviderInstanceId) =>
+      Effect.flatMap(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) =>
+        registry.get(personalId, launchInstanceId),
+      ).pipe(Effect.provide(layerWith(made)));
+    const found = yield* lookUp(launchAdapter, workId);
+    assert.strictEqual(found.planSelectionTransition, launchAdapter.planSelectionTransition);
+    assert.strictEqual(found.instanceId, personalId);
+    // Falling back to the account's own settings here could lift a limit the others set.
+    for (const missing of [lookUp(undefined, workId), lookUp(launchAdapter, deletedId)]) {
+      assert.instanceOf(
+        yield* Effect.flip(missing),
+        ProviderAdapterRegistry.ProviderAdapterRegistryLookupError,
+      );
+    }
+  }),
+);
+
 it.effect(
   "blocks a new session while another instance changes their shared provider credentials",
   () =>

@@ -1,4 +1,9 @@
-import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  ClaudeSettings,
+  ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -7,6 +12,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -23,6 +29,7 @@ import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
+import { ProviderAdapterOpenSessionError } from "@t3tools/provider-core/server/ProviderAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -30,6 +37,7 @@ import {
   type ClaudeAdapterDriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { ProviderDriverError } from "../Errors.ts";
+import { carryLaunchEnvironment, loginSettingInText } from "../launchSettings.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";
 import * as ClaudeResetCredits from "../claudeResetCredits.ts";
@@ -54,6 +62,7 @@ import {
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
+  type ProviderDriverCreateInput,
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
@@ -75,6 +84,7 @@ import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
+const isClaudeSettings = Schema.is(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
@@ -199,31 +209,97 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
-    const orchestrationAdapter = yield* makeLazyProviderAdapter({
-      instanceId,
-      driver: DRIVER_KIND,
-      hasNeedsOwnTurn: true,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
-      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
-      loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
-      create: ({ createClaudeAdapter }) =>
-        createClaudeAdapter(
-          {
-            instanceId,
-            displayName,
-            accentColor,
-            environment,
-            enabled,
-            config,
-          },
-          {
-            scopedLimitNames,
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-            onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
-            modelCatalog,
-            routeModelCatalog: modelRoutes.route,
-          },
-        ),
+    // Sharing stops at the next start; until then a login added to the shared file must not apply.
+    const sharedLoginSetting = Effect.gen(function* () {
+      if (path.dirname(configDir) !== path.join(stateDir, "accounts", "homes")) return undefined;
+      for (const name of ["settings.json", "settings.local.json"]) {
+        const file = path.join(configDir, name);
+        const isLink = yield* fileSystem.readLink(file).pipe(Effect.isSuccess);
+        if (!isLink) continue;
+        const text = yield* fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+        const key = Option.getOrUndefined(loginSettingInText(text));
+        if (key !== undefined) return { name, key };
+      }
+      return undefined;
+    });
+    const ownVersion = Effect.suspend(() => snapshot.getSnapshot).pipe(
+      Effect.map(({ version }) => version ?? undefined),
+    );
+    const makeOrchestrationAdapter = (
+      launch: Pick<ProviderDriverCreateInput<ClaudeSettings>, "environment" | "config">,
+      hooks: {
+        readonly launchInstanceId?: ProviderInstanceId;
+        readonly cliVersion: Effect.Effect<string | undefined>;
+      },
+    ) =>
+      makeLazyProviderAdapter({
+        instanceId,
+        driver: DRIVER_KIND,
+        hasNeedsOwnTurn: true,
+        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+        loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
+        create: ({ createClaudeAdapter }) =>
+          createClaudeAdapter(
+            {
+              instanceId,
+              displayName,
+              accentColor,
+              environment: launch.environment,
+              enabled,
+              config: launch.config,
+            },
+            {
+              scopedLimitNames,
+              onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+              onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
+              modelCatalog,
+              routeModelCatalog: modelRoutes.route,
+              ...hooks,
+            },
+          ),
+      }).pipe(
+        Effect.map((adapter) => ({
+          ...adapter,
+          openSession: Effect.fn("ClaudeDriver.openSession")(function* (
+            input: Parameters<typeof adapter.openSession>[0],
+          ) {
+            const shared = yield* sharedLoginSetting;
+            if (shared !== undefined) {
+              return yield* new ProviderAdapterOpenSessionError({
+                driver: DRIVER_KIND,
+                providerSessionId: input.providerSessionId,
+                cause: `The ${shared.name} this account shares sets ${shared.key}, which would sign it in as another account. Remove it there, or restart RuCode to stop sharing the file.`,
+              });
+            }
+            return yield* adapter.openSession(input);
+          }),
+        })),
+      );
+    const orchestrationAdapter = yield* makeOrchestrationAdapter(
+      { environment, config },
+      { cliVersion: ownVersion },
+    );
+    const adapterServices = yield* Effect.context<ClaudeAdapterDriverEnv>();
+    const makeLaunchAdapter: NonNullable<ProviderInstance["makeLaunchAdapter"]> = Effect.fn(
+      "ClaudeDriver.makeLaunchAdapter",
+    )(function* (launch) {
+      if (!isClaudeSettings(launch.config)) return orchestrationAdapter;
+      const launchConfig = launch.config;
+      const launchVersion = launch.cliVersion ?? Effect.undefined;
+      return yield* makeOrchestrationAdapter(
+        {
+          environment: carryLaunchEnvironment(environment, launch.environment),
+          config: { ...launchConfig, homePath: config.homePath },
+        },
+        {
+          launchInstanceId: launch.instanceId,
+          // An instance that is turned off is never probed.
+          cliVersion: Effect.gen(function* () {
+            return (yield* launchVersion) ?? (yield* ownVersion);
+          }),
+        },
+      ).pipe(Effect.provideContext(adapterServices));
     });
     const textGeneration = yield* makeClaudeTextGeneration(
       effectiveConfig,
@@ -584,6 +660,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(Path.Path, path),
         ),
       orchestrationAdapter,
+      makeLaunchAdapter,
       textGeneration,
       investigatesCheckout: true,
       consumeResetCredit,

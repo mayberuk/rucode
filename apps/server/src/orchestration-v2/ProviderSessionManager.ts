@@ -73,6 +73,7 @@ import {
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
+import { resolveLaunchInstance } from "../provider/launchSettings.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -378,6 +379,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
+  readonly launchInstanceId: ProviderInstanceId;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
@@ -3841,8 +3843,9 @@ export const layerWithOptions = (
       const lookupAdapter = (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly instanceId: ProviderInstanceId;
+        readonly launchInstanceId?: ProviderInstanceId;
       }) =>
-        registry.get(input.instanceId).pipe(
+        registry.get(input.instanceId, input.launchInstanceId).pipe(
           Effect.mapError(
             (cause) =>
               new ProviderSessionOpenError({
@@ -3852,6 +3855,34 @@ export const layerWithOptions = (
               }),
           ),
         );
+
+      /** Read here, not passed in, so every turn, wake, rollback and restart opens alike. */
+      const sessionLaunch = Effect.fn("ProviderSessionManager.sessionLaunch")(
+        function* (input: Parameters<ProviderSessionManagerV2Shape["open"]>[0]) {
+          const { instanceId } = input.modelSelection;
+          const own = { instanceId, remembered: undefined, skipped: undefined };
+          if (Option.isNone(serverSettings)) return own;
+          const thread = yield* projectionStore.findThread(input.threadId);
+          if (thread?.launchInstanceId === undefined) return own;
+          const settings = yield* serverSettings.value.getSettings;
+          return {
+            ...own,
+            ...resolveLaunchInstance(settings, thread, instanceId),
+            remembered: thread.launchInstanceId,
+          };
+        },
+        (effect, input) =>
+          effect.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSessionOpenError({
+                  instanceId: input.modelSelection.instanceId,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
+          ),
+      );
 
       return ProviderSessionManagerV2.of({
         shutdown,
@@ -3878,9 +3909,11 @@ export const layerWithOptions = (
               }
               const key = sessionKey(input.providerSessionId);
               let existing = (yield* Ref.get(sessions)).get(key);
+              const launch = yield* sessionLaunch(input);
               const target = {
                 providerSessionId: input.providerSessionId,
                 instanceId: input.modelSelection.instanceId,
+                launchInstanceId: launch.instanceId,
                 expectedDriver: input.expectedDriver,
               };
               if (existing !== undefined) {
@@ -3904,9 +3937,12 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
+              const launchChanged =
+                existing !== undefined && existing.launchInstanceId !== launch.instanceId;
               if (
                 existing &&
                 (workspaceChanged ||
+                  launchChanged ||
                   (existing.superseded && (yield* Deferred.isDone(existing.superseded))))
               ) {
                 // Pins such as a listening dev server must not keep a new turn on a stale catalog or directory.
@@ -3915,7 +3951,9 @@ export const layerWithOptions = (
                   reason: "manual_shutdown",
                   detail: workspaceChanged
                     ? "The thread's working directory changed."
-                    : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
+                    : launchChanged
+                      ? "The thread's launch settings changed."
+                      : `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
@@ -3949,6 +3987,17 @@ export const layerWithOptions = (
                 // Released before the attach could hold it: open a fresh session instead.
               }
 
+              if (launch.skipped !== undefined) {
+                yield* Effect.logWarning(
+                  "Launch settings were not carried to the thread's account",
+                  {
+                    threadId: input.threadId,
+                    instanceId: launch.instanceId,
+                    launchInstanceId: launch.remembered,
+                    reason: launch.skipped,
+                  },
+                );
+              }
               const adapter = yield* lookupAdapter(target);
               yield* checkDriver(target, adapter.driver);
               const prepared = yield* prepareMcpSession(
@@ -4069,6 +4118,7 @@ export const layerWithOptions = (
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
+                launchInstanceId: launch.instanceId,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

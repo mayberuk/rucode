@@ -1137,8 +1137,8 @@ function AccountRow({
             <AlertDescription>
               <span>
                 {poolScopeOf(derivedPoolKey(account)) === "personal"
-                  ? gt`Work threads could then move onto this personal account, bringing a summary of the conversation with them.`
-                  : gt`Personal threads could then move onto this work account, bringing a summary of the conversation with them.`}
+                  ? gt`Work threads could then move onto this personal account, bringing their conversation with them.`
+                  : gt`Personal threads could then move onto this work account, bringing their conversation with them.`}
               </span>
               <span className="flex flex-wrap gap-2">
                 <Button size="xs" variant="ghost" onClick={() => setPanel(null)}>

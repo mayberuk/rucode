@@ -8,7 +8,7 @@ To hand off to a linked machine, name it in the note. The agent should commit an
 
 **Continue on another machine** moves the existing thread with its transcript, while `/clear` starts a fresh agent session in the same thread.
 
-A move to another account, whether RuCode makes it, you pin it or you pick the account in the model picker, is not a handoff to another thread: the thread stays the same and the new account continues from a summary of the conversation. See [Accounts](./accounts.md#switching-between-accounts).
+A move to another account, whether RuCode makes it, you pin it or you pick the account in the model picker, is not a handoff to another thread: the thread stays the same. A Claude thread usually continues with its whole conversation; a Codex thread continues from a summary. See [Accounts](./accounts.md#switching-between-accounts).
 
 ## For scripts, dp and dispatch
 
