@@ -15,7 +15,10 @@ import {
   type SettledGroup,
   settledGroupOf,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
-import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import {
+  profileForEnvironment,
+  profileTag,
+} from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { adjacentGroupMembers } from "@t3tools/client-runtime/state/thread-groups";
 import {
   partitionThreadList,
@@ -265,7 +268,7 @@ export function useWorkspaceArrangement(
   const { allThreads, contentRef, excludedEnvironmentIds, routeReveal } = input;
   const gt = useGT();
   const messages = useMessages();
-  const { profiles, active, threadProfiles, ...sidebar } = useSidebarProfiles();
+  const { profiles, active, threadProfiles, continuations, ...sidebar } = useSidebarProfiles();
   const lostLogins = useAtomValue(lostLoginsAtom);
   const listStates = useAtomValue(loginListStatesAtom);
   const serverConfigs = useServerConfigEnvironmentIds();
@@ -306,6 +309,19 @@ export function useWorkspaceArrangement(
     viewport.addEventListener("scroll", remember, { passive: true });
     return () => viewport.removeEventListener("scroll", remember);
   }, [activeId, contentRef, rememberScroll]);
+
+  const filedRef = useRef(new Set<string>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes an inherited workspace to the server, once, while the thread it came from is still listed
+  useEffect(() => {
+    for (const { environmentId, threadId, profileId } of continuations) {
+      const key = keyOf({ environmentId, id: threadId });
+      if (filedRef.current.has(key)) continue;
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) continue;
+      filedRef.current.add(key);
+      const tag = profileTag(profileId);
+      void setTag({ environmentId, input: { threadId, tag, tagged: true } });
+    }
+  }, [continuations, setTag]);
 
   const records = new Map(
     homes.flatMap(({ environmentId, feed }) =>

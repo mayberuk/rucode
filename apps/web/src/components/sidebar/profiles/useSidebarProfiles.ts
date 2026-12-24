@@ -12,7 +12,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   profileTag,
-  resolveThreadProfiles,
+  resolveThreadMemberships,
+  type ThreadMembership,
 } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import {
@@ -59,6 +60,8 @@ interface SidebarProfilesState {
   readonly active: SidebarProfile | null;
   /** Workspace id of every loaded thread, by `scopedThreadKey`. */
   readonly threadProfiles: ReadonlyMap<string, string>;
+  /** Their tag is still to be written, before the thread they continue is archived. */
+  readonly continuations: ReadonlyArray<Continuation>;
   readonly switchTo: (profileId: string) => void;
   /** Saves the open page as its workspace's last one. Navigation does this by itself. */
   readonly rememberRoute: () => void;
@@ -67,6 +70,14 @@ interface SidebarProfilesState {
   /** Call once the active workspace's rows are laid out. */
   readonly restoreScroll: (viewport: ScrollViewport) => void;
 }
+
+interface Continuation {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly profileId: string;
+}
+
+const NO_CONTINUATIONS: ReadonlyArray<Continuation> = [];
 
 interface MoveThreadInput {
   readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">;
@@ -89,20 +100,37 @@ const profilesAtom = Atom.make((get) => get(primaryServerSettingsAtom).sidebarPr
 // Not the visible list: a hidden or moved parent still decides where its tasks belong.
 const memberThreadsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
 
-const threadProfilesAtom = Atom.make((get) => {
+const membershipsAtom = Atom.make((get) => {
   const profiles = get(profilesAtom);
-  return resolveThreadProfiles(
+  return resolveThreadMemberships(
     get(memberThreadsAtom),
     profiles,
     profiles.length === 0 ? undefined : get(coordinatorThreadIdsAtom),
   );
-}).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
+}).pipe(Atom.withEquality(sameMemberships), Atom.withLabel("web-sidebar-thread-memberships"));
+
+const threadProfilesAtom = Atom.make(
+  (get) => new Map([...get(membershipsAtom)].map(([key, { profileId }]) => [key, profileId])),
+).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
+
+/** Threads whose workspace is known only through the thread they continue. */
+const continuationsAtom = Atom.make((get): ReadonlyArray<Continuation> => {
+  if (get(profilesAtom).length < 2) return NO_CONTINUATIONS;
+  const memberships = get(membershipsAtom);
+  return get(memberThreadsAtom).flatMap(({ environmentId, id: threadId }) => {
+    const membership = memberships.get(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
+    return membership?.continued && membership.basis === "settled"
+      ? [{ environmentId, threadId, profileId: membership.profileId }]
+      : [];
+  });
+}).pipe(Atom.withEquality(sameContinuations), Atom.withLabel("web-sidebar-continuations"));
 
 export function useSidebarProfiles(): SidebarProfilesState {
   const router = useRouter();
   const registry = useContext(RegistryContext);
   const profiles = useAtomValue(profilesAtom);
   const threadProfiles = useAtomValue(threadProfilesAtom);
+  const continuations = useAtomValue(continuationsAtom);
   const active = activeProfileOf(profiles, useActiveProfileState().activeId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the router, which a notification, a link or the command menu can move without this hook
@@ -128,6 +156,7 @@ export function useSidebarProfiles(): SidebarProfilesState {
     profiles,
     active,
     threadProfiles,
+    continuations,
     switchTo: (profileId) => {
       const next = profiles.find(({ id }) => id === profileId);
       if (next === undefined) return;
@@ -193,6 +222,33 @@ function sameEntries(left: ReadonlyMap<string, string>, right: ReadonlyMap<strin
   return left.size === right.size && [...left].every(([key, value]) => right.get(key) === value);
 }
 
+function sameMemberships(
+  left: ReadonlyMap<string, ThreadMembership>,
+  right: ReadonlyMap<string, ThreadMembership>,
+) {
+  return (
+    left.size === right.size &&
+    [...left].every(([key, value]) => {
+      const other = right.get(key);
+      return (
+        other?.profileId === value.profileId &&
+        other.basis === value.basis &&
+        other.continued === value.continued
+      );
+    })
+  );
+}
+
+function sameContinuations(left: ReadonlyArray<Continuation>, right: ReadonlyArray<Continuation>) {
+  return (
+    left.length === right.length &&
+    left.every(({ threadId, profileId }, index) => {
+      const other = right[index];
+      return other?.threadId === threadId && other.profileId === profileId;
+    })
+  );
+}
+
 /** While a navigation loads, the location already names the next page and the matches do not. */
 const isSettled = (router: AnyRouter) =>
   router.state.resolvedLocation?.href === router.state.location.href;
@@ -231,8 +287,7 @@ function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): 
     const opened = !sameThread && !isDraftOf(synced?.draftId, target);
     // A switch made since the guess stands.
     const guessed = sameThread && synced.guess === active.id;
-    const basis =
-      opened || guessed ? ownerBasis(threadKey, registry.get(memberThreadsAtom), profiles) : null;
+    const basis = opened || guessed ? registry.get(membershipsAtom).get(threadKey)?.basis : null;
     if (profileId !== active.id && (opened || (guessed && basis !== "own-tag"))) {
       activateProfile(profileId);
       switchTheme(profiles.find(({ id }) => id === profileId)?.theme ?? null);
@@ -251,40 +306,6 @@ function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): 
     });
   }
   saveRoute(ownerId, { href: withoutAssistantCitationHash(href), threadKey });
-}
-
-/** What the thread's workspace rests on, taking the same first leader `resolveThreadProfiles` does. */
-function ownerBasis(
-  threadKey: string,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  profiles: ReadonlyArray<SidebarProfile>,
-): "own-tag" | "awaiting-leader" | "settled" {
-  const byKey = new Map(
-    threads.map((thread) => [
-      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-      thread,
-    ]),
-  );
-  const tags = new Set(profiles.map(({ id }) => profileTag(id)));
-  const walked = new Set<EnvironmentThreadShell>();
-  let thread = byKey.get(threadKey);
-  while (thread !== undefined && !walked.has(thread)) {
-    if (thread.source.tags?.some((tag) => tags.has(tag))) {
-      return walked.size === 0 ? "own-tag" : "settled";
-    }
-    walked.add(thread);
-    const { environmentId, lineage, delegatedFrom, source } = thread;
-    const leader = lineage.parentThreadId
-      ? scopeThreadRef(environmentId, lineage.parentThreadId)
-      : (delegatedFrom ??
-        (source.overseenByThreadId
-          ? scopeThreadRef(environmentId, source.overseenByThreadId)
-          : null));
-    if (leader === null) return "settled";
-    thread = byKey.get(scopedThreadKey(leader));
-    if (thread === undefined) return "awaiting-leader";
-  }
-  return "settled";
 }
 
 /** A new chat's thread arrives before its workspace tag, and was started here, not opened. */

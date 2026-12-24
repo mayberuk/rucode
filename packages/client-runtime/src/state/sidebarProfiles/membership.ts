@@ -19,39 +19,87 @@ export function profileTag(profileId: string): string {
   return `${SIDEBAR_PROFILE_TAG_PREFIX}${profileId}`;
 }
 
+export interface ThreadMembership {
+  readonly profileId: string;
+  /** "awaiting-leader": a thread it names is not listed yet, so the workspace may still change. */
+  readonly basis: "own-tag" | "awaiting-leader" | "settled";
+  /** Taken from the thread this one continues, which may later be archived. */
+  readonly continued: boolean;
+}
+
 /** The workspace of every given thread, by `scopedThreadKey`. Empty only when `profiles` is. */
-export function resolveThreadProfiles(
+export function resolveThreadMemberships(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   profiles: ReadonlyArray<SidebarProfile>,
   coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId> = new Map(),
-): ReadonlyMap<string, string> {
-  const resolved = new Map<string, string>();
+): ReadonlyMap<string, ThreadMembership> {
+  const resolved = new Map<string, ThreadMembership>();
   if (profiles.length === 0) return resolved;
   const byTag = new Map(profiles.map(({ id }) => [profileTag(id), id]));
   const byKey = new Map(threads.map((thread) => [keyOf(thread), thread]));
+  const departed = departedSources(threads);
 
   for (const thread of threads) {
     const walked = new Set<string>();
+    const followers: Array<{ key: string; missing: boolean; continued: boolean }> = [];
     let current = thread;
-    let profileId: string | undefined;
-    while (profileId === undefined) {
+    let end = resolved.get(keyOf(current));
+    while (end === undefined) {
       const key = keyOf(current);
       walked.add(key);
-      profileId =
-        resolved.get(key) ??
-        coordinatedProfile(current, profiles, coordinatorThreadIds) ??
-        taggedProfile(current, byTag);
-      if (profileId !== undefined) break;
-      const next = leaderOf(current, byKey);
-      if (next === undefined || walked.has(keyOf(next))) {
-        profileId = profileForEnvironment(current.environmentId, profiles).id;
+      const chosen = coordinatedProfile(current, profiles, coordinatorThreadIds);
+      const tagged = taggedProfile(current, byTag);
+      if (chosen !== undefined) end = { profileId: chosen, basis: "settled", continued: false };
+      else if (tagged !== undefined) {
+        end = { profileId: tagged, basis: "own-tag", continued: false };
       } else {
-        current = next;
+        const { leader, missing, continued } = leaderOf(current, byKey, departed);
+        if (leader === undefined || walked.has(keyOf(leader))) {
+          const { id } = profileForEnvironment(current.environmentId, profiles);
+          // Until that login names its coordinator, this thread may turn out to be it.
+          const mayBeCoordinator =
+            !coordinatorThreadIds.has(current.environmentId) &&
+            profiles.some(
+              (profile) =>
+                profile.id !== id && profile.coordinatorEnvironmentId === current.environmentId,
+            );
+          end = {
+            profileId: id,
+            basis: missing || mayBeCoordinator ? "awaiting-leader" : "settled",
+            continued: false,
+          };
+        } else {
+          followers.push({ key, missing, continued });
+          current = leader;
+          end = resolved.get(keyOf(current));
+          continue;
+        }
       }
+      resolved.set(key, end);
     }
-    for (const key of walked) resolved.set(key, profileId);
+    let awaiting = end.basis === "awaiting-leader";
+    for (const { key, missing, continued } of followers.reverse()) {
+      awaiting ||= missing;
+      resolved.set(key, {
+        profileId: end.profileId,
+        basis: awaiting ? "awaiting-leader" : "settled",
+        continued,
+      });
+    }
   }
   return resolved;
+}
+
+export function resolveThreadProfiles(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  profiles: ReadonlyArray<SidebarProfile>,
+  coordinatorThreadIds?: ReadonlyMap<EnvironmentId, ThreadId>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    [...resolveThreadMemberships(threads, profiles, coordinatorThreadIds)].map(
+      ([key, { profileId }]) => [key, profileId],
+    ),
+  );
 }
 
 /** `profiles` must not be empty. */
@@ -132,21 +180,41 @@ const taggedProfile = (thread: EnvironmentThreadShell, byTag: ReadonlyMap<string
   return tag === undefined ? undefined : byTag.get(tag);
 };
 
-/** The thread whose workspace an untagged thread takes: its parent, else its coordinator. */
+/** A move to another machine links only from the copy left behind, so it is read from there. */
+const departedSources = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  new Map(
+    threads.flatMap((thread) =>
+      thread.handoff?.state === "departed"
+        ? [[scopedThreadKey(thread.handoff), thread] as const]
+        : [],
+    ),
+  );
+
+/**
+ * The thread whose workspace an untagged thread takes: its parent, else its coordinator, else the
+ * thread it continues. `missing` says a thread it names ahead of that one is not listed.
+ */
 const leaderOf = (
-  { environmentId, lineage, delegatedFrom, source }: EnvironmentThreadShell,
+  thread: EnvironmentThreadShell,
   byKey: ReadonlyMap<string, EnvironmentThreadShell>,
+  departed: ReadonlyMap<string, EnvironmentThreadShell>,
 ) => {
-  const refs = [
+  const { environmentId, lineage, delegatedFrom, handedOffFrom, source } = thread;
+  const named = [
     lineage.parentThreadId && scopeThreadRef(environmentId, lineage.parentThreadId),
     delegatedFrom,
     source.overseenByThreadId && scopeThreadRef(environmentId, source.overseenByThreadId),
+    handedOffFrom,
   ];
-  for (const ref of refs) {
-    const leader = ref ? byKey.get(scopedThreadKey(ref)) : undefined;
-    if (leader !== undefined) return leader;
+  let missing = false;
+  for (const [index, ref] of named.entries()) {
+    if (!ref) continue;
+    const leader = byKey.get(scopedThreadKey(ref));
+    if (leader !== undefined) return { leader, missing, continued: index === named.length - 1 };
+    missing = true;
   }
-  return undefined;
+  const leader = departed.get(keyOf(thread));
+  return { leader, missing, continued: leader !== undefined };
 };
 
 const seedLogins = (environments: ReadonlyArray<SeedEnvironment>) => {

@@ -206,6 +206,31 @@ it("searches the open workspace, drivers included, and nothing outside it", asyn
   await expect.element(results.filter({ hasText: "home-billing" })).not.toBeInTheDocument();
 });
 
+it("keeps a moved chat in its workspace and files its new thread there", async () => {
+  const { app } = await openWorkspaces({
+    home: [plain("home-notes"), plain("home-arrived")],
+    work: [
+      plain("work-left", {
+        handoff: {
+          state: "departed",
+          handoffId: "handoff-1",
+          environmentId: ENVIRONMENT_ID,
+          label: "home",
+          threadId: ThreadId.make("home-arrived"),
+        },
+      }),
+    ],
+  });
+  await using _app = app;
+  await workspace("Work").click();
+  await expectRows([homeRow("home-arrived")]);
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter(({ type }) => type === "thread.tag.set")).toMatchObject([
+      { threadId: "home-arrived", tag: "profile:work", tagged: true },
+    ]),
+  );
+});
+
 async function pickMove(row: string, target: string) {
   await page.getByTestId("sidebar-row-card").filter({ hasText: row }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move to workspace" }).click();
@@ -334,7 +359,7 @@ it("lists a thread continued in another workspace only where it continues", asyn
         },
       }),
     ],
-    work: [plain("work-moved")],
+    work: [plain("work-moved", { tags: ["profile:work"] })],
   });
   await using _app = app;
   await expectRows([homeRow("home-notes")]);

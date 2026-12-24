@@ -12,6 +12,7 @@ import {
   coordinatorLoginTakenBy,
   profileForEnvironment,
   profileTag,
+  resolveThreadMemberships,
   resolveThreadProfiles,
   seedProfiles,
 } from "./membership.ts";
@@ -62,6 +63,7 @@ const delegatedFrom = (environmentId: EnvironmentId, id: string): Source => ({
   delegatedFrom: { environmentId, threadId: ThreadId.make(id), title: id },
 });
 const overseenBy = (id: string): Source => ({ overseenByThreadId: ThreadId.make(id) });
+const departedTag = (): Source => ({ tags: ["profile:lab"] });
 
 describe("resolveThreadProfiles", () => {
   const boss = shell("boss", home, { tags: ["profile:lab"] });
@@ -181,6 +183,70 @@ describe("resolveThreadProfiles", () => {
       "shared:driver": "work",
       "shared:other": "personal",
     });
+  });
+
+  const handedOffFrom = (environmentId: EnvironmentId, id: string): Source => ({
+    handedOffFrom: { environmentId, threadId: ThreadId.make(id), title: id, file: "handoff.md" },
+  });
+  const departedTo = (environmentId: EnvironmentId, id: string): Source => ({
+    handoff: {
+      state: "departed",
+      handoffId: "handoff-1",
+      environmentId,
+      label: "other",
+      threadId: ThreadId.make(id),
+    },
+  });
+
+  it.each([
+    [
+      "a fresh thread that names the thread it continues",
+      [shell("next", office, handedOffFrom(home, "old")), shell("old", home, departedTag())],
+    ],
+    [
+      "a thread moved here, which only its departed copy names",
+      [
+        shell("next", office),
+        shell("old", home, { ...departedTag(), ...departedTo(office, "next") }),
+      ],
+    ],
+  ])("keeps the workspace of %s", (_name, threads) => {
+    expect(Object.fromEntries(resolveThreadMemberships(threads, profiles))).toEqual({
+      "office:next": { profileId: "lab", basis: "settled", continued: true },
+      "home:old": { profileId: "lab", basis: "own-tag", continued: false },
+    });
+  });
+
+  it("says what each workspace rests on", () => {
+    const threads = [
+      shell("mine", home, { tags: ["profile:work"] }),
+      shell("waiting", home, under("gone")),
+      shell("below", home, under("waiting")),
+      shell("guessed", home, { ...under("gone"), ...overseenBy("mine") }),
+      shell("plain", home),
+    ];
+    const basis = [...resolveThreadMemberships(threads, profiles)].map(([key, value]) => [
+      key,
+      value.basis,
+    ]);
+    expect(Object.fromEntries(basis)).toEqual({
+      "home:mine": "own-tag",
+      "home:waiting": "awaiting-leader",
+      "home:below": "awaiting-leader",
+      "home:guessed": "awaiting-leader",
+      "home:plain": "settled",
+    });
+  });
+
+  it("holds a chosen coordinator's login open until its coordinator is known", () => {
+    const hosting = [profile("personal", [shared]), profile("work", [shared], shared)];
+    const threads = [shell("chief", shared)];
+    const basisWith = (coordinators: ReadonlyMap<EnvironmentId, ThreadId>) =>
+      resolveThreadMemberships(threads, hosting, coordinators).get("shared:chief")?.basis;
+
+    expect(basisWith(new Map())).toBe("awaiting-leader");
+    expect(basisWith(new Map([[shared, ThreadId.make("chief")]]))).toBe("settled");
+    expect(basisWith(new Map([[shared, ThreadId.make("another")]]))).toBe("settled");
   });
 
   it("gives no thread a workspace while none is set up", () => {
