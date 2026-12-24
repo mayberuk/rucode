@@ -45,6 +45,7 @@ The GitLab sign-in check on the **Source control & issues** page does not use th
 Choose this when your organization serves GitLab through an MCP gateway. Sign in to the gateway's
 program on the machine running your RuCode server, then choose **Gateway for reads** and set:
 
+- **Program path**: optional. A path saved here runs in place of `glab` under this choice too.
 - **Gateway program**: the program to run, `mcp-gateway` unless you change it.
 - **Gateway GitLab host**: the one host the gateway serves. Left empty, the gateway is used for every
   GitLab host except gitlab.com. Merge requests on any other host are read with `glab`.
@@ -59,7 +60,6 @@ and searches one page at a time. A child pipeline's jobs are not listed. You can
 source branch from RuCode.
 
 If the gateway is missing, signed out, or down, RuCode shows the error and does not switch to `glab`.
-The message can name `glab` even when the gateway is what failed, so check the gateway's sign-in first.
 
 ### Bitbucket tokens
 

@@ -86,7 +86,10 @@ it.effect.each(["merge"] as const)(
         Effect.provideService(GitLabCli.GitLabCli, native),
       );
       const provider = yield* make.pipe(
-        Effect.provideService(GitLabTransport.GitLabTransport, cli),
+        Effect.provideService(GitLabTransport.GitLabTransport, {
+          ...cli,
+          getMergeRequestForWrite: cli.getMergeRequestDetail,
+        }),
       );
       const reference = {
         cwd: "/repo",
@@ -259,7 +262,10 @@ it.effect(
         ),
       );
       const provider = yield* make.pipe(
-        Effect.provideService(GitLabTransport.GitLabTransport, cli),
+        Effect.provideService(GitLabTransport.GitLabTransport, {
+          ...cli,
+          getMergeRequestForWrite: cli.getMergeRequestDetail,
+        }),
       );
       assert.isDefined(provider.getCheckLogs);
       assert.isDefined(provider.rerunChecks);
@@ -451,22 +457,24 @@ describe("merge request reads", () => {
   const countingProvider = Effect.gen(function* () {
     const calls = { detail: 0, mergeCapabilities: 0 };
     const host = { viewerCanMerge: true, isDraft: false, headSha: "a".repeat(40) };
+    const read = (input: { readonly number: number }) =>
+      Effect.sync(() => {
+        calls.detail += 1;
+        return {
+          ...detail,
+          number: input.number,
+          isDraft: host.isDraft,
+          viewerCanMerge: host.viewerCanMerge,
+          headSha: host.headSha,
+        };
+      });
     const provider = yield* make.pipe(
       Effect.provide(
         Layer.mock(GitLabTransport.GitLabTransport)({
           listMergeRequestStats: () => Effect.succeed([]),
           getListStates: () => Effect.succeed(new Map()),
-          getMergeRequestDetail: (input) =>
-            Effect.sync(() => {
-              calls.detail += 1;
-              return {
-                ...detail,
-                number: input.number,
-                isDraft: host.isDraft,
-                viewerCanMerge: host.viewerCanMerge,
-                headSha: host.headSha,
-              };
-            }),
+          getMergeRequestDetail: read,
+          getMergeRequestForWrite: read,
           getProjectMergeCapabilities: () =>
             Effect.sync(() => {
               calls.mergeCapabilities += 1;

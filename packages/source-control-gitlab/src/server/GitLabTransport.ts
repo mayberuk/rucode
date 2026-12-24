@@ -10,7 +10,10 @@ import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
 /** How merge requests are read and written. */
 export class GitLabTransport extends Context.Service<
   GitLabTransport,
-  GitLabPullRequestCli.GitLabPullRequestCli["Service"]
+  GitLabPullRequestCli.GitLabPullRequestCli["Service"] & {
+    /** The read a write is let through on, answered for the account `glab` writes as. */
+    readonly getMergeRequestForWrite: GitLabPullRequestCli.GitLabPullRequestCli["Service"]["getMergeRequestDetail"];
+  }
 >()("@t3tools/source-control-gitlab/server/GitLabTransport") {}
 
 const NO_REACTIONS: Effect.Success<ReturnType<GitLabTransport["Service"]["listReactions"]>> = {
@@ -21,6 +24,11 @@ const NO_REACTIONS: Effect.Success<ReturnType<GitLabTransport["Service"]["listRe
   approvers: new Map(),
   approvalHeadSha: null,
 };
+
+const noReactions = (reason: string) =>
+  Effect.logWarning("GitLab reactions and approvals not read; glab is unusable", { reason }).pipe(
+    Effect.as(NO_REACTIONS),
+  );
 
 const servesHost = (gatewayHost: string, host: string) =>
   gatewayHost === ""
@@ -35,7 +43,7 @@ const make = Effect.gen(function* () {
   const readsThroughGateway = (host: string | undefined) =>
     host === undefined
       ? Effect.succeed(false)
-      : GitLabGatewayReads.readGitLabSettings(sourceControl).pipe(
+      : GitLabCli.readGitLabSettings(sourceControl).pipe(
           Effect.map(
             (saved) => saved.transport === "gateway" && servesHost(saved.gatewayHost, host),
           ),
@@ -59,6 +67,7 @@ const make = Effect.gen(function* () {
     listMergeRequests: read(gateway.listMergeRequests, glab.listMergeRequests),
     supportsGraphqlList: read(gateway.supportsGraphqlList, glab.supportsGraphqlList),
     getMergeRequestDetail: read(gateway.getMergeRequestDetail, glab.getMergeRequestDetail),
+    getMergeRequestForWrite: glab.getMergeRequestDetail,
     readCheckLogs: read(gateway.readCheckLogs, glab.readCheckLogs),
     getListStates: read(gateway.getListStates, glab.getListStates),
     listMergeRequestStats: read(gateway.listMergeRequestStats, glab.listMergeRequestStats),
@@ -82,8 +91,8 @@ const make = Effect.gen(function* () {
       (input) =>
         glab.listReactions(input).pipe(
           Effect.catchTags({
-            GitLabCliUnavailableError: () => Effect.succeed(NO_REACTIONS),
-            GitLabCliAuthenticationError: () => Effect.succeed(NO_REACTIONS),
+            GitLabCliUnavailableError: (error) => noReactions(error._tag),
+            GitLabCliAuthenticationError: (error) => noReactions(error._tag),
           }),
         ),
       glab.listReactions,

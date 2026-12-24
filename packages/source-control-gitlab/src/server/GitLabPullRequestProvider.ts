@@ -249,6 +249,12 @@ export const make = Effect.gen(function* () {
       operation,
       ...gitLabProviderFailure(error),
       detail: error.detail,
+      // `UNAVAILABLE_REQUIREMENT` is about `glab`, so a gateway failure brings its own words.
+      ...((error._tag === "GitLabCliUnavailableError" ||
+        error._tag === "GitLabCliAuthenticationError") &&
+      error.command !== "glab"
+        ? { requirement: error.detail }
+        : {}),
       cause: error,
     });
 
@@ -555,7 +561,7 @@ export const make = Effect.gen(function* () {
     // Straight from the host, never the shared read: this is what a write is refused or let
     // through on, and access granted or withdrawn within the minute must count.
     getViewerPermissions: (input) =>
-      cli.getMergeRequestDetail({ ...input, downstreamChecks: false }).pipe(
+      cli.getMergeRequestForWrite({ ...input, downstreamChecks: false }).pipe(
         Effect.mapError(fail("getViewerPermissions")),
         Effect.map((detail) => ({ ...gitLabViewerPermissions(detail), headSha: detail.headSha })),
       ),

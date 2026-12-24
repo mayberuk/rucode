@@ -12,6 +12,7 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
@@ -75,7 +76,7 @@ const gatewayAnswers: Record<string, object> = {
   "gitlab_get-user": { id: 1, username: "ada" },
 };
 
-function glabAnswer(input: Run): unknown {
+function glabAnswer(input: Run, mergeRequestOverride: object = {}): unknown {
   const path = input.args[1] ?? "";
   if (path === "user") return { id: 1, username: "ada" };
   if (path === "graphql") {
@@ -103,7 +104,12 @@ function glabAnswer(input: Run): unknown {
   }
   // Merged, because a revert is refused otherwise.
   return /\/merge_requests\/7(?:\?|$)/.test(path)
-    ? { ...mergeRequest, state: "merged", merge_commit_sha: "d".repeat(40) }
+    ? {
+        ...mergeRequest,
+        state: "merged",
+        merge_commit_sha: "d".repeat(40),
+        ...mergeRequestOverride,
+      }
     : [];
 }
 
@@ -130,6 +136,8 @@ function machine(
     readonly saved?: Record<string, string>;
     readonly glab?: Failure;
     readonly gateway?: Failure;
+    /** Fields `glab` alone answers a merge request with. */
+    readonly glabMergeRequest?: object;
   } = {},
 ) {
   const runs: Array<Run> = [];
@@ -138,7 +146,9 @@ function machine(
     const failure = input.command === "mcp-gateway" ? options.gateway : options.glab;
     if (failure !== undefined) return Effect.fail(fail(input, failure));
     const answer =
-      input.command === "mcp-gateway" ? gatewayAnswers[input.args[1] ?? ""] : glabAnswer(input);
+      input.command === "mcp-gateway"
+        ? gatewayAnswers[input.args[1] ?? ""]
+        : glabAnswer(input, options.glabMergeRequest);
     return Effect.succeed(TestSourceControlHost.processOutput(JSON.stringify(answer)));
   };
   const layer = GitLabTransport.layer.pipe(
@@ -178,6 +188,7 @@ const methods: {
   getViewerUsername: { program: "mcp-gateway", call: (t) => t.getViewerUsername(target) },
   listMergeRequests: { program: "mcp-gateway", call: (t) => t.listMergeRequests(list) },
   getMergeRequestDetail: { program: "mcp-gateway", call: (t) => t.getMergeRequestDetail(target) },
+  getMergeRequestForWrite: { program: "glab", call: (t) => t.getMergeRequestForWrite(target) },
   readCheckLogs: {
     program: "mcp-gateway",
     call: (t) => t.readCheckLogs({ ...target, checks: [check], tailLines: 5 }),
@@ -363,21 +374,40 @@ describe("GitLabTransport", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("lets a write through on what glab may do, not on what a gateway reads", () => {
+    const { layer, programs } = machine({ glabMergeRequest: { user: { can_merge: false } } });
+    return Effect.gen(function* () {
+      const provider = yield* GitLabPullRequestProvider.make;
+      expect((yield* provider.getViewerPermissions(target)).actions).not.toContain("merge");
+      expect(programs()).toEqual(["glab"]);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect.each([
-    { gateway: "missing", reason: "missing-tool" },
-    { gateway: "authentication", reason: "unauthenticated" },
-    { gateway: "not-found", reason: "not-found" },
-    { gateway: "command-failed", reason: "failed" },
+    {
+      gateway: "missing",
+      reason: "missing-tool",
+      requirement:
+        "The GitLab gateway program `mcp-gateway` is required but was not found on the server. Install it, or change the gateway program in Settings.",
+    },
+    {
+      gateway: "authentication",
+      reason: "unauthenticated",
+      requirement:
+        "The GitLab gateway program `mcp-gateway` is not signed in. Sign in with it on the server and retry.",
+    },
+    { gateway: "not-found", reason: "not-found", requirement: undefined },
+    { gateway: "command-failed", reason: "failed", requirement: undefined },
   ] as const)(
     "reports a $gateway gateway as $reason without asking glab",
-    ({ gateway, reason }) => {
+    ({ gateway, reason, requirement }) => {
       const { layer, programs } = machine({ gateway });
       return Effect.gen(function* () {
         const provider = yield* GitLabPullRequestProvider.make;
-        expect(yield* Effect.flip(provider.listChangeRequests(list))).toMatchObject({
-          _tag: "PullRequestProviderError",
-          reason,
-        });
+        const failed = yield* Effect.flip(provider.listChangeRequests(list));
+        expect(failed).toMatchObject({ _tag: "PullRequestProviderError", reason });
+        expect(failed.requirement).toBe(requirement);
+        expect(failed.message).not.toContain("glab");
         expect(yield* Effect.flip(provider.getDiff(target))).toMatchObject({ reason });
         expect(programs()).toEqual(["mcp-gateway"]);
       }).pipe(Effect.provide(layer));
@@ -413,6 +443,27 @@ describe("GitLabTransport", () => {
         expect(activity.currentApprovers).toBeUndefined();
       }).pipe(Effect.provide(machine({ glab }).layer)),
   );
+
+  it.effect.each([
+    { glab: "missing", tag: "GitLabCliUnavailableError" },
+    { glab: "authentication", tag: "GitLabCliAuthenticationError" },
+  ] as const)("logs why reactions are left out while glab is $glab", ({ glab, tag }) => {
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    return Effect.gen(function* () {
+      const transport = yield* GitLabTransport.GitLabTransport;
+      yield* transport.listReactions(target);
+      expect(warnings).toEqual([
+        ["GitLab reactions and approvals not read; glab is unusable", { reason: tag }],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(machine({ glab }).layer, Logger.layer([logger], { mergeWithExisting: false })),
+      ),
+    );
+  });
 
   it.effect("still reports glab's rate limit, which a reader has to wait out", () =>
     Effect.gen(function* () {

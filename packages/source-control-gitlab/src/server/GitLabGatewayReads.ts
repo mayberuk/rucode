@@ -9,7 +9,6 @@ import {
   type ProviderCheckLog,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import { VcsProcessExitError, type VcsError } from "@t3tools/contracts";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
@@ -19,7 +18,6 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { definition, settings, type GitLabSettings } from "../shared/definition.ts";
 import * as GitLabCli from "./GitLabCli.ts";
 import {
   GitLabDiffCommitError,
@@ -55,6 +53,9 @@ const WITHHELD_FILE_MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 const WITHHELD_FILE_MAX_LINE_LENGTH = 1_000;
 const FILE_MAX_BYTES = 1024 * 1024;
 const SLOW_READ_TIMEOUT_MS = 60_000;
+/** Bounds the search for one file, which reads the raw diff a page at a time. */
+const WITHHELD_FILE_MAX_PAGES = 40;
+const WITHHELD_FILE_TIMEOUT = "2 minutes";
 
 const Row = Schema.Record(Schema.String, Schema.Unknown);
 const OptionalString = Schema.optional(Schema.NullOr(Schema.String));
@@ -211,8 +212,11 @@ const mergeRequestArgs = (input: MergeRequestTarget) => ({
   merge_request_iid: input.number,
 });
 
+/** Stands for the gateway where no program's name is shown, so the error does not blame `glab`. */
+const GATEWAY = "gateway";
+
 const readError = (input: Target, operation: string, cause: unknown) =>
-  new GitLabMergeRequestReadError({ command: "glab", cwd: input.cwd, operation, cause });
+  new GitLabMergeRequestReadError({ command: GATEWAY, cwd: input.cwd, operation, cause });
 
 /** Runs a decoder written for GitLab's own JSON over an answer reshaped to match it. */
 const decodeAs = <A>(
@@ -333,20 +337,6 @@ function matchesSearch(
     .every((term) => text.includes(term));
 }
 
-export const readGitLabSettings = (
-  host: SourceControlHost.SourceControlHost["Service"],
-): Effect.Effect<GitLabSettings> =>
-  host.settings.get.pipe(
-    Effect.map((server) => server.sourceControlHosts[definition.kind]),
-    // No cause in the log: a settings decode error can quote the file.
-    Effect.catch((error) =>
-      Effect.logWarning("failed to read GitLab settings", { operation: error.operation }).pipe(
-        Effect.as(undefined),
-      ),
-    ),
-    Effect.map((saved) => readSourceControlHostSettings(settings, saved)),
-  );
-
 /** The merge request reads a gateway answers, in place of the `glab` ones. */
 export class GitLabGatewayReads extends Context.Service<
   GitLabGatewayReads,
@@ -386,8 +376,8 @@ const make = Effect.gen(function* () {
     },
   ): Effect.fn.Return<ToolAnswers[Tool], GitLabPullRequestCliError> {
     yield* Effect.annotateCurrentSpan("gitlab.tool", input.tool);
-    const { gatewayCommand } = yield* readGitLabSettings(host);
-    const context = { operation: "execute", command: "glab", cwd: input.cwd } as const;
+    const { gatewayCommand } = yield* GitLabCli.readGitLabSettings(host);
+    const context = { operation: "execute", command: gatewayCommand, cwd: input.cwd } as const;
     const output = yield* host.process
       .run({
         operation: `GitLabGatewayReads.${input.operation}`,
@@ -459,6 +449,9 @@ const make = Effect.gen(function* () {
       reference: input.number,
     });
 
+  const summaryRowOnly = (reason: string) =>
+    Effect.logWarning("GitLab gateway pipeline jobs read failed", { reason }).pipe(Effect.as(null));
+
   /** One check per job, plus the pipeline's own where the jobs do not account for its status. */
   const pipelineChecks = Effect.fnUntraced(function* (
     input: MergeRequestTarget,
@@ -493,8 +486,8 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(
       Effect.catchTags({
-        GitLabCliCommandError: () => Effect.succeed(null),
-        GitLabMergeRequestReadError: () => Effect.succeed(null),
+        GitLabCliCommandError: (error) => summaryRowOnly(error._tag),
+        GitLabMergeRequestReadError: (error) => summaryRowOnly(error._tag),
       }),
     );
     if (listed === null) return pipelineRow(waiting);
@@ -540,8 +533,15 @@ const make = Effect.gen(function* () {
       maxOutputBytes: options.maxOutputBytes,
     });
 
-  const withheldFileDiff = Effect.fnUntraced(function* (input: MergeRequestTarget, path: string) {
-    for (let page = 1; ; page++) {
+  const fileTooLarge = (input: MergeRequestTarget, path: string) =>
+    readError(
+      input,
+      "getMergeRequestDiff",
+      new Error(`The diff for ${path} is too large to load.`),
+    );
+
+  const searchWithheldFile = Effect.fnUntraced(function* (input: MergeRequestTarget, path: string) {
+    for (let page = 1; page <= WITHHELD_FILE_MAX_PAGES; page++) {
       const { changes, has_more } = yield* diffPage(input, page, {
         raw: true,
         maxOutputBytes: WITHHELD_FILE_MAX_OUTPUT_BYTES,
@@ -560,19 +560,25 @@ const make = Effect.gen(function* () {
           nextCursor: null,
         };
       }
-      if (change !== undefined || has_more !== true || changes.length === 0) {
+      if (change !== undefined) return yield* fileTooLarge(input, path);
+      if (has_more !== true || changes.length === 0) {
         return yield* readError(
           input,
           "getMergeRequestDiff",
-          new Error(
-            change === undefined
-              ? `GitLab's diff does not include ${path}.`
-              : `The diff for ${path} is too large to load.`,
-          ),
+          new Error(`GitLab's diff does not include ${path}.`),
         );
       }
     }
+    return yield* fileTooLarge(input, path);
   });
+
+  const withheldFileDiff = (input: MergeRequestTarget, path: string) =>
+    searchWithheldFile(input, path).pipe(
+      Effect.timeoutOrElse({
+        duration: WITHHELD_FILE_TIMEOUT,
+        orElse: () => Effect.fail(fileTooLarge(input, path)),
+      }),
+    );
 
   return GitLabGatewayReads.of({
     getViewerUsername: Effect.fn("GitLabGatewayReads.getViewerUsername")(function* (input) {
@@ -585,7 +591,7 @@ const make = Effect.gen(function* () {
       });
       const username = yield* decodeAs(input, "getViewerUsername", decodeViewerJson, user);
       return username === null
-        ? yield* new GitLabViewerUnavailableError({ command: "glab", cwd: input.cwd })
+        ? yield* new GitLabViewerUnavailableError({ command: GATEWAY, cwd: input.cwd })
         : username;
     }),
 

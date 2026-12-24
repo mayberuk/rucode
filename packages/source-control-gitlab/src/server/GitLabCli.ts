@@ -39,7 +39,8 @@ const MERGE_REQUEST_LIST_MAX_BYTES = 8_000_000;
 
 const gitLabCliExecutionErrorContext = {
   operation: Schema.Literal("execute"),
-  command: Schema.Literal("glab"),
+  /** `glab`, whichever program replaces it, or else the gateway program that was run. */
+  command: Schema.String,
   cwd: Schema.String,
   cause: Schema.Defect(),
 };
@@ -50,16 +51,21 @@ const gitLabCliDecodeErrorContext = {
   cause: Schema.Defect(),
 };
 
+export const programName = (command: string) =>
+  command === "glab" ? "GitLab CLI" : "GitLab gateway";
+
 export class GitLabCliUnavailableError extends Schema.TaggedError<GitLabCliUnavailableError>()(
   "GitLabCliUnavailableError",
   gitLabCliExecutionErrorContext,
 ) {
   get detail(): string {
-    return "GitLab CLI (`glab`) is required but not available on PATH.";
+    return this.command === "glab"
+      ? "GitLab CLI (`glab`) is required but not available on PATH."
+      : `The GitLab gateway program \`${this.command}\` is required but was not found on the server. Install it, or change the gateway program in Settings.`;
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 }
 
@@ -68,11 +74,13 @@ export class GitLabCliAuthenticationError extends Schema.TaggedError<GitLabCliAu
   gitLabCliExecutionErrorContext,
 ) {
   get detail(): string {
-    return "GitLab CLI is not authenticated. Run `glab auth login` and retry.";
+    return this.command === "glab"
+      ? "GitLab CLI is not authenticated. Run `glab auth login` and retry."
+      : `The GitLab gateway program \`${this.command}\` is not signed in. Sign in with it on the server and retry.`;
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 }
 
@@ -85,7 +93,7 @@ export class GitLabCliRateLimitError extends Schema.TaggedError<GitLabCliRateLim
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 }
 
@@ -101,13 +109,13 @@ export class GitLabMergeRequestNotFoundError extends Schema.TaggedError<GitLabMe
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 
   static fromVcsError(
     context: {
       readonly operation: "execute";
-      readonly command: "glab";
+      readonly command: string;
       readonly cwd: string;
       readonly reference: string;
     },
@@ -133,17 +141,17 @@ export class GitLabCliCommandError extends Schema.TaggedError<GitLabCliCommandEr
   { ...gitLabCliExecutionErrorContext, userFacingDetail: Schema.optional(Schema.String) },
 ) {
   get detail(): string {
-    return "GitLab CLI command failed.";
+    return `${programName(this.command)} command failed.`;
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 
   static fromVcsError(
     context: {
       readonly operation: "execute";
-      readonly command: "glab";
+      readonly command: string;
       readonly cwd: string;
     },
     error: VcsError,
@@ -528,25 +536,26 @@ export const gitLabCommand = (environment: NodeJS.ProcessEnv, saved?: GitLabSett
   environment.T3CODE_GITLAB_COMMAND?.trim() ||
   "glab";
 
+/** The saved GitLab settings, or the defaults where the settings cannot be read. */
+export const readGitLabSettings = (
+  host: SourceControlHost.SourceControlHost["Service"],
+): Effect.Effect<GitLabSettings> =>
+  host.settings.get.pipe(
+    Effect.map((server) => server.sourceControlHosts[definition.kind]),
+    // No cause in the log: a settings decode error can quote the file.
+    Effect.catch((error) =>
+      Effect.logWarning("failed to read GitLab settings", { operation: error.operation }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+    Effect.map((saved) => readSourceControlHostSettings(settings, saved)),
+  );
+
 /** The program for the next GitLab call, read each time so a saved change needs no restart. */
 export const configuredGitLabCommand = (
   host: SourceControlHost.SourceControlHost["Service"],
   environment: NodeJS.ProcessEnv,
-) =>
-  host.settings.get.pipe(
-    Effect.map((server) =>
-      gitLabCommand(
-        environment,
-        readSourceControlHostSettings(settings, server.sourceControlHosts[definition.kind]),
-      ),
-    ),
-    // No cause in the log: a settings decode error can quote the file.
-    Effect.catch((error) =>
-      Effect.logWarning("failed to read GitLab settings", { operation: error.operation }).pipe(
-        Effect.as(gitLabCommand(environment)),
-      ),
-    ),
-  );
+) => readGitLabSettings(host).pipe(Effect.map((saved) => gitLabCommand(environment, saved)));
 
 /** @public */
 export const make = Effect.gen(function* () {

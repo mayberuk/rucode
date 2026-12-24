@@ -9,7 +9,10 @@ import {
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GitLabGatewayReads from "./GitLabGatewayReads.ts";
 
@@ -1205,6 +1208,60 @@ describe("GitLabGatewayReads diff", () => {
     ),
   );
 
+  const tooLarge = {
+    _tag: "GitLabMergeRequestReadError",
+    cause: { message: "The diff for late.ts is too large to load." },
+  };
+
+  it.effect("stops looking for a withheld file after 40 pages", () => {
+    const { layer, runs } = gateway({
+      "gitlab_get-merge-request-diff": { changes: [change("one.ts")], has_more: true },
+    });
+    return Effect.gen(function* () {
+      const service = yield* reads;
+      expect(
+        yield* Effect.flip(service.getMergeRequestDiff({ ...target, path: "late.ts" })),
+      ).toMatchObject(tooLarge);
+      expect(runs).toHaveLength(40);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("stops looking for a withheld file after two minutes", () => {
+    const slowPage = layerFor(() =>
+      Effect.succeed(
+        TestSourceControlHost.processOutput(
+          JSON.stringify({ changes: [change("one.ts")], has_more: true }),
+        ),
+      ).pipe(Effect.delay("50 seconds")),
+    );
+    return Effect.gen(function* () {
+      const service = yield* reads;
+      const reading = yield* Effect.flip(
+        service.getMergeRequestDiff({ ...target, path: "late.ts" }),
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* Fiber.join(reading)).toMatchObject(tooLarge);
+    }).pipe(Effect.provide(slowPage));
+  });
+
+  it.effect.each([
+    { name: "a failed call", jobs: { exit: 1 }, tag: "GitLabCliCommandError" },
+    { name: "an answer that cannot be read", jobs: "nope", tag: "GitLabMergeRequestReadError" },
+  ])("logs why the pipeline's jobs are left out after $name", ({ jobs, tag }) => {
+    const warnings: Array<unknown> = [];
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") warnings.push(message);
+    });
+    return checksOf(mergeRequest, jobs).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          expect(warnings).toEqual([["GitLab gateway pipeline jobs read failed", { reason: tag }]]),
+        ),
+      ),
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+    );
+  });
+
   const files = (contents: Record<string, object>) => ({
     "gitlab_get-merge-request": mergeRequest,
     "gitlab_get-file-contents": ({ ref, file_path }: Args) =>
@@ -1339,7 +1396,7 @@ describe("GitLabGatewayReads logs", () => {
           url: null,
           log: null,
           truncated: false,
-          detail: "GitLab CLI command failed.",
+          detail: "GitLab gateway command failed.",
         },
         {
           name: "external",
