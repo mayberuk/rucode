@@ -193,6 +193,21 @@ it.layer(NodeServices.layer)("dispatch initiative source", (it) => {
     }),
   );
 
+  it.effect("offers to approve the stage whose approval dp marks stale", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stdout = yield* fs.readFileString(
+        `${import.meta.dirname}/../dispatch/fixtures/initiative-show.json`,
+      );
+      const { resolve } = yield* setup(output(stdout));
+
+      const card = yield* resolve();
+
+      expect(card?.data).toMatchObject({ title: "Invoice export", reviewStage: 3 });
+      expect(card?.actions.map((action) => action.id)).toEqual(["request-changes", "approve"]);
+    }),
+  );
+
   const reviewActions = [
     {
       id: "request-changes",

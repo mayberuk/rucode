@@ -1,0 +1,182 @@
+{
+  "initiative": {
+    "slug": "invoice-export",
+    "title": "Invoice export",
+    "repos": ["app", "web"]
+  },
+  "parts": [
+    {
+      "id": "csv-writer",
+      "title": "CSV writer",
+      "repo": "app",
+      "zone": ["src/export"],
+      "wave": 1,
+      "status": "gate-pass"
+    },
+    {
+      "id": "download-button",
+      "title": "Download button",
+      "repo": "web",
+      "zone": null,
+      "wave": 3,
+      "status": "specced"
+    },
+    {
+      "id": "export-audit",
+      "title": "Export audit log",
+      "repo": "app",
+      "zone": null,
+      "wave": 3,
+      "status": "specced"
+    },
+    {
+      "id": "export-endpoint",
+      "title": "Export endpoint",
+      "repo": "app",
+      "zone": null,
+      "wave": 3,
+      "status": "specced"
+    },
+    {
+      "id": "export-queue",
+      "title": "Export queue",
+      "repo": "app",
+      "zone": null,
+      "wave": 2,
+      "status": "backlog",
+      "outcome": "Large exports run in the background",
+      "interfaces": ["exports.enqueue"],
+      "dependsOn": ["csv-writer"]
+    }
+  ],
+  "waves": [
+    {
+      "number": 1,
+      "opened": false,
+      "closed": false,
+      "parts": ["csv-writer"]
+    },
+    {
+      "number": 2,
+      "opened": false,
+      "closed": false,
+      "parts": ["export-queue"]
+    },
+    {
+      "number": 3,
+      "opened": false,
+      "closed": false,
+      "parts": ["download-button", "export-audit", "export-endpoint"]
+    }
+  ],
+  "deliveries": [
+    {
+      "part_id": "csv-writer",
+      "mr": "https://github.com/example/app/pull/7",
+      "ticket": ""
+    }
+  ],
+  "nods": ["stage 1", "stage 3"],
+  "notes": ["Split check found 1 warning.", "Split check found 1 warning."],
+  "closed": false,
+  "lifecycle": "open",
+  "progress": [
+    {
+      "part": "csv-writer",
+      "lastEventAt": "2026-12-24T23:42:25Z",
+      "wave": 1,
+      "of": 1,
+      "gate": {
+        "name": "unit",
+        "passed": true,
+        "wave": 1,
+        "of": 1,
+        "manual": "checked by hand",
+        "at": "2026-12-24T23:42:25Z"
+      }
+    },
+    {
+      "part": "download-button",
+      "lastEventAt": "2026-12-24T23:42:25Z"
+    },
+    {
+      "part": "export-audit",
+      "lastEventAt": "2026-12-24T23:42:25Z"
+    },
+    {
+      "part": "export-endpoint",
+      "lastEventAt": "2026-12-24T23:42:25Z"
+    },
+    {
+      "part": "export-queue",
+      "lastEventAt": "2026-12-24T23:42:25Z"
+    }
+  ],
+  "shape": "multi-branch",
+  "stages": [
+    {
+      "number": 1,
+      "state": "running",
+      "branches": ["csv-writer"],
+      "plans": {
+        "written": 1,
+        "total": 1
+      },
+      "draftingDue": false,
+      "needsPerson": true,
+      "approval": {
+        "actor": "person",
+        "at": "2026-12-24T23:42:25Z",
+        "summary": "Writes invoices as CSV"
+      }
+    },
+    {
+      "number": 2,
+      "state": "backlog",
+      "branches": ["export-queue"],
+      "plans": {
+        "written": 0,
+        "total": 1
+      },
+      "draftingDue": true,
+      "needsPerson": false
+    },
+    {
+      "number": 3,
+      "state": "review",
+      "branches": ["download-button", "export-audit", "export-endpoint"],
+      "plans": {
+        "written": 3,
+        "total": 3
+      },
+      "draftingDue": false,
+      "needsPerson": true,
+      "approval": {
+        "actor": "coordinator",
+        "at": "2026-12-24T23:42:25Z",
+        "summary": "Download an export",
+        "stale": true
+      }
+    }
+  ],
+  "backlog": [
+    {
+      "part": "export-queue",
+      "stage": 2,
+      "outcome": "Large exports run in the background",
+      "interfaces": ["exports.enqueue"],
+      "dependsOn": ["csv-writer"]
+    }
+  ],
+  "splitCheck": {
+    "checkedAt": "2026-12-24T23:42:25Z",
+    "warnings": [
+      {
+        "code": "split_without_trigger",
+        "message": "No split reason connects branch `csv-writer` in the initiative, branch `export-audit` in the initiative, branch `export-endpoint` in the initiative and branch `export-queue` in the initiative to another branch in the same repository.",
+        "branches": ["csv-writer", "export-audit", "export-endpoint", "export-queue"],
+        "suggestion": "Fold the listed work into branch `csv-writer` in the initiative."
+      }
+    ]
+  }
+}
