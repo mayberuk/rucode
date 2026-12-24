@@ -66,6 +66,25 @@ const record = (overrides: Partial<CoordinatorThreadRecord> = {}): CoordinatorTh
   ...overrides,
 });
 
+const gateRun = (overrides: Partial<DispatchRunView> = {}): DispatchRunView => ({
+  run: "run-1",
+  part: "part-1",
+  initiative: null,
+  wave: 1,
+  dir: "/tmp/run",
+  role: "gate",
+  state: "open",
+  phases: { total: 1, passed: 0, failed: 0 },
+  lastRowAt: "2026-12-23T11:59:00.000Z",
+  everySeconds: 60,
+  outcome: null,
+  gate: null,
+  openDecisions: [],
+  resolvedDecisions: [],
+  silenceConfirmed: null,
+  ...overrides,
+});
+
 describe("sameRowFacts", () => {
   const held = record();
   const later = "2026-12-23T12:00:01.000Z";
@@ -85,34 +104,27 @@ describe("sameRowFacts", () => {
     ).toBe(true);
   });
 
+  it("ignores a heartbeat of a run no row draws", () => {
+    const beat = (at: string) =>
+      record({ run: { ...fact(gateRun({ role: "wave-run", lastRowAt: at })), observedAt: at } });
+    expect(sameRowFacts(beat(NOW), beat(later))).toBe(true);
+    expect(sameRowFacts(record(), beat(NOW))).toBe(true);
+  });
+
   it.each<[string, Partial<CoordinatorThreadRecord>]>([
     ["what it waits on", { waitingOn: fact({ kind: "person", label: "Merge?", since: NOW }) }],
     ["its spend", { spend: fact({ usd: 1, unpricedTurns: 0 } as Spend) }],
     ["its settling", { settledAt: later }],
     ["its release", { link: { ...held.link, releasedAt: later } }],
-    ["when its run was seen", { run: { ...fact(null), observedAt: later } }],
+    ["a gate it now shows", { run: fact(gateRun()) }],
   ])("tells apart %s", (_name, overrides) => {
     expect(sameRowFacts(held, record(overrides))).toBe(false);
   });
-});
 
-const gateRun = (overrides: Partial<DispatchRunView> = {}): DispatchRunView => ({
-  run: "run-1",
-  part: "part-1",
-  initiative: null,
-  wave: 1,
-  dir: "/tmp/run",
-  role: "gate",
-  state: "open",
-  phases: { total: 1, passed: 0, failed: 0 },
-  lastRowAt: "2026-12-23T11:59:00.000Z",
-  everySeconds: 60,
-  outcome: null,
-  gate: null,
-  openDecisions: [],
-  resolvedDecisions: [],
-  silenceConfirmed: null,
-  ...overrides,
+  it("tells apart when a gate was seen", () => {
+    const seen = (at: string) => record({ run: { ...fact(gateRun()), observedAt: at } });
+    expect(sameRowFacts(seen(NOW), seen(later))).toBe(false);
+  });
 });
 
 const ciStartedAtMs = Date.parse("2026-12-23T11:30:00.000Z");

@@ -18,8 +18,9 @@ const rowFacts = (record: CoordinatorThreadRecord) => [
   record.waitingOn.value,
   record.pullRequests.value,
   record.spend.value,
-  // Whole, because a gate is shown only while its observation is fresh.
-  record.run,
+  // Whole, because a gate is shown only while its observation is fresh. No other run is drawn, and
+  // each of its heartbeats would redraw the sidebar.
+  record.run.value?.role === "gate" ? record.run : null,
 ];
 
 export function sameRowFacts(
