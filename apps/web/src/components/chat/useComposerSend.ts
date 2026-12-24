@@ -393,8 +393,10 @@ interface ComposerSendInput {
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
 }
 
+type OpenWorkspace = Pick<SaveNewThreadProfileInput, "activeProfileId" | "profiles">;
+
 /** The workspace the sidebar shows now, which falls back to the first one. */
-function readOpenWorkspace(): Pick<SaveNewThreadProfileInput, "activeProfileId" | "profiles"> {
+function readOpenWorkspace(): OpenWorkspace {
   const profiles = appAtomRegistry.get(primaryServerSettingsAtom).sidebarProfiles;
   const { activeId } = readActiveProfileState();
   const open = profiles.find(({ id }) => id === activeId) ?? profiles[0];
@@ -2390,10 +2392,18 @@ export function useComposerSend(input: ComposerSendInput) {
     if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
+  // Set while the composer's own submit runs after dictation, which cannot pass it as an argument.
+  const pressedWorkspaceRef = useRef<OpenWorkspace | null>(null);
   const onSendWithRouting = async (...pressed: Parameters<typeof onSend>) => {
     pressed[0]?.preventDefault();
-    const [event, dispatchMode, intent, annotation, detached, workspace = readOpenWorkspace()] =
-      pressed;
+    const [
+      event,
+      dispatchMode,
+      intent,
+      annotation,
+      detached,
+      workspace = pressedWorkspaceRef.current ?? readOpenWorkspace(),
+    ] = pressed;
     const args: Parameters<typeof onSend> = [
       event,
       dispatchMode,
@@ -2412,11 +2422,22 @@ export function useComposerSend(input: ComposerSendInput) {
   };
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
-  const captureDetachedSend = useStableCallback((): typeof onSend => {
+  const captureDetachedSend = useStableCallback(() => {
     const send = onSend;
     const workspace = readOpenWorkspace();
-    return (event, dispatchMode, intent, annotation, detached) =>
+    const detachedSend: typeof onSend = (event, dispatchMode, intent, annotation, detached) =>
       send(event, dispatchMode, intent, annotation, detached, workspace);
+    return Object.assign(detachedSend, {
+      /** Runs the composer's own submit as pressed in the workspace open at capture. */
+      asPressed: (submit: () => void) => {
+        pressedWorkspaceRef.current = workspace;
+        try {
+          submit();
+        } finally {
+          pressedWorkspaceRef.current = null;
+        }
+      },
+    });
   });
   return { onSend: onSendWithRouting, captureDetachedSend };
 }

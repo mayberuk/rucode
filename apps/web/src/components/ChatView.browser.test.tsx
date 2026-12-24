@@ -62,6 +62,8 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { createBrowserVoiceInputPlatform } from "~/speech/browserVoiceInput";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
 import {
   ACTIVE_PROFILE_STORAGE_KEY,
@@ -342,6 +344,9 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
 }
 
 // The socket is the only fake layer.
+// Spies only: every export keeps its behaviour until a test fakes it.
+vi.mock(import("~/speech/browserVoiceInput"), { spy: true });
+
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -2996,6 +3001,85 @@ it("saves each chat one message starts with several models in the open workspace
     ),
   );
 });
+
+it("saves a dictated first message in the workspace open when send was pressed", async () => {
+  using _environment = installFakeEnvironment([], {
+    capabilities: { voiceTranscription: true },
+    settings: { sidebarProfiles: SIDEBAR_PROFILES },
+    acceptCommands: true,
+  });
+  using _workspace = openWorkWorkspace();
+  using launch = holdSuccess<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    { sequence: 1 },
+  );
+  launch.release();
+  using dictation = fakeDictation();
+  const draftId = DraftId.make("draft-filed-dictated");
+  const threadId = ThreadId.make("thread-filed-dictated");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
+  await using _app = await openApp(`/draft/${draftId}`);
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+
+  // The same draft stays on screen while the transcript is still on its way.
+  activateProfile("personal");
+  dictation.finish("File the dictated chat");
+  await vi.waitFor(() =>
+    expect(tagCommands()).toEqual([
+      expect.objectContaining({ threadId, tag: "profile:work", tagged: true }),
+    ]),
+  );
+});
+
+/** A microphone and a transcriber that answers only when the test says so. */
+function fakeDictation() {
+  const transcript = Promise.withResolvers<string>();
+  const environmentFetch = globalThis.fetch;
+  // The fake environment has no voice endpoints; disposing it restores the real fetch.
+  globalThis.fetch = async (input, init) =>
+    String(input instanceof Request ? input.url : input).endsWith("/voice/status")
+      ? Response.json({
+          supported: true,
+          state: "ready",
+          modelId: "test-model",
+          model: "Test",
+          size: 1,
+          supportsStreaming: false,
+          supportsTranslation: false,
+          acceleration: "auto",
+          benchmarkTier: "accelerated",
+          modelUnloadTimeout: "min_15",
+          gpuDevices: [],
+        })
+      : environmentFetch(input, init);
+  const platform = vi.mocked(createBrowserVoiceInputPlatform).mockReturnValue({
+    recorder: {
+      uri: "blob:recording",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: {
+      prepare: async () => ({ locale: "en", transcribe: () => transcript.promise }),
+    },
+    cancelRecording() {},
+    deleteRecording() {},
+  } as never);
+  chooseAudioDestination({ kind: "environment", environmentId: ENVIRONMENT_ID });
+  return {
+    finish: transcript.resolve,
+    [Symbol.dispose]: () => {
+      globalThis.fetch = environmentFetch;
+      platform.mockReset();
+      chooseAudioDestination(null);
+    },
+  };
+}
 
 it("leaves an existing thread's workspace alone when a message is sent to it", async () => {
   const thread = threadWithHistory("thread-already-filed", 1);
