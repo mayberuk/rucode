@@ -2059,6 +2059,14 @@ process.disconnect();
         "BootServiceUpdatePendingError",
       );
       expect(yield* fs.readFileString(statePath)).toBe(pendingState);
+      // With no rollback to finish, nothing can complete the update, so this install replaces it.
+      yield* fs.remove(marker);
+      yield* service.install({ start: false });
+      expect(parseServiceState(yield* fs.readFileString(statePath))).toEqual({
+        protocol: SERVICE_LAUNCHER_PROTOCOL,
+        activeVersion: "1.2.3",
+      });
+      expect((yield* service.status).installed).toBe(true);
     }),
   );
 
