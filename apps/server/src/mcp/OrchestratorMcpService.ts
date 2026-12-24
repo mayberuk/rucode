@@ -3595,7 +3595,9 @@ const make = Effect.gen(function* () {
         committedThread === null
           ? yield* resolveTargetRechecking({
               parent,
-              ...(yield* applyDelegateProfile({
+              ...(yield* (
+                isRetryOfAcceptedDelegation ? applyDelegateProfileOnRetry : applyDelegateProfile
+              )({
                 scope,
                 projectId: parent.thread.projectId,
                 target: input.target,

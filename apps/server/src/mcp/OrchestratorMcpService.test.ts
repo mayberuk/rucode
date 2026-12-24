@@ -5755,6 +5755,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         retry: { target: { driverKind: claude } },
         change: "move",
       },
+      {
+        name: "a named profile since deleted, whose child thread was deleted too",
+        slug: "deleted-child",
+        input: { target: { profile: "reviewer" } },
+        change: "delete",
+        deleteChild: true,
+      },
     ] as const)("replays the accepted task for $name", ({ slug, input, change, ...rest }) =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace(`mcp-retry-${slug}`);
@@ -5819,6 +5826,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               },
             });
           }
+          if ("deleteChild" in rest) {
+            yield* orchestrator.dispatch({
+              type: "thread.delete",
+              commandId: CommandId.make("child:delete"),
+              threadId: childThreadId,
+            });
+            assert.isNull(yield* orchestrator.getThreadShell(childThreadId));
+          }
           const retried = yield* service.delegateTask(scope, {
             ...request,
             ...("retry" in rest ? rest.retry : input),
@@ -5840,6 +5855,60 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               ],
               settings: configured,
               providers,
+            }),
+          ),
+        );
+      }),
+    );
+
+    it.effect("refuses a retry that asks for a broader mode than the parent's", () =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-retry-escalation");
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "MCP parent",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Delegate.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+          const request = {
+            task: "Check the change.",
+            target: { model: "gpt-5.4" },
+            clientRequestId: "escalation",
+          };
+          yield* service.delegateTask(scope, request);
+          const refused = yield* service
+            .delegateTask(scope, { ...request, runtimeMode: "full-access" })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "runtime_mode_escalation_denied");
+        }).pipe(
+          Effect.provide(
+            layerIsolatedMcpEnvironment({
+              name: "mcp-retry-escalation",
+              runtimePolicyOverride: { cwd },
+              adapters: [makeStubAdapter(codexInstanceId, codex)],
+              providers: [codexSnapshot],
             }),
           ),
         );
