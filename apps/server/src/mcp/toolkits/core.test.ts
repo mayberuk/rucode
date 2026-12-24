@@ -23,6 +23,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
@@ -121,6 +122,9 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly settings?: NonNullable<
+    Parameters<typeof McpToolkitSupport.makeMcpTestBaseLayer>[0]
+  >["settings"];
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;
@@ -135,10 +139,26 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
       if (shells.length === 0) return;
       const eventSink = yield* EventSink.EventSinkV2;
       const events: ReadonlyArray<OrchestrationV2DomainEvent> = shells.flatMap((shell, index) => {
-        const threadEvent = threadCreatedEvent(
-          `seed:core:thread:${index}`,
-          McpToolAccessTestkit.idleThreadProjection(shell).thread,
-        );
+        const threadEvent = threadCreatedEvent(`seed:core:thread:${index}`, {
+          ...McpToolAccessTestkit.idleThreadProjection(shell).thread,
+          ...(shell.possibleQuestionAt ? { possibleQuestionAt: shell.possibleQuestionAt } : {}),
+        });
+        if (shell.latestRunCompletedAt) {
+          const completed = makeRun(
+            shell.id,
+            RunId.make(`run:core:done:${index}`),
+            shell.createdAt,
+            {
+              providerInstanceId: shell.providerInstanceId,
+              modelSelection: shell.modelSelection,
+              userMessageId: MessageId.make(`msg:core:done:${index}`),
+              status: "completed",
+              startedAt: shell.createdAt,
+              completedAt: shell.latestRunCompletedAt,
+            },
+          );
+          return [threadEvent, runEvent(`seed:core:done:${index}`, "run.created", completed)];
+        }
         if (shell.activeRunId === null) return [threadEvent];
         const run = makeRun(shell.id, shell.activeRunId, shell.createdAt, {
           providerInstanceId: shell.providerInstanceId,
@@ -158,6 +178,7 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
     ...(options.adapterRegistry ? { adapterRegistry: options.adapterRegistry } : {}),
     prefix: options.prefix ?? "t3-mcp-core-",
     name: "mcp-core",
+    ...(options.settings ? { settings: options.settings } : {}),
     environmentDescriptor: {
       environmentId,
       label: "Test",
@@ -507,6 +528,158 @@ it.effect("snoozes a thread indefinitely when an agent gives no wake time", () =
     ),
   );
 });
+
+const workspaces = ["personal", "work"].map((id) => ({
+  id,
+  name: id,
+  icon: "house" as const,
+  iconColor: "teal" as const,
+  theme: null,
+  environmentIds: [],
+  coordinatorEnvironmentId: null,
+}));
+const organizedThreadId = ThreadId.make("organized-thread");
+const questionAskedAt = DateTime.makeUnsafe("2026-09-01T09:59:00.000Z");
+const runCompletedAt = DateTime.makeUnsafe("2026-09-01T10:00:00.000Z");
+
+const organizedThread = (
+  overrides: Partial<OrchestrationV2ThreadShell> = {},
+): OrchestrationV2ThreadShell => ({
+  ...McpToolAccessTestkit.liveThreadShell(organizedThreadId, {
+    runtimeMode: "auto",
+    activeRunId: null,
+  }),
+  ...overrides,
+});
+
+const organize = (
+  args: Record<string, unknown>,
+  target: OrchestrationV2ThreadShell,
+  invocation: McpInvocationContext.McpInvocationScope = scope,
+) => {
+  const sequences: Array<number> = [];
+  let threads!: ThreadManagement.ThreadManagementService["Service"];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({
+        name: "t3_thread_organize",
+        arguments: { threadId: organizedThreadId, ...args },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    const after = yield* threads.getThreadShell(organizedThreadId);
+    return { result, sequences, tags: [...(after?.tags ?? [])].sort() };
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId), target],
+        settings: { sidebarProfiles: workspaces },
+        wrapThreads: (real) => {
+          threads = real;
+          return {
+            dispatch: (command) =>
+              real
+                .dispatch(command)
+                .pipe(Effect.tap(({ sequence }) => Effect.sync(() => sequences.push(sequence)))),
+          };
+        },
+      }),
+    ),
+  );
+};
+
+it.effect("moves a thread to a saved workspace and drops its other workspace tags", () =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organize(
+      { action: "move_to_workspace", workspaceId: "personal" },
+      organizedThread({
+        tags: [
+          "keep",
+          "profile:work",
+          "profile:personal",
+          "profile:removed",
+          "question-dismissed:2026-08-01",
+        ],
+      }),
+    );
+    expect(tags).toEqual(["keep", "profile:personal", "question-dismissed:2026-08-01"]);
+    expect(result.structuredContent).toEqual({ sequence: sequences.at(-1) });
+  }),
+);
+
+it.effect.each([
+  { name: "a move to an unsaved workspace", args: { workspaceId: "school" } },
+  { name: "a move that names no workspace", args: {} },
+])("refuses $name", ({ args }) =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organize(
+      { action: "move_to_workspace", ...args },
+      organizedThread({ tags: ["profile:work"] }),
+    );
+    expect(declaredFailure(result)).toMatchObject({ code: "invalid_request" });
+    expect(sequences).toEqual([]);
+    expect(tags).toEqual(["profile:work"]);
+  }),
+);
+
+it.effect("dismisses a possible question for the latest run and replaces an older dismissal", () =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organize(
+      { action: "dismiss_question" },
+      organizedThread({
+        possibleQuestionAt: questionAskedAt,
+        latestRunCompletedAt: runCompletedAt,
+        tags: ["keep", "profile:work", "question-dismissed:2026-08-01T00:00:00.000Z"],
+      }),
+    );
+    expect(tags).toEqual(["keep", "profile:work", "question-dismissed:2026-09-01T10:00:00.000Z"]);
+    expect(result.structuredContent).toEqual({ sequence: sequences.at(-1) });
+  }),
+);
+
+it.effect.each([
+  {
+    name: "with no possible question",
+    target: { latestRunCompletedAt: runCompletedAt },
+  },
+  {
+    name: "with no completed latest run",
+    target: { possibleQuestionAt: questionAskedAt },
+  },
+])("refuses to dismiss a question on a thread $name", ({ target }) =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organize(
+      { action: "dismiss_question" },
+      organizedThread({ ...target, tags: ["profile:work"] }),
+    );
+    expect(declaredFailure(result)).toMatchObject({ code: "invalid_request" });
+    expect(sequences).toEqual([]);
+    expect(tags).toEqual(["profile:work"]);
+  }),
+);
+
+it.effect.each([
+  { action: "move_to_workspace", workspaceId: "personal" },
+  { action: "dismiss_question" },
+])("refuses $action on a thread above the caller's mode", (args) =>
+  Effect.gen(function* () {
+    const { result, sequences, tags } = yield* organize(
+      args,
+      organizedThread({
+        possibleQuestionAt: questionAskedAt,
+        latestRunCompletedAt: runCompletedAt,
+        tags: ["profile:work"],
+      }),
+      clientScope("approval-required"),
+    );
+    expect(declaredFailure(result)).toMatchObject({ code: "runtime_mode_escalation_denied" });
+    expect(sequences).toEqual([]);
+    expect(tags).toEqual(["profile:work"]);
+  }),
+);
 
 it.effect("keeps unexpected handler defects private through the production registration", () =>
   Effect.gen(function* () {

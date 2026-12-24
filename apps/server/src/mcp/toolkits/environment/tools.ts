@@ -16,6 +16,7 @@ import {
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
+  SidebarProfile,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -47,6 +48,8 @@ const PreferenceFields = {
     customInstructions: Schema.String,
     truncated: Schema.Boolean,
   }),
+  // Not the settings field, whose default would report an older linked server's list as empty.
+  sidebarProfiles: Schema.optionalKey(Schema.Array(SidebarProfile)),
 };
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -99,7 +102,7 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
 const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update", {
   ...shared,
   description:
-    "Update environment preferences. Live full-access or default caller only. Omitted fields stay; `''` clears.",
+    "Update environment preferences. Live full-access or default caller only. Omitted fields stay; `''` clears. `sidebarProfiles` is the sidebar's workspaces and replaces the whole list, the first being the default, so read it first. The app keeps one list on every machine: save the same list to each linked environment.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     environmentName: ServerSettingsPatch.fields.environmentName,
@@ -108,6 +111,7 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
     enableProviderUpdateChecks: ServerSettingsPatch.fields.enableProviderUpdateChecks,
     backgroundActivity: Schema.optionalKey(Schema.Struct({ profile: BackgroundActivityProfile })),
     sourceControlWritingStyle: ServerSettingsPatch.fields.sourceControlWritingStyle,
+    sidebarProfiles: ServerSettingsPatch.fields.sidebarProfiles,
   }),
   success: Schema.Struct(PreferenceFields),
 }).annotate(Tool.Destructive, true);

@@ -10,12 +10,13 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
-import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import { INDEFINITE_SNOOZE_UNTIL, SIDEBAR_PROFILE_TAG_PREFIX } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -33,6 +34,7 @@ import type * as ThreadManagement from "../../../orchestration-v2/ThreadManageme
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -61,6 +63,26 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
     .dispatch(command({ commandId: yield* newCommandId(), threadId: projection.thread.id }))
     .pipe(Effect.mapError(dispatchFailure));
   return { sequence: result.sequence };
+});
+
+const replaceTag = Effect.fn("mcp.replaceThreadTag")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "dispatch">,
+  thread: OrchestrationV2ThreadProjection["thread"],
+  tag: string,
+  isSameKind: (tag: string) => boolean,
+) {
+  const set = Effect.fnUntraced(function* (tag: string, tagged: boolean) {
+    const commandId = yield* newCommandId();
+    return yield* threads
+      .dispatch({ type: "thread.tag.set", commandId, threadId: thread.id, tag, tagged })
+      .pipe(Effect.mapError(dispatchFailure));
+  });
+  // Set before clearing, so a failure part way never leaves the thread without one.
+  let { sequence } = yield* set(tag, true);
+  for (const other of thread.tags ?? []) {
+    if (other !== tag && isSameKind(other)) ({ sequence } = yield* set(other, false));
+  }
+  return { sequence };
 });
 
 /**
@@ -503,6 +525,42 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return yield* threads
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
+      }
+      if (input.action === "move_to_workspace") {
+        const workspaceId = yield* required(input.workspaceId, "workspaceId");
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const { sidebarProfiles } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (!sidebarProfiles.some((profile) => profile.id === workspaceId)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message:
+              "No saved workspace has that `workspaceId`. `t3_environment_read` lists them in `sidebarProfiles`.",
+          });
+        }
+        return yield* replaceTag(
+          threads,
+          projection.thread,
+          `${SIDEBAR_PROFILE_TAG_PREFIX}${workspaceId}`,
+          (tag) => tag.startsWith(SIDEBAR_PROFILE_TAG_PREFIX),
+        );
+      }
+      if (input.action === "dismiss_question") {
+        // The shell, not the projection's runs, so the latest run is the one the app sees.
+        const shell = yield* threads
+          .getThreadShell(projection.thread.id)
+          .pipe(Effect.mapError(unavailable));
+        if (!shell?.possibleQuestionAt || !shell.latestRunCompletedAt) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "This thread has no possible question to dismiss.",
+          });
+        }
+        return yield* replaceTag(
+          threads,
+          projection.thread,
+          questionDismissedTag(shell.latestRunCompletedAt),
+          isQuestionDismissedTag,
+        );
       }
       let command: OrchestrationV2Command;
       switch (input.action) {
