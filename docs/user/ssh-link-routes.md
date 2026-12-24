@@ -4,16 +4,15 @@ While the desktop app is open, each connected SSH machine and this Mac stay link
 
 ## Turn it on
 
-1. Turn on **Settings → Labs → Linked environments** on this Mac and on each SSH machine.
-2. Connect the SSH machine in the desktop app ([Desktop-managed SSH](./remote-access.md#desktop-managed-ssh)).
-3. In **Settings → Connections**, check that **Keep SSH machines linked** is on. It is on by default and only appears in the desktop app.
+1. Connect the SSH machine in the desktop app ([Desktop-managed SSH](./remote-access.md#desktop-managed-ssh)).
+2. In **Settings → Connections**, check that **Keep SSH machines linked** is on. It is on by default and only appears in the desktop app.
 
 RuCode then links the two machines for you and shows the state under the switch, one line per SSH machine:
 
 - **Linked both ways**: threads can move in either direction.
 - **Linking…** or **Connecting…**: wait a moment.
 - **Needs SSH key or agent sign-in**: the link can't ask for a password, so the machine must accept an SSH key or your SSH agent.
-- **Turn on Linked environments in Labs on both machines**: finish step 1.
+- **Linked environments is off on one of the two machines**: your organization's [managed policy](./managed-policy.md) turns it off, or one of the two needs a RuCode update.
 - **Off**: the setting is off.
 
 ## What to expect

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Socket directory ownership checks need lstat, which Effect's FileSystem does not expose.
+// oxlint-disable effecttsgo/node-builtin-import -- Socket directory ownership checks need lstat, which Effect's FileSystem does not expose.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 

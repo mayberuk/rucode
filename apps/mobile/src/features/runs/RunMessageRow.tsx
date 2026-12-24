@@ -1,12 +1,15 @@
+import {
+  formatCompactRelativeTime,
+  msUntilRelativeTimeChange,
+} from "@t3tools/client-runtime/relative-time";
 import type { PluginRunMessage, PluginRunMessageReason } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useSyncExternalStore, type ReactElement } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
-import { msUntilRelativeTimeChange, relativeTime } from "../../lib/time";
 import { runMessageRowView } from "./runComposer.logic";
 
 function FailedMessageStatus({ reason }: { readonly reason: PluginRunMessageReason | null }) {
@@ -51,6 +54,7 @@ function FailedMessageStatus({ reason }: { readonly reason: PluginRunMessageReas
 
 function StuckMessageStatus({ timestamp }: { readonly timestamp: string }) {
   const gt = useGT();
+  const messages = useMessages();
   const subscribe = (onChange: () => void) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -64,7 +68,7 @@ function StuckMessageStatus({ timestamp }: { readonly timestamp: string }) {
     schedule();
     return () => clearTimeout(timer);
   };
-  const snapshot = () => relativeTime(timestamp);
+  const snapshot = () => formatCompactRelativeTime(timestamp, messages);
   const elapsed = useSyncExternalStore(subscribe, snapshot, snapshot);
   return gt`Stuck · not delivered after ${{ elapsed }}`;
 }

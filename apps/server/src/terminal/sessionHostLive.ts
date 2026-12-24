@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The host derives its socket from the OS temp directory, and a source run finds the entry beside this module.
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 

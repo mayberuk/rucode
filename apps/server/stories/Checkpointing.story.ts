@@ -1,0 +1,248 @@
+import { assert, describe, it } from "@effect/vitest";
+import { ProviderSessionId } from "@t3tools/contracts";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+
+import { detectAsks } from "../src/orchestration-v2/needsYouQuestions.ts";
+import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { type CommandBuilder, projectionOf } from "../testkit/story/ThreadCommands.ts";
+
+describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
+  const story = Story.make({ name: "checkpoint-rollback" });
+
+  it.effect(
+    "rolls back later completed runs, retires their plans and task lists, and keeps earlier plans active",
+    () => {
+      const t1 = Thread.ref("rollback-plans");
+      return story(
+        Story.runningTurn(t1, "turn 1"),
+        Story.emit(
+          Provider.plan(t1, {
+            id: "plan-kept-tasks",
+            kind: "todo_list",
+            steps: [{ id: "step-1", text: "Kept step", status: "completed" }],
+          }),
+        ),
+        Story.emit(Provider.assistantMessage(t1, "Turn 1 done")),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        Story.when(Thread.send(t1, "turn 2")),
+        Story.turnStarts(t1, "turn 2"),
+        Story.emit(
+          Provider.plan(t1, {
+            id: "plan-discarded-tasks",
+            kind: "todo_list",
+            steps: [{ id: "step-2", text: "Discarded step", status: "running" }],
+          }),
+        ),
+        Story.emit(
+          Provider.plan(t1, {
+            id: "plan-discarded-proposed",
+            kind: "proposed_plan",
+            markdown: "# Discarded plan",
+          }),
+        ),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        // Roll back to after turn 1 (ordinal 1) without touching workspace files.
+        Story.when(Thread.rollback(t1, 1, { restoreFiles: false })),
+        Story.call(Provider.rollbackThread, { threadId: t1 }),
+        Story.succeed(Provider.rollbackThread),
+
+        Story.runs(t1, ["completed", "rolled_back"]),
+        Story.projection(t1, (p) => {
+          const byId = new Map<string, string>(p.plans.map((plan) => [plan.id, plan.status]));
+          assert.equal(byId.get("plan-kept-tasks"), "active");
+          assert.equal(byId.get("plan-discarded-tasks"), "superseded");
+          assert.equal(byId.get("plan-discarded-proposed"), "superseded");
+        }),
+      );
+    },
+  );
+
+  it.effect("forgets context usage measured before a rewind to the thread start", () => {
+    const t1 = Thread.ref("rollback-context-usage");
+    return story(
+      Story.runningTurn(t1, "measure context"),
+      Story.emit(Provider.contextUsage(t1, { usedTokens: 42_000, maxTokens: 200_000 })),
+      Story.emit(Provider.turnCompleted(t1)),
+
+      Story.projection(t1, (p) => {
+        assert.equal(p.providerThreads[0]?.contextUsage?.usedTokens, 42_000);
+      }),
+
+      // Rewind to ordinal 0 (thread start) clears measured context usage.
+      Story.when(Thread.rollback(t1, 0, { restoreFiles: false })),
+      Story.call(Provider.rollbackThread, { threadId: t1 }),
+      Story.succeed(Provider.rollbackThread),
+
+      Story.runs(t1, ["rolled_back"]),
+      Story.projection(t1, (p) => {
+        assert.isNull(p.providerThreads[0]?.contextUsage ?? null);
+        assert.isEmpty(p.visibleTurnItems);
+      }),
+      Story.shell(t1, (shell) => {
+        assert.isNull(shell.latestVisibleMessage);
+        assert.deepEqual(shell.pendingBackgroundTasks ?? [], []);
+      }),
+    );
+  });
+
+  it.effect("drops only the questions a rolled-back run asked", () => {
+    const t1 = Thread.ref("rollback-questions");
+    // The harness runs no question reactor, so the story records what it would have found.
+    const recordAsk = (question: string): CommandBuilder => ({
+      _tag: "CommandBuilder",
+      label: `thread.questions.record "${question}"`,
+      threadId: t1,
+      build: Effect.fn("recordAsk")(function* (ctx, threadId) {
+        const { runs } = yield* projectionOf(ctx.orchestrator, threadId);
+        const run = runs.at(-1)!;
+        return {
+          type: "thread.questions.record",
+          commandId: ctx.nextCommandId("questions"),
+          threadId,
+          runId: run.id,
+          completedAt: DateTime.formatIso(run.completedAt!),
+          ...detectAsks(`**Just confirm — ${question}**`),
+          noReply: false,
+        };
+      }),
+    });
+    const questions = (expected: ReadonlyArray<string>) =>
+      Story.projection(t1, ({ thread }) =>
+        assert.deepEqual(
+          thread.openQuestions?.map(({ text }) => text),
+          expected,
+        ),
+      );
+    return story(
+      Story.runningTurn(t1, "rename the service"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(recordAsk("Keep the existing name?")),
+      questions(["Keep the existing name?"]),
+
+      // A person's message would settle the first question, so another agent sends the second turn.
+      Story.when(Thread.send(t1, "check the release", { createdBy: "agent" })),
+      Story.turnStarts(t1, /check the release/),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(recordAsk("Ship this on Friday?")),
+      questions(["Keep the existing name?", "Ship this on Friday?"]),
+
+      Story.when(Thread.rollback(t1, 1, { restoreFiles: false })),
+      Story.call(Provider.rollbackThread, { threadId: t1 }),
+      Story.succeed(Provider.rollbackThread),
+      questions(["Keep the existing name?"]),
+    );
+  });
+
+  it.effect("resends an edited only message in a fresh session without an empty handoff", () => {
+    const t1 = Thread.ref("rollback-edit-only-message");
+    return Story.make({
+      name: "rollback-edit-only-message",
+      providers: { codex: { scriptResumeThread: true } },
+    })(
+      Story.runningTurn(t1, "one"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.emit(Provider.streamEnded(t1)),
+
+      Story.when(Thread.rollback(t1, 0, { restoreFiles: false })),
+      Story.call(Provider.rollbackThread, { threadId: t1 }),
+      Story.succeed(Provider.rollbackThread),
+
+      Story.when(Thread.send(t1, "two")),
+      Story.call(Provider.resumeThread, { threadId: t1 }),
+      Story.fail(
+        Provider.resumeThread,
+        ({ driver, providerThreadId }) =>
+          new ProviderAdapter.ProviderAdapterResumeThreadError({
+            driver,
+            providerSessionId: ProviderSessionId.make("story-session"),
+            providerThreadId,
+          }),
+      ),
+      Story.turnStarts(t1, "two"),
+      Story.projection(t1, ({ contextHandoffs, turnItems }) => {
+        assert.isEmpty(contextHandoffs);
+        assert.isFalse(turnItems.some((item) => item.type === "handoff"));
+      }),
+    );
+  });
+
+  it.effect(
+    "rewinds repeatedly across completed and interrupted runs without double-counting discarded turns",
+    () => {
+      const t1 = Thread.ref("rollback-repeated");
+      return story(
+        Story.runningTurn(t1, "turn 1"),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        Story.when(Thread.send(t1, "turn 2")),
+        Story.turnStarts(t1, "turn 2"),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        Story.when(Thread.send(t1, "turn 3 (stopped)")),
+        Story.turnStarts(t1, "turn 3 (stopped)"),
+        Story.when(Thread.stop(t1)),
+        Story.turnInterrupts(t1),
+
+        // First rewind: drop turn 3 -> rolls back to turn 2 out of 3 active provider turns.
+        Story.when(Thread.rollback(t1, 2, { restoreFiles: false })),
+        Story.call(Provider.rollbackThread, {
+          threadId: t1,
+          target: { type: "provider_turn", appRunOrdinal: 2 },
+          turnCount: 3,
+        }),
+        Story.succeed(Provider.rollbackThread),
+        Story.runs(t1, ["completed", "completed", "rolled_back"]),
+
+        // Second rewind to ordinal 0: only 2 active turns remain (discarded turn 3 is not counted again).
+        Story.when(Thread.rollback(t1, 0, { restoreFiles: false })),
+        Story.call(Provider.rollbackThread, {
+          threadId: t1,
+          target: { type: "thread_start", appRunOrdinal: 0 },
+          turnCount: 2,
+        }),
+        Story.succeed(Provider.rollbackThread),
+        Story.runs(t1, ["rolled_back", "rolled_back", "rolled_back"]),
+        Story.events(t1, (events) => {
+          const rewound = events
+            .filter((event) => event.type === "run.updated")
+            .filter((event) => event.payload.status === "rolled_back");
+          assert.lengthOf(rewound, 3);
+          for (const event of rewound) {
+            assert.equal(event.nodeId, event.payload.rootNodeId);
+          }
+        }),
+      );
+    },
+  );
+
+  it.effect("completes a side chat run with a missing checkpoint without snapshotting git", () => {
+    const parent = Thread.ref("side-chat-parent");
+    const side = Thread.ref("side-chat-child");
+    return story(
+      Story.runningTurn(parent, "parent turn"),
+      Story.emit(Provider.turnCompleted(parent)),
+
+      Story.when(Thread.fork(parent, side, { sideChat: true })),
+      Story.when(Thread.send(side, "quick question")),
+      Story.call(Provider.forkThread, { threadId: side }),
+      Story.succeed(Provider.forkThread),
+      Story.call(Provider.startTurn, { threadId: side, text: /quick question/ }),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(side)),
+      Story.emit(Provider.assistantMessage(side, "quick answer")),
+      Story.emit(Provider.turnCompleted(side)),
+
+      Story.runs(side, ["completed"]),
+      Story.projection(side, (p) => {
+        const run = p.runs[0];
+        assert.isNotNull(run?.checkpointId ?? null);
+        const checkpoint = p.checkpoints.find((cp) => cp.id === run?.checkpointId);
+        assert.equal(checkpoint?.status, "missing");
+      }),
+    );
+  });
+});

@@ -380,11 +380,13 @@ it("folds helpers under their run, opens them on demand, and opens a waiting hel
   );
 
   await userEvent.keyboard("{Shift}");
-  (fixerTitle.element() as HTMLElement).focus();
+  const title = fixerTitle.element() as HTMLElement;
+  title.focus();
   await vi.waitFor(() =>
     expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toBe("Title fixer"),
   );
-  await fixerTitle.hover();
+  // The open tooltip repeats the title, so the locator would match twice.
+  await userEvent.hover(title);
   await screen.getByRole("button", { name: "Open Title fixer", exact: true }).click();
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(`/${env}/fixer`));
 });

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the host-wide queue runs from the server user's home.
 import type { ReviewdeskQueueRow } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

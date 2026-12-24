@@ -1,25 +1,26 @@
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { type AuthEnvironmentScope, AuthSettingsWriteScope } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
   requiredScopesForServerSettingsPatch,
   EnvironmentAuthorizationError,
 } from "@t3tools/contracts";
-import { readEnvironmentScope } from "../../state/session";
+import { environmentSession, readEnvironmentScope } from "../../state/session";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
-import { m } from "../../i18n/messages";
+
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readEnvironment } from "../../state/environments";
+import { readEnvironment, useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -35,6 +36,7 @@ import {
   settlePendingScopedWrites,
   type ProjectOverrideEntry,
   type ScopedSettingsPatch,
+  type SettingField,
 } from "./scopedSettings";
 
 const readSettings = (environmentId: EnvironmentId) =>
@@ -58,7 +60,13 @@ export function useScopedSettingSource(keys: readonly (keyof ServerSettings)[]) 
   return scopedSettingsSource(targets, keys);
 }
 
-function useRunScopedPlan() {
+// A session that has not answered has denied nothing, so the server decides.
+const holdsOrAwaitsScope = (environmentId: EnvironmentId, scope: AuthEnvironmentScope) =>
+  appAtomRegistry.get(environmentSession.sessionStateAtom(environmentId))._tag === "Initial" ||
+  readEnvironmentScope(environmentId, scope);
+
+function useRunScopedPlan(maySave = readEnvironmentScope) {
+  const m = useMessages();
   const persistServer = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   return (
     environments: Parameters<typeof writeScopedSettings>[0],
@@ -87,14 +95,21 @@ function useRunScopedPlan() {
       );
     appAtomRegistry.update(pendingScopedWritesAtom, (writes) => [
       ...writes,
-      ...plan.serverWrites.map(({ environmentId, patch }) => ({ save, environmentId, patch })),
+      ...plan.serverWrites.map((write) => ({ ...write, save, plan: planner })),
     ]);
     void writeScopedSettings(
       environments,
       planner,
       async (request) => {
+        appAtomRegistry.update(pendingScopedWritesAtom, (writes) =>
+          writes.map((write) =>
+            write.save === save && write.environmentId === request.environmentId
+              ? { ...write, patch: request.input.patch, plan: undefined }
+              : write,
+          ),
+        );
         const missing = requiredScopesForServerSettingsPatch(request.input.patch).find(
-          (scope) => !readEnvironmentScope(request.environmentId, scope),
+          (scope) => !maySave(request.environmentId, scope),
         );
         const result = missing
           ? AsyncResult.failure(
@@ -140,35 +155,66 @@ function useRunScopedPlan() {
 }
 
 export function useUpdateScopedSettings() {
+  const m = useMessages();
   const { scope, environments, deviceOnly } = useSettingsScope();
   const run = useRunScopedPlan();
   /** `onFailed` runs when any target rejects or drops the patch, so a draft can fall back. */
   return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) =>
     run(
       environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
+      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }, m),
       options?.onFailed,
     );
 }
 
+/** For rules that must agree on every machine, saved from a page that has no settings scope. */
+export function useUpdateEveryEnvironmentSettings() {
+  const m = useMessages();
+  const { environments } = useEnvironments();
+  // Holds each session open, so the permission read at save time has an answer.
+  useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  const run = useRunScopedPlan(holdsOrAwaitsScope);
+  return (patch: ServerSettingsPatch, options?: { readonly onFailed?: () => void }) => {
+    const scope = {
+      kind: "all" as const,
+      label: m(msg("All environments")),
+      members: [],
+      environmentIds: environments.map(({ environmentId }) => environmentId),
+    };
+    run(
+      environments,
+      (current) =>
+        planScopedSettingsPatch(scope, current, patch, { includeConfigPending: true }, m),
+      options?.onFailed,
+    );
+  };
+}
+
 export function useClearScopedSettings() {
+  const m = useMessages();
   const context = useOptionalSettingsScope();
   const run = useRunScopedPlan();
-  return (keys: readonly ProjectScopedServerSettingKey[]) => {
+  return (keys: readonly ProjectScopedServerSettingKey[], field?: SettingField) => {
     if (context === null) return;
-    run(context.environments, (current) => planScopedSettingsClear(context.scope, current, keys));
+    run(context.environments, (current) =>
+      planScopedSettingsClear(context.scope, current, keys, field, m),
+    );
   };
 }
 
 export function useClearProjectOverrides() {
+  const m = useMessages();
   const context = useOptionalSettingsScope();
   const run = useRunScopedPlan();
   return (
     entries: readonly ProjectOverrideEntry[],
     keys: readonly ProjectScopedServerSettingKey[],
+    field?: SettingField,
   ) => {
     if (context === null) return;
-    run(context.environments, (current) => planProjectOverridesClear(current, entries, keys));
+    run(context.environments, (current) =>
+      planProjectOverridesClear(current, entries, keys, field, m),
+    );
   };
 }
 

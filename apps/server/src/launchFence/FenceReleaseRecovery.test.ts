@@ -37,9 +37,13 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
+import * as DeviceService from "../device/DeviceService.ts";
+import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as Keybindings from "../keybindings.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as BackgroundCompactionService from "../orchestration-v2/BackgroundCompactionService.ts";
 import * as CheckpointService from "../orchestration-v2/CheckpointService.ts";
 import * as CommandPolicy from "../orchestration-v2/CommandPolicy.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -311,6 +315,9 @@ const startupLayer = (
     Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
     Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(DeviceService.DeviceService)({ stopLocalHelpers: Effect.void }),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({ resolve: () => Effect.succeed([]) }),
+    Layer.mock(GitWorkflowService.GitWorkflowService)({}),
     Layer.mock(GitVcsDriver.GitVcsDriver)({}),
     Layer.mock(BackgroundPolicy.BackgroundPolicy)({ shouldRunHostWork: Effect.succeed(false) }),
     Layer.mock(HttpServer.HttpServer)({
@@ -352,13 +359,16 @@ it.effect(
         Effect.provide(
           startupLayer(activation, ready, processLossPasses).pipe(
             Layer.provide(
-              Layer.mock(Orchestrator.OrchestratorV2)({
-                recoverDelegatedTasks: Ref.update(orchestrationPasses, (count) => count + 1).pipe(
-                  Effect.andThen(Deferred.succeed(recovered, undefined)),
-                  Effect.asVoid,
-                ),
-                resumeQueuedRuns: Effect.succeed(0),
-              }),
+              Layer.mergeAll(
+                Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+                Layer.mock(Orchestrator.OrchestratorV2)({
+                  recoverDelegatedTasks: Ref.update(orchestrationPasses, (count) => count + 1).pipe(
+                    Effect.andThen(Deferred.succeed(recovered, undefined)),
+                    Effect.asVoid,
+                  ),
+                  resumeQueuedRuns: Effect.succeed(0),
+                }),
+              ),
             ),
           ),
         ),
@@ -373,10 +383,10 @@ const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "g
 const adapter = {
   instanceId: modelSelection.instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("Recovery should enqueue work without opening a provider session"),
-} satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+} satisfies ProviderAdapter.ProviderAdapter["Service"];
 const layerRecovery = Layer.merge(Orchestrator.layer, ProviderRuntimeRecovery.layer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
@@ -385,6 +395,7 @@ const layerRecovery = Layer.merge(Orchestrator.layer, ProviderRuntimeRecovery.la
       ProjectionStore.layer,
       ProjectStore.layer,
       TaskFolderStore.layer,
+      BackgroundCompactionService.layer,
       IdAllocator.layer,
       CommandReceiptStore.layerFromApplicationReceipts.pipe(
         Layer.provide(RuntimeLayer.layerEventInfrastructure),
@@ -596,7 +607,7 @@ it.effect("offers an owed delegated completion only after the fence is released"
     );
     const offered = yield* Ref.make<ProviderContinuationRequests.ProviderContinuationRequest[]>([]);
     yield* requests.take.pipe(
-      Effect.flatMap((request) => Ref.update(offered, (all) => [...all, request])),
+      Effect.flatMap(({ request }) => Ref.update(offered, (all) => [...all, request])),
       Effect.forever,
       Effect.forkScoped,
     );

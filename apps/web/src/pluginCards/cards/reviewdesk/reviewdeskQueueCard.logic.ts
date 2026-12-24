@@ -1,7 +1,7 @@
 import type { ReviewdeskQueueCardData, ReviewdeskQueueRow } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { agoLabel } from "../shared/cardFormat.logic";
 
 export function rowAgeIso(row: ReviewdeskQueueRow): string {
@@ -17,7 +17,10 @@ export function rowTurn(row: ReviewdeskQueueRow): "you" | { waitingOn: string } 
   return row.turn.who === "you" ? "you" : { waitingOn: row.turn.name };
 }
 
-export function queueTitle(data: ReviewdeskQueueCardData, resolve: MessageResolver = m): string {
+export function queueTitle(
+  data: ReviewdeskQueueCardData,
+  resolve: MessageResolver = mSource,
+): string {
   if (data.status === "failed") return resolve(msg("Could not read reviewdesk"));
   if (data.rows.length === 0) return resolve(msg("Nothing waiting on you"));
   return `${resolve(msg("Your turn"))} · ${data.total}`;
@@ -28,7 +31,7 @@ function elapsedAge(iso: string, now: number): string {
   return agoLabel(iso, now).replace(/ ago$/, "");
 }
 
-export function readAgeLabel(iso: string, now: number, resolve: MessageResolver = m): string {
+export function readAgeLabel(iso: string, now: number, resolve: MessageResolver = mSource): string {
   const age = elapsedAge(iso, now);
   if (age === "") return "";
   if (age === "just now") return resolve(msg("read just now"));
@@ -38,7 +41,7 @@ export function readAgeLabel(iso: string, now: number, resolve: MessageResolver 
 export function rowMeta(
   row: ReviewdeskQueueRow,
   now: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const meta = [row.ref];
   if (row.why !== null) meta.push(row.why.text);

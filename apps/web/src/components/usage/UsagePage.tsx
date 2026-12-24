@@ -30,7 +30,8 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
+import { useUsage } from "../../state/usage";
 import { environmentSession } from "../../state/session";
 import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -726,7 +727,9 @@ function UsageEnvironmentFilter({
                 }}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {environment.label}
+                  </span>
                   {problem === undefined ? null : (
                     <span
                       className={cn(

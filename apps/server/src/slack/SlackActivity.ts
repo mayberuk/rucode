@@ -1288,9 +1288,7 @@ export const make = Effect.fn("SlackActivity.make")(function* (options: {
   // The window opens at the first change, so a burst of writes reaches clients as one batch.
   yield* Queue.take(storeChanges).pipe(
     Effect.tap(() => Effect.sleep(CHANGE_WINDOW)),
-    Effect.flatMap((first) =>
-      Queue.clear(storeChanges).pipe(Effect.map((rest) => [first, ...rest])),
-    ),
+    Effect.zipWith(Queue.clear(storeChanges), (first, rest) => [first, ...rest]),
     Effect.flatMap(relayChanges),
     Effect.forever,
     Effect.forkIn(scope),

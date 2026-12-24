@@ -1,7 +1,8 @@
 import type { DispatchRunChild, PluginCheckState, PluginStepState } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   attemptLabel,
   checkTone,
@@ -262,7 +263,7 @@ describe("toneClassName", () => {
 
 // The cards' own words pass through the resolver; phase names and server statuses do not.
 describe("dispatch card copy", () => {
-  const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+  const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
 
   it("takes status, summary and step wording from the resolver", () => {
     expect(checkTone("skipped", marked).label).toBe("⟦Skipped⟧");

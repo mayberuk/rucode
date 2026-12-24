@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The client speaks the host's line protocol over a Unix socket.
+// oxlint-disable effecttsgo/node-builtin-import -- The client speaks the host's line protocol over a Unix socket.
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 

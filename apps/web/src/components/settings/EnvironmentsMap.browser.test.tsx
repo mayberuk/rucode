@@ -15,7 +15,7 @@ import {
   type FleetEnvironmentInput,
   fleetEnvironmentNodeId,
   fleetStacks,
-} from "./environmentsMap.logic";
+} from "@t3tools/client-runtime/environments-map";
 
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 // One linked machine on the map, so a search can reach a node that is not this browser.
@@ -23,7 +23,6 @@ vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: () => ({
     isReady: true,
-    networkStatus: "online" as const,
     environments: [
       {
         environmentId: EnvironmentId.make("desk"),
@@ -172,5 +171,35 @@ describe("EnvironmentsMap", () => {
       label: "vm-1",
       host: "https://vm.example.ts.net",
     });
+  });
+
+  it("says linked environments is off on a machine that does not offer it", async () => {
+    const graph = buildFleetGraph({
+      clientLabel: "This browser",
+      environments: [{ ...hub, offersLinks: false, outgoing: { state: "off" } }],
+      connectMachines: [],
+      now: linkedAt,
+    });
+    await using _screen = await render(
+      <FleetDetails
+        graph={graph}
+        stacks={fleetStacks(graph, new Set())}
+        environments={[]}
+        connectProblem={null}
+        selection={{ kind: "node", id: fleetEnvironmentNodeId(hub.environmentId) }}
+        found={null}
+        onSelect={() => {}}
+        onLinkFrom={() => {}}
+        onLinkBack={() => {}}
+        onToggleStack={() => {}}
+        renderSavedEnvironment={() => null}
+        renderConnectMachine={() => null}
+        onAddEnvironment={() => {}}
+      />,
+    );
+
+    await expect
+      .element(page.getByText("Linked environments is off on hub.", { exact: true }))
+      .toBeVisible();
   });
 });

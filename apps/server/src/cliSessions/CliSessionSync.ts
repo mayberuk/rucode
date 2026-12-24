@@ -181,25 +181,22 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSessionId = hostEnvironment.CLAUDE_CODE_SESSION_ID ?? null;
 
-  const claudeHome = yield* Effect.gen(function* () {
-    const current = yield* settings.getSettings.pipe(Effect.option);
-    const instance = Option.isSome(current)
-      ? current.value.providerInstances[CLAUDE_INSTANCE]
+  const current = yield* settings.getSettings.pipe(Effect.option);
+  const instance = Option.isSome(current)
+    ? current.value.providerInstances[CLAUDE_INSTANCE]
+    : undefined;
+  const claude =
+    instance === undefined || instance.driver === CLAUDE_DRIVER
+      ? Option.getOrUndefined(decodeClaudeSettings(instance?.config ?? {}))
       : undefined;
-    const claude =
-      instance === undefined || instance.driver === CLAUDE_DRIVER
-        ? Option.getOrUndefined(decodeClaudeSettings(instance?.config ?? {}))
-        : undefined;
-    const configured = instance?.environment?.findLast(
-      (variable) => variable.name === "CLAUDE_CONFIG_DIR",
-    )?.value;
-    const configDir =
-      typeof configured === "string" ? configured : hostEnvironment.CLAUDE_CONFIG_DIR;
-    return yield* resolveClaudeHomePath(
-      { homePath: claude?.homePath ?? "" },
-      configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
-    );
-  });
+  const configured = instance?.environment?.findLast(
+    (variable) => variable.name === "CLAUDE_CONFIG_DIR",
+  )?.value;
+  const configDir = typeof configured === "string" ? configured : hostEnvironment.CLAUDE_CONFIG_DIR;
+  const claudeHome = yield* resolveClaudeHomePath(
+    { homePath: claude?.homePath ?? "" },
+    configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
+  );
   const projectsDir = path.join(claudeHome, "projects");
   const pairsDir = path.join(homeDir, ".claude", "initiatives", ".pairs");
 
@@ -691,20 +688,17 @@ const make = Effect.gen(function* () {
       skipped.add(sessionId);
       return;
     }
-    yield* runtimes.upsert(
-      {
-        threadId,
-        providerName: CLAUDE_DRIVER,
-        providerInstanceId: CLAUDE_INSTANCE,
-        adapterKey: CLAUDE_DRIVER,
-        runtimeMode: mode,
-        status: "stopped",
-        lastSeenAt: DateTime.formatIso(lastAt),
-        resumeCursor: { threadId, resume: sessionId },
-        runtimePayload: { cwd: sessionCwd },
-      },
-      { onConflict: "ignore" },
-    );
+    yield* runtimes.upsert({
+      threadId,
+      providerName: CLAUDE_DRIVER,
+      providerInstanceId: CLAUDE_INSTANCE,
+      adapterKey: CLAUDE_DRIVER,
+      runtimeMode: mode,
+      status: "stopped",
+      lastSeenAt: DateTime.formatIso(lastAt),
+      resumeCursor: { threadId, resume: sessionId },
+      runtimePayload: { cwd: sessionCwd },
+    });
     const inode = Option.match(info.value.ino, { onNone: () => -1, onSome: Number });
     // Onboarding import then reports this transcript as already imported.
     yield* runtimes.recordImportedTranscript({

@@ -10,18 +10,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { toastManager } from "~/components/ui/toast";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "~/confirmDialog";
+import { confirmDialogsFor } from "~/confirmDialog";
 import { useAttachmentUploadStore } from "~/lib/attachmentUploadQueue";
 import type { ComposerFileAttachment } from "~/composerDraftStore";
 import "~/index.css";
 
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 import { NoteCaptureDialogHost, openNoteCapture } from "./NoteCaptureDialog";
+
+const confirmDialogs = confirmDialogsFor(window);
 
 const calls = vi.hoisted(() => ({
   phase: "connected",
@@ -525,14 +522,14 @@ describe("NoteCaptureDialog", () => {
     "closes an empty editor via %s without asking",
     async (via) => {
       setup();
-      using _confirm = { [Symbol.dispose]: subscribeConfirmDialogHost(() => {}) };
+      using _confirm = { [Symbol.dispose]: confirmDialogs.subscribe(() => {}) };
       await using _screen = await render(<NoteCaptureDialogHost />);
       await act(openNoteCapture);
 
       await dismiss(via);
 
       await expect.element(dialog()).not.toBeInTheDocument();
-      expect(readConfirmDialogState()).toEqual({ status: "idle" });
+      expect(confirmDialogs.read()).toEqual({ status: "idle" });
     },
   );
 
@@ -540,7 +537,7 @@ describe("NoteCaptureDialog", () => {
     "asks before discarding content via %s",
     async (via) => {
       setup();
-      using _confirm = { [Symbol.dispose]: subscribeConfirmDialogHost(() => {}) };
+      using _confirm = { [Symbol.dispose]: confirmDialogs.subscribe(() => {}) };
       await using _screen = await render(<NoteCaptureDialogHost />);
       await act(openNoteCapture);
       using revoke = vi.spyOn(URL, "revokeObjectURL");
@@ -551,22 +548,22 @@ describe("NoteCaptureDialog", () => {
         .getAttribute("src");
 
       await dismiss(via);
-      expect(readConfirmDialogState()).toMatchObject({
+      expect(confirmDialogs.read()).toMatchObject({
         status: "confirming",
         variant: "destructive",
         message: "Discard this note?\nWhat you wrote and any attached files will be lost.",
       });
       await act(() => {
-        respondToConfirmDialog(false);
-        completeConfirmDialogClose();
+        confirmDialogs.respond(confirmDialogs.read(), false);
+        confirmDialogs.completeClose(confirmDialogs.read());
       });
       await expect.element(dialog().getByRole("img", { name: "diagram.png" })).toBeVisible();
       expect(revoke).not.toHaveBeenCalled();
 
       await dismiss(via);
       await act(() => {
-        respondToConfirmDialog(true);
-        completeConfirmDialogClose();
+        confirmDialogs.respond(confirmDialogs.read(), true);
+        confirmDialogs.completeClose(confirmDialogs.read());
       });
       await expect.element(dialog()).not.toBeInTheDocument();
       expect(revoke).toHaveBeenCalledExactlyOnceWith(source);

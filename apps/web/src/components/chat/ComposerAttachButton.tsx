@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { FileIcon, FolderIcon, NotebookPenIcon, PaperclipIcon } from "lucide-react";
+import { FileIcon, FolderIcon, KeyRoundIcon, NotebookPenIcon, PaperclipIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -9,18 +9,21 @@ import { composerFloatingLayerProps } from "./composerEventScope";
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onAddSecret,
   onPickNote,
   noteShortcutLabel,
 }: {
   readonly onOpenPicker: () => void;
   readonly onPickFolder?: (() => void) | undefined;
+  /** Present when the environment can keep a key out of chat. */
+  readonly onAddSecret?: (() => void) | undefined;
   readonly onPickNote?: (() => void) | undefined;
   readonly noteShortcutLabel?: string | null;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && onPickNote === undefined) {
+  if (onPickFolder === undefined && onAddSecret === undefined && onPickNote === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -44,11 +47,15 @@ export function ComposerAttachButton({
     );
   }
   const label =
-    onPickNote === undefined
-      ? gt`Attach files or a folder`
-      : onPickFolder === undefined
-        ? gt`Attach files or a note`
-        : gt`Attach files, a folder or a note`;
+    onAddSecret !== undefined
+      ? onPickFolder === undefined && onPickNote === undefined
+        ? gt`Attach files or a secret`
+        : gt`Attach`
+      : onPickNote === undefined
+        ? gt`Attach files or a folder`
+        : onPickFolder === undefined
+          ? gt`Attach files or a note`
+          : gt`Attach files, a folder or a note`;
   return (
     <Menu>
       <SharedTooltipTrigger
@@ -65,7 +72,7 @@ export function ComposerAttachButton({
             }
           />
         }
-        label={onPickNote === undefined ? <T>Attach files or a folder</T> : label}
+        label={label}
       >
         {icon}
       </SharedTooltipTrigger>
@@ -78,6 +85,14 @@ export function ComposerAttachButton({
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />
             <T context="attach menu item, opens a folder picker">Folder…</T>
+          </MenuItem>
+        )}
+        {onAddSecret !== undefined && (
+          <MenuItem onClick={onAddSecret}>
+            <KeyRoundIcon />
+            <T context="attach menu item, opens a dialog to add an API key or password to the message">
+              Secret…
+            </T>
           </MenuItem>
         )}
         {onPickNote !== undefined && (

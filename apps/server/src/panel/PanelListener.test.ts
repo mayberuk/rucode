@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The tests hold ports and send raw request lines.
+// oxlint-disable effecttsgo/node-builtin-import -- The tests hold ports and send raw request lines.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 

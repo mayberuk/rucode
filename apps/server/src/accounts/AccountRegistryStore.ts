@@ -91,6 +91,9 @@ export const open = Effect.fn("AccountRegistryStore.open")(function* () {
   const write = Effect.fn("AccountRegistryStore.write")(function* (registry: Registry) {
     yield* writable;
     const contents = yield* encode(registry).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Account registry could not be encoded.", { error }),
+      ),
       Effect.mapError(
         () =>
           new AccountRegistryError({
@@ -108,6 +111,9 @@ export const open = Effect.fn("AccountRegistryStore.open")(function* () {
           Effect.orElseSucceed(() => null),
           Effect.flatMap((current) => (current === contents ? Effect.void : Effect.fail(error))),
         ),
+      ),
+      Effect.tapError((error) =>
+        Effect.logWarning("Account registry could not be saved.", { error }),
       ),
       Effect.mapError(
         () =>

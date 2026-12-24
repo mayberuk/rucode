@@ -1,6 +1,7 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   expandableImages,
   progressMeta,
@@ -89,7 +90,7 @@ describe("progressMeta", () => {
 });
 
 describe("livecheck card copy", () => {
-  const marked = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+  const marked = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
 
   it("takes its own words from the resolver and leaves livecheck's summary as written", () => {
     expect(verdictPresentation("error", marked).label).toBe("⟦Error⟧");

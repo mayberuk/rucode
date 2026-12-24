@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - plain vitest cases hash and read the committed assets directly.
+// oxlint-disable effecttsgo/node-builtin-import -- plain vitest cases hash and read the committed assets directly.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";

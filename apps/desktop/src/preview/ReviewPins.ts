@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off globalTimers:off - This isolated Electron preload does not run inside an Effect runtime.
 import type { DesktopPreviewAnnotationTheme, DesktopPreviewReviewPin } from "@t3tools/contracts";
 
 import { matchesAnchorIdentity, resolveIter8Selector } from "./Iter8Anchor.ts";

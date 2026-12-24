@@ -9,9 +9,9 @@ import type {
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import type * as DateTime from "effect/DateTime";
-import { msg, select } from "gt-react-native";
+import { msg, select, mSource } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { accountLabel } from "../usage/accountGlanceCopy";
 
 export type FormatSwitchTime = (at: DateTime.Utc) => string;
@@ -22,7 +22,7 @@ export function accountSwitchNames(
   fleet: AccountFleet,
   /** False while the thread's machine has yet to report, so a missing account may still exist. */
   fleetReported: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountNameOf {
   return (accountKey) => {
     // The switch view is what numbers default account names, so ask it about this account.
@@ -73,7 +73,7 @@ export function accountSwitchDivider(
   record: AccountSwitchRecord,
   nameOf: AccountNameOf,
   formatAt: FormatSwitchTime,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly label: string; readonly accessibilityLabel: string } {
   const from = nameOf(record.fromAccountKey);
   const to = nameOf(record.toAccountKey);
@@ -267,7 +267,7 @@ export function accountSwitchDetails(
     readonly formatAt: FormatSwitchTime;
     readonly locale: string | undefined;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly rows: ReadonlyArray<AccountSwitchRow>;
   readonly actions: ReadonlyArray<AccountSwitchAction>;

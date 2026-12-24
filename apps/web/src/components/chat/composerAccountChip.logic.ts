@@ -12,10 +12,10 @@ import {
   type ThreadAccountChipData,
 } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
 import type { DraftAccountMode } from "../../composerDraftStore";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 type ThreadRun = ThreadStructure["runs"][number];
 type ThreadMessage = ThreadStructure["messages"][number];
@@ -180,7 +180,7 @@ export function accountMenu(
   chip: AccountChip,
   isDraft: boolean,
   formatTime: FormatAccountTime,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountMenu {
   const { mode } = chip;
   return {
@@ -221,7 +221,7 @@ export function accountModeForValue(
   return option ? { _tag: "pinned", accountKey: option.accountKey } : null;
 }
 
-export function accountChipName(chip: AccountChip, resolve: MessageResolver = m): string {
+export function accountChipName(chip: AccountChip, resolve: MessageResolver = mSource): string {
   const account = labelOf(chip, chip.accountKey, resolve);
   if (chip.mode._tag !== "pinned") return resolve(msg`Account: ${{ account }}`);
   if (chip.mode.accountKey === chip.accountKey) {
@@ -271,7 +271,7 @@ export interface AccountSwitchNotice {
 
 export function accountSwitchNotice(
   chip: AccountChip,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountSwitchNotice | null {
   const { announcement } = chip;
   if (announcement === null) return null;
@@ -316,7 +316,7 @@ export function accountSwitchNotice(
 export function accountPinUnavailableNotice(
   chip: AccountChip,
   isDraft: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountSwitchNotice | null {
   if (!isDraft || chip.mode._tag !== "pinned") return null;
   const { accountKey } = chip.mode;
@@ -339,7 +339,7 @@ export function accountPinUnavailableNotice(
 /** A draft pinned while its machine's accounts could not be read: the pin goes unchecked. */
 export function accountPinUnverifiedNotice(
   storedMode: DraftAccountMode | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountSwitchNotice | null {
   if (storedMode === undefined) return null;
   return {

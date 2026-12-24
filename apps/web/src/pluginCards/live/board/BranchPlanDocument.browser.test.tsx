@@ -392,6 +392,8 @@ it("copies the exact original Markdown, including frontmatter and trailing white
 
 it("reports a rejected clipboard write and leaves the copy action available", async () => {
   using write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Denied"));
+  // A rejected write falls back to the copy command, so that has to fail too.
+  using _copy = vi.spyOn(document, "execCommand").mockReturnValue(false);
   using toast = vi.spyOn(toastManager, "add").mockReturnValue("copy-error");
   await using screen = await render(
     <BranchPlanDocument plan={plan} phases={phases} environmentId={environmentId} />,

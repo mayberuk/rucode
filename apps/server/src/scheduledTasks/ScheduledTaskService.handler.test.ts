@@ -256,46 +256,46 @@ it.effect.each([
 it.effect.each([
   { delay: tenMinutes, trigger: "scheduled" },
   { delay: tenMinutes + 1, trigger: "missed" },
-])("classifies a handler run after the scheduler was busy for $delay ms", ({ delay, trigger }) =>
-  withTask(({ service, activateAt, deliveries }) =>
-    Effect.gen(function* () {
-      const earlierId = ScheduledTaskId.make("scheduled-task:earlier");
-      const startedEarlier = yield* Deferred.make<void>();
-      const finishEarlier = yield* Deferred.make<void>();
-      const calls = yield* Ref.make<string[]>([]);
-      yield* service.upsert({
-        ...taskInput,
-        id: earlierId,
-        schedule: { type: "fixed_time", timeOfDay: "08:59" },
-      });
-      yield* service.registerRunHandler(earlierId, () =>
-        Deferred.succeed(startedEarlier, undefined).pipe(
-          Effect.andThen(Deferred.await(finishEarlier)),
-          Effect.andThen(handlerSuccess()),
-        ),
-      );
-      yield* service.registerRunHandler(id, ({ trigger }) =>
-        Ref.update(calls, (all) => [...all, trigger]).pipe(Effect.andThen(handlerSuccess())),
-      );
+])(
+  "classifies a handler run started $delay ms late while an earlier task is still running",
+  ({ delay, trigger }) =>
+    withTask(({ service, activateAt, deliveries }) =>
+      Effect.gen(function* () {
+        const earlierId = ScheduledTaskId.make("scheduled-task:earlier");
+        const startedEarlier = yield* Deferred.make<void>();
+        const finishEarlier = yield* Deferred.make<void>();
+        const calls = yield* Ref.make<string[]>([]);
+        yield* service.upsert({
+          ...taskInput,
+          id: earlierId,
+          schedule: { type: "fixed_time", timeOfDay: "08:59" },
+        });
+        yield* service.registerRunHandler(earlierId, () =>
+          Deferred.succeed(startedEarlier, undefined).pipe(
+            Effect.andThen(Deferred.await(finishEarlier)),
+            Effect.andThen(handlerSuccess()),
+          ),
+        );
+        yield* service.registerRunHandler(id, ({ trigger }) =>
+          Ref.update(calls, (all) => [...all, trigger]).pipe(Effect.andThen(handlerSuccess())),
+        );
 
-      yield* activateAt(dueAt);
-      yield* Deferred.await(startedEarlier);
-      yield* TestClock.setTime(dueAt + delay);
-      expect(yield* Ref.get(calls)).toEqual([]);
-      yield* Deferred.succeed(finishEarlier, undefined);
-      const recorded = yield* settledTask(service);
+        yield* activateAt(dueAt + delay);
+        yield* Deferred.await(startedEarlier);
+        const recorded = yield* settledTask(service);
+        yield* Deferred.succeed(finishEarlier, undefined);
 
-      expect(yield* Ref.get(calls)).toEqual([trigger]);
-      expect(yield* deliveries).toEqual(noDeliveries);
-      expect(recorded).toMatchObject({
-        lastRunAt: iso(dueAt + delay),
-        lastRunStatus: "succeeded",
-        lastRunError: null,
-        runCount: 1,
-        nextRunAt: iso(localTime(2, 9)),
-      });
-    }),
-  ),
+        expect(yield* Ref.get(calls)).toEqual([trigger]);
+        expect(yield* deliveries).toEqual(noDeliveries);
+        expect(recorded).toMatchObject({
+          lastRunAt: iso(dueAt + delay),
+          lastRunStatus: "succeeded",
+          lastRunError: null,
+          runCount: 1,
+          nextRunAt: iso(localTime(2, 9)),
+        });
+      }),
+    ),
 );
 
 it.effect("a due task launches normally after its handler's scope closes", () =>

@@ -1,10 +1,36 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { attachTimelineViewport } from "./timelineViewport";
+import { attachTimelineViewport, navigationReleasesFollow } from "./timelineViewport";
 
 describe("attachTimelineViewport", () => {
+  it("hears upward wheel and keyboard navigation in the thread pop-out's DOM", () => {
+    const popout = window.open("about:blank", "", "popup,width=400,height=300");
+    if (!popout) throw new Error("could not open test pop-out");
+    using _popout = { [Symbol.dispose]: () => popout.close() };
+    const view = popout as typeof window;
+    const timeline = view.document.createElement("div");
+    const message = view.document.createElement("p");
+    view.document.body.append(timeline);
+    timeline.append(message);
+    expect(message).not.toBeInstanceOf(Element);
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
+    message.dispatchEvent(new view.WheelEvent("wheel", { bubbles: true, deltaY: -80 }));
+    message.dispatchEvent(new view.KeyboardEvent("keydown", { bubbles: true, key: "PageUp" }));
+    view.document.body.dispatchEvent(
+      new view.KeyboardEvent("keydown", { bubbles: true, key: "Home" }),
+    );
+    expect(navigations).toEqual([
+      { source: "wheel", direction: "up" },
+      { source: "key", key: "PageUp", direction: "up" },
+      { source: "key", key: "Home", direction: "up" },
+    ]);
+  });
+
   it("reports a scrollbar press but not a click on the scroller's empty padding", async () => {
     await using screen = await render(
       <div
@@ -32,7 +58,102 @@ describe("attachTimelineViewport", () => {
     viewport.dispose();
   });
 
-  it("reports Shift+Space as upward key navigation without firing on space-activated controls", async () => {
+  it("keeps following until middle-button autoscroll moves the timeline up", async () => {
+    await using screen = await render(
+      <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
+        <div style={{ height: 1200 }} />
+      </div>,
+      { router: false },
+    );
+    const target = screen.getByTestId("timeline");
+    const timeline = target.element() as HTMLElement;
+    timeline.scrollTop = timeline.scrollHeight;
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const releases: boolean[] = [];
+    viewport.subscribe((navigation) =>
+      releases.push(
+        navigationReleasesFollow(navigation, {
+          contentScrollsUp: () => timeline.scrollTop > 0,
+          awayFromEnd: () => false,
+        }),
+      ),
+    );
+    // Native middle-button autoscroll is platform-dependent. Replay its input
+    // sequence, including the release before scrolling in click-to-scroll mode.
+    timeline.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 1 }),
+    );
+    timeline.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse", button: 1 }),
+    );
+    expect(releases).toEqual([false]);
+    const scrolled = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop -= timeline.clientHeight;
+    await scrolled;
+    expect(releases).toEqual([false, true]);
+  });
+
+  it("hears a sideways wheel's upward scroll that a busy page delivers late", async () => {
+    await using screen = await render(
+      <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
+        <div style={{ height: 1200 }} />
+      </div>,
+      { router: false },
+    );
+    const timeline = screen.getByTestId("timeline").element() as HTMLElement;
+    // A scroll still pending from here would coalesce with the later one and keep its early timestamp.
+    const atBottom = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop = timeline.scrollHeight;
+    await atBottom;
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
+    timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaX: 180, deltaY: -100 }));
+    // oxlint-disable-next-line t3code/no-wall-clock-in-tests -- the stall is the input; a slow runner only lengthens it.
+    for (const stallEnd = performance.now() + 300; performance.now() < stallEnd;);
+    const scrolled = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop -= timeline.clientHeight;
+    await scrolled;
+    expect(navigations).toEqual([{ source: "scroll" }]);
+  });
+
+  it("stops waiting for a sideways wheel's scroll once the page is hidden", async () => {
+    await using screen = await render(
+      <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
+        <div style={{ height: 1200 }} />
+      </div>,
+      { router: false },
+    );
+    const timeline = screen.getByTestId("timeline").element() as HTMLElement;
+    const atBottom = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop = timeline.scrollHeight;
+    await atBottom;
+    const viewport = attachTimelineViewport(timeline);
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const navigations: unknown[] = [];
+    viewport.subscribe((navigation) => navigations.push(navigation));
+    timeline.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaX: 180, deltaY: -100 }));
+    using _visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    const scrolled = new Promise((resolve) =>
+      timeline.addEventListener("scroll", resolve, { once: true }),
+    );
+    timeline.scrollTop -= timeline.clientHeight;
+    await scrolled;
+    expect(navigations).toEqual([]);
+  });
+
+  it("reports Shift+Space, Ctrl+Home, and Ctrl+End as key navigation without firing on space-activated controls", async () => {
     await using screen = await render(
       <div data-testid="timeline" style={{ height: 300, width: 400, overflowY: "auto" }}>
         <div style={{ height: 900 }} />
@@ -58,6 +179,9 @@ describe("attachTimelineViewport", () => {
     await userEvent.keyboard(" ");
     await userEvent.keyboard("{Shift>}{ArrowUp}{/Shift}");
     await userEvent.keyboard("{Control>}{Shift>} {/Shift}{/Control}");
+    await userEvent.keyboard("{Control>}{ArrowUp}{/Control}");
+    await userEvent.keyboard("{Control>}{Home}{/Control}");
+    await userEvent.keyboard("{Control>}{End}{/Control}");
 
     button.focus();
     await userEvent.keyboard(" ");
@@ -66,6 +190,8 @@ describe("attachTimelineViewport", () => {
     expect(navigations).toEqual([
       { source: "key", key: " ", direction: "up" },
       { source: "key", key: " ", direction: "down" },
+      { source: "key", key: "Home", direction: "up" },
+      { source: "key", key: "End", direction: "down" },
     ]);
     viewport.dispose();
   });

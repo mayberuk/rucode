@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the probe under test speaks raw node:http, so the test serves a real truncated response.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -124,29 +124,32 @@ describe("wait-ready", () => {
   it.live("is ready when the descriptor names the home's environment", () =>
     Effect.gen(function* () {
       const port = yield* answering({ body: { environmentId: OWN_ID } });
-      assert.equal(yield* waitReady([port, 5_000, 1_000, yield* idFile(`${OWN_ID}\n`)]), 0);
+      assert.equal(
+        yield* waitReady([port, 5_000, 1_000, "127.0.0.1", yield* idFile(`${OWN_ID}\n`)]),
+        0,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("exits 3 when another environment answers on the port", () =>
     Effect.gen(function* () {
       const port = yield* answering({ body: { environmentId: FOREIGN_ID } });
-      assert.equal(yield* waitReady([port, 5_000, 1_000, yield* idFile(OWN_ID)]), 3);
+      assert.equal(yield* waitReady([port, 5_000, 1_000, "127.0.0.1", yield* idFile(OWN_ID)]), 3);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("exits 3 when an answering server names no environment", () =>
     Effect.gen(function* () {
       const port = yield* answering({ body: { label: "not RuCode" } });
-      assert.equal(yield* waitReady([port, 5_000, 1_000, yield* idFile(OWN_ID)]), 3);
+      assert.equal(yield* waitReady([port, 5_000, 1_000, "127.0.0.1", yield* idFile(OWN_ID)]), 3);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("never accepts a server while the identity file is missing or empty", () =>
     Effect.gen(function* () {
       const port = yield* answering({ body: { environmentId: OWN_ID } });
-      assert.equal(yield* waitReady([port, 600, 500, yield* idFile()]), 1);
-      assert.equal(yield* waitReady([port, 600, 500, yield* idFile("  \n")]), 1);
+      assert.equal(yield* waitReady([port, 600, 500, "127.0.0.1", yield* idFile()]), 1);
+      assert.equal(yield* waitReady([port, 600, 500, "127.0.0.1", yield* idFile("  \n")]), 1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -157,7 +160,7 @@ describe("wait-ready", () => {
         if (request === 2) NodeFS.writeFileSync(file, `${OWN_ID}\n`);
         return { body: { environmentId: OWN_ID } };
       });
-      assert.equal(yield* waitReady([port, 5_000, 1_000, file]), 0);
+      assert.equal(yield* waitReady([port, 5_000, 1_000, "127.0.0.1", file]), 0);
       assert.equal(requests(), 2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -165,21 +168,27 @@ describe("wait-ready", () => {
   it.live("does not accept a descriptor that answers with a non-2xx status", () =>
     Effect.gen(function* () {
       const port = yield* answering({ status: 503, body: { environmentId: OWN_ID } });
-      assert.equal(yield* waitReady([port, 600, 500, yield* idFile(OWN_ID)]), 1);
+      assert.equal(yield* waitReady([port, 600, 500, "127.0.0.1", yield* idFile(OWN_ID)]), 1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("exits 4 once the given server process has exited", () =>
     Effect.gen(function* () {
       const port = yield* closedPort;
-      assert.equal(yield* waitReady([port, 5_000, 500, yield* idFile(OWN_ID), deadPid()]), 4);
+      assert.equal(
+        yield* waitReady([port, 5_000, 500, "127.0.0.1", yield* idFile(OWN_ID), deadPid()]),
+        4,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("keeps waiting while the given server process is alive", () =>
     Effect.gen(function* () {
       const port = yield* closedPort;
-      assert.equal(yield* waitReady([port, 600, 500, yield* idFile(OWN_ID), process.pid]), 2);
+      assert.equal(
+        yield* waitReady([port, 600, 500, "127.0.0.1", yield* idFile(OWN_ID), process.pid]),
+        2,
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -187,6 +196,7 @@ describe("wait-ready", () => {
     Effect.gen(function* () {
       const port = yield* answering({ status: 404, body: {} });
       assert.equal(yield* waitReady([port, 5_000, 1_000]), 0);
+      assert.notEqual(yield* waitReady([port, 600, 500, "::1"]), 0);
       assert.equal(yield* waitReady([yield* closedPort, 600, 500]), 2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import {
   type ComposerContextReference,
   formatInlineContextReference,
-} from "./composerContextReferences";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 export const NOTE_CONTEXT_KIND = "note";
 export const NOTE_DRAG_MIME = "application/x-t3code-composer-note";

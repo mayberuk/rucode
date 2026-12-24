@@ -1,3 +1,4 @@
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentRpcFailure,
@@ -16,7 +17,6 @@ import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { reviewAskAtomFamily, reviewAskCommands, reviewAskQueries } from "~/rpc/reviewAsk";
 import { useEnvironmentQuerySelector } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -337,7 +337,7 @@ function WaitingTitle({ ask }: { ask: ReviewAskAsk }) {
   const messages = useMessages();
   // The minute tick is UTC without a zone suffix, which Date.parse would read as local time.
   const nowMs = Date.parse(`${useNowMinute()}Z`);
-  return gt`Waiting on ${{ name: ask.reviewer.name }}, asked ${{ time: formatRelativeTimeLabel(ask.sentAt ?? ask.askedAt, nowMs, messages) }}`;
+  return gt`Waiting on ${{ name: ask.reviewer.name }}, asked ${{ time: formatRelativeTimeLabel(ask.sentAt ?? ask.askedAt, messages, nowMs) }}`;
 }
 
 export function firstName(name: string): string {

@@ -1,4 +1,4 @@
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -21,12 +21,11 @@ describe("thread details items", () => {
   it.each([
     {
       legacy: true,
-      items: { usage: false, repositories: false },
+      items: { usage: false },
       usage: false,
       context: true,
       usageMeter: true,
-      gitActions: true,
-      repositories: false,
+      repositories: true,
     },
     {
       legacy: false,
@@ -34,7 +33,6 @@ describe("thread details items", () => {
       usage: true,
       context: false,
       usageMeter: true,
-      gitActions: false,
       repositories: false,
     },
     {
@@ -43,7 +41,6 @@ describe("thread details items", () => {
       usage: false,
       context: false,
       usageMeter: false,
-      gitActions: true,
       repositories: true,
     },
     {
@@ -52,7 +49,6 @@ describe("thread details items", () => {
       usage: true,
       context: true,
       usageMeter: false,
-      gitActions: true,
       repositories: true,
     },
     {
@@ -61,7 +57,6 @@ describe("thread details items", () => {
       usage: false,
       context: false,
       usageMeter: true,
-      gitActions: true,
       repositories: true,
     },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
@@ -74,11 +69,13 @@ describe("thread details items", () => {
     expect(visibility).toMatchObject({ usageMeter: row.usageMeter });
     expect(visibility.servers).toBe(true);
     expect(visibility.initiative).toBe(true);
-    expect(visibility.gitActions).toBe(row.gitActions);
+    expect(visibility.gitActions).toBe(false);
+    expect(visibility.branch).toBe(true);
+    expect(visibility.changes).toBe(true);
     expect(visibility.repositories).toBe(row.repositories);
   });
 
-  it.each([{}, { gitActions: false }])(
+  it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
     "keeps Repositories where it was when Git actions changes: %o",
     (items) => {
       const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
@@ -97,7 +94,7 @@ describe("thread details items", () => {
     const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
 
     const meter = THREAD_DETAILS_ITEMS.find((item) => item.id === "usageMeter")!;
-    expect(mFallback(meter.label)).toBe("Usage meter");
+    expect(mSource(meter.label)).toBe("Usage meter");
     expect(meter.defaultVisible).toBe(true);
     expect(THREAD_DETAILS_ITEMS[THREAD_DETAILS_ITEMS.indexOf(usage) + 1]).toBe(meter);
     const meterHidden = { ...hidden, threadDetailsItems: { servers: false, usageMeter: false } };
@@ -120,10 +117,11 @@ describe("thread details items", () => {
     const defaultVisibility = {
       coordinator: true,
       environment: true,
+      workspace: true,
       openIn: true,
       scripts: true,
       branch: true,
-      gitActions: true,
+      gitActions: false,
       repositories: true,
       changes: true,
       servers: true,
@@ -202,6 +200,7 @@ describe("thread details items", () => {
       "context",
       "machineLoad",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "branch",
@@ -217,6 +216,7 @@ describe("thread details items", () => {
     expect(order).toEqual([
       "coordinator",
       "environment",
+      "workspace",
       "openIn",
       "scripts",
       "branch",
@@ -244,11 +244,11 @@ describe("thread details items", () => {
         "usageMeter",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 4)).toEqual([
+    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 4)).toEqual([
       "coordinator",
-      "openIn",
+      "workspace",
       "environment",
-      "scripts",
+      "openIn",
     ]);
   });
 
@@ -257,7 +257,7 @@ describe("thread details items", () => {
     const hidden = { ...noChoices, threadDetailsItems: { coordinator: false } };
 
     it("is an item that is on by default and a block outside any group, shown first", () => {
-      expect(mFallback(coordinator.label)).toBe("Coordinator");
+      expect(mSource(coordinator.label)).toBe("Coordinator");
       expect(coordinator.defaultVisible).toBe(true);
       expect(THREAD_DETAILS_ITEMS[0]).toBe(coordinator);
       expect(THREAD_DETAILS_BLOCKS[0]).toMatchObject({ id: "coordinator", group: null });

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off -- Fixtures need real sockets, file modes, a directory watch and the live PATH.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures need real sockets, file modes, and a directory watch.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

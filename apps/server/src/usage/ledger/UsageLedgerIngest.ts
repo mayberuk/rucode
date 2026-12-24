@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The file id must match the dev:ino the transcript reader stamps on its positions.
+// oxlint-disable effecttsgo/node-builtin-import -- The file id must match the dev:ino the transcript reader stamps on its positions.
 import * as NodeFSP from "node:fs/promises";
 
 import {
@@ -313,7 +313,7 @@ const make = Effect.gen(function* () {
     for (const source of listings.values()) {
       const listed = yield* Effect.promise(() =>
         listTranscriptFiles(
-          source.dir,
+          [source.dir],
           sinceMs,
           source.fileName === undefined ? undefined : { fileName: source.fileName },
         ),

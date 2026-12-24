@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Effect's Digest is effectful; this mapper is synchronous.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; this mapper is synchronous.
 import * as NodeCrypto from "node:crypto";
 
 import {

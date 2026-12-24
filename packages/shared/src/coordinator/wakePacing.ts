@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- The flush time is returned as a Date, the type the coordinator contract gives its callers.
+// oxlint-disable effecttsgo/global-date -- The flush time is returned as a Date, the type the coordinator contract gives its callers.
 import type { CacheWindow } from "@t3tools/contracts";
 
 const MARGIN_SECONDS = { 3600: 60, 300: 30 } as const;

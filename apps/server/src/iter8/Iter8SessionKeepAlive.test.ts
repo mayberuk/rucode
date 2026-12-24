@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixtures exercise the actual SQLite store format.
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

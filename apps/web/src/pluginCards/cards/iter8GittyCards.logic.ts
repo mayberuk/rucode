@@ -4,9 +4,9 @@ import {
   type Iter8RoundCardData,
   type PluginCard,
 } from "@t3tools/contracts";
-import { msg, plural, part } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 type Note = Iter8RoundCardData["notes"][number];
 type MergeRequest = NonNullable<GittyPushCardData["mergeRequest"]>;
@@ -14,7 +14,7 @@ type Pipeline = MergeRequest["pipeline"];
 
 export function noteMeta(
   note: Pick<Note, "id" | "author" | "anchor">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<string> {
   return [
     resolve(msg`Note ${{ id: note.id }}`),
@@ -78,7 +78,7 @@ export function resetPageAutoOpenForTests(): void {
 
 export function pushSummary(
   card: Pick<GittyPushCardData, "batches">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly done: number;
   readonly total: number;
@@ -120,7 +120,7 @@ export function mergeRequestLabel(mr: Pick<MergeRequest, "url" | "number">): str
   return `${mr.url?.includes("merge_requests") ? "!" : "#"}${mr.number}`;
 }
 
-export function pipelineLabel(state: Pipeline, resolve: MessageResolver = m): string | null {
+export function pipelineLabel(state: Pipeline, resolve: MessageResolver = mSource): string | null {
   switch (state) {
     case "none":
       return null;

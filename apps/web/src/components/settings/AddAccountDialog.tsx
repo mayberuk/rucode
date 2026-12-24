@@ -33,7 +33,6 @@ import {
 import * as Schema from "effect/Schema";
 import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 
-import { m } from "../../i18n/messages";
 import { accountEnvironment, updateAccountOnMachines } from "../../state/accounts";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironments } from "../../state/environments";
@@ -183,7 +182,7 @@ function AddAccountWizard({
   function failureMessage(result: AtomCommandResult<unknown, unknown>) {
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
     const failure = squashAtomCommandFailure(result);
-    return thrownErrorMessage(failure, m) ?? gt`Something went wrong. Try again.`;
+    return thrownErrorMessage(failure, resolve) ?? gt`Something went wrong. Try again.`;
   }
 
   function refusedFor(result: AtomCommandResult<unknown, unknown>, reason: string) {

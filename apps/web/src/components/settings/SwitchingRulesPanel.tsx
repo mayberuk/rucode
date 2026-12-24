@@ -7,7 +7,6 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 
-import { useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -16,6 +15,7 @@ import { Skeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useSwitchingRulesSource } from "./accountsSettingsView";
+import { useUpdateEveryEnvironmentSettings } from "./useScopedSettings";
 import {
   editRules,
   idleRuleLabel,
@@ -50,7 +50,7 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
   const gt = useGT();
   const resolve = useMessages();
   const { settings: stored, sourceId, connected, loading, error } = useSwitchingRulesSource();
-  const update = useUpdatePrimarySettings();
+  const update = useUpdateEveryEnvironmentSettings();
   const switchId = useId();
   const moveEarlyId = useId();
   const [pending, setPending] = useState<PendingRules>({});
@@ -87,9 +87,6 @@ export function SwitchingRulesPanel({ onClose }: { readonly onClose: () => void 
       {
         onFailed: () => {
           if (latestSave.current === mine) setFailed({ session: sentIn, edit });
-        },
-        onSaved: () => {
-          if (latestSave.current === mine) setFailed(null);
         },
       },
     );

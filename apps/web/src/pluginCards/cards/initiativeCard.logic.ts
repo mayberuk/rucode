@@ -4,7 +4,7 @@ import type {
   PluginInitiativePart,
   PluginInitiativeWave,
 } from "@t3tools/contracts";
-import { mFallback, msg, part as gtPart, plural } from "gt-react";
+import { mSource, msg, part as gtPart, plural } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { phaseSummary, stepSummary } from "../live/board/board.logic";
@@ -157,7 +157,7 @@ function stageSummary(
 export function initiativeCardModel(
   data: DispatchInitiativeCardData,
   { status, board }: InitiativeBoardView,
-  resolve: MessageResolver = mFallback,
+  resolve: MessageResolver = mSource,
 ): InitiativeCardModel {
   if (status === "loading") return { mode: "loading" };
   if (status === "unavailable" || board === null) return { mode: "unavailable" };

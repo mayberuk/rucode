@@ -4,6 +4,7 @@ import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
 } from "@t3tools/shared/keybindings";
+import { getMessages } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -13,6 +14,7 @@ import {
   dispatchMenuAction,
   hasCommandForKeyDown,
   registerCommands,
+  runMainWindowCommand,
   registerMenuAction,
 } from "./dispatcher";
 
@@ -35,6 +37,9 @@ const keybindings = () =>
     ["k", "chat.new"],
     ["j", "chat.newLocal"],
   ]);
+
+// The unbound-prefix toast is added once the translator has loaded; this queues behind it.
+const translatorLoaded = () => getMessages();
 
 function press(key: string): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true });
@@ -285,13 +290,14 @@ describe("prefix dispatcher", () => {
 
   it.each([false, true])(
     "toasts and disarms when no handler is eligible, guarded=%s",
-    (guarded) => {
+    async (guarded) => {
       using fixture = prefixSurface();
       using toast = vi.spyOn(toastManager, "add").mockReturnValue("prefix-toast");
       const nextWaiting = vi.fn();
       if (guarded) fixture.register({ "thread.nextWaiting": nextWaiting }, { when: () => false });
       fixture.prefix();
       expect(fixture.send("a").defaultPrevented).toBe(true);
+      await translatorLoaded();
       expect(toast).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ type: "info", title: "That shortcut can't follow the prefix" }),
       );
@@ -299,6 +305,7 @@ describe("prefix dispatcher", () => {
       expect(fixture.received).toEqual([following]);
       expect(fixture.windowSeen).toEqual([following]);
       expect(nextWaiting).not.toHaveBeenCalled();
+      await translatorLoaded();
       expect(toast).toHaveBeenCalledOnce();
     },
   );
@@ -337,7 +344,7 @@ describe("prefix dispatcher", () => {
     expect(guarded).not.toHaveBeenCalled();
   });
 
-  it("resolves each scope's own context and keybindings and passes a declined key on", () => {
+  it("resolves each scope's own context and keybindings and passes a declined key on", async () => {
     using fixture = prefixSurface({
       keybindings: [
         ...DEFAULT_RESOLVED_KEYBINDINGS,
@@ -358,16 +365,18 @@ describe("prefix dispatcher", () => {
     expect(declined).toHaveBeenCalledExactlyOnceWith(action);
     expect(older).toHaveBeenCalledExactlyOnceWith(action);
     expect(closedPreview).not.toHaveBeenCalled();
+    await translatorLoaded();
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("toasts when every eligible handler declines the prefix action", () => {
+  it("toasts when every eligible handler declines the prefix action", async () => {
     using fixture = prefixSurface();
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("prefix-toast");
     const declined = vi.fn(() => false);
     fixture.register({ "thread.nextWaiting": declined });
     fixture.prefix();
     fixture.send("a");
+    await translatorLoaded();
     expect(declined).toHaveBeenCalledOnce();
     expect(toast).toHaveBeenCalledOnce();
   });
@@ -514,6 +523,29 @@ describe("command dispatcher", () => {
     );
     expect(other).toHaveBeenCalledOnce();
     expect(main).toHaveBeenCalledOnce();
+  });
+
+  it("runs only the named main-window command for a key pressed in a pop-out", () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const popout = frame.contentWindow as Window & typeof globalThis;
+    const main = vi.fn();
+    const mainThread = vi.fn();
+    const inPopout = vi.fn();
+    using stack = new DisposableStack();
+    stack.defer(() => frame.remove());
+    stack.defer(
+      registerCommands({ "chat.new": main, "thread.settle": mainThread }, { keybindings }),
+    );
+    stack.defer(registerCommands({ "chat.new": inPopout }, { keybindings, view: popout }));
+    const event = new popout.KeyboardEvent("keydown", { key: "k", cancelable: true });
+
+    expect(runMainWindowCommand("chat.new", event)).toBe(true);
+    expect(main).toHaveBeenCalledOnce();
+    // Not the pop-out's own scope, and not a command of the main window's thread.
+    expect(inPopout).not.toHaveBeenCalled();
+    expect(mainThread).not.toHaveBeenCalled();
+    expect(runMainWindowCommand("commandPalette.toggle", event)).toBe(false);
   });
 
   it("routes a menu action to its newest handler", () => {

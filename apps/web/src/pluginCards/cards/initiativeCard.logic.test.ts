@@ -5,7 +5,7 @@ import type {
   PluginInitiativeStage,
   PluginInitiativeWave,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
 
 import type { InitiativeBoardView } from "../live/liveAtoms";
@@ -77,7 +77,7 @@ const model = (snapshot: PluginInitiativeBoard, reviewStage: number | null = nul
   initiativeCardModel(
     { ...card, reviewStage },
     { status: "ready", board: snapshot, needsYou: [] },
-    mFallback,
+    mSource,
   );
 
 const coordinator = { actor: "coordinator", at: null, summary: null } as const;
@@ -115,7 +115,7 @@ describe("initiative card model", () => {
     "keeps a %s subscription out of the ready modes",
     (status) => {
       const view: InitiativeBoardView = { status, board: board([]), needsYou: [] };
-      expect(initiativeCardModel(card, view, mFallback).mode).toBe(status);
+      expect(initiativeCardModel(card, view, mSource).mode).toBe(status);
     },
   );
 

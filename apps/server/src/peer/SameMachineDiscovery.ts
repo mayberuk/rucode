@@ -101,11 +101,8 @@ export const make = Effect.gen(function* () {
   const cachedScan = yield* Effect.cachedWithTTL(scan, SCAN_CACHED_FOR);
 
   const list: SameMachineDiscovery["Service"]["list"] = Effect.gen(function* () {
-    if (!(yield* links.enabled)) {
-      return yield* new PeerLinkError({
-        reason: "disabled",
-        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
-      });
+    if (links.disabled !== undefined) {
+      return yield* new PeerLinkError({ reason: "disabled", message: links.disabled });
     }
     const servers = yield* cachedScan;
     const linked = new Set((yield* links.names).map((name) => name.environmentId));

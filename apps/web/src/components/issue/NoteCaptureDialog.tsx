@@ -11,7 +11,6 @@ import { create } from "zustand";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
-import { m } from "~/i18n/messages";
 import {
   releaseAttachmentUpload,
   retryAttachmentUpload,
@@ -256,7 +255,7 @@ function NoteCaptureForm({
       } else if (file.size <= 0) {
         error = gt`'${{ name: file.name }}' is empty or could not be read.`;
       } else if (file.size > fileLimit) {
-        error = fileAttachmentTooLargeMessage(file.name, fileLimit, m);
+        error = fileAttachmentTooLargeMessage(file.name, fileLimit, messages);
       } else {
         const mimeType = composerFileAttachmentMimeType(file);
         accepted.push({

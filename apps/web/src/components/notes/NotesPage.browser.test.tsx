@@ -74,7 +74,7 @@ vi.mock(import("~/state/environments"), async (original) => ({
         entry: { target: { _tag: "PrimaryConnectionTarget" } },
         serverConfig: {
           environment: { platform: { os: "linux", arch: "x64" }, capabilities: { issues: true } },
-          settings: { mcpGatewayEnabled: false },
+          settings: { mcpGatewayEnabled: false, disabledAgentMcpServers: [], mcpServers: {} },
         },
       },
     ],
@@ -123,6 +123,7 @@ vi.mock(import("~/state/issues"), async (original) => {
               ]),
         readAnswers: () => state.registry.get(answers),
         isPending: state.listPending,
+        awaitingFirstAnswer: state.listPending,
         error: state.listError,
         refresh: state.refresh,
         reload: () => {},

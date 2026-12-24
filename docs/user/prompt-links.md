@@ -26,7 +26,7 @@ https://devbox.example.ts.net/new?pr=owner/name/123&prompt=Fix%20the%20failing%2
 
 ## How links open
 
-From the web app, **Copy thread** and **Copy prompt link** use the address you opened RuCode at. The desktop and mobile apps still copy `https://app.t3.codes/...` links. Those links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time).
+From the web app, **Copy thread** and **Copy prompt link** use the address you opened RuCode at. The desktop and mobile apps still copy `https://app.t3.codes/...` links. Those links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).

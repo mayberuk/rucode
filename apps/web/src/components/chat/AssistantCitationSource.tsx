@@ -1,12 +1,11 @@
 import type { LegendListRef } from "@legendapp/list/react";
 import type { AssistantCitation, MessageId, ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { type M, useMessages, msg } from "gt-react";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
   resolveAssistantCitationRange,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
-import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
 import {
@@ -23,7 +22,7 @@ const CITATION_HIGHLIGHT_FADE_MS = 450;
 const CITATION_HIGHLIGHT_TOTAL_MS =
   1.5 * CITATION_PULSE_DURATION_MS + CITATION_HIGHLIGHT_HOLD_MS + CITATION_HIGHLIGHT_FADE_MS;
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
-const CITATION_HIGHLIGHT_PEAK = 0.45;
+const CITATION_HIGHLIGHT_PEAK = 1;
 
 export function observeAssistantCitationCommentSource({
   anchor,
@@ -107,17 +106,20 @@ export interface AssistantCitationTarget extends AssistantCitationRequest {
   onComplete: () => void;
 }
 
-function observeAssistantCitationSource({
-  root,
-  itemKey,
-  request,
-  list,
-}: {
-  root: HTMLElement;
-  itemKey: string;
-  request: AssistantCitationTarget;
-  list: LegendListRef;
-}) {
+function observeAssistantCitationSource(
+  {
+    root,
+    itemKey,
+    request,
+    list,
+  }: {
+    root: HTMLElement;
+    itemKey: string;
+    request: AssistantCitationTarget;
+    list: LegendListRef;
+  },
+  m: M,
+) {
   const activation = request.activationRef.current;
   if (activation.dismissed) return;
   const scrollNode = list.getScrollableNode();
@@ -376,14 +378,15 @@ export function AssistantCitationSource({
   markerActions?: TranscriptMarkerActions | undefined;
   children: ReactNode;
 }) {
+  const m = useMessages();
   const rootRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes this message's DOM for a citation reveal request and scrolls the LegendList to it
   useEffect(() => {
     const root = rootRef.current;
     const list = listRef.current;
     if (!root || !list || !request || request.citation.messageId !== messageId) return;
-    return observeAssistantCitationSource({ root, itemKey, request, list });
-  }, [itemKey, listRef, messageId, request]);
+    return observeAssistantCitationSource({ root, itemKey, request, list }, m);
+  }, [itemKey, listRef, messageId, request, m]);
 
   const hasSentMarkers = commentMarkers?.some((marker) => marker.state !== "held");
 
@@ -392,7 +395,7 @@ export function AssistantCitationSource({
       <div
         ref={rootRef}
         tabIndex={-1}
-        className="outline-none data-transcript-citation-highlight:[--assistant-citation-highlight-opacity:0.16]"
+        className="outline-none data-transcript-citation-highlight:[--assistant-citation-highlight-opacity:0.36]"
         data-citation-highlighted={hasSentMarkers ? "true" : undefined}
         data-transcript-citation-highlight={hasSentMarkers ? "" : undefined}
         data-assistant-citation-source={messageId}

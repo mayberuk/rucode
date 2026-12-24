@@ -2,9 +2,9 @@ import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   type AccountSwitchingSettings,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export type RuleField =
   | "moveAtFiveHourLeftPercent"
@@ -37,7 +37,7 @@ export function parseRuleValue(field: RuleField, shown: number | null): number |
   return stored >= min && stored <= max ? stored : null;
 }
 
-export function ruleRangeError(field: RuleField, resolve: MessageResolver = m): string {
+export function ruleRangeError(field: RuleField, resolve: MessageResolver = mSource): string {
   const { min, max, scale } = RULE_RANGES[field];
   const range = { min: min / scale, max: max / scale };
   return scale === 1
@@ -45,16 +45,16 @@ export function ruleRangeError(field: RuleField, resolve: MessageResolver = m): 
     : resolve(msg`Enter a number from ${{ min: range.min }} to ${{ max: range.max }}`);
 }
 
-export function idleRuleLabel(minutes: number, resolve: MessageResolver = m): string {
+export function idleRuleLabel(minutes: number, resolve: MessageResolver = mSource): string {
   return minutes % 60 === 0
     ? resolve(msg`Idle over ${{ hours: minutes / 60 }} h`)
     : resolve(msg`Idle over ${{ minutes }} min`);
 }
 
-export const moveEarlyLabel = (resolve: MessageResolver = m) =>
+export const moveEarlyLabel = (resolve: MessageResolver = mSource) =>
   resolve(msg("Move early when a turn would run out"));
 
-export const moveEarlyHint = (resolve: MessageResolver = m) =>
+export const moveEarlyHint = (resolve: MessageResolver = mSource) =>
   resolve(
     msg(
       "Moves before a turn starts if this account, at its current pace, would reach its move point during that turn",

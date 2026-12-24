@@ -32,9 +32,9 @@ import {
   type PoolCoverage,
 } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
-import { msg, type Msg } from "gt-react";
+import { mSource, msg, type Msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { UsageFleetView } from "../../state/usageInsights";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { fleetPool } from "./usageAccounts.logic";
@@ -352,7 +352,7 @@ export interface GroupPresentation {
 }
 
 function accountPresentation(key: string, context: LabelContext): GroupPresentation {
-  const resolve = context.resolve ?? m;
+  const resolve = context.resolve ?? mSource;
   const known = fleetAccount(context.fleet, key as AccountFleetAccount["key"]);
   if (known !== null) {
     return {
@@ -382,7 +382,7 @@ export function groupPresentation(
   group: Pick<UsageLedgerGroup, "key" | "label">,
   context: LabelContext,
 ): GroupPresentation {
-  const resolve = context.resolve ?? m;
+  const resolve = context.resolve ?? mSource;
   const plain = (name: string, muted = false) => ({ name, muted, account: null });
   if (group.key === USAGE_GROUP_OTHER) return plain(resolve(msg("Other")), true);
   if (group.key === USAGE_GROUP_NONE) {
@@ -434,7 +434,7 @@ export function groupPresentation(
 export function rowLinkName(
   groupBy: UsageGroupByOption,
   name: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return groupBy === "account"
     ? resolve(msg`Open ${{ name }}'s insights`)

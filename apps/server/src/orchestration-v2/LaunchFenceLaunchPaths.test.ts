@@ -25,6 +25,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -61,7 +62,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -69,7 +70,6 @@ import * as ThreadImport from "./ThreadImportService.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const fenceMessage = "This account is paused for an update. Try again after the update finishes.";
 const closed = { state: "closed" } satisfies LaunchFenceHold;
@@ -92,10 +92,10 @@ const targetId = ThreadId.make("thread:message-target");
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId, model: "gpt-5" };
-const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+const adapter: ProviderAdapter.ProviderAdapter["Service"] = {
   instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("These tests stop at durable admission"),
 };
@@ -205,7 +205,7 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
     registry,
     threads,
     settings,
-    IdAllocator.layer,
+    IdAllocator.layer.pipe(Layer.provide(node)),
     ProjectionStore.layer.pipe(Layer.provide(Layer.merge(database, NodeCrypto.layer))),
     DocumentText.layer.pipe(Layer.provide(node)),
     ProviderRegistryMock.layer([provider]),
@@ -390,7 +390,9 @@ it.effect("keeps the pending upload and releases the claimed copy of a refused s
       yield* seedThread(targetId);
       const { pending, files, attachment } = yield* uploadImage;
       yield* Ref.set(hold, closed);
-      const error = yield* ThreadMessageIntake.sendToThread({
+      const sendAttachments = yield* ThreadMessageIntake.makeAttachmentSender;
+      const error = yield* sendAttachments({
+        retryable: false,
         commandId: CommandId.make("send:attachment"),
         threadId: targetId,
         projectId,

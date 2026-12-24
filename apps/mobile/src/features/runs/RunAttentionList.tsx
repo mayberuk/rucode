@@ -1,13 +1,13 @@
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { runAttentionItems } from "@t3tools/client-runtime/runs/presentation";
 import type { PluginLiveState, PluginRun, PluginRunFlag } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactElement } from "react";
 import { View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { relativeTime } from "../../lib/time";
 
 function RunFlagRow({ flag }: { readonly flag: PluginRunFlag }) {
   const gt = useGT();
@@ -64,6 +64,7 @@ export function RunAttentionList(props: {
   readonly onReply: (question: string) => void;
 }): ReactElement | null {
   const gt = useGT();
+  const messages = useMessages();
   const items = runAttentionItems(props.run, props.live);
   if (items.length === 0) return null;
   return (
@@ -86,7 +87,7 @@ export function RunAttentionList(props: {
                 <Text className="font-t3-medium text-2xs text-foreground">
                   {gt`Waiting on you`}
                 </Text>
-                {` · ${gt`Supervisor`} · ${relativeTime(item.raisedAt, props.now)}`}
+                {` · ${gt`Supervisor`} · ${formatCompactRelativeTime(item.raisedAt, messages, props.now)}`}
               </Text>
             </View>
             <Text selectable className="text-sm">

@@ -33,7 +33,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as ServerConfig from "../../../config.ts";
 import * as PortScanner from "../../../preview/PortScanner.ts";
 import * as ProviderInstallationGate from "../../../provider/ProviderInstallationGate.ts";
-import * as ClaudeAdapterV2 from "../ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../ClaudeAdapter.ts";
 import type { FakeMessagesApi } from "./fakeMessagesApi.ts";
 
 export const CLAUDE_REAL_PROCESS_PROBE_ENV = "RUCODE_CLAUDE_REAL_PROCESS_PROBE";
@@ -43,7 +43,7 @@ const CLAUDE_PROBE_BINARY_ENV = "RUCODE_CLAUDE_PROBE_BINARY";
 export const claudeRealProcessProbeEnabled = (env: NodeJS.ProcessEnv) =>
   env[CLAUDE_REAL_PROCESS_PROBE_ENV] === "1";
 
-type AppContext = NonNullable<ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]>;
+type AppContext = NonNullable<ProviderAdapter.ProviderAdapterTurnInput["appContext"]>;
 
 interface ClaudeRealProcessHarness {
   readonly cliVersion: string;
@@ -56,7 +56,7 @@ interface ClaudeRealProcessHarness {
     readonly appContext?: AppContext;
   }) => Effect.Effect<void, unknown>;
   readonly compact: Effect.Effect<void, unknown>;
-  readonly events: Effect.Effect<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>;
+  readonly events: Effect.Effect<ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>>;
 }
 
 class ClaudeRealProcessHarnessError extends Schema.TaggedError<ClaudeRealProcessHarnessError>()(
@@ -207,7 +207,7 @@ const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+  instanceId: ProviderInstanceId.make(ClaudeAdapter.CLAUDE_PROVIDER),
   model: "claude-sonnet-4-6",
   options: [],
 } satisfies ModelSelection;
@@ -236,9 +236,9 @@ const makeTurnInput = (input: {
   readonly now: DateTime.Utc;
   readonly text: string;
   readonly appContext: AppContext | undefined;
-}): ProviderAdapter.ProviderAdapterV2TurnInput => {
+}): ProviderAdapter.ProviderAdapterTurnInput => {
   const attemptId = RunAttemptId.make(`probe-attempt-${input.ordinal}`);
-  const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: "approval-required",
     interactionMode: "plan",
     cwd: input.cwd,
@@ -355,7 +355,7 @@ export const makeClaudeRealProcessHarness = Effect.fn("ClaudeRealProcessHarness.
     );
     const context = yield* Layer.build(
       Layer.mergeAll(
-        ClaudeAdapterV2.layerQueryRunner.pipe(
+        ClaudeAdapter.layerQueryRunner.pipe(
           Layer.provide(PortScanner.layerTest),
           Layer.provide(
             Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
@@ -374,9 +374,9 @@ export const makeClaudeRealProcessHarness = Effect.fn("ClaudeRealProcessHarness.
       ),
     );
 
-    const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
+    const adapter = yield* ClaudeAdapter.createClaudeAdapter(
       {
-        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
         displayName: undefined,
         environment: [],
         enabled: true,
@@ -395,7 +395,7 @@ export const makeClaudeRealProcessHarness = Effect.fn("ClaudeRealProcessHarness.
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-claude-real-process-probe"),
         modelSelection: MODEL_SELECTION,
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "plan",
           cwd,
@@ -405,15 +405,15 @@ export const makeClaudeRealProcessHarness = Effect.fn("ClaudeRealProcessHarness.
     const providerThread = yield* runtime.ensureThread({
       threadId,
       modelSelection: MODEL_SELECTION,
-      runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
         runtimeMode: "approval-required",
         interactionMode: "plan",
         cwd,
       }),
     });
 
-    type TerminalEvent = Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "turn.terminal" }>;
-    const events = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>([]);
+    type TerminalEvent = Extract<ProviderAdapter.ProviderAdapterEvent, { type: "turn.terminal" }>;
+    const events = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>>([]);
     const waitingAttempts = new Map<string, Deferred.Deferred<TerminalEvent>>();
     const waitingTurns = new Map<string, Deferred.Deferred<TerminalEvent>>();
     const streamEnded = yield* Deferred.make<never, ClaudeRealProcessHarnessError>();
@@ -448,8 +448,8 @@ export const makeClaudeRealProcessHarness = Effect.fn("ClaudeRealProcessHarness.
     const runTurn = Effect.fnUntraced(function* (
       turn: { readonly text: string; readonly appContext?: AppContext },
       start: (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-      ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+      ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterError>,
     ) {
       const next = yield* Ref.updateAndGet(ordinal, (current) => current + 1);
       const turnInput = makeTurnInput({

@@ -174,10 +174,10 @@ function setup({
             devServer: environmentId === dev,
           },
           host: { login: `socket-${environmentId}` },
-          settings: { linkedEnvironmentsEnabled: !disabled },
+          managedPolicy: disabled ? { limits: { linkedEnvironments: false } } : undefined,
         },
         connection: { phase: "connected" },
-      }) as EnvironmentPresentation,
+      }) as unknown as EnvironmentPresentation,
   );
   state.mint.mockReset().mockImplementation(async (id) => mintedCode(id));
   state.revoke.mockReset();

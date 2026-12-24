@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId, PluginBoardState } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ArchiveIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
@@ -22,7 +23,7 @@ import {
 } from "~/components/ui/table";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { runsAtoms } from "~/rpc/runs";
-import { formatDateTimeTimestamp, formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { boardCardActions, reviewCards, reviewCloseKind } from "./board.logic";
 import { suggestedOutcome, type BoardCard } from "./boardList.logic";
@@ -41,6 +42,7 @@ function ReviewRow({
   readonly onClose: (card: BoardCard, kind: "done" | "dropped") => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const canClose =
     useAtomValue(runsAtoms.closeInitiative.permissionAtom(card.environmentId)) === true;
@@ -70,7 +72,7 @@ function ReviewRow({
         ) : (
           <span className="tabular-nums text-muted-foreground">
             <span className="text-foreground/90">
-              {formatRelativeTimeLabel(card.activityAt, nowMs)}
+              {formatRelativeTimeLabel(card.activityAt, messages, nowMs)}
             </span>{" "}
             {formatDateTimeTimestamp(card.activityAt, timestampFormat)}
           </span>

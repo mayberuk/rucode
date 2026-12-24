@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Ids come from node:crypto's synchronous randomUUID, and the OS temp root from node:os.
 import {
   CoordinatorError,
   GrantEntryId,

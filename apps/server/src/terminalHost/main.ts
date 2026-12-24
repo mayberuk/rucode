@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The host process entry resolves its socket under the OS temp directory.
+// oxlint-disable effecttsgo/node-builtin-import -- The host process entry resolves its socket under the OS temp directory.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 

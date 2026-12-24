@@ -21,6 +21,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// The notice is announced once the translator has loaded, a tick after it shows.
+const announcement = () => vi.advanceTimersByTimeAsync(0);
+
 function setup() {
   const add = vi.spyOn(toastManager, "add").mockReturnValue("error-toast");
   const undo = vi.fn(async () => AsyncResult.success(undefined));
@@ -51,9 +54,10 @@ describe("thread undo notice", () => {
   it.each([
     [1, "Settled 1 thread and marked 1 note done, "],
     [2, "Settled 1 thread and marked 2 notes done, "],
-  ] as const)("carries and announces a count of %i notes", (notesMarkedDone, summary) => {
+  ] as const)("carries and announces a count of %i notes", async (notesMarkedDone, summary) => {
     vi.mocked(announce).mockClear();
     showSettle("widgets", { notesMarkedDone });
+    await announcement();
     expect(notice().notesMarkedDone).toBe(notesMarkedDone);
     expect(announce).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(new RegExp(`^${summary}(?:Undo|.+ to undo)$`)),
@@ -63,9 +67,10 @@ describe("thread undo notice", () => {
 
   it.each([{}, { notesMarkedDone: 0 }])(
     "counts zero and keeps the existing settle announcement with %o",
-    (details) => {
+    async (details) => {
       vi.mocked(announce).mockClear();
       showSettle("widgets", details);
+      await announcement();
       expect(notice().notesMarkedDone).toBe(0);
       expect(announce).toHaveBeenCalledExactlyOnceWith(
         expect.stringMatching(/^Settled 1 thread, (?:Undo|.+ to undo)$/),
@@ -74,20 +79,22 @@ describe("thread undo notice", () => {
     },
   );
 
-  it("uses the existing announcement for a negative count", () => {
+  it("uses the existing announcement for a negative count", async () => {
     vi.mocked(announce).mockClear();
     showSettle("widgets", { notesMarkedDone: -1 });
+    await announcement();
     expect(announce).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^Settled 1 thread, (?:Undo|.+ to undo)$/),
       "thread-undo-notice",
     );
   });
 
-  it("sums all current settles in the group, including those without notes", () => {
+  it("sums all current settles in the group, including those without notes", async () => {
     showSettle("widgets", { notesMarkedDone: 2 });
     showSettle("fixtures", { notesMarkedDone: 1 });
     showSettle("types");
     showSettle("build", { notesMarkedDone: 0 });
+    await announcement();
     expect(notice()).toMatchObject({ action: "Settled", count: 4, notesMarkedDone: 3 });
     expect(announce).toHaveBeenLastCalledWith(
       expect.stringMatching(/^Settled 4 threads and marked 3 notes done, .*undo$/i),
@@ -101,10 +108,11 @@ describe("thread undo notice", () => {
     expect(notice()).toMatchObject({ count: 1, notesMarkedDone: 1 });
   });
 
-  it("counts only the latest group and uses the existing copy for other actions", () => {
+  it("counts only the latest group and uses the existing copy for other actions", async () => {
     showSettle("widgets", { notesMarkedDone: 2 });
     const { options } = setup();
     showThreadUndoNotice({ ...options, notesMarkedDone: 4 });
+    await announcement();
     expect(announce).toHaveBeenLastCalledWith(
       expect.stringMatching(/^Unpinned 1 thread, .*undo$/i),
       "thread-undo-notice",
@@ -130,6 +138,7 @@ describe("thread undo notice", () => {
       const failedUndo = vi.fn(fail);
       showSettle("widgets", { notesMarkedDone: 2, undo });
       showSettle("fixtures", { notesMarkedDone: 1, undo: failedUndo });
+      await announcement();
       vi.mocked(announce).mockClear();
       const group = notice();
       const pendingUndo = group.undo();
@@ -155,6 +164,7 @@ describe("thread undo notice", () => {
     const undo = async () => AsyncResult.failure(Cause.fail(new Error("offline")));
     showSettle("widgets", { notesMarkedDone: 2, undo });
     showSettle("fixtures", { notesMarkedDone: 1, undo });
+    await announcement();
     vi.mocked(announce).mockClear();
     await notice().undo();
     expect(add.mock.calls.map(([toast]) => toast.title).sort()).toEqual([
@@ -168,6 +178,7 @@ describe("thread undo notice", () => {
     const { add } = setup();
     showSettle("widgets", { notesMarkedDone: 2 });
     showSettle("fixtures", { notesMarkedDone: 1 });
+    await announcement();
     vi.mocked(announce).mockClear();
     await notice().undo();
     expect(add).not.toHaveBeenCalled();

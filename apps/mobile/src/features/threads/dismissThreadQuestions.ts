@@ -8,15 +8,15 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 
 export async function dismissThreadQuestions(thread: EnvironmentThreadShell): Promise<void> {
+  const m = await getMessages();
   const title = m(msg("Could not dismiss question"));
   if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) {
     Dialog.alert(title, m(msg("This connection cannot change threads.")));

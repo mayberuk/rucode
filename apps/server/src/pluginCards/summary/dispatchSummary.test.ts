@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The fixture process must settle within the current TestClock tick.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The fixture process must settle within the current TestClock tick.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 

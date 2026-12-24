@@ -1,10 +1,35 @@
 import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+import type { ThreadSyncPhase } from "@t3tools/client-runtime/state/threads";
 
 import { observeResize } from "~/lib/observeResize";
-import { threadSyncLabel, type ThreadSyncPhase } from "../../threadSync";
+import { threadSyncLabel } from "../../threadSync";
 import { cn } from "~/lib/utils";
 import { useMessages } from "gt-react";
+
+interface ThreadNowDisclosureState {
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
+  readonly panelId: string;
+}
+
+const ThreadNowDisclosureContext = createContext<ThreadNowDisclosureState | null>(null);
+
+export function useThreadNowDisclosure(): ThreadNowDisclosureState {
+  const ctx = use(ThreadNowDisclosureContext);
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const fallbackPanelId = useId();
+  return ctx ?? { open: fallbackOpen, setOpen: setFallbackOpen, panelId: fallbackPanelId };
+}
 
 /** A line of thread state for the end of the timeline. */
 export interface ThreadNowItem {
@@ -15,6 +40,7 @@ export interface ThreadNowItem {
   readonly actions?: ReactNode;
   /** The line needs the person, so a screen reader announces it as an alert. */
   readonly needsPerson?: boolean;
+  readonly details?: ReactNode;
 }
 
 /** Matches ThreadStatusLine, so every line at the end of the timeline reads as one family. */
@@ -40,6 +66,8 @@ function ThreadNowLine({
   readonly role?: "alert" | "status";
   readonly wrap?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
   const textRef = useRef<HTMLSpanElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the text fits, and new text can overflow without a resize; actions that only repeat the text show when it does not fit
   useLayoutEffect(() => {
@@ -51,40 +79,54 @@ function ThreadNowLine({
     return observeResize(text, measure);
   });
   return (
-    <div
-      role={role}
-      className={cn(lineClassName, wrap ? "flex-wrap items-baseline" : "items-baseline")}
-      data-thread-now-line="true"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "flex size-3.5 shrink-0 items-center justify-center",
-          wrap ? "self-start mt-px" : "self-center",
-        )}
-      >
-        {item.icon}
-      </span>
-      <span
-        ref={textRef}
-        className={cn("min-w-0", wrap ? "flex-1 basis-40 wrap-anywhere" : "truncate")}
-      >
-        {item.title}
-        {item.description ? (
-          <>
-            {" "}
-            <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
-              {item.description}
+    <ThreadNowDisclosureContext value={{ open, setOpen, panelId }}>
+      <div className="mx-auto w-full max-w-(--chat-content-max-width)">
+        <div
+          role={role}
+          className={cn(
+            lineClassName,
+            wrap ? "flex-wrap items-baseline" : "items-baseline",
+            open && item.details && "pb-0.5",
+          )}
+          data-thread-now-line="true"
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-3.5 shrink-0 items-center justify-center",
+              wrap ? "self-start mt-px" : "self-center",
+            )}
+          >
+            {item.icon}
+          </span>
+          <span
+            ref={textRef}
+            dir="auto"
+            className={cn("min-w-0", wrap ? "flex-1 basis-40 wrap-anywhere" : "truncate")}
+          >
+            {item.title}
+            {item.description ? (
+              <>
+                {" "}
+                <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
+                  {item.description}
+                </span>
+              </>
+            ) : null}
+          </span>
+          {item.actions ? (
+            // An action's timer would otherwise be announced on every tick of an alert line.
+            <span
+              aria-live={role ? "off" : undefined}
+              className={cn("ms-1.5 flex items-baseline gap-2.5", wrap ? "flex-wrap" : "shrink-0")}
+            >
+              {item.actions}
             </span>
-          </>
-        ) : null}
-      </span>
-      {item.actions ? (
-        <span className={cn("ms-1.5 flex items-baseline gap-2.5", wrap ? "flex-wrap" : "shrink-0")}>
-          {item.actions}
-        </span>
-      ) : null}
-    </div>
+          ) : null}
+        </div>
+        {item.details}
+      </div>
+    </ThreadNowDisclosureContext>
   );
 }
 

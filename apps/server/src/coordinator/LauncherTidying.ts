@@ -513,6 +513,7 @@ const make = Effect.gen(function* () {
     Effect.catch(() =>
       Effect.sleep(RECHECK_MS).pipe(
         Effect.andThen(loadLaunches),
+        // oxlint-disable-next-line t3code/no-unbounded-retry -- launches from before a restart are unknown until read; ends when the read succeeds or the service scope closes
         Effect.retry(Schedule.forever),
         Effect.forkScoped,
       ),

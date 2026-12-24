@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The captured fixtures are read synchronously.
 import * as NodeFS from "node:fs";
 import { OrchestrationV2CommandSummary } from "@t3tools/contracts";
 import * as Option from "effect/Option";

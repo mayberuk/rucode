@@ -65,7 +65,7 @@ function row(thread: ReturnType<typeof makeThreadFixture>) {
           dropVerb={null}
           dragOverPinned={false}
           sweepAction={null}
-          snoozeWakeLabelText={null}
+          snoozedUntil={null}
           wokeAt={null}
           isActive={false}
           isRouteThread={false}

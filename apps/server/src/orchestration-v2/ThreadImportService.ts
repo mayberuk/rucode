@@ -124,6 +124,8 @@ export interface ImportedWorkspace {
   readonly branch: string | null;
   readonly leftOut?: ReadonlyArray<string>;
   readonly undo: Effect.Effect<void>;
+  /** Spends resources (such as a pending upload) only after the thread is durably written. */
+  readonly commit?: Effect.Effect<void>;
 }
 
 /** Where a returning thread's bundle lands: in place, or a fresh branch when the original checkout holds its branch. */
@@ -140,11 +142,12 @@ const decodeReturnMarker = Schema.decodeUnknownOption(ReturnMarkerJson);
 const encodeReturnMarker = Schema.encodeSync(ReturnMarkerJson);
 
 type ImportInput<E> = OrchestratorMcpThreadImportInput & {
+  readonly projectId: ProjectId;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
   /** Prepares the thread's checkout, only when this import creates or returns the thread. */
-  readonly workspace?: Effect.Effect<ImportedWorkspace, E>;
+  readonly workspace?: (threadId: ThreadId) => Effect.Effect<ImportedWorkspace, E>;
 };
 
 /**
@@ -272,6 +275,21 @@ type ReturnOutcome =
 
 const HOLDS_CHECKOUT = new Set(["running", "starting", "waiting", "queued", "preparing"]);
 
+/** The thread an import of `source` creates here, the same on every retry. */
+export const importedThreadId = (
+  crypto: Digest.Digest["Service"],
+  source: OrchestratorMcpThreadImportInput["source"],
+) =>
+  crypto
+    .digest(
+      Digest.sha256,
+      new TextEncoder().encode(`${source.environmentId}\n${source.threadId}\n${source.handoffId}`),
+    )
+    .pipe(
+      Effect.map((digest) => ThreadId.make(`thread:import:${Hex.encode(digest).slice(0, 32)}`)),
+      Effect.orDie,
+    );
+
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -291,12 +309,6 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(Effect.map(Hex.encode), Effect.orDie);
-
-  /** The thread an import of `source` creates here, the same on every retry. */
-  const importedThreadId = (source: OrchestratorMcpThreadImportInput["source"]) =>
-    sourceDigest(source).pipe(
-      Effect.map((digest) => ThreadId.make(`thread:import:${digest.slice(0, 32)}`)),
-    );
 
   /** Written once a return commits, so a retry finds the thread it returned to. */
   const returnMarkerPath = (source: OrchestratorMcpThreadImportInput["source"]) =>
@@ -339,7 +351,7 @@ const make = Effect.gen(function* () {
 
   /** The thread here that moved to the import's source, which this import would bring back. */
   const departedTo = Effect.fn("ThreadImportService.departedTo")(function* (
-    input: OrchestratorMcpThreadImportInput,
+    input: OrchestratorMcpThreadImportInput & { readonly projectId: ProjectId },
     importedId: ThreadId,
   ) {
     const shells = yield* threads
@@ -549,7 +561,7 @@ const make = Effect.gen(function* () {
         if (inPlace !== undefined && input.workspace !== undefined) {
           const applied = yield* Effect.result(
             restore(
-              input.workspace.pipe(
+              input.workspace(threadId).pipe(
                 Effect.provideService(ReturningCheckout, {
                   _tag: "InPlace",
                   worktreePath: inPlace.checkout,
@@ -581,6 +593,7 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+        yield* workspace?.commit ?? Effect.void;
         return { _tag: "Returned", created: true, text, modelSelection } satisfies ReturnOutcome;
       }),
     );
@@ -589,7 +602,7 @@ const make = Effect.gen(function* () {
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
   )(function* (input) {
-    const threadId = yield* importedThreadId(input.source);
+    const threadId = yield* importedThreadId(crypto, input.source);
     const markerPath = yield* returnMarkerPath(input.source);
     const returning =
       (yield* readReturnMarker(markerPath))?.threadId ?? (yield* departedTo(input, threadId));
@@ -642,15 +655,16 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const existing = yield* threads
           .getThreadShell(threadId)
-          .pipe(Effect.orElseSucceed(() => null));
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
         let landed = existing;
+        let workspace: ImportedWorkspace | undefined;
         if (existing === null) {
-          const workspace =
+          workspace =
             input.workspace === undefined
               ? undefined
               : yield* fallback === undefined
-                  ? input.workspace.pipe(Effect.mapError(refusedBeforeWrite))
-                  : input.workspace.pipe(
+                  ? input.workspace(threadId).pipe(Effect.mapError(refusedBeforeWrite))
+                  : input.workspace(threadId).pipe(
                       Effect.provideService(ReturningCheckout, {
                         _tag: "FreshBranch",
                         branch: fallback.branch,
@@ -743,7 +757,9 @@ const make = Effect.gen(function* () {
               Effect.onInterrupt(() =>
                 threads.getThreadShell(threadId).pipe(
                   Effect.flatMap((written) =>
-                    written === null ? (workspace?.undo ?? Effect.void) : Effect.void,
+                    written === null
+                      ? (workspace?.undo ?? Effect.void)
+                      : (workspace?.commit ?? Effect.void),
                   ),
                   // A lookup that fails says nothing about the write: keep the checkout.
                   Effect.ignore,
@@ -763,6 +779,9 @@ const make = Effect.gen(function* () {
           if (landed.linkOrigin?.sessionId !== input.linkOrigin?.sessionId) {
             return yield* new ThreadImportOtherLinkError({ threadId });
           }
+        }
+        if (workspace?.commit !== undefined) {
+          yield* workspace.commit;
         }
         return landed === null;
       }),

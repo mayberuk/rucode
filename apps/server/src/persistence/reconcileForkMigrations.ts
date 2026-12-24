@@ -3,7 +3,7 @@ import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
-import { skippedV2Migrations } from "./Migrations.ts";
+import { FIRST_V2_MIGRATION_ID, migrationManifest } from "./Migrations.ts";
 
 type MigrationRow = { readonly id: number; readonly name: string };
 
@@ -26,6 +26,14 @@ const label = (row: MigrationRow) => `${row.id}_${row.name}`;
 const LAST_UPSTREAM_ID = FIRST_FORK_ID - 1;
 const hasLastUpstreamRow = (history: ReadonlyArray<MigrationRow>) =>
   history.some((row) => row.id === LAST_UPSTREAM_ID);
+
+const skippedV2Migrations = (history: ReadonlyArray<MigrationRow>) => {
+  const latest = Math.max(0, ...history.map((row) => row.id));
+  const names = new Map(history.map((row) => [row.id, row.name]));
+  return migrationManifest
+    .filter(([id, name]) => id >= FIRST_V2_MIGRATION_ID && id <= latest && names.get(id) !== name)
+    .map(([id, name]) => `${id}_${name} (recorded: ${names.get(id) ?? "nothing"})`);
+};
 
 /** The history as startup's fork repair leaves it: unchanged without fork-named rows, minus the
  * fork rows for a shape the repair accepts, and null for a shape startup refuses. */

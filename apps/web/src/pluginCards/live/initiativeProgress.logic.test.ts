@@ -1,6 +1,7 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 import { PART_BUCKET_ORDER, partBucket, partBucketLabel } from "./initiativeProgress.logic";
 
@@ -46,7 +47,7 @@ describe("partBucketLabel", () => {
   });
 
   it("passes the count-bearing message through the caller's locale", () => {
-    const resolve = ((message, variables) => `⟦${m(message, variables)}⟧`) as MessageResolver;
+    const resolve = ((message, variables) => `⟦${mSource(message, variables)}⟧`) as MessageResolver;
     expect(partBucketLabel("waiting", 7, resolve)).toBe("⟦7 waiting on you⟧");
   });
 });

@@ -15,6 +15,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -29,11 +30,13 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
   fakeDriver,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
 import { act, fakeTimers, render } from "../../../test/render";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
 import { armFreshSession, readFreshSessionArm } from "./freshSessionArms";
@@ -54,10 +57,6 @@ vi.mock(
 vi.mock(import("~/hooks/useNowMinute"), () => ({
   useNowMinute: () => "2026-01-02T18:00",
 }));
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 const LONG = "A description long enough to be cut off in a narrow menu row";
 const items: ComposerCommandItem[] = Array.from({ length: 30 }, (_, index) => ({
@@ -77,6 +76,7 @@ function Menu(props: {
     <div className="w-80">
       <ComposerCommandMenu
         listId="suggestions"
+        composerFormRef={{ current: null }}
         items={props.items ?? items}
         resolvedTheme={props.resolvedTheme ?? "light"}
         isLoading={false}
@@ -84,6 +84,7 @@ function Menu(props: {
         activeItemId={props.activeItemId}
         onHighlightedItemChange={() => {}}
         onSelect={() => {}}
+        onDismiss={() => {}}
       />
     </div>
   );
@@ -195,6 +196,40 @@ it("omits the Notes label when there are only file suggestions", async () => {
   await expect.element(screen.getByText("Notes", { exact: true })).not.toBeInTheDocument();
 });
 
+/** Runs `use` on the answers each database has saved for the next start. */
+async function onSavedQueries(
+  mode: IDBTransactionMode,
+  use: (store: IDBObjectStore) => IDBRequest,
+) {
+  const results: unknown[] = [];
+  for (const { name } of await indexedDB.databases()) {
+    if (name === undefined) continue;
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const finish = () => {
+          database.close();
+          resolve();
+        };
+        if (!database.objectStoreNames.contains("query")) return finish();
+        const transaction = database.transaction("query", mode);
+        const operation = use(transaction.objectStore("query"));
+        transaction.oncomplete = () => {
+          results.push(operation.result);
+          finish();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }
+  return results.flat();
+}
+
+/** Note lists are saved for the next start, so an earlier case's answer would show in this one. */
+const clearSavedQueries = () => onSavedQueries("readwrite", (store) => store.clear());
+
 function installMentionEnvironment(
   name: string,
   supportsIssues = true,
@@ -227,6 +262,7 @@ function installMentionEnvironment(
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   const load = async () => {
     await page.viewport(1400, 900);
+    await clearSavedQueries();
     await router.load();
   };
   return {
@@ -439,7 +475,10 @@ function ProjectlessMenu() {
     sideChatDisabledReason: null,
     freshSessionAvailable: false,
     handoffAvailable: false,
+    forkAvailable: false,
+    secretAvailable: false,
     compactSlashCommandAvailable: false,
+    slashCommandAtPromptStart: false,
     selectedProvider: ProviderDriverKind.make("codex"),
     selectedProviderSkills: [],
     selectedProviderSlashCommands: [],
@@ -451,6 +490,7 @@ function ProjectlessMenu() {
   return (
     <ComposerCommandMenu
       listId="projectless-suggestions"
+      composerFormRef={{ current: null }}
       items={items}
       resolvedTheme="light"
       isLoading={isLoading}
@@ -458,6 +498,7 @@ function ProjectlessMenu() {
       activeItemId={null}
       onHighlightedItemChange={() => {}}
       onSelect={() => {}}
+      onDismiss={() => {}}
     />
   );
 }
@@ -743,3 +784,89 @@ it.each([
     ]),
   );
 });
+
+const UNAVAILABLE = "Pull requests are not available for this project.";
+
+function Composer() {
+  const composerFormRef = useRef<HTMLFormElement>(null);
+  const [open, setOpen] = useState(true);
+  return (
+    <div>
+      <button type="button">Conversation</button>
+      <form ref={composerFormRef}>
+        <textarea aria-label="Message" defaultValue="#" />
+      </form>
+      {open && (
+        <ComposerCommandMenu
+          listId="composer-suggestions"
+          composerFormRef={composerFormRef}
+          items={[]}
+          resolvedTheme="light"
+          isLoading={false}
+          triggerKind="pull-request"
+          emptyStateText={UNAVAILABLE}
+          activeItemId={null}
+          onHighlightedItemChange={() => {}}
+          onSelect={() => {}}
+          onDismiss={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+it("closes on a click outside the drawer and the composer, and stays open on clicks inside them", async () => {
+  await using _ = await render(<Composer />);
+  const notice = page.getByText(UNAVAILABLE);
+
+  await notice.click();
+  await page.getByRole("textbox", { name: "Message" }).click();
+  await expect.element(notice).toBeVisible();
+
+  await page.getByRole("button", { name: "Conversation" }).click();
+  await expect.element(notice).not.toBeInTheDocument();
+});
+
+it.each([
+  ["a note", "slow to answer"],
+  ["a note", "unreachable"],
+  ["nothing", "slow to answer"],
+  ["nothing", "unreachable"],
+] as const)(
+  "opens Notes on a saved list of %s while the environment is %s",
+  async (held, environmentState) => {
+    const notes = held === "a note" ? [releaseNote] : [];
+    using _environment = installMentionEnvironment("saved-notes");
+    await clearSavedQueries();
+    const row = page.getByText(releaseNote.title, { exact: true });
+    const empty = page.getByText("No notes yet", { exact: true });
+    {
+      using _list = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer(notes)));
+      await using _firstStart = await openApp("/notes");
+      await expect.element(notes.length > 0 ? row : empty).toBeVisible();
+      await vi.waitFor(async () =>
+        expect(await onSavedQueries("readonly", (store) => store.getAllKeys())).toContainEqual(
+          expect.stringContaining("environment-data:issues:list"),
+        ),
+      );
+    }
+    appAtomRegistry.reset();
+
+    let reads = 0;
+    using _list = answerRpc(WS_METHODS.issuesList, () => {
+      reads += 1;
+      return Effect.never;
+    });
+    using _connection = environmentState === "unreachable" ? await dropConnection() : null;
+    await using _secondStart = await openApp("/notes");
+    if (environmentState === "slow to answer") await vi.waitFor(() => expect(reads).toBe(1));
+    if (notes.length > 0) {
+      await expect.element(row).toBeVisible();
+    } else if (environmentState === "slow to answer") {
+      await expect.element(page.getByRole("status", { name: "Loading notes" })).toBeVisible();
+    } else {
+      await expect.element(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    }
+    await expect.element(empty).not.toBeInTheDocument();
+  },
+);

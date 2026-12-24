@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { readMediaPng, remoteMediaHost } from "./mediaContent";
+import { readMediaBlob, readMediaPng, remoteMediaHost } from "./mediaContent";
 
 const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -48,4 +48,12 @@ it.each([
   ["ftp://example.com/a.png", null],
 ])("names the host a remote media source would contact: %s", (src, host) => {
   expect(remoteMediaHost(src)).toBe(host);
+});
+
+it("decodes data URL escapes as raw bytes and keeps malformed ones literal", async () => {
+  const blob = await readMediaBlob("data:text/plain,%89a%2%zzé%4%41");
+
+  expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([
+    0x89, 0x61, 0x25, 0x32, 0x25, 0x7a, 0x7a, 0xc3, 0xa9, 0x25, 0x34, 0x41,
+  ]);
 });

@@ -3,7 +3,7 @@ import type {
   GlabPipelineJob,
   GlabPipelineView as PipelineViewModel,
 } from "@t3tools/shared/commandViews/types";
-import { useGT, plural } from "gt-react";
+import { useGT, useMessages, plural } from "gt-react";
 import {
   ChevronRightIcon,
   CircleCheckIcon,
@@ -130,13 +130,16 @@ function FailedJobRow({ job }: { readonly job: GlabPipelineJob }) {
 
 export function GlabPipelineView({ view }: { readonly view: PipelineViewModel }) {
   const gt = useGT();
+  const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const href = resolveExternalWebLinkHref(view.webUrl);
   const failedJobs = view.stages
     .flatMap((stage) => stage.jobs)
     .filter((job) => job.status === "failed");
   const finishedAt =
-    view.finishedAt === undefined ? "" : formatDayAwareTimestamp(view.finishedAt, timestampFormat);
+    view.finishedAt === undefined
+      ? ""
+      : formatDayAwareTimestamp(view.finishedAt, timestampFormat, undefined, undefined, m);
   return (
     <div className="space-y-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">

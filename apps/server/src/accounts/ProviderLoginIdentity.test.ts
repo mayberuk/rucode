@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The expected hash is computed synchronously before registering tests.
+// oxlint-disable effecttsgo/node-builtin-import -- The expected hash is computed synchronously before registering tests.
 import * as NodeCrypto from "node:crypto";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

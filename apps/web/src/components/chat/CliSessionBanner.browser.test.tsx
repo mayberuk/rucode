@@ -37,13 +37,10 @@ vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useQuietThreadShell: (() => useAtomValue(shellAtom)) as never,
   useProject: (() => useAtomValue(projectAtom)) as never,
-  useServerConfigs: (() =>
-    new Map([
-      [
-        EnvironmentId.make(`cli-sessions-${environmentCount}`),
-        { environment: { capabilities: { projectOrganization: state.canOrganize } } },
-      ],
-    ])) as never,
+  useProjectOrganizationEnvironmentIds: (() =>
+    new Set(
+      state.canOrganize ? [EnvironmentId.make(`cli-sessions-${environmentCount}`)] : [],
+    )) as never,
 }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),

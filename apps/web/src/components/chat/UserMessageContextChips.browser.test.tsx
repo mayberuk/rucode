@@ -10,6 +10,7 @@ import {
   type ScopedThreadRef,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { AtomRegistry } from "effect/reactivity";
 import type { ComponentProps, ReactNode } from "react";
@@ -18,7 +19,6 @@ import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { buildMessageContext } from "~/lib/composerContextRecords";
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
 import { noteContextReference, noteSnapshotRecords, type NoteChipRef } from "~/lib/noteContext";
 import { environmentThreadShells } from "~/state/threads";
 import type { ChatImageAttachment } from "~/types";

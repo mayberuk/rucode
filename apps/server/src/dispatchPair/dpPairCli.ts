@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Intent IDs need a synchronous digest.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Intent IDs need a synchronous digest.
 import * as NodeCrypto from "node:crypto";
 
 import {

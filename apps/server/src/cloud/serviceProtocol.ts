@@ -117,6 +117,8 @@ export interface PendingServiceUpdate {
   readonly dbPath: string;
   readonly status: "pending";
   readonly awaitingQuietCheck?: true;
+  /** The update took over a deferred local install, which an abort has to hand back. */
+  readonly takenOverInstall?: true;
 }
 
 export type ServiceUpdateRecord = PendingServiceUpdate | ServerSelfUpdateOutcome;
@@ -132,6 +134,9 @@ export interface ServiceLauncherContext {
   readonly childVersion: string;
   readonly supportsQuietCheck?: true;
   readonly update?: ServiceUpdateRecord;
+  /** The launcher restarts its trial deadline on `migrating`. Absent means unknown: the first
+      nightlies that do so, from 0.1.18-nightly.20261219.6465 on, do not say it. */
+  readonly waitsForMigrations?: boolean;
 }
 
 export type ServiceLauncherChildMessage =
@@ -148,6 +153,11 @@ export type ServiceLauncherChildMessage =
       readonly type: "quiet-report";
       readonly checkId: string;
       readonly quiet: boolean;
+    }
+  | {
+      /** The trial is still running migrations. Launchers that predate it ignore it. */
+      readonly type: "migrating";
+      readonly updateId: string;
     };
 
 export type ServiceLauncherParentMessage =
@@ -206,7 +216,8 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
     if (
       typeof value.dbPath !== "string" ||
       value.dbPath.trim() === "" ||
-      (value.awaitingQuietCheck !== undefined && value.awaitingQuietCheck !== true)
+      (value.awaitingQuietCheck !== undefined && value.awaitingQuietCheck !== true) ||
+      (value.takenOverInstall !== undefined && value.takenOverInstall !== true)
     ) {
       return undefined;
     }
@@ -217,6 +228,7 @@ function decodeServiceUpdate(value: unknown): ServiceUpdateRecord | undefined {
       dbPath: value.dbPath,
       status,
       ...(value.awaitingQuietCheck === true ? { awaitingQuietCheck: true } : {}),
+      ...(value.takenOverInstall === true ? { takenOverInstall: true } : {}),
     };
   }
   if (
@@ -322,10 +334,18 @@ export function parseLegacyServiceState(value: string) {
   }
 }
 
-export function serviceStateHasPendingUpdate(value: string): boolean {
+export function serviceStateHasPendingUpdate(
+  value: string,
+  protocol?: SupportedLauncherProtocol,
+): boolean {
   try {
     const parsed: unknown = JSON.parse(value);
-    return isRecord(parsed) && isRecord(parsed.update) && parsed.update.status === "pending";
+    return (
+      isRecord(parsed) &&
+      (protocol === undefined || parsed.protocol === protocol) &&
+      isRecord(parsed.update) &&
+      parsed.update.status === "pending"
+    );
   } catch {
     return false;
   }
@@ -375,6 +395,7 @@ export function decodeServiceLauncherContext(value: string): ServiceLauncherCont
     childVersion: parsed.childVersion,
     ...(parsed.supportsQuietCheck === true ? { supportsQuietCheck: true } : {}),
     ...(update === undefined ? {} : { update }),
+    ...(parsed.waitsForMigrations === true ? { waitsForMigrations: true } : {}),
   };
 }
 
@@ -397,7 +418,8 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, checkId: value.checkId, quiet: value.quiet };
   }
-  return value.type === "prepared" && typeof value.updateId === "string"
+  return (value.type === "prepared" || value.type === "migrating") &&
+    typeof value.updateId === "string"
     ? { type: value.type, updateId: value.updateId }
     : undefined;
 }

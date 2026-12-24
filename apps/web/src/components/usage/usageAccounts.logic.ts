@@ -41,9 +41,9 @@ import {
 import type { LimitPresentations } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
-import { msg, part, plural } from "gt-react";
+import { mSource, msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { planDisplayName } from "../settings/addAccountDialog.logic";
 import type { FleetLoad, PoolGroup } from "../settings/accountsSettings.logic";
 
@@ -281,7 +281,7 @@ export function readingStatusText(
   now: DateTime.Utc,
   context: ClockContext,
   showUsed: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
   /** The account its pool starts new threads on, which says more than its idle forecast. */
   next = false,
 ): string {
@@ -320,7 +320,7 @@ export function poolSentence(
   coverage: PoolCoverage,
   now: DateTime.Utc,
   context: ClockContext,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): PoolSentence | null {
   if (coverage.gap !== null) {
     const { start, end } = coverage.gap;
@@ -381,7 +381,7 @@ export function handOffText(
   toName: string,
   now: DateTime.Utc,
   context: ClockContext,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return move.at === null
     ? resolve(
@@ -401,7 +401,7 @@ export function gapWaitText(
   labelOf: (accountKey: AccountKey) => string,
   now: DateTime.Utc,
   context: ClockContext,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (coverage.gap === null || coverage.waiting.length === 0) return null;
   const count = coverage.waiting.reduce(
@@ -573,7 +573,7 @@ export function windowMovementText(
   now: DateTime.Utc,
   context: ClockContext,
   showUsed: boolean,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const { startUsedPercent: start, currentUsedPercent: current } = window;
   if (start === null || current === null) return null;
@@ -600,7 +600,7 @@ export function consumerTarget(consumer: UsageConsumer): ConsumerTarget {
   return null;
 }
 
-export function consumerName(consumer: UsageConsumer, resolve: MessageResolver = m): string {
+export function consumerName(consumer: UsageConsumer, resolve: MessageResolver = mSource): string {
   switch (consumer.kind) {
     case "initiative":
       return consumer.key;
@@ -785,6 +785,6 @@ export function forecastLanes(
 const EMAIL_ADDRESS = /[^\s@·:,;()<>"']+@[^\s·:,;()<>"']+/g;
 
 /** The tab names accounts by label, never by address; a hub names its accounts by email or file. */
-export function redactAddresses(text: string, resolve: MessageResolver = m): string {
+export function redactAddresses(text: string, resolve: MessageResolver = mSource): string {
   return text.replace(EMAIL_ADDRESS, resolve(msg("Unknown account")));
 }

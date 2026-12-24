@@ -2,9 +2,9 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Result from "effect/Result";
+import { useMessages } from "gt-react";
 import { useContext, useEffect, useEffectEvent, useRef } from "react";
 
-import { m } from "~/i18n/messages";
 import { pairKey, type SshLinkAction } from "../../sshLinkRoutes/sshLinkRoutes.logic";
 import { runSshLinkAction, type SshLinkOps } from "../../sshLinkRoutes/sshLinkActions";
 import {
@@ -20,6 +20,7 @@ import { mintPairingCodeOn } from "../../state/peerPairingCode";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 function SshLinkRouteLinker() {
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const { state, links, actions } = useSshLinkPlan();
   // The failure cause holds the request, and with it the pairing code; keep it out of the console.

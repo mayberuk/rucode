@@ -1,12 +1,13 @@
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { RunStatus } from "@t3tools/client-runtime/runs/presentation";
 import type { EnvironmentId, PluginLiveState, PluginRun } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { CornerDownRightIcon, FlagIcon, HandIcon } from "lucide-react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
-import { formatDayAwareTimestamp, formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import { Button } from "../../ui/button";
 import { THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS } from "../threadDetailsPanelStyles";
@@ -34,6 +35,7 @@ export function RunStatusCard(props: {
 }) {
   const { environmentId, run, live, status, environmentLabel, onReply } = props;
   const gt = useGT();
+  const messages = useMessages();
   const statusLabel = useRunStatusLabel(status, environmentLabel);
   const flagText = useRunFlagText();
   const now = Date.parse(`${useNowMinute()}:00Z`);
@@ -87,7 +89,7 @@ export function RunStatusCard(props: {
               return (
                 <div key={line.cardId} className="flex flex-col items-start gap-2 px-2.5 py-2">
                   <span className="text-xs text-muted-foreground">
-                    {gt`Supervisor asks · ${{ time: formatDayAwareTimestamp(line.raisedAt, timestampFormat, now) }}`}
+                    {gt`Supervisor asks · ${{ time: formatDayAwareTimestamp(line.raisedAt, timestampFormat, now, undefined, messages) }}`}
                   </span>
                   <p className="text-sm text-foreground">{line.question}</p>
                   <Button
@@ -102,7 +104,7 @@ export function RunStatusCard(props: {
                 </div>
               );
             case "check-in": {
-              const sentence = gt`Last check-in ${{ ago: formatRelativeTimeLabel(line.at, now) }}: ${{ text: line.text }}`;
+              const sentence = gt`Last check-in ${{ ago: formatRelativeTimeLabel(line.at, messages, now) }}: ${{ text: line.text }}`;
               const note =
                 line.note === "rate-limited"
                   ? gt`Claude's usage window on ${{ environment: environmentLabel }} is spent; the run can't answer until the window resets.`

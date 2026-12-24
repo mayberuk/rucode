@@ -10,7 +10,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PluginRun, PluginRunRole } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
 import {
@@ -21,10 +21,9 @@ import {
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { runsAtoms } from "~/rpc/runs";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatRelativeTime } from "~/timestampFormat";
 import type { ChatComposerProps } from "../ChatComposer";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
-import { useRunNowMinute } from "./runCopy";
+import { lastSeenAgo, useRunNowMinute } from "./runCopy";
 import {
   nextClientRequestId,
   type RunClientRequest,
@@ -87,6 +86,7 @@ export function useRunComposer(input: {
 }): RunComposer | null {
   const { environmentId, run, status, availability, environmentLabel, draftTarget } = input;
   const gt = useGT();
+  const messages = useMessages();
   const nowMinute = useRunNowMinute(run !== null);
   const sendRunMessage = useAtomCommand(runsAtoms.sendRunMessage, { reportFailure: false });
   const [chosen, setChosen] = useState<{ slug: string | null; recipient: PluginRunRole }>({
@@ -105,13 +105,10 @@ export function useRunComposer(input: {
       case "closed":
         return gt`This pair is closed`;
       case "offline": {
-        const ago =
-          block.lastSeenAt === null
-            ? null
-            : formatRelativeTime(block.lastSeenAt, Date.parse(`${nowMinute}:00.000Z`));
+        const ago = lastSeenAgo(block.lastSeenAt, Date.parse(`${nowMinute}:00.000Z`), messages);
         return ago === null
           ? gt`${{ environment }} offline`
-          : gt`${{ environment }} offline · last seen ${{ ago: ago.value }}`;
+          : gt`${{ environment }} offline · last seen ${{ ago }}`;
       }
       case "dp-missing":
         return gt`Dispatch isn't installed on ${{ environment }}`;

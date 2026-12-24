@@ -45,7 +45,7 @@ export const loopbackOnlyLookup: NodeNet.LookupFunction = (hostname, options, ca
   });
 };
 
-export function loopbackRedirectUri(authorizationUrl: string | null): URL | null {
+function loopbackRedirectUri(authorizationUrl: string | null): URL | null {
   const redirectUri =
     authorizationUrl && URL.parse(authorizationUrl)?.searchParams.get("redirect_uri");
   const redirect = redirectUri ? URL.parse(redirectUri) : null;
@@ -105,6 +105,10 @@ export const forwardLoopbackCallback = Effect.fn("forwardLoopbackCallback")(func
         return fetch(input, directInit as Omit<typeof directInit, "dispatcher">);
       }),
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      // Only the tag: the request error carries the URL, which holds the one-time code.
+      Effect.tapError((error) =>
+        Effect.logWarning("Sign-in callback request failed.", { error: error._tag }),
+      ),
       Effect.mapError(
         () =>
           new ProviderSetupError({

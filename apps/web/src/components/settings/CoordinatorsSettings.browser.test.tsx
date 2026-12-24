@@ -108,7 +108,7 @@ const WORK = EnvironmentId.make("environment-work");
 const NOW = new Date(2026, 11, 16, 12, 0);
 const GENERATED_AT = NOW.toISOString();
 
-const accepted = (value: unknown = undefined) => AsyncResult.success(value);
+const accepted = (value?: unknown) => AsyncResult.success(value);
 const refused = (detail: string) =>
   AsyncResult.failure(Cause.fail(new CoordinatorError({ reason: "store_failed", detail })));
 const lostReply = AsyncResult.failure(Cause.interrupt());

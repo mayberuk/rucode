@@ -5,14 +5,13 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { PreviewSessionSnapshot, ScopedThreadRef } from "@t3tools/contracts";
 import { iter8PageAddress } from "@t3tools/shared/preview";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { canOpenLinksInApp } from "~/browser/browserLinkTarget";
 import { type OpenPreviewMutation, openUrlInPreview } from "~/browser/openFileInPreview";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { recordVisitForThread } from "~/browserHistoryStore";
-import { m } from "~/i18n/messages";
 import {
   previewNavStatus,
   readThreadPreviewState,
@@ -88,6 +87,7 @@ async function openOnce(input: {
     recordVisitForThread(input.threadRef, input.url);
     return { kind: "opened", tabId: opened.tabId };
   }
+  const m = await getMessages();
   if (isAtomCommandInterrupted(result)) {
     return { kind: "failed", message: m(msg("Opening the page was interrupted.")) };
   }

@@ -1,7 +1,8 @@
-import type { ContextMenuItem, KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
   CalendarClockIcon,
+  CheckIcon,
   CircleCheckIcon,
   CircleStopIcon,
   ClockIcon,
@@ -24,6 +25,8 @@ import {
   PlayIcon,
   RefreshCwIcon,
   ScrollTextIcon,
+  SquareArrowDownLeftIcon,
+  SquareArrowOutUpRightIcon,
   TimerIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -38,6 +41,7 @@ import {
 import {
   isCoordinatorMenuId,
   pairActionOfMenuId,
+  THREAD_ACTION_SHORTCUTS,
   type ThreadActionMenuId,
 } from "./threadActionMenu.logic";
 
@@ -65,20 +69,21 @@ const ICONS: Record<string, LucideIcon> = {
   play: PlayIcon,
   "refresh-cw": RefreshCwIcon,
   "scroll-text": ScrollTextIcon,
+  "square-arrow-down-left": SquareArrowDownLeftIcon,
+  "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
 };
 
 // The palette has its own rows for these, and no inline title editor for rename.
-const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["rename", "project-settings"]);
+const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
+  "rename",
+  "project-settings",
+  "copy-thread",
+]);
 
-const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
-  settle: "thread.settle",
-  unsettle: "thread.settle",
-  pin: "thread.pin",
-  unpin: "thread.pin",
-  "regenerate-title": "thread.regenerateTitle",
-  recap: "thread.recap",
+const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */
@@ -99,6 +104,7 @@ export function useCommandPaletteThreadActions(input: {
       value: `thread-action:${item.id}`,
       // "Check in now" never says pair, and searching for the pair should find its controls.
       searchTerms: [
+        ...(SEARCH_TERMS[item.id] ?? []),
         ...(pairActionOfMenuId(item.id) === null ? [] : ["pair"]),
         ...(isCoordinatorMenuId(item.id) ? ["coordinator"] : []),
       ],
@@ -120,12 +126,19 @@ export function useCommandPaletteThreadActions(input: {
         groups: [{ value: shared.value, label: item.label, items: children }],
       };
     }
-    const shortcutCommand = SHORTCUTS[item.id];
+    const shortcutCommand = THREAD_ACTION_SHORTCUTS[item.id];
     return {
       ...shared,
       kind: "action",
       ...(shortcutCommand ? { shortcutCommand } : {}),
       ...(item.checked !== undefined ? { checked: item.checked } : {}),
+      ...(item.checked
+        ? {
+            titleTrailingContent: (
+              <CheckIcon className="ms-auto size-4 shrink-0 text-muted-foreground/70" />
+            ),
+          }
+        : {}),
       run: () => menu.run(item.id),
     };
   };

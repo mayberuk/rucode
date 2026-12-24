@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixtures use iter8's SQLite and loopback HTTP boundaries.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixtures use iter8's SQLite and loopback HTTP boundaries.
 import * as NodeHttp from "node:http";
 import * as NodeSqlite from "node:sqlite";
 

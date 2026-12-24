@@ -46,6 +46,21 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
   item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
 
 /**
+ * A link card still asks the user after the run that posted it ends. So does a background agent
+ * that waits for an approval.
+ */
+export function requestOutlivesRun(
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "runningSubagentCount">,
+): boolean {
+  const request = thread.pendingRuntimeRequest;
+  if (request === null) return false;
+  return (
+    request.userOnly === true ||
+    (request.kind !== "user_input" && (thread.runningSubagentCount ?? 0) > 0)
+  );
+}
+
+/**
  * What a T3 subagent or side chat waits on the user for, keyed so each wait alerts once. The
  * coordinator answers child questions, but not user-only cards. A wait only the user can end
  * has no card and outlives the run, so it skips the live-run gate; it is all a side chat sends.
@@ -58,6 +73,7 @@ export function subagentUserWait(
     | "lineage"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
+    | "runningSubagentCount"
   >,
 ): { readonly id: string; readonly waitsForInput: boolean } | null {
   const subagent =
@@ -70,7 +86,7 @@ export function subagentUserWait(
     request.kind !== "auth_refresh" &&
     (request.kind !== "user_input" || request.userOnly === true) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
-    thread.activityRunStatus != null
+    (thread.activityRunStatus != null || requestOutlivesRun(thread))
   ) {
     return { id: request.id, waitsForInput: request.kind === "user_input" };
   }
@@ -170,6 +186,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunCompletedAt"
+    | "latestRunQuiet"
     | "latestRunQuietWake"
     | "latestRunRequestedAt"
     | "latestRunStartedAt"
@@ -262,9 +279,12 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
+  // A stopped run, a coordinator's quiet wake, or a scheduled check that said nothing, has no result to announce.
   if (
     phase === "completed" &&
-    (thread.latestRunStopRequested === true || thread.latestRunQuietWake === true)
+    (thread.latestRunStopRequested === true ||
+      thread.latestRunQuietWake === true ||
+      thread.latestRunQuiet === true)
   ) {
     return null;
   }

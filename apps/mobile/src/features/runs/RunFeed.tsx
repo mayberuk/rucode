@@ -1,8 +1,10 @@
-import { useAtomRefresh } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import type { EnvironmentId, PluginRun, PluginRunRole, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactElement } from "react";
 import { Pressable, View } from "react-native";
 
@@ -17,7 +19,7 @@ import {
   type ThreadFeedActivity,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
-import { environmentThreads, useEnvironmentThread } from "../../state/threads";
+import { environmentThreadDetails, environmentThreads } from "../../state/threads";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { runRoleThreadId } from "./runPage.logic";
 import { buildRunFeedRows, type RunFeedRow, type RunFeedView } from "./runScreen.logic";
@@ -185,17 +187,24 @@ function RunThreadFeed(props: {
   readonly supervisorThreadIds: ReadonlySet<ThreadId>;
 }) {
   const gt = useGT();
-  const state = useEnvironmentThread(props.environmentId, props.threadId);
+  const messages = useMessages();
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const projection =
+    useAtomValue(environmentThreadDetails.threadAtom(threadRef))?.projection ?? null;
+  const status = useAtomValue(environmentThreadDetails.statusAtom(threadRef));
+  const syncError = useAtomValue(environmentThreadDetails.errorOptionAtom(threadRef));
   const reload = useAtomRefresh(environmentThreads.stateAtom(props.environmentId, props.threadId));
   const [feedCache] = useState(createThreadFeedCache);
   const [limit, setLimit] = useState(FEED_PAGE);
-  const projection = Option.getOrNull(state.data);
-  const readError = Option.getOrNull(state.error);
+  const readError = Option.match(syncError, {
+    onNone: () => null,
+    onSome: (error) => threadErrorText(error, messages),
+  });
   // A failed refresh keeps showing the transcript it already has.
   const error =
     projection !== null
       ? null
-      : (readError ?? (state.status === "deleted" ? gt`This thread could not be loaded.` : null));
+      : (readError ?? (status === "deleted" ? gt`This thread could not be loaded.` : null));
   const entries =
     projection !== null
       ? buildThreadFeed(projection.visibleTurnItems, {
@@ -203,7 +212,7 @@ function RunThreadFeed(props: {
           nodes: projection.nodes,
           cache: feedCache,
         })
-      : state.status === "live"
+      : status === "live"
         ? []
         : null;
   const view = buildRunFeedRows({

@@ -10,9 +10,9 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, plural, part } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
-import { collectInlineContextIds } from "../../lib/composerContextReferences";
+import { mSource, msg, plural, part } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
+import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { type NoteChipRef, noteContextId, noteSnapshotRecords } from "../../lib/noteContext";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 
@@ -145,7 +145,7 @@ export async function prepareNoteSend(input: {
 
 export function skippedNoteFilesCopy(
   skippedFiles: ReadonlyArray<SkippedNoteFile>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
   const reasonOf = (file: IssueSnapshotSkippedFile) => {
     switch (file.reason) {
@@ -171,7 +171,7 @@ export function skippedNoteFilesCopy(
 
 export function noteSendFailureCopy(
   preparation: Exclude<NoteSendPreparation, { readonly status: "ready" }>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
   switch (preparation.status) {
     case "elsewhere":
@@ -246,14 +246,38 @@ export async function linkSentNotes(input: {
   return outcomes.filter((note): note is NoteChipRef => note !== null);
 }
 
+interface ThreadReaders {
+  readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+  readonly candidateEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  /** The draft's machine and the machines it links to, which the send guard also checks. */
+  readonly draftEnvironmentId: EnvironmentId | null;
+  readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+}
+
+/**
+ * The candidates whose agent can read every attached thread. A machine holding all of them
+ * comes first; only without one does the draft's machine count through its links.
+ */
+export function environmentsReadingEveryThread(input: ThreadReaders): EnvironmentId[] {
+  const owners = input.candidateEnvironmentIds.filter((environmentId) =>
+    input.threadContexts.every((record) => record.environmentId === environmentId),
+  );
+  if (owners.length > 0) return owners;
+  return input.candidateEnvironmentIds.filter(
+    (environmentId) =>
+      environmentId === input.draftEnvironmentId &&
+      input.threadContexts.every(
+        (record) =>
+          record.environmentId === environmentId ||
+          input.linkedEnvironments.has(record.environmentId),
+      ),
+  );
+}
+
 /** Why a send waits for the user to pick a machine when no machine was chosen automatically. */
 export function loadBalancingSendWarning(
-  input: {
-    readonly pending: boolean;
-    readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
-    readonly candidateEnvironmentIds: ReadonlyArray<EnvironmentId>;
-  },
-  resolve: MessageResolver = m,
+  input: ThreadReaders & { readonly pending: boolean },
+  resolve: MessageResolver = mSource,
 ) {
   if (input.pending) {
     return {
@@ -264,10 +288,7 @@ export function loadBalancingSendWarning(
     };
   }
   const noMachineReadsEveryThread =
-    input.threadContexts.length > 0 &&
-    !input.candidateEnvironmentIds.some((environmentId) =>
-      input.threadContexts.every((record) => record.environmentId === environmentId),
-    );
+    input.threadContexts.length > 0 && environmentsReadingEveryThread(input).length === 0;
   return {
     title: resolve(msg("Choose a machine to continue")),
     description: noMachineReadsEveryThread
@@ -315,7 +336,7 @@ export function approvalRedirectNotice(
     readonly approvalResponding: boolean;
     readonly approvalArrived: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (input.draftChanged) {
     return input.declined

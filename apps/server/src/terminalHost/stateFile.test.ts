@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fixtures check the file's mode and the directory listing.
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures check the file's mode and the directory listing.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

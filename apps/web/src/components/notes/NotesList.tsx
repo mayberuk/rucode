@@ -16,7 +16,7 @@ import {
 import { groupBy } from "effect/Array";
 import { Atom } from "effect/reactivity";
 import { CircleCheckIcon, ImageIcon, MessageSquareIcon } from "lucide-react";
-import { msg, useGT, plural, part } from "gt-react";
+import { getMessages, msg, useGT, useMessages, plural, part } from "gt-react";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
@@ -54,7 +54,7 @@ import { addComposerDraftNoteContexts } from "~/composerDraftStore";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { resolveThreadActionProjectRef } from "~/lib/chatThreadActions";
 import { NOTE_DRAG_MIME, noteContextId, type NoteChipRef } from "~/lib/noteContext";
 import { cn } from "~/lib/utils";
@@ -161,9 +161,9 @@ async function runListAction<A, E>(
   const result = await settleWithin(() => run(controller.signal), NOTE_ACTION_DEADLINE_MS);
   if (result.status === "timed-out") {
     controller.abort();
-    return m(msg("The server did not answer."));
+    return (await getMessages())(msg("The server did not answer."));
   }
-  const hint = m(msg("The tracker refused it."));
+  const hint = (await getMessages())(msg("The tracker refused it."));
   if (result.status === "failed") return readableFailure(result.error, hint);
   return result.value._tag === "Success"
     ? null
@@ -440,6 +440,7 @@ function AddToToday({
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const label = gt`Add to today…`;
   const canWrite = useAtomValue(issueEnvironment.create.permissionAtom(environmentId));
   const create = useAtomCommand(issueEnvironment.create, { reportFailure: false });
@@ -560,7 +561,7 @@ function AddToToday({
   );
 }
 
-function reportStateFailure(description: string, retry: () => void) {
+function reportStateFailure(description: string, retry: () => void, m: MessageResolver) {
   toastManager.add({
     type: "error",
     title: m(msg("The state could not be changed")),
@@ -589,6 +590,7 @@ function NotesGroupedList({
   readonly onSelect: (note: EnvironmentIssueEntry) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const dayLabel = useDayLabel(now);
   const threads = linkedThreadTitles(useQuietThreadShells());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -680,7 +682,7 @@ function NotesGroupedList({
       }
     }
     for (const environmentId of restored) refreshIssueLists(environmentId);
-    if (failure !== null) reportStateFailure(failure, () => void retry(failed));
+    if (failure !== null) reportStateFailure(failure, () => void retry(failed), m);
   };
   const runStableUndo = useStableCallback(undoMarkedDone);
   const runUndo = (notes: ReadonlyArray<EnvironmentIssueEntry>) => runStableUndo(notes, runUndo);
@@ -724,7 +726,7 @@ function NotesGroupedList({
       if (name === NOTE_DONE_STATE) showMarkedDone([note]);
       return;
     }
-    reportStateFailure(description, () => void changeState(note, name));
+    reportStateFailure(description, () => void changeState(note, name), m);
   };
   const onStateChange = useStableCallback(changeState);
 
@@ -855,7 +857,7 @@ function NotesGroupedList({
     bulkInFlight.current = null;
     setBulkTargets(null);
     for (const environmentId of environments) refreshIssueLists(environmentId);
-    if (failure !== null) reportStateFailure(failure, () => void retry("done", remaining));
+    if (failure !== null) reportStateFailure(failure, () => void retry("done", remaining), m);
     if (marked.length > 0) showMarkedDone(marked);
     if (failedIds.size === 0) restoreFocus(() => focusFirstNote(listRef.current));
   };

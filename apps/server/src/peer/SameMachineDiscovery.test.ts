@@ -150,7 +150,7 @@ const scanning =
 /** This server: its links, and discovery on top of them. */
 const makeHere = (
   descriptor: ExecutionEnvironmentDescriptor,
-  settings = ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
+  settings = ServerSettings.layerTest(),
 ) =>
   SameMachineDiscovery.layer.pipe(
     // As the linking side's own links do, only `localhost` stands for this machine here.
@@ -417,13 +417,20 @@ it.effect("probes again only once its last scan is 30 seconds old, and marks lin
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("refuses to look when Linked environments is off, and probes nothing", () =>
+it.effect("refuses to look when a managed policy turns links off, and probes nothing", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const workServer = yield* serveEnvironment(work);
       const here = yield* makeHere(
         personal,
-        ServerSettings.layerTest({ linkedEnvironmentsEnabled: false }),
+        ServerSettings.layerTest(
+          {},
+          {
+            organization: "Example Corp",
+            lockedSettings: [],
+            limits: { linkedEnvironments: false },
+          },
+        ),
       );
       const refused = yield* here.discovery.list.pipe(
         scanning([workServer.port]),
@@ -433,7 +440,7 @@ it.effect("refuses to look when Linked environments is off, and probes nothing",
       expect(refused).toMatchObject({
         _tag: "PeerLinkError",
         reason: "disabled",
-        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+        message: "Example Corp's policy does not allow linked environments.",
       });
       expect(yield* Ref.get(workServer.probes)).toBe(0);
     }),

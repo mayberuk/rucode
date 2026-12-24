@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The matcher needs synchronous host path resolution.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The matcher needs synchronous host path resolution.
 import * as NodePath from "node:path";
 
 import type { RolloutMeta } from "./rolloutReader.ts";
@@ -49,7 +49,7 @@ function dayDir(root: string, date: Date): string {
 }
 
 export function rolloutDayDirs(sessionsRoot: string, startedAtMs: number): ReadonlyArray<string> {
-  // @effect-diagnostics-next-line globalDate:off -- Codex names directories in the host's local calendar.
+  // oxlint-disable-next-line effecttsgo/global-date -- Codex names directories in the host's local calendar.
   const date = new Date(startedAtMs);
   if (Number.isNaN(date.getTime())) return [];
   const today = dayDir(sessionsRoot, date);

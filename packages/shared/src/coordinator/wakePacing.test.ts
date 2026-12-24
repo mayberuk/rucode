@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Tests build the Date values the pure rules take as their clock.
+// oxlint-disable effecttsgo/global-date -- Tests build the Date values the pure rules take as their clock.
 import type { CacheWindow } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

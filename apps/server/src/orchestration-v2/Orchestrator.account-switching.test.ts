@@ -31,14 +31,14 @@ import {
   type TurnStartInput,
 } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const nativeSwitch = vi.hoisted(() => ({ codex: false }));
 
@@ -61,13 +61,13 @@ const makeAdapter = (instanceId: ProviderInstanceId) =>
   ({
     instanceId,
     driver: codexDriver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  }) as ProviderAdapter.ProviderAdapter["Service"];
 const makeBusyAdapter = (
   instanceId: ProviderInstanceId,
-): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+): ProviderAdapter.ProviderAdapter["Service"] => ({
   ...makeAdapter(instanceId),
   openSession: (input) =>
     Effect.map(
@@ -84,14 +84,14 @@ const makeBusyAdapter = (
             status: "ready",
             cwd: "/workspace",
             model: input.modelSelection.model,
-            capabilities: CodexProviderCapabilitiesV2,
+            capabilities: CodexProviderCapabilities,
             createdAt: now,
             updatedAt: now,
             lastError: null,
           },
           events: Stream.never,
           hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
-        }) as Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime> as ProviderAdapter.ProviderAdapterV2SessionRuntime,
+        }) as Partial<ProviderAdapter.ProviderAdapterSessionRuntime> as ProviderAdapter.ProviderAdapterSessionRuntime,
     ),
 });
 const layerDatabase = SqlitePersistence.layerMemory;
@@ -122,7 +122,7 @@ const layerSharedHistory = layerFor(
           driver: codexDriver,
           continuationKey: "codex:shared-history",
           enabled: true,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
         }),
     })),
   ).pipe(

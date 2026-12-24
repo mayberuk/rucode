@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the generated launcher against real server processes on loopback ports.
-// @effect-diagnostics globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Runs the generated launcher against real server processes on loopback ports.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";

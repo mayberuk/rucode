@@ -63,7 +63,9 @@ function header(title: string) {
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
-        parentThreadLink={null}
+        originTitle={null}
+        originDescription={null}
+        onOpenOrigin={() => {}}
         onOpenThread={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
@@ -228,6 +230,7 @@ describe("in a dispatch pair", () => {
     parent: { threadId: ThreadId; title: string } | null;
     onOpenThread?: (threadId: ThreadId) => void;
   }) {
+    const { parent, onOpenThread = () => {} } = input;
     return (
       <AppAtomRegistryProvider>
         <ChatHeader
@@ -236,8 +239,12 @@ describe("in a dispatch pair", () => {
           activeThreadTitle={input.title}
           isServerThread
           activeProject={null}
-          parentThreadLink={input.parent}
-          onOpenThread={input.onOpenThread ?? (() => {})}
+          originTitle={parent?.title ?? null}
+          originDescription={parent && `Open parent thread: ${parent.title}`}
+          onOpenOrigin={() => {
+            if (parent) onOpenThread(parent.threadId);
+          }}
+          onOpenThread={onOpenThread}
           rightPanelOpen={false}
           onNewThreadInProject={() => {}}
         />

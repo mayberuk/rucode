@@ -146,7 +146,7 @@ const remoteConfig = Schema.decodeSync(ServerConfig)({
     ...config.environment,
     environmentId: remoteId,
     label: "Remote",
-    capabilities: { agentFeedback: true },
+    capabilities: { deleteOldToolCalls: true },
   },
   settings: {},
 });
@@ -199,7 +199,7 @@ it.each([undefined, false, true])(
     expect(toggle.element().closest("section")?.id).toBe("beta");
     expect(
       toggle.element().closest("#thread-facts-beta")?.previousElementSibling?.textContent,
-    ).toContain("Agent feedback");
+    ).toContain("Delete old tool calls");
   },
 );
 

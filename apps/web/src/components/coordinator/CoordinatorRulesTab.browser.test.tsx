@@ -236,7 +236,9 @@ describe("CoordinatorRulesTab", () => {
       await using screen = await mount();
 
       expect(screen.container.querySelectorAll("[data-rule]")).toHaveLength(4);
-      const heading = page.getByText("Rules", { exact: true }).element().parentElement;
+      const heading = page
+        .getByRole("heading", { level: 2, name: "Rules" })
+        .element().parentElement;
       expect(heading?.textContent).toContain("4");
       const axis = ["00", "06", "12", "18", "24"].map((hour) =>
         page.getByText(hour, { exact: true }),

@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import type { GlancePool } from "@t3tools/client-runtime/state/account-glance";
 import * as DateTime from "effect/DateTime";
+import { mSource } from "gt-react-native";
 import { isValidElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -360,7 +361,7 @@ describe("subscription widget pool coverage", () => {
   });
 
   it("drops the lines with the windows once the snapshot expires", () => {
-    const [current, expired] = subscriptionUsageTimeline(covered(mockPools), mockNow);
+    const [current, expired] = subscriptionUsageTimeline(covered(mockPools), mockNow, mSource);
     expect(current?.props.providers.map((entry) => entry.coverage?.length)).toEqual([1, 2]);
     expect(expired?.date.getTime()).toBe(mockNow + 15 * 60_000);
     for (const entry of expired!.props.providers) {

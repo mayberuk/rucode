@@ -4,9 +4,9 @@ import {
   monitorHoldsWakeCompletion,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import type { SidebarThreadSummary } from "../types";
 import {
   runOutcomeText,
@@ -45,7 +45,7 @@ export function resolveBackgroundThreadRequest(
   return { request: null, requestId: null };
 }
 
-/** Suppresses Done announcements for stopped runs, awaited background work, and automatic wakes. */
+/** Suppresses Done announcements for stopped or quiet runs, awaited background work, and automatic wakes. */
 export function resolveBackgroundThreadRunStatus(thread: {
   readonly latestRun: { readonly status: OrchestrationV2RunStatus } | null;
   readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
@@ -53,6 +53,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     SidebarThreadSummary["source"],
     | "latestRunBackgroundWake"
     | "latestRunQuietWake"
+    | "latestRunQuiet"
     | "latestRunStopRequested"
     | "pendingBackgroundTasks"
   >;
@@ -62,6 +63,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
       thread.source.latestRunQuietWake === true ||
+      thread.source.latestRunQuiet === true ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {
@@ -91,7 +93,7 @@ export function nextBackgroundThreadAnnouncement(
   previous: BackgroundThreadMemory,
   threads: ReadonlyArray<BackgroundThreadSnapshot>,
   openThreadKey: string | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly memory: BackgroundThreadMemory; readonly announcement: string | null } {
   const memory = new Map<string, BackgroundThreadMemoryEntry>();
   const announcements: string[] = [];

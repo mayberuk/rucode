@@ -1,3 +1,4 @@
+import { buildFleetGraph } from "@t3tools/client-runtime/environments-map";
 import { type BootServiceStatus, EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import type * as EffectModule from "effect/Effect";
@@ -10,7 +11,6 @@ import { Atom } from "effect/reactivity";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, fakeTimers, render } from "../../../../test/render";
 import { FleetDetails } from "../EnvironmentsMapDetails";
-import { buildFleetGraph } from "../environmentsMap.logic";
 import { BootServiceRow } from "./BootServiceRow";
 
 const server = vi.hoisted(() => ({

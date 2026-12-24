@@ -32,13 +32,22 @@ export const tokenTypeColor = (type: TokenTypeRow["type"]) => TYPE_COLORS[type];
 
 export function tokenTypeSegments(tokens: UsageTokenSplit): readonly ShareSegment[] {
   // The share bar reads input-side tokens first, as the old Tokens by type bar did.
-  const order: ReadonlyArray<TokenTypeRow["type"]> = ["input", "cacheRead", "cacheWrite", "output"];
+  const order: ReadonlyArray<TokenTypeRow["type"]> = ["input", "cacheRead", "cacheWrite"];
   const rows = tokenTypeRows(tokens);
-  return order.map((type) => ({
-    label: TOKEN_TYPE_LABELS[type],
-    value: rows.find((row) => row.type === type)?.tokens ?? 0,
-    color: TYPE_COLORS[type],
-  }));
+  const thinking = Math.min(tokens.output, tokens.reasoning);
+  return [
+    ...order.map((type) => ({
+      label: TOKEN_TYPE_LABELS[type],
+      value: rows.find((row) => row.type === type)?.tokens ?? 0,
+      color: TYPE_COLORS[type],
+    })),
+    { label: msg("Thinking"), value: thinking, color: neutralInk(86) },
+    {
+      label: thinking > 0 ? msg("Other output") : TOKEN_TYPE_LABELS.output,
+      value: tokens.output - thinking,
+      color: TYPE_COLORS.output,
+    },
+  ];
 }
 
 export function formatMetric(metric: SpendMetric, value: number, locale?: string): string {

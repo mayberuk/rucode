@@ -1,7 +1,7 @@
 import type { LivecheckResultCardData } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 type Verdict = LivecheckResultCardData["verdict"];
 
@@ -13,7 +13,7 @@ export interface VerdictPresentation {
 
 export function verdictPresentation(
   verdict: Verdict,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): VerdictPresentation {
   switch (verdict) {
     case "pass":
@@ -69,7 +69,7 @@ export function expandableImages(
 
 export function resultSummary(
   data: Pick<LivecheckResultCardData, "verdict" | "summary">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (data.summary !== "") return data.summary;
   return data.verdict === "error" ? resolve(msg("The run ended without a result")) : "";
@@ -81,7 +81,7 @@ export function progressMeta(
     readonly currentStep: number | null;
     readonly totalSteps: number;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (data.currentStep === null) return null;
   return data.totalSteps > data.currentStep

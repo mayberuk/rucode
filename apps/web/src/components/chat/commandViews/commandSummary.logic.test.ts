@@ -8,7 +8,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { initializeI18n } from "~/i18n/initializeI18n";
 import { commandTitleText } from "./CommandSummaryLine";
 import {
   commandDurationSeconds,
@@ -233,7 +232,6 @@ describe("discovery titles", () => {
   ] as const)(
     "renders the %s lookup title",
     (_name, status, exitCode, subject, discovery, expected) => {
-      initializeI18n();
       const model = commandSummaryRowModel(
         {
           view: "mcp-gateway.call",

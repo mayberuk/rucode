@@ -21,9 +21,9 @@ import {
   type AccountFleetAccount,
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export type AddAccountMode =
   | { kind: "add"; provider?: AccountProvider; environmentId?: EnvironmentId }
@@ -673,7 +673,7 @@ export function addAccountReducer(
 function defaultAccountLabel(
   scope: AccountScope,
   ordinal: number,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (scope === "work")
     return ordinal <= 1 ? resolve(msg("Work")) : resolve(msg`Work ${{ ordinal }}`);
@@ -687,7 +687,7 @@ const byCreation = (left: AccountFleetAccount, right: AccountFleetAccount) =>
 export function accountDisplayLabel(
   account: AccountFleetAccount,
   fleet: AccountFleet,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (account.label !== null) return account.label;
   const peers = fleet.accounts
@@ -714,7 +714,7 @@ export function poolDisplayName(
   poolKey: AccountPoolKey,
   provider: AccountProvider,
   fleet: AccountFleet,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const named = fleet.pools.find((pool) => pool.key === poolKey)?.name;
   if (named) return named;
@@ -761,7 +761,7 @@ export function fleetAccount(fleet: AccountFleet, key: AccountKey): AccountFleet
 export function suggestedDraft(
   readBack: AccountReadBack,
   fleet: AccountFleet,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AccountDraft {
   const known = fleetAccount(fleet, readBack.identity.accountKey) ?? readBack.registered;
   if (known !== null) {

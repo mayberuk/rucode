@@ -1,4 +1,8 @@
 import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
   EnvironmentId,
   ProjectId,
   type ComposerContextClipboardFragment,
@@ -10,10 +14,6 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import {
-  collectInlineContextIds,
-  formatInlineContextReference,
-} from "../../lib/composerContextReferences";
 import { asKnownContextRecord } from "../../lib/composerContextRecords";
 import {
   type NoteChipRef,

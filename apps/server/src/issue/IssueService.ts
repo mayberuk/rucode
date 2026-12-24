@@ -45,6 +45,8 @@ import {
   type IssueSnapshotInput,
   type IssueSnapshotResult,
   type IssueSnapshotSkippedFile,
+  type IssueSummariesInput,
+  type IssueSummary,
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
@@ -207,6 +209,9 @@ function toIssueError(operation: string): (error: IssueTrackerError) => IssueErr
         });
 }
 
+/** A key naming its team or project, like ENG-7; git hosts number their issues. */
+const PREFIXED_KEY = /^[a-z][a-z0-9_]*-\d+$/i;
+
 const isNotFound = (error: IssueError) =>
   error._tag === "IssueOperationError" && error.reason === "not-found";
 
@@ -280,6 +285,9 @@ export class IssueService extends Context.Service<
   IssueService,
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly summaries: (
+      input: IssueSummariesInput,
+    ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     readonly attachmentFile: (ref: IssueRef, name: string) => Effect.Effect<string, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
@@ -378,17 +386,13 @@ const make = Effect.gen(function* () {
   ) =>
     (project.repositoryIdentity != null
       ? Effect.succeed(project.repositoryIdentity)
-      : repositoryIdentities.resolve(project.workspaceRoot)
+      : repositoryIdentities.resolve(project.workspaceRoot).pipe(Effect.orElseSucceed(() => null))
     ).pipe(
-      Effect.flatMap((repositoryIdentity) =>
-        resolveStandaloneBindings(binding).pipe(
-          Effect.map((standalone) => [
-            ...standalone,
-            ...resolveGitHostBindings({ ...project, repositoryIdentity }),
-            ...notesBinding,
-          ]),
-        ),
-      ),
+      Effect.zipWith(resolveStandaloneBindings(binding), (repositoryIdentity, standalone) => [
+        ...standalone,
+        ...resolveGitHostBindings({ ...project, repositoryIdentity }),
+        ...notesBinding,
+      ]),
     );
 
   const listProjects = (filter: {
@@ -768,6 +772,19 @@ const make = Effect.gen(function* () {
       ),
     );
   };
+  const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
+    const project = yield* requireProject(input);
+    const read = project.api.getIssueSummaries;
+    if (!read) return yield* unsupported("summaries", "reading linked issues together");
+    const { tracker, host, scope } = project;
+    const items = yield* read({
+      cwd: project.project.workspaceRoot,
+      host,
+      scope,
+      keys: input.keys,
+    }).pipe(Effect.mapError(toIssueError("summaries")));
+    return items.map((item) => ({ ...item, tracker, host, scope }));
+  });
 
   const detail: IssueService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
@@ -789,14 +806,10 @@ const make = Effect.gen(function* () {
             ? read
             : Cache.get(details, new DetailRead(detailCacheKey(project, input.key), read));
         return issue.pipe(
-          Effect.flatMap((found) =>
-            listFiles(project, target).pipe(
-              Effect.map((attachments) => ({
-                ...toDetail(project, found),
-                ...(attachments === undefined ? {} : { attachments }),
-              })),
-            ),
-          ),
+          Effect.zipWith(listFiles(project, target), (found, attachments) => ({
+            ...toDetail(project, found),
+            ...(attachments === undefined ? {} : { attachments }),
+          })),
         );
       }),
     );
@@ -1166,18 +1179,30 @@ const make = Effect.gen(function* () {
       return yield* new IssueUnavailableError({ reason: "tracker-unsupported" });
     }
     const named = select?.scope?.trim().toLowerCase();
-    const prefix = select?.key?.toLowerCase();
+    const key = select?.key?.trim();
+    const prefix = key?.toLowerCase();
+    const prefixed = key !== undefined && PREFIXED_KEY.test(key);
     // Notes are bound last, so a note's key would otherwise land on the project's first tracker.
+    // Notes leading means they are the only tracker, where a note named by hand can look prefixed.
     const noteBinding =
-      prefix !== undefined && isGeneratedNoteKey(prefix)
+      prefix !== undefined && (isGeneratedNoteKey(prefix) || supported[0]?.tracker === NOTES_KIND)
         ? supported.find((candidate) => candidate.tracker === NOTES_KIND)
         : undefined;
     const own =
       named === undefined
         ? (supported.find((candidate) => prefix?.startsWith(`${candidate.scope.toLowerCase()}-`)) ??
           noteBinding ??
-          supported[0])
+          (prefixed
+            ? supported.find((candidate) => registry.standaloneKinds.includes(candidate.tracker))
+            : supported[0]))
         : supported.find((candidate) => candidate.scope.toLowerCase() === named);
+    if (own === undefined && named === undefined) {
+      return yield* new IssueOperationError({
+        operation: "scope",
+        reason: "not-found",
+        detail: `This project does not track ${key}. Name the project bound to its team, or pass the issue's URL.`,
+      });
+    }
     if (own === undefined) {
       return yield* new IssueOperationError({
         operation: "scope",
@@ -1394,6 +1419,7 @@ const make = Effect.gen(function* () {
 
   return IssueService.of({
     list,
+    summaries,
     detail: traced("detail", detail),
     attachmentFile,
     linkMetadata: traced("linkMetadata", linkMetadata),

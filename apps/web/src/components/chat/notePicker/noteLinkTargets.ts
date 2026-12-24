@@ -21,7 +21,13 @@ export function sentNoteLinkTarget({
 }): NoteLinkTarget | undefined {
   const { host, scope, key } = note;
   const identity = { tracker: NOTES_TRACKER, host, scope, key };
-  const link = links.find((link) => isNoteIssueLink(link) && threadIssueKeysEqual(link, identity));
+  // threadIssueKeysEqual folds case, but two note keys can differ only by case.
+  const link = links.find(
+    (link) =>
+      isNoteIssueLink(link) &&
+      link.key.trim() === key.trim() &&
+      threadIssueKeysEqual(link, identity),
+  );
   return link ? { environmentId, projectId: link.projectId, key } : undefined;
 }
 

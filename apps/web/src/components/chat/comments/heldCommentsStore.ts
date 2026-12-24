@@ -57,7 +57,7 @@ export const useHeldCommentsStore = create<HeldCommentsState>()(
       return {
         byThread: {},
         add(threadKey, citation) {
-          // @effect-diagnostics-next-line cryptoRandomUUID:off -- The tray returns draft IDs synchronously outside the Effect runtime.
+          // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- The tray returns draft IDs synchronously outside the Effect runtime.
           const id = globalThis.crypto.randomUUID?.() ?? randomUUID();
           editThread(threadKey, (comments) => [...comments, { id, citation }]);
           return id;

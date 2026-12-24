@@ -27,8 +27,8 @@ import * as NeedsYouQuestionReactor from "./NeedsYouQuestionReactor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { runOrchestratorV2Scenario } from "./testkit/OrchestratorScenario.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { runOrchestratorV2Scenario } from "../../testkit/OrchestratorScenario.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const databaseLayer = SqlitePersistence.layerMemory;
 const layerTest = Layer.merge(

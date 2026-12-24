@@ -11,7 +11,7 @@ import { collectComposerContextReferences } from "@t3tools/shared/composerContex
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatInlineContextReference } from "./composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
   decodeSentNote,
   isNoteIssueLink,

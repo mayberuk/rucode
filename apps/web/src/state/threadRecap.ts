@@ -22,10 +22,9 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg, type M } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { environmentThreadDetails } from "./threads";
 import { vcsEnvironment } from "./vcs";
 
@@ -83,6 +82,7 @@ function isThreadRecapError(error: unknown): error is ThreadRecapError {
 
 function failureOf(
   result: Extract<AtomCommandResult<ThreadRecap, unknown>, { readonly _tag: "Failure" }>,
+  m: M,
 ): ThreadRecapFailure {
   if (isAtomCommandInterrupted(result)) return { reason: "failed", detail: "" };
   const error = squashAtomCommandFailure(result);
@@ -112,6 +112,7 @@ export async function writeThreadRecap(
       ),
     ).pipe(Effect.timeoutOption(RECAP_REQUEST_TIMEOUT)),
   );
+  const m = await getMessages();
   registry.update(atom, (memo): ThreadRecapMemo => {
     if (Option.isNone(outcome)) {
       return {
@@ -123,7 +124,7 @@ export async function writeThreadRecap(
     const result = outcome.value;
     return result._tag === "Success"
       ? { ...memo, status: "ready", result: result.value, error: null }
-      : { ...memo, status: "error", error: failureOf(result) };
+      : { ...memo, status: "error", error: failureOf(result, m) };
   });
 }
 

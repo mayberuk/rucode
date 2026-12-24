@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
+
 import type {
   EnvironmentId,
   ProviderInstanceId,
@@ -16,7 +18,9 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironment } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
 import { providerClients } from "../settings/providerDriverMeta";
 import { toastManager } from "../ui/toast";
 import { usageLimitsBannerItem, usageNearLimitBannerItem } from "./ComposerUsageLimits";
@@ -88,10 +92,13 @@ function useUsageMeterOnScreen(threadRef: ScopedThreadRef, canWarn: boolean): bo
   );
 }
 
+const noLiveProvidersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>(null);
+
 /** Keep opened data live. Retain hidden panels during reconnect; clear when quota-spending work resumes. */
 export function useUsageLimitsPanel(input: {
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
+  readonly providerEnvironmentId: EnvironmentId | undefined;
   readonly threadKey: string;
   readonly panelKey: string | null;
   readonly providerInstanceId: ProviderInstanceId | null;
@@ -103,6 +110,7 @@ export function useUsageLimitsPanel(input: {
   const {
     environmentId,
     threadRef,
+    providerEnvironmentId,
     threadKey,
     panelKey,
     providerInstanceId,
@@ -129,15 +137,34 @@ export function useUsageLimitsPanel(input: {
   if (panel !== null && panelKey !== null && panel.key !== panelKey) {
     setPanel(null);
   }
-  const report =
+  const activePanel =
     panel !== null && panelKey !== null && panel.key === panelKey && providerInstanceId !== null
-      ? collectProviderUsageLimits(providerInstanceId, providers, sources, panel.now, model)
+      ? panel
+      : null;
+  // `providers` ignores checkedAt; read the raw timestamps only while the panel is open.
+  const liveProvidersAtom =
+    providerEnvironmentId === undefined
+      ? null
+      : serverEnvironment.providersValueAtom(providerEnvironmentId);
+  const liveProviders =
+    useAtomValue(
+      activePanel !== null && liveProvidersAtom !== null ? liveProvidersAtom : noLiveProvidersAtom,
+    ) ?? providers;
+  const report =
+    activePanel !== null && providerInstanceId !== null
+      ? collectProviderUsageLimits(
+          providerInstanceId,
+          liveProviders,
+          sources,
+          activePanel.now,
+          model,
+        )
       : null;
   const explicitBanner =
-    report !== null && panel !== null
+    report !== null && activePanel !== null
       ? // A fresh id per opening: the stack keeps the last dismissed id as "exiting".
         usageLimitsBannerItem(
-          `usage-limits:${panel.key}:${panel.now}`,
+          `usage-limits:${activePanel.key}:${activePanel.now}`,
           report,
           environmentId,
           () => setPanel(null),
@@ -200,9 +227,11 @@ export function useUsageLimitsPanel(input: {
 
   const open = useStableCallback(() => {
     const now = Date.now();
+    const live =
+      (liveProvidersAtom === null ? null : appAtomRegistry.get(liveProvidersAtom)) ?? providers;
     const nextReport =
       providerInstanceId !== null && panelKey !== null
-        ? collectProviderUsageLimits(providerInstanceId, providers, sources, now, model)
+        ? collectProviderUsageLimits(providerInstanceId, live, sources, now, model)
         : null;
     if (nextReport && panelKey !== null) {
       setPanel({ key: panelKey, threadKey, now });
@@ -211,7 +240,7 @@ export function useUsageLimitsPanel(input: {
     setPanel(null);
     toastManager.add({
       type: "info",
-      title: m(msg("Usage limits are unavailable for this provider")),
+      title: messages(msg("Usage limits are unavailable for this provider")),
     });
     return false;
   });

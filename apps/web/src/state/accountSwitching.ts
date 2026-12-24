@@ -22,8 +22,9 @@ import {
   type AccountChip,
 } from "../components/chat/composerAccountChip.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
+import { useUpdateEveryEnvironmentSettings } from "../components/settings/useScopedSettings";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { usePrimarySettings, useUpdatePrimarySettings } from "../hooks/useSettings";
+import { usePrimarySettings } from "../hooks/useSettings";
 import type { DraftAccountMode } from "../composerDraftStore";
 import type { MessageResolver } from "../i18n/messages";
 import { useAccountFleet } from "./accounts";
@@ -43,7 +44,7 @@ export function useAccountSwitchingSettings(): AccountSwitchingSettings {
  * @public
  */
 export function useUpdateAccountSwitchingSettings(): (next: AccountSwitchingSettings) => void {
-  const update = useUpdatePrimarySettings();
+  const update = useUpdateEveryEnvironmentSettings();
   return (next) => update({ accountSwitching: next });
 }
 

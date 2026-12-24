@@ -31,11 +31,9 @@ const admitLink = Effect.gen(function* () {
   const client = yield* auth.authenticateMcpClient(request).pipe(Effect.option);
   if (client._tag === "None") return refusal(401, "unauthorized");
   if (!client.value.peerLink) return refusal(403, "not_a_link_session");
-  const linksEnabled = yield* settings.getSettings.pipe(
-    Effect.map((current) => current.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!linksEnabled) return refusal(403, "linked_environments_off");
+  if (settings.managedPolicy?.limits?.linkedEnvironments === false) {
+    return refusal(403, "linked_environments_off");
+  }
   return { request, linkExpiresAt: client.value.linkExpiresAt };
 });
 

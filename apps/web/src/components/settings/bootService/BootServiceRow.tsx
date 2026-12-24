@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 
@@ -41,7 +42,7 @@ export function BootServiceRow({
         stackedThreadToast({
           type: "error",
           title: gt`Could not copy the command`,
-          description: error.message,
+          description: thrownErrorMessage(error, resolve) ?? error.message,
         }),
       );
     },

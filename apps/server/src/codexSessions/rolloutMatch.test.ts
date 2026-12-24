@@ -1,5 +1,5 @@
-// @effect-diagnostics globalDate:off -- Fixed local timestamps make the fixtures independent of UTC offset.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fixtures use the host's path separators.
+// oxlint-disable effecttsgo/global-date -- Fixed local timestamps make the fixtures independent of UTC offset.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Fixtures use the host's path separators.
 import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 

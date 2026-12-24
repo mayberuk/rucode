@@ -1,10 +1,9 @@
 import type { PluginCard, ScopedThreadRef } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 
 import { usePostPluginCardMessage, useRunPluginCardAction } from "../../core/usePluginCards";
 import { cardAction } from "./cardFormat.logic";
@@ -24,6 +23,7 @@ export function PluginCardActionButton({
   size?: "xs" | "sm";
   icon?: ReactNode;
 }): ReactNode {
+  const m = useMessages();
   const postMessage = usePostPluginCardMessage(threadRef);
   const runAction = useRunPluginCardAction(threadRef);
   const [pending, setPending] = useState(false);

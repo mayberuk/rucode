@@ -117,25 +117,22 @@ export const make = Effect.fn("ClaudeSessionRegistry.make")(function* (options?:
   const platform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
 
-  const claudeHome = yield* Effect.gen(function* () {
-    const current = yield* settings.getSettings.pipe(Effect.option);
-    const instance = Option.isSome(current)
-      ? current.value.providerInstances[defaultInstanceIdForDriver(CLAUDE_DRIVER)]
+  const current = yield* settings.getSettings.pipe(Effect.option);
+  const instance = Option.isSome(current)
+    ? current.value.providerInstances[defaultInstanceIdForDriver(CLAUDE_DRIVER)]
+    : undefined;
+  const config =
+    instance === undefined || instance.driver === CLAUDE_DRIVER
+      ? Option.getOrUndefined(decodeClaudeSettings(instance?.config ?? {}))
       : undefined;
-    const config =
-      instance === undefined || instance.driver === CLAUDE_DRIVER
-        ? Option.getOrUndefined(decodeClaudeSettings(instance?.config ?? {}))
-        : undefined;
-    const configured = instance?.environment?.findLast(
-      (variable) => variable.name === "CLAUDE_CONFIG_DIR",
-    )?.value;
-    const configDir =
-      typeof configured === "string" ? configured : hostEnvironment.CLAUDE_CONFIG_DIR;
-    return yield* resolveClaudeHomePath(
-      { homePath: config?.homePath ?? "" },
-      configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
-    );
-  });
+  const configured = instance?.environment?.findLast(
+    (variable) => variable.name === "CLAUDE_CONFIG_DIR",
+  )?.value;
+  const configDir = typeof configured === "string" ? configured : hostEnvironment.CLAUDE_CONFIG_DIR;
+  const claudeHome = yield* resolveClaudeHomePath(
+    { homePath: config?.homePath ?? "" },
+    configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir },
+  );
   const sessionsDir = path.join(claudeHome, "sessions");
 
   // Claude 2.1.330 writes `linux:<machine-id>:<pid namespace link>` on Linux; a different value

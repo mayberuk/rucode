@@ -33,14 +33,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { ExternalSessionHolds } from "../orchestration-v2/ExternalSessionHolds.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import { importedThreadRows } from "../project/AgentSessionImporter.ts";
@@ -60,17 +60,17 @@ const PROJECT = ProjectId.make("project-repo");
 const adapter = {
   instanceId: CLAUDE_INSTANCE,
   driver: CLAUDE,
-  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed: the effect worker is off"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestration = Layer.mergeAll(
   layerDatabase,
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderSessionRuntime.layer.pipe(Layer.provide(layerDatabase)),
-  IdAllocator.layer,
+  IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "cli-session-sync" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -954,11 +954,10 @@ it.effect("adopts a session in a project subdirectory into that project, resumin
       const adopted = yield* findThread(sessionThread(OTHER_SESSION));
       assert.equal(adopted?.projectId, PROJECT);
       assert.isNull(adopted?.worktreePath);
-      const runtime =
-        yield* (yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository).getByThreadId({
-          threadId: sessionThread(OTHER_SESSION),
-        });
-      assert.propertyVal(Option.getOrThrow(runtime).runtimePayload, "cwd", subdirectory);
+      const runtimes =
+        yield* (yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository).list();
+      const runtime = runtimes.find((row) => row.threadId === sessionThread(OTHER_SESSION));
+      assert.propertyVal(runtime?.runtimePayload, "cwd", subdirectory);
       assert.deepEqual(fixture.projectWrites, []);
     }),
   ),

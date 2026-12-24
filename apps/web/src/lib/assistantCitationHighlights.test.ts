@@ -17,7 +17,7 @@ describe("transcript passage highlights", () => {
     const attributes = new Set<string>();
     const document = {
       defaultView: { CSS: { highlights }, Highlight: FakeHighlight },
-      documentElement: {
+      body: {
         setAttribute: (name: string, value: string) => {
           expect(value).toBe("");
           attributes.add(name);
@@ -85,7 +85,7 @@ describe("transcript passage highlights", () => {
 
   it("does not mark the document when the Highlight API is missing", () => {
     const setAttribute = vi.fn();
-    const document = { defaultView: {}, documentElement: { setAttribute } } as unknown as Document;
+    const document = { defaultView: {}, body: { setAttribute } } as unknown as Document;
     retainAssistantCitationRange(document, "t3-assistant-citation-comment", {} as Range)();
     expect(setAttribute).not.toHaveBeenCalled();
   });

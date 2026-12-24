@@ -389,6 +389,7 @@ function useRelease(
   feed: SettledFeed,
   environmentId: EnvironmentId,
 ) {
+  const m = useMessages();
   const release = useAtomCommand(releaseThread, { reportFailure: false });
   const [state, setState] = useState<ReleaseState>({ kind: "idle" });
   const attempt = useRef(0);
@@ -414,7 +415,7 @@ function useRelease(
       setState(
         result._tag === "Success"
           ? { kind: "idle" }
-          : { kind: "failed", detail: formatEnvironmentQueryError(result.cause) },
+          : { kind: "failed", detail: formatEnvironmentQueryError(result.cause, m) },
       );
     });
   };

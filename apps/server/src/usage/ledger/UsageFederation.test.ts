@@ -182,7 +182,7 @@ const bodyText = (request: HttpClientRequest.HttpClientRequest) =>
 const makeFederation = Effect.fn("test.makeFederation")(function* (options: {
   readonly peers?: ReadonlyArray<FakePeer>;
   readonly expectedBody?: unknown;
-  readonly enabled?: boolean;
+  readonly disabled?: string;
   readonly ingest?: UsageLedgerIngest.UsageLedgerIngestStatus;
   readonly ingestNow?: Effect.Effect<void>;
   readonly receiver?: UsageLedgerStatus["otelReceiver"];
@@ -257,7 +257,7 @@ const makeFederation = Effect.fn("test.makeFederation")(function* (options: {
           endpoint: null,
         }),
         Layer.mock(PeerLinks.PeerLinks)({
-          enabled: Effect.succeed(options.enabled ?? true),
+          disabled: options.disabled,
           list: Effect.sync(() => {
             calls.listed += 1;
             return (options.peers ?? []).map((peer) => peer.summary);
@@ -594,11 +594,11 @@ it.effect.each<{
     }),
 );
 
-it.effect("asks no peer while Linked environments is off here", () =>
+it.effect("asks no peer while a policy turns links off here", () =>
   Effect.gen(function* () {
     yield* atNow;
     const { federation, calls } = yield* makeFederation({
-      enabled: false,
+      disabled: "Your administrator turned links off.",
       peers: [{ summary: summaryOf(macbook, "MacBook") }],
     });
     const read = yield* federation.read({ request: accountsRequest, reach: "fleet" });

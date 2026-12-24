@@ -8,9 +8,9 @@ import {
   type PluginStepState,
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
-import { msg, plural, part } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { cardAction } from "./shared/cardFormat.logic";
 
 type PlanPhase = DispatchPlanCardData["phases"][number];
@@ -39,7 +39,7 @@ export function phasesByWave(
 
 export function planSummary(
   data: { readonly phases: ReadonlyArray<PlanPhase> },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (data.phases.length === 0) return resolve(msg("No phases yet"));
   const waves = new Set(data.phases.map((phase) => phase.wave)).size;
@@ -58,7 +58,7 @@ export function isDraftPlan(data: { readonly status: string }): boolean {
 
 export function phaseStatus(
   status: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   icon: CheckIconName;
   tone: CardTone;
@@ -96,7 +96,7 @@ export function hasPlanFooter(card: {
 
 export function checkTone(
   state: PluginCheckState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   icon: CheckIconName;
   tone: CardTone;
@@ -144,7 +144,7 @@ export function checkTone(
 
 export function runSummary(
   data: Pick<DispatchRunProgressCardData, "phases" | "phasesTotal" | "costUsd">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const done = data.phases.filter((phase) => phase.state === "done").length;
   const progress = resolve(
@@ -157,7 +157,7 @@ type RunOutcome = DispatchRunProgressCardData["outcome"];
 
 // A card with an outcome this build does not know reads as Aborted: showing Running would
 // hide a run that has already ended.
-export function outcomeLabel(outcome: RunOutcome, resolve: MessageResolver = m): string {
+export function outcomeLabel(outcome: RunOutcome, resolve: MessageResolver = mSource): string {
   switch (outcome) {
     case "running":
       return resolve(msg({ context: "status of a check, phase or run" })`Running`);
@@ -191,13 +191,16 @@ export function settledReason(
   return reason === "" ? null : reason;
 }
 
-export function attemptLabel(attempt: number | null, resolve: MessageResolver = m): string | null {
+export function attemptLabel(
+  attempt: number | null,
+  resolve: MessageResolver = mSource,
+): string | null {
   return attempt !== null && attempt > 1 ? resolve(msg`attempt ${{ attempt }}`) : null;
 }
 
 export function runStepTrailing(
   phase: Pick<DispatchRunProgressCardData["phases"][number], "state" | "attempt">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const parts = [
     phase.state === "stale" ? resolve(msg("no heartbeat")) : null,
@@ -244,7 +247,7 @@ export function visibleChildren(
   return { shown, hidden: hiddenByServer + all.length - shown.length };
 }
 
-export function childOverflowLabel(hidden: number, resolve: MessageResolver = m): string {
+export function childOverflowLabel(hidden: number, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`${plural(
       { hidden },
@@ -286,7 +289,10 @@ export function childDotClassName(state: PluginStepState): string {
   }
 }
 
-export function childStateLabel(state: PluginStepState, resolve: MessageResolver = m): string {
+export function childStateLabel(
+  state: PluginStepState,
+  resolve: MessageResolver = mSource,
+): string {
   switch (state) {
     case "done":
       return resolve(msg({ context: "status of a check, phase or run" })`Done`);
@@ -301,7 +307,7 @@ export function childStateLabel(state: PluginStepState, resolve: MessageResolver
   }
 }
 
-export function childRoleLabel(role: DispatchRunChild["role"], resolve: MessageResolver = m) {
+export function childRoleLabel(role: DispatchRunChild["role"], resolve: MessageResolver = mSource) {
   switch (role) {
     case "executor":
       return resolve(msg("Executor"));
@@ -316,7 +322,7 @@ export function childRoleLabel(role: DispatchRunChild["role"], resolve: MessageR
   }
 }
 
-export function childTurnsLabel(turns: number, resolve: MessageResolver = m): string {
+export function childTurnsLabel(turns: number, resolve: MessageResolver = mSource): string {
   return resolve(
     msg`${plural({ turns }, { one: part`${{ turns }} turn`, other: part`${{ turns }} turns` })}`,
   );

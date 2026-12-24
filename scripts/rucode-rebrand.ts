@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - Only node: imports: this runs straight after an upstream merge, before dependencies are reinstalled.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- Only node: imports: this runs straight after an upstream merge, before dependencies are reinstalled.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

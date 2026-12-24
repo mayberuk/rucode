@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { CLAUDE_PROVIDER } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { CLAUDE_PROVIDER } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as ProviderSessionKeepAlive from "../orchestration-v2/ProviderSessionKeepAlive.ts";
 import { readLiveOwnerLabels } from "../pluginCards/sources/iter8Store.ts";
 import { discoverIter8Homes } from "./iter8Instances.ts";

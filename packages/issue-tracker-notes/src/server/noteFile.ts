@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- The note API takes plain Dates so it stays pure and callable outside Effect.
+// oxlint-disable effecttsgo/global-date -- The note API takes plain Dates so it stays pure and callable outside Effect.
 /**
  * A note is one Markdown file: YAML front matter, then the body. People and sync tools edit these
  * files too, so reading never throws, and rewriting edits the original YAML in place so keys,

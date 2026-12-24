@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixtures are real SQLite files, as iter8 writes them.
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

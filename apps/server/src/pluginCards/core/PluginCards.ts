@@ -600,34 +600,33 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
       : ({ state: "missing", path: plan.path, cause: plan.cause } as const);
   }, Effect.provideContext(services));
 
-  const runs =
-    runsOptions === null
-      ? null
-      : yield* Effect.gen(function* () {
-          const readiness = yield* makeDispatchReadiness({ ttl: READINESS_TTL });
-          const queue = yield* makeSteeringQueue({
-            statePath: path.join(runsOptions.stateDir, "dispatch-runs", "steering.json"),
-            initiativesRoot: runsOptions.initiativesRoot,
-          });
-          const { drop } = yield* makeInitiativeDrop;
-          const pairClose = yield* makePairClose({ readiness });
-          const { close: closeInitiative } = yield* makeInitiativeClose({ pairClose });
-          const { reopen: reopenInitiative } = yield* makeInitiativeReopen();
-          const source = yield* makeRunsSource({
-            initiativesRoot: runsOptions.initiativesRoot,
-            queue,
-            readiness,
-          });
-          return {
-            readiness,
-            queue,
-            drop,
-            close: pairClose.close,
-            closeInitiative,
-            reopenInitiative,
-            source,
-          };
+  const runs = yield* runsOptions === null
+    ? Effect.succeed(null)
+    : Effect.gen(function* () {
+        const readiness = yield* makeDispatchReadiness({ ttl: READINESS_TTL });
+        const queue = yield* makeSteeringQueue({
+          statePath: path.join(runsOptions.stateDir, "dispatch-runs", "steering.json"),
+          initiativesRoot: runsOptions.initiativesRoot,
         });
+        const { drop } = yield* makeInitiativeDrop;
+        const pairClose = yield* makePairClose({ readiness });
+        const { close: closeInitiative } = yield* makeInitiativeClose({ pairClose });
+        const { reopen: reopenInitiative } = yield* makeInitiativeReopen();
+        const source = yield* makeRunsSource({
+          initiativesRoot: runsOptions.initiativesRoot,
+          queue,
+          readiness,
+        });
+        return {
+          readiness,
+          queue,
+          drop,
+          close: pairClose.close,
+          closeInitiative,
+          reopenInitiative,
+          source,
+        };
+      });
 
   const liveRuns =
     options?.runsSource === undefined ? (runs?.source ?? null) : yield* options.runsSource;

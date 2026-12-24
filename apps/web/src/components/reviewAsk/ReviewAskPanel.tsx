@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentRpcSuccess } from "@t3tools/client-runtime/rpc";
 import type { ScopedThreadRef, ThreadPullRequestLink, WS_METHODS } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -143,6 +143,7 @@ function ReviewAskEditor({
   link: ThreadPullRequestLink;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const ids = useId();
   const snapshot = link.snapshot!;
   const ref = pullRequestRefLabel(link);
@@ -259,12 +260,15 @@ function ReviewAskEditor({
   const defaultMessage =
     reviewer === null
       ? ""
-      : defaultReviewAskMessage({
-          prRef: ref,
-          title: snapshot.title,
-          prUrl: link.url,
-          reviewerSlackId: reviewer.slackUserId,
-        });
+      : defaultReviewAskMessage(
+          {
+            prRef: ref,
+            title: snapshot.title,
+            prUrl: link.url,
+            reviewerSlackId: reviewer.slackUserId,
+          },
+          resolve,
+        );
   const message = edited ?? defaultMessage;
   const mention = reviewer === null ? null : `<@${reviewer.slackUserId}>`;
   const shownMention = reviewer === null ? null : `@${reviewer.name}`;

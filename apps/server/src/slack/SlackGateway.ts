@@ -256,7 +256,7 @@ export class SlackEventSource extends Context.Service<
       readonly lastEventId: string | undefined;
     }) => Stream.Stream<SlackSseFrame, SlackError>;
   }
-  // @effect-diagnostics-next-line deterministicKeys:off -- The two Slack ports use sibling keys in the same file.
+  // oxlint-disable-next-line effecttsgo/deterministic-keys -- The two Slack ports use sibling keys in the same file.
 >()("t3/slack/SlackEventSource") {}
 
 export const SlackStreamSnapshot = Schema.Struct({

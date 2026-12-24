@@ -6,9 +6,10 @@ import {
 } from "@t3tools/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { useEnvironmentProviders } from "~/state/environments";
 
 import {
@@ -118,7 +119,7 @@ describe("agentModelName", () => {
 
   it("resolves the missing-model message through the caller's locale", () => {
     const resolve = ((message, variables) => {
-      expect(m(message, variables)).toBe("Model not recorded");
+      expect(mSource(message, variables)).toBe("Model not recorded");
       return "Modèle non enregistré";
     }) as MessageResolver;
     expect(agentModelName({ engine: null, model: null }, catalog, resolve)).toBe(

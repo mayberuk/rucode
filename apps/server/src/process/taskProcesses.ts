@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- owned slice names use a stable hash of the server home.
+// oxlint-disable effecttsgo/node-builtin-import -- owned slice names use a stable hash of the server home.
 import * as NodeCrypto from "node:crypto";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";

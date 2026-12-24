@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives real git in throwaway repositories.
+// oxlint-disable effecttsgo/node-builtin-import -- drives real git in throwaway repositories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

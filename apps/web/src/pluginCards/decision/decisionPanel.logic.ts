@@ -7,9 +7,9 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
-import { msg, type Msg } from "gt-react";
+import { mSource, msg, type Msg } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 const NO_DECISIONS: ReadonlyArray<DispatchDecisionCard> = [];
 
@@ -51,7 +51,7 @@ export function decisionAnswerView(
   card: DispatchDecisionCard,
   attempt: DecisionAnswerAttempt | null,
   reusedRetryDeadlinePassed = false,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): DecisionAnswerView {
   if (card.data.state !== "open") return { status: "idle" };
   const progress = card.data.answer;
@@ -101,7 +101,7 @@ export function decisionAnswerCommand(data: DispatchDecisionCardData, optionKey:
 
 export function decisionContextLabel(
   data: DispatchDecisionCardData,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return data.initiative === null
     ? resolve(msg`wave ${{ wave: data.wave }}`)
@@ -175,7 +175,7 @@ export const DECISION_LABEL = msg({ context: "noun, a choice an agent asks for" 
 export function decisionLine(
   data: DispatchDecisionCardData,
   formatTime: (iso: string) => string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const prefix = `${resolve(DECISION_LABEL)} · ${decisionContextLabel(data, resolve)}`;
   const time = data.applyAfter === null ? null : formatTime(data.applyAfter);
@@ -219,7 +219,7 @@ const CHOOSER_LABELS: Record<string, string | Msg> = {
 
 export function decisionOutcome(
   data: DispatchDecisionCardData,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): {
   readonly headline: string;
   readonly who: string | null;
