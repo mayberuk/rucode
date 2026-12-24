@@ -35,10 +35,14 @@ import {
 } from "./usageInsights.ts";
 
 /**
- * Claude is off while Anthropic's terms on choosing among subscriptions automatically are unclear; add "claudeAgent" to turn it on.
+ * Anthropic's terms do not say whether software may choose among one person's subscriptions. The
+ * owner accepted that on 2026-12-24; remove "claudeAgent" to go back to pins only.
  * @public
  */
-export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = ["codex"];
+export const AUTOMATIC_SWITCHING_PROVIDERS: ReadonlyArray<AccountProvider> = [
+  "codex",
+  "claudeAgent",
+];
 /**
  * While false, Codex moves hand the conversation over as a summary. Set it back to true once the
  * codex-cross-home-resume probe passes.

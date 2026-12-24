@@ -482,26 +482,6 @@ describe("usageToolAnswer pools", () => {
     }),
   );
 
-  it.effect("covers a running Claude pool as if switching were off, whatever the setting", () =>
-    Effect.gen(function* () {
-      const result = yield* ask(
-        { pool: CLAUDE_POOL },
-        {
-          settings: ServerSettings.layerTest({ accountSwitching: { automatic: true } }),
-          registry: twoClaudeAccounts,
-          accounts: accountsRead(
-            [],
-            [reading(PLUS, runningOut, 1), reading(CLAUDE_SPARE, spareWindows)],
-          ),
-        },
-      );
-      assert.deepStrictEqual(
-        [result.pools[0]!.coveredUntil, result.pools[0]!.gap],
-        [null, { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") }],
-      );
-    }),
-  );
-
   it.effect("refuses when the switching rules cannot be read", () =>
     Effect.gen(function* () {
       const failure = yield* ask(
@@ -847,7 +827,7 @@ describe("usageToolAnswer thread", () => {
       }),
   );
 
-  it.effect("reports canSwitch false for a Claude thread with another eligible account", () =>
+  it.effect("reports canSwitch true for a Claude thread with another eligible account", () =>
     Effect.gen(function* () {
       const result = yield* askThread({
         shell: () =>
@@ -856,7 +836,7 @@ describe("usageToolAnswer thread", () => {
         registry: twoClaudeAccounts,
         accounts: accountsRead([], [reading(CLAUDE_SPARE, spareWindows)]),
       });
-      assert.strictEqual(result.thread!.canSwitch, false);
+      assert.strictEqual(result.thread!.canSwitch, true);
     }),
   );
 

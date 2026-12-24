@@ -6,6 +6,7 @@ import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   MessageId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
@@ -17,6 +18,7 @@ import {
   type AccountSwitchingSettings,
   type ModelSelection,
   type OrchestrationV2TurnItem,
+  type ServerSettings as ServerSettingsValue,
   type ThreadAccountMode,
   type UsageAccountReading,
   type UsageWindowForecast,
@@ -31,6 +33,7 @@ import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
 
@@ -214,9 +217,11 @@ const layerFor = (input: {
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly settings?: AccountSwitchingSettings;
   readonly history?: StoredHistory | ProjectionStore.ProjectionStoreV2Error;
+  readonly instances?: ServerSettingsValue["providerInstances"];
 }) =>
   AccountTurnPlanner.layer.pipe(
     Layer.provide(layerHistory(input.history)),
+    Layer.provide(ServerSettings.layerTest({ providerInstances: input.instances ?? {} })),
     Layer.provide(
       Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
         snapshot: Effect.succeed({
@@ -593,6 +598,90 @@ const asClaude = (snapshot: AccountRegistrySnapshot): AccountRegistrySnapshot =>
   })),
 });
 
+const driverInstance = ProviderInstanceId.make("driver");
+const spareDriverInstance = ProviderInstanceId.make("driver_account_1");
+const claudeDriver = ProviderDriverKind.make("claudeAgent");
+const driverConfig = { launchArgs: "--disallowedTools Workflow", autoCompactWindow: "333000" };
+
+// Main is signed in as a plain login and as the Driver preset; Spare as a plain login, then
+// optionally as the same preset.
+const presets = (spareHasPreset: boolean) => {
+  const base = asClaude(registry());
+  return {
+    registry: {
+      ...base,
+      signIns: [
+        ...base.signIns,
+        signIn(driverInstance, mainKey),
+        ...(spareHasPreset ? [signIn(spareDriverInstance, spareKey)] : []),
+      ],
+    },
+    instances: {
+      [mainInstance]: { driver: claudeDriver, config: { homePath: "", launchArgs: "" } },
+      [spareInstance]: { driver: claudeDriver, config: { homePath: "/homes/spare" } },
+      [driverInstance]: { driver: claudeDriver, config: { homePath: "", ...driverConfig } },
+      [spareDriverInstance]: {
+        driver: claudeDriver,
+        config: { homePath: "/homes/spare", ...driverConfig },
+      },
+    },
+  };
+};
+const spareLowWeek = [reading(mainKey, 10, 10), reading(spareKey, 10, 80)];
+
+it.effect.each([
+  {
+    name: "stays on its preset when its own account is picked",
+    spareHasPreset: true,
+    readings: spareLowWeek,
+    expected: driverInstance,
+  },
+  {
+    name: "takes the picked account's instance of the same preset",
+    spareHasPreset: true,
+    readings: mainLowWeek,
+    expected: spareDriverInstance,
+  },
+  {
+    name: "keeps its preset when the other account has none like it",
+    spareHasPreset: false,
+    readings: mainLowWeek,
+    expected: driverInstance,
+  },
+])("a new thread on a preset $name", ({ spareHasPreset, readings, expected }) =>
+  withPlanner(layerFor({ ...presets(spareHasPreset), readings }), (planner) =>
+    Effect.gen(function* () {
+      const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
+        modelSelection: selection(driverInstance),
+        accountMode: undefined,
+      });
+      assert.deepEqual(planned.modelSelection, selection(expected));
+    }),
+  ),
+);
+
+it.effect.each([
+  { name: "the same preset", spareHasPreset: true, expected: spareDriverInstance },
+  {
+    name: "a plain login when that is all there is",
+    spareHasPreset: false,
+    expected: spareInstance,
+  },
+])("a running preset thread at 5% left moves to $name", ({ spareHasPreset, expected }) =>
+  withPlanner(layerFor({ ...presets(spareHasPreset), readings: mainAtMovePoint }), (planner) =>
+    Effect.gen(function* () {
+      const decision = yield* planner.planTurnStart({
+        isInstanceDisabled: noneDisabled,
+        thread: turnThread({}),
+        run: turnRun({ modelSelection: selection(driverInstance) }),
+      });
+      if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
+      assert.deepEqual(decision.modelSelection, selection(expected));
+    }),
+  ),
+);
+
 it.effect.each([
   { name: "a summary handoff", native: false, method: "summaryHandoff" },
   { name: "a native resume once its probe passes", native: true, method: "nativeResume" },
@@ -613,8 +702,8 @@ it.effect.each([
 );
 
 it.effect.each([
-  { name: "stays at 5% left with no pin", mode: undefined, expected: "stay" },
-  { name: "stays at 5% left on an automatic mode", mode: { _tag: "automatic" }, expected: "stay" },
+  { name: "moves at 5% left with no pin", mode: undefined, expected: "move" },
+  { name: "stays on its pin", mode: { _tag: "pinned", accountKey: mainKey }, expected: "stay" },
   { name: "moves to its pin", mode: { _tag: "pinned", accountKey: spareKey }, expected: "move" },
 ] satisfies ReadonlyArray<{
   name: string;
@@ -634,11 +723,11 @@ it.effect.each([
 );
 
 it.effect.each([
-  { name: "keeps the named instance with no pin", mode: undefined, expected: mainInstance },
+  { name: "picks Spare with no pin", mode: undefined, expected: spareInstance },
   {
-    name: "honours a pin to Spare",
-    mode: { _tag: "pinned", accountKey: spareKey },
-    expected: spareInstance,
+    name: "honours a pin to Main",
+    mode: { _tag: "pinned", accountKey: mainKey },
+    expected: mainInstance,
   },
 ] satisfies ReadonlyArray<{
   name: string;

@@ -113,8 +113,8 @@ and permission claims match what the protocol can enforce.
   resume is off it holds none back; a turn started by a provider notification always stays on its
   account. Only the server's turn planner acts on `planTurnAccount`. The chip and banner reuse its
   planning through `announceSwitch`; Usage forecasts and Canvas use the module's helpers and their own
-  simulation, so a changed rule needs those checked too. `AUTOMATIC_SWITCHING_PROVIDERS` limits
-  automatic moves to Codex. Pins work for every provider, and Return at a time only follows an
+  simulation, so a changed rule needs those checked too. `AUTOMATIC_SWITCHING_PROVIDERS` names
+  the providers that move automatically. Pins work for every provider, and Return at a time only follows an
   automatic move. Account modes and switch items ride thread events, so the feature adds no migration.
 - **Switching defaults.** Every default in `AccountSwitchingSettings` stays as settled until the
   switch log has covered two weekly resets, except the idle time, which follows the cache-expiry probe.

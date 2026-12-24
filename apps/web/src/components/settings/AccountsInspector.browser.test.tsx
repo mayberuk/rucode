@@ -438,11 +438,10 @@ describe("Accounts inspector", () => {
       ["5-hour", "", "12%", clock(mainSessionReset)],
       ["Weekly", "", "29%", clock(mainWeeklyReset)],
     ]);
-    // Claude pools do not switch automatically yet, so Main has no hand-off and its gap shows.
     await expect
       .element(
         main.getByText(
-          `In use · 9 agents. Runs out about ${shown(at(HOUR))}. Gap until ${shown(mainSessionReset)}.`,
+          `In use · 9 agents. Hands off to Spare at 5% left, about ${shown(at(35 * MINUTE))}. Refills ${shown(mainSessionReset)}.`,
           { exact: true },
         ),
       )

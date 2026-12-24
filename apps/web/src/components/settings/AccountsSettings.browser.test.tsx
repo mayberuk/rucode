@@ -722,11 +722,11 @@ describe("AccountsSettings", () => {
         ];
         await using screen = await render(page_(), { router: "/settings/accounts" });
 
-        await expect.element(page.getByText("Personal accounts · Automatic")).toBeVisible();
-        await expect.element(page.getByText("Personal accounts · Manual")).toBeVisible();
+        // One line each for the Claude and the Codex pool.
+        await expect.element(page.getByText("Personal accounts · Automatic")).toHaveLength(2);
         await expect.element(page.getByText("Work org · One account")).toBeVisible();
         const text = screen.container.textContent ?? "";
-        expect(text.match(/New threads/g) ?? []).toHaveLength(1);
+        expect(text.match(/New threads/g) ?? []).toHaveLength(2);
         expect(rowOf(screen.container, "Plus")).toContain("New threads");
         expect(rowOf(screen.container, "Pro")).not.toContain("New threads");
         const proRow = rowOf(screen.container, "Pro");

@@ -507,8 +507,7 @@ const fiveHourLimits = (
   ...patch,
 });
 
-// Personal Claude's numbers from the mock on Codex accounts, since only Codex switches
-// automatically: Main hands off at 5% left at 14:45, and without switching runs out at 15:10.
+// Personal Claude's numbers from the mock on Codex accounts: Main hands off at 5% left at 14:45, and without switching runs out at 15:10.
 const switchingFleet = (): AccountFleet => {
   const fleet = fleetWith();
   return {
@@ -1355,13 +1354,13 @@ describe("UsageAccountsView", () => {
     ]);
   });
 
-  it("offers Turn on switching only where the provider switches, and not while disconnected", async () => {
+  it("offers Turn on switching on each pool of two, and not while disconnected", async () => {
     setup({ rules: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false } });
     await using screen = await renderView();
     const codex = screen.getByRole("region", { name: "Personal Codex" });
     await expect.element(codex.getByRole("button", { name: "Turn on switching" })).toBeEnabled();
     await expect.element(codex.getByText("Switching is off")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Turn on switching" }).elements()).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Turn on switching" }).elements()).toHaveLength(2);
 
     // After a save cut off by a dropped connection, the rules the server reports decide.
     state.rulesConnected = false;

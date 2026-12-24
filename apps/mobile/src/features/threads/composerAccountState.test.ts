@@ -36,7 +36,6 @@ function iso(time: string): string {
 const at = (time: string) => DateTime.makeUnsafe(iso(time));
 
 const devbox = EnvironmentId.make("devbox-biruk");
-// Only Codex pools switch today, so the mock's Main and Spare carry Codex keys here.
 const main = AccountKey.make("codex:0000000000000000:none");
 const spare = AccountKey.make("codex:1111111111111111:none");
 const claudeMain = AccountKey.make("claudeAgent:0000000000000000:none");
@@ -330,7 +329,7 @@ describe("composerAccountChip", () => {
     expect(chip?.announcement).toBeNull();
   });
 
-  it("keeps a Claude thread's chip without an announcement while Claude cannot switch", () => {
+  it("announces a Claude thread's move at 5% left", () => {
     const chip = composerAccountChip({
       thread: thread("claude-main"),
       fleet,
@@ -339,8 +338,8 @@ describe("composerAccountChip", () => {
       now: at("Thu 14:45"),
     });
     expect(chip?.accountKey).toBe(claudeMain);
-    expect(chip?.poolState).toBe("providerNotSwitchable");
-    expect(chip?.announcement).toBeNull();
+    expect(chip?.poolState).toBe("automatic");
+    expect(chip?.announcement).toMatchObject({ imminent: true, toAccountKey: claudeSpare });
   });
 
   it("shows the chip alone for a pool with no other account", () => {

@@ -315,6 +315,11 @@ const runReactor = (input: {
       AccountTurnPlanner.layer.pipe(
         Layer.provide(SecureRandom.layerWebCrypto),
         Layer.provide(projections),
+        Layer.provide(
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed(settingsWithAccounts),
+          }),
+        ),
       ),
       projections,
       Layer.mock(Orchestrator.OrchestratorV2)({

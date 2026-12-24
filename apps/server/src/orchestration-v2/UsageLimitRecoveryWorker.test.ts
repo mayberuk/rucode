@@ -464,10 +464,6 @@ describe("cross-account retry", () => {
     _tag: "move",
     record: { reason: "limited", provider: "codex" },
   } as unknown as TurnStartDecision;
-  const pinnedClaudeMove = {
-    _tag: "move",
-    record: { reason: "pinned", provider: "claudeAgent" },
-  } as unknown as TurnStartDecision;
 
   const sweepOnce = (options: {
     readonly candidate: ProjectionStore.ProjectionLimitRecoveryCandidate;
@@ -714,18 +710,6 @@ describe("cross-account retry", () => {
         decision: move,
         autoResume: true,
         afterLimitedSwitch: true,
-      });
-      assert.deepEqual(result.dispatched, []);
-      assert.isAbove(result.armed.length, 0);
-    }),
-  );
-
-  it.effect("never continues a Claude thread on a pinned account, and arms as today", () =>
-    Effect.gen(function* () {
-      const result = yield* sweepOnce({
-        candidate: unarmed(HOUR_MS / 2),
-        decision: pinnedClaudeMove,
-        autoResume: true,
       });
       assert.deepEqual(result.dispatched, []);
       assert.isAbove(result.armed.length, 0);

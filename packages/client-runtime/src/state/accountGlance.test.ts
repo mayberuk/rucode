@@ -46,7 +46,6 @@ const spare = AccountKey.make("claudeAgent:1111111111111111:none");
 const work = AccountKey.make("claudeAgent:2222222222222222:org-1");
 const pro = AccountKey.make("codex:3333333333333333:none");
 const plus = AccountKey.make("codex:4444444444444444:none");
-// Only Codex pools switch automatically today, so the hand-off scenes give Main and Spare Codex keys.
 const codexMain = AccountKey.make("codex:0000000000000000:none");
 const codexSpare = AccountKey.make("codex:1111111111111111:none");
 
@@ -278,7 +277,7 @@ describe("accountGlance", () => {
         scope: "personal",
         name: null,
         defaultName: { scope: "personal", provider: "claudeAgent", ordinal: 1 },
-        switching: "providerNotSwitchable",
+        switching: "automatic",
         rows: [
           ["Main", { scope: "personal", ordinal: 1 }],
           ["Spare", { scope: "personal", ordinal: 2 }],
@@ -302,7 +301,7 @@ describe("accountGlance", () => {
         scope: "work",
         name: null,
         defaultName: { scope: "work", provider: "claudeAgent", ordinal: 1 },
-        switching: "providerNotSwitchable",
+        switching: "oneAccount",
         rows: [["Work", { scope: "work", ordinal: 1 }]],
       },
     ]);
@@ -389,22 +388,6 @@ describe("accountGlance", () => {
       ],
       [{ _tag: "idle" }, { _tag: "unusedAtReset", percent: 20 }],
     ]);
-  });
-
-  it("never hands a Claude pool off, even with switching on", () => {
-    const pools = glance(mockFleet, mockReadings);
-    expect(pools[0]!.coverage).toEqual({
-      coveredUntil: null,
-      gap: { start: at("Thu 15:10"), end: at("Thu 15:40") },
-      waiting: [main],
-    });
-    expect(rowOf(pools, main).state).toEqual({ _tag: "inUse", agents: 9 });
-    expect(rowOf(pools, main).forecast).toEqual({
-      _tag: "runsOut",
-      at: at("Thu 15:10"),
-      gapUntil: at("Thu 15:40"),
-    });
-    expect(rowOf(pools, spare).state).toEqual({ _tag: "idle" });
   });
 
   it("marks the hand-off destination next, not the account a new thread would get", () => {
