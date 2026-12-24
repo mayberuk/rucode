@@ -13,6 +13,12 @@ Configure the default for new threads in **Settings → Threads → New threads 
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 
+## RuCode tools in Supervised and Plan mode
+
+Claude asks before a built-in RuCode tool that can change something outside its thread, such as messaging another thread or driving the browser. In **Plan** mode, Claude's plan rules decide. Reads, messages to you, reports to a coordinator, and secret requests don't ask. Codex also asks in **Plan** mode on a thread in **Full access**.
+
+If you switch a Claude thread to **Plan** while it has background work running, the work keeps running, but whatever it wakes or leaves behind can only read until you leave Plan mode. A command that is already running is not stopped.
+
 ## Remembering RuCode tool approvals
 
 When Codex asks to run a built-in RuCode tool, such as starting a delegate, choose **Always allow in this project** to remember your approval for that tool and Codex instance. New threads in the same project use the saved approval.
