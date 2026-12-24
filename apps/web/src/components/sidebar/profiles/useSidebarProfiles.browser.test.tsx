@@ -98,6 +98,11 @@ function thread(environmentId: EnvironmentId, name: string, tags: ReadonlyArray<
 }
 const chat = thread(HOME, "chat");
 const job = thread(OFFICE, "job");
+const delegated = (tags: ReadonlyArray<string> = []) =>
+  scopeThreadShell(HOME, {
+    ...thread(HOME, "chat", tags).source,
+    delegatedFrom: { environmentId: OFFICE, threadId: job.id, title: job.title },
+  });
 
 /** Stands in for the thread list: 1,000 px of rows in a 100 px viewport. */
 function Sidebar() {
@@ -324,6 +329,28 @@ describe("opening a page", () => {
     });
   });
 
+  it("follows the parent's workspace once a parent on another machine loads", async () => {
+    await using app = await openSidebar("/home/chat", { threads: [delegated()] });
+    await expect.element(activeName()).toHaveTextContent("Personal");
+    await app.setThreads([delegated(), job]);
+    await expect.element(activeName()).toHaveTextContent("Work");
+    await vi.waitFor(() => expect(themeId()).toBe("ocean"));
+    expect(readActiveProfileState().places.work?.route?.href).toBe("/home/chat");
+  });
+
+  it("stays when the open thread is moved while its parent is still loading", async () => {
+    await using app = await openSidebar("/home/chat", { threads: [delegated()] });
+    await app.setThreads([delegated(["profile:work"])]);
+    await expect.element(activeName()).toHaveTextContent("Personal");
+  });
+
+  it("stays when a parent is moved after it has loaded", async () => {
+    await using app = await openSidebar("/home/chat", { threads: [delegated()] });
+    await app.setThreads([delegated(), thread(OFFICE, "job", ["profile:personal"])]);
+    await app.setThreads([delegated(), job]);
+    await expect.element(activeName()).toHaveTextContent("Personal");
+  });
+
   it("stays in the workspace when the open thread moves out of it", async () => {
     await using app = await openSidebar("/home/chat");
     await expect.element(activeName()).toHaveTextContent("Personal");
@@ -364,6 +391,20 @@ describe("opening a page", () => {
       );
     });
     await expect.element(activeName()).toHaveTextContent("Work");
+  });
+
+  it("keeps another workspace's last page when another tab switches to it", async () => {
+    await using app = await openSidebar("/board");
+    const last = { route: { href: "/office/job", threadKey: "office:job" }, scrollTop: 0 };
+    await act(() => {
+      const newValue = JSON.stringify({ activeId: "work", places: { work: last } });
+      localStorage.setItem(ACTIVE_PROFILE_STORAGE_KEY, newValue);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: ACTIVE_PROFILE_STORAGE_KEY, newValue }),
+      );
+    });
+    await app.setThreads([chat, job, thread(HOME, "new")]);
+    expect(readActiveProfileState().places.work).toEqual(last);
   });
 
   it("saves nothing while no workspace is set up", async () => {
@@ -462,6 +503,20 @@ describe("moveThreadToProfile", () => {
       [write("profile:personal", false)],
       [write("profile:lab", false)],
     ]);
+  });
+
+  it("reports a failed move when the newer tag that wins could not be removed", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    const held = thread(HOME, "chat", ["profile:work", "profile:personal"]);
+    const setTag = vi.fn(async ({ input }: { input: { tagged: boolean } }) =>
+      input.tagged
+        ? AsyncResult.success({ sequence: 1 })
+        : AsyncResult.failure(Cause.fail(new Error("The connection dropped."))),
+    );
+    await expect(moveThreadToProfile({ thread: held, profileId: "work", setTag })).resolves.toBe(
+      false,
+    );
+    await expect.element(page.getByText("Failed to move thread")).toBeVisible();
   });
 
   it("reports a refused move and keeps the old tag", async () => {

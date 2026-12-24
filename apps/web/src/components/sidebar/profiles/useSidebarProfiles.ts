@@ -1,5 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -147,24 +151,33 @@ export async function moveThreadToProfile({
   const { environmentId, id: threadId } = thread;
   const tag = profileTag(profileId);
   const saved = await setTag({ environmentId, input: { threadId, tag, tagged: true } });
-  if (saved._tag === "Failure") {
-    const m = await getMessages();
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: m(msg("Failed to move thread")),
-        description:
-          thrownErrorMessage(squashAtomCommandFailure(saved), m) ?? m(msg("An error occurred.")),
-      }),
-    );
-    return false;
-  }
-  for (const other of thread.source.tags ?? []) {
+  if (saved._tag === "Failure") return reportFailedMove(saved);
+  const tags = thread.source.tags ?? [];
+  const held = tags.indexOf(tag);
+  let moved = true;
+  for (const [index, other] of tags.entries()) {
     if (other === tag || !other.startsWith(SIDEBAR_PROFILE_TAG_PREFIX)) continue;
-    // The newest workspace tag wins, so the move holds even when an old tag stays behind.
-    await setTag({ environmentId, input: { threadId, tag: other, tagged: false } });
+    const removed = await setTag({ environmentId, input: { threadId, tag: other, tagged: false } });
+    // The newest workspace tag wins, and adding a tag the thread already has leaves it in place.
+    if (removed._tag === "Failure" && held !== -1 && index > held && moved) {
+      moved = await reportFailedMove(removed);
+    }
   }
-  return true;
+  return moved;
+}
+
+async function reportFailedMove(result: AtomCommandResult<unknown, unknown>): Promise<false> {
+  if (result._tag !== "Failure") return false;
+  const m = await getMessages();
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title: m(msg("Failed to move thread")),
+      description:
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+    }),
+  );
+  return false;
 }
 
 const activeProfileOf = (profiles: ReadonlyArray<SidebarProfile>, activeId: string | null) =>
@@ -184,7 +197,14 @@ const isSettled = (router: AnyRouter) =>
  */
 const syncedTargets = new WeakMap<
   AnyRouter,
-  { readonly threadKey: string | null; readonly draftId: DraftId | null }
+  {
+    readonly threadKey: string | null;
+    readonly draftId: DraftId | null;
+    /** The workspace followed while the thread's own parent or coordinator is not listed yet. */
+    readonly guess?: string | null;
+    /** A page without a thread, and the workspace that was active when this tab arrived. */
+    readonly page?: { readonly href: string; readonly ownerId: string };
+  }
 >();
 
 /** Makes the open thread's workspace active, then saves the page as that workspace's last one. */
@@ -196,26 +216,69 @@ function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): 
 
   const target = readThreadRouteTarget(router, registry);
   const threadKey = target?.kind === "server" ? scopedThreadKey(target.threadRef) : null;
+  const synced = syncedTargets.get(router);
   let ownerId = active.id;
   if (threadKey !== null) {
     const profileId = registry.get(threadProfilesAtom).get(threadKey);
     if (profileId === undefined) return;
-    const synced = syncedTargets.get(router);
-    const opened = synced?.threadKey !== threadKey && !isDraftOf(synced?.draftId, target);
-    if (profileId !== active.id && opened) {
+    const sameThread = synced?.threadKey === threadKey;
+    const opened = !sameThread && !isDraftOf(synced?.draftId, target);
+    // A switch made since the guess stands.
+    const guessed = sameThread && synced.guess === active.id;
+    const basis =
+      opened || guessed ? ownerBasis(threadKey, registry.get(memberThreadsAtom), profiles) : null;
+    if (profileId !== active.id && (opened || (guessed && basis !== "own-tag"))) {
       activateProfile(profileId);
       switchTheme(profiles.find(({ id }) => id === profileId)?.theme ?? null);
       ownerId = profileId;
     }
-    syncedTargets.set(router, { threadKey, draftId: null });
+    const guess = basis === "awaiting-leader" ? ownerId : null;
+    syncedTargets.set(router, { threadKey, draftId: null, guess });
     if (profileId !== ownerId) return;
   } else {
+    // Another tab may have switched since, and this page is not that workspace's.
+    if (synced?.page?.href === href && synced.page.ownerId !== active.id) return;
     syncedTargets.set(router, {
       threadKey,
       draftId: target?.kind === "draft" ? target.draftId : null,
+      page: { href, ownerId: active.id },
     });
   }
   saveRoute(ownerId, { href: withoutAssistantCitationHash(href), threadKey });
+}
+
+/** What the thread's workspace rests on, taking the same first leader `resolveThreadProfiles` does. */
+function ownerBasis(
+  threadKey: string,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  profiles: ReadonlyArray<SidebarProfile>,
+): "own-tag" | "awaiting-leader" | "settled" {
+  const byKey = new Map(
+    threads.map((thread) => [
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      thread,
+    ]),
+  );
+  const tags = new Set(profiles.map(({ id }) => profileTag(id)));
+  const walked = new Set<EnvironmentThreadShell>();
+  let thread = byKey.get(threadKey);
+  while (thread !== undefined && !walked.has(thread)) {
+    if (thread.source.tags?.some((tag) => tags.has(tag))) {
+      return walked.size === 0 ? "own-tag" : "settled";
+    }
+    walked.add(thread);
+    const { environmentId, lineage, delegatedFrom, source } = thread;
+    const leader = lineage.parentThreadId
+      ? scopeThreadRef(environmentId, lineage.parentThreadId)
+      : (delegatedFrom ??
+        (source.overseenByThreadId
+          ? scopeThreadRef(environmentId, source.overseenByThreadId)
+          : null));
+    if (leader === null) return "settled";
+    thread = byKey.get(scopedThreadKey(leader));
+    if (thread === undefined) return "awaiting-leader";
+  }
+  return "settled";
 }
 
 /** A new chat's thread arrives before its workspace tag, and was started here, not opened. */
