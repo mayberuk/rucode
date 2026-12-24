@@ -24,6 +24,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  type SidebarProfile,
   ThreadId,
   TurnItemId,
   WS_METHODS,
@@ -34,6 +35,7 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { createModelSelection } from "@t3tools/shared/model";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -60,6 +62,11 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
+import {
+  ACTIVE_PROFILE_STORAGE_KEY,
+  activateProfile,
+} from "~/components/sidebar/profiles/activeProfile";
 import { getRouter } from "~/router";
 import {
   addPreparingComposerImages,
@@ -2847,4 +2854,170 @@ it("folds large logs containing thread links in both focused and redirected past
   pasteLog(document.body, "unavailable");
   await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
   expect(editor.element().textContent).not.toContain("retrying build job");
+});
+
+const sidebarProfile = (id: string, environmentIds: SidebarProfile["environmentIds"]) => ({
+  id,
+  name: id,
+  icon: "house",
+  iconColor: "violet",
+  theme: null,
+  environmentIds,
+  coordinatorEnvironmentId: null,
+});
+
+// This environment's login belongs to the first workspace, so only the open one explains "work".
+const SIDEBAR_PROFILES = [sidebarProfile("personal", [ENVIRONMENT_ID]), sidebarProfile("work", [])];
+
+function openWorkWorkspace(): Disposable {
+  activateProfile("work");
+  return { [Symbol.dispose]: () => window.localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY) };
+}
+
+const tagCommands = () =>
+  dispatchedCommands().filter((command) => command.type === "thread.tag.set");
+
+/** Succeeds every call to `method` once `release` is called. */
+function holdSuccess<Input>(method: string, value: unknown) {
+  const held = Promise.withResolvers<void>();
+  const calls: Input[] = [];
+  const answer = answerRpc(method, (input: Input) => {
+    calls.push(input);
+    return Effect.promise(() => held.promise).pipe(Effect.as(value));
+  });
+  return { calls, release: held.resolve, [Symbol.dispose]: () => answer[Symbol.dispose]() };
+}
+
+it("saves a first message's new chat in the workspace that was open at send", async () => {
+  using _environment = installFakeEnvironment([], {
+    settings: { sidebarProfiles: SIDEBAR_PROFILES },
+    holdCommand: (command) => command.type === "thread.tag.set",
+    acceptCommands: true,
+  });
+  using _workspace = openWorkWorkspace();
+  using launch = holdSuccess<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    { sequence: 1 },
+  );
+  const draftId = DraftId.make("draft-filed");
+  const threadId = ThreadId.make("thread-filed");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
+  await using _app = await openApp(`/draft/${draftId}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("File this chat");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(tagCommands()).toEqual([]);
+
+  activateProfile("personal");
+  launch.release();
+  await vi.waitFor(() =>
+    expect(tagCommands()).toEqual([
+      expect.objectContaining({ threadId, tag: "profile:work", tagged: true }),
+    ]),
+  );
+
+  await rejectPendingCommand("Tag refused");
+  await expect.element(editor).not.toHaveTextContent("File this chat");
+  await expect.element(page.getByText("Message not sent")).not.toBeInTheDocument();
+  expect(tagCommands()).toHaveLength(1);
+});
+
+it("saves each chat one message starts with several models in the open workspace", async () => {
+  using _environment = installFakeEnvironment([], {
+    // Multiple models are refused by a server without it.
+    capabilities: { requiredWorktreeBootstrap: true },
+    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    settings: { sidebarProfiles: SIDEBAR_PROFILES },
+    acceptCommands: true,
+  });
+  using _workspace = openWorkWorkspace();
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [],
+      isRepo: true,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 0,
+    }),
+  );
+  using layout = holdSuccess(WS_METHODS.workspaceLayoutCommands, { commands: [] });
+  using launch = holdSuccess<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    { sequence: 1 },
+  );
+  launch.release();
+  const draftId = DraftId.make("draft-filed-models");
+  const threadId = ThreadId.make("thread-filed-models");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId,
+      branch: "main",
+      envMode: "worktree",
+      workspaceExplicit: true,
+    });
+  await using _app = await openApp(`/draft/${draftId}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await act(() =>
+    appAtomRegistry.set(
+      draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, threadId))),
+      [CODEX_PROVIDER, CLAUDE_PROVIDER].map((provider) =>
+        createModelSelection(
+          ProviderInstanceId.make(provider.instanceId),
+          provider.models[0]!.slug,
+        ),
+      ),
+    ),
+  );
+  await userEvent.click(editor);
+  await insertText("File both chats");
+  await userEvent.keyboard("{Enter}");
+
+  // Switching while the send still waits must not move the chats.
+  await vi.waitFor(() => expect(layout.calls).toHaveLength(1));
+  activateProfile("personal");
+  layout.release();
+
+  await vi.waitFor(() => expect(tagCommands()).toHaveLength(2));
+  expect(launch.calls).toHaveLength(2);
+  expect(tagCommands()).toEqual(
+    expect.arrayContaining(
+      launch.calls.map(({ threadId }) =>
+        expect.objectContaining({ threadId, tag: "profile:work", tagged: true }),
+      ),
+    ),
+  );
+});
+
+it("leaves an existing thread's workspace alone when a message is sent to it", async () => {
+  const thread = threadWithHistory("thread-already-filed", 1);
+  using _environment = installFakeEnvironment([thread], {
+    settings: { sidebarProfiles: SIDEBAR_PROFILES },
+    acceptCommands: true,
+  });
+  using _workspace = openWorkWorkspace();
+  await using mounted = await mountComposerThread(thread);
+  const sent = (text: string) =>
+    vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "message.dispatch", threadId: thread.id, text }),
+      ),
+    );
+  await insertText("keep going");
+  await userEvent.keyboard("{Enter}");
+  await sent("keep going");
+  await expect.element(mounted.editor).not.toHaveTextContent("keep going");
+  // A second send starts only once the first has finished, after any tag would have gone out.
+  await insertText("and again");
+  await userEvent.keyboard("{Enter}");
+  await sent("and again");
+  expect(tagCommands()).toEqual([]);
 });

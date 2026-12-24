@@ -25,6 +25,10 @@ import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { threadEnvironment } from "../../state/threads";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
+import {
+  saveNewThreadProfile,
+  type SaveNewThreadProfileInput,
+} from "../sidebar/profiles/saveNewThreadProfile";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
@@ -86,6 +90,9 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
+    reportFailure: false,
+  });
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
   const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
@@ -99,6 +106,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     targets,
     sendSnapshot,
     createdAt,
+    openWorkspace,
     attachmentsPromise,
     usesAttachmentUploads,
     readFileBlockReason,
@@ -113,6 +121,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
     readonly createdAt: string;
+    readonly openWorkspace: Pick<SaveNewThreadProfileInput, "activeProfileId" | "profiles">;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
     readonly readFileBlockReason: () => string | null;
@@ -178,8 +187,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             ]),
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
-            start: (targetThreadId) => {
-              return startThreadTurn({
+            start: async (targetThreadId) => {
+              const result = await startThreadTurn({
                 environmentId,
                 input: {
                   threadId: targetThreadId,
@@ -220,6 +229,15 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   createdAt: createdAt,
                 },
               });
+              if (result._tag === "Success") {
+                void saveNewThreadProfile({
+                  environmentId,
+                  threadId: targetThreadId,
+                  ...openWorkspace,
+                  setTag: setThreadTag,
+                });
+              }
+              return result;
             },
             openThread: (threadId) =>
               void navigate({
