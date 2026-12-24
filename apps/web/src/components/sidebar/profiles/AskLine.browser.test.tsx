@@ -217,8 +217,10 @@ describe("a waiting row", () => {
     const button = dismissButton(screen.container)!;
     const box = button.getBoundingClientRect();
     const at = (y: number) => document.elementFromPoint(box.left + box.width / 2, y);
-    expect(at(box.top + 0.5)).toBe(button);
-    expect(at(box.top + 23.5)).toBe(button);
+    // The row is not hit-testable until it has painted once.
+    await vi.waitFor(() => expect(at(box.top + 1)).toBe(button));
+    // Whole pixels: hit testing rounds, and the target ends where the card does.
+    expect(at(box.top + 23)).toBe(button);
     const title = screen.getByText("Fix login").element().getBoundingClientRect();
     expect(at(title.bottom - 0.5)).not.toBe(button);
   });
