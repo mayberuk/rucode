@@ -11,7 +11,7 @@ import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
-  OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadReadView,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -73,7 +73,7 @@ const delegatedResult = "Delegated API boundary inspected.";
 const cancellationPrompt = "Remain active until the parent cancels this delegated task.";
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
 const queuedFollowupResult = "Queued delegated follow-up completed.";
-const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadView);
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
@@ -693,6 +693,60 @@ describe("orchestrator MCP toolkit", () => {
         } else {
           expect(read.structuredContent).toEqual(parentlessRead.structuredContent);
         }
+        const readWith = (args: object, as = invocation) =>
+          invoke(
+            "t3_thread_read",
+            { threadId: delegated.childThreadId, limit: 100, ...args },
+            as,
+          ).pipe(Effect.flatMap((answer) => decodeThreadRead(answer.structuredContent)));
+        const { thread, recentRuns, items, ...page } = yield* readWith(
+          {},
+          { ...invocation, thread: undefined },
+        );
+        const child = yield* orchestrator.getThreadProjection(delegated.childThreadId!);
+        expect(thread.sessionIds).toEqual([child.providerThreads[0]!.nativeThreadRef!.nativeId]);
+        expect(recentRuns).toBeDefined();
+        expect(recentRuns).not.toEqual([]);
+
+        const shortThread = {
+          threadId: delegated.childThreadId,
+          title: thread.title,
+          link: thread.link,
+          status: "completed",
+          itemCount: thread.itemCount,
+        };
+        const fullItem = items.find((item) => item.itemId === finalItem!.itemId)!;
+        expect(firstPage).toEqual({ ...page, thread: shortThread, items: expect.any(Array) });
+        expect(finalItem).toEqual({
+          position: fullItem.position,
+          type: "assistant_message",
+          createdBy: "agent",
+          text: result.slice(0, 500),
+          itemId: fullItem.itemId,
+          textTruncated: true,
+          nextTextOffset: 500,
+          updatedAt: fullItem.updatedAt,
+        });
+
+        const short = { ...page, thread: shortThread, items: firstPage.items };
+        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items });
+        expect(yield* readWith({ include: ["thread", "runs"] })).toEqual({
+          ...short,
+          thread,
+          recentRuns,
+        });
+        const { recentRuns: tenRuns } = yield* readWith(
+          { runLimit: 10 },
+          { ...invocation, thread: undefined },
+        );
+        expect(tenRuns!.length).toBeGreaterThan(recentRuns!.length);
+        expect(yield* readWith({ runLimit: 10 })).toEqual({ ...short, recentRuns: tenRuns });
+        expect(yield* readWith({ include: ["all"] })).toEqual({
+          ...page,
+          thread,
+          recentRuns,
+          items,
+        });
         let text = finalItem!.text ?? "";
         let nextTextOffset = finalItem?.nextTextOffset ?? null;
         while (nextTextOffset !== null) {
