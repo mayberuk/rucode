@@ -368,6 +368,42 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
     ),
   );
 
+  it.effect.each([
+    { failure: "a refused request", status: undefined },
+    { failure: "a provider error", status: 400 },
+  ])("keeps the prompt that $failure repeats out of the error", ({ status }) =>
+    withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
+      Effect.gen(function* () {
+        if (status === undefined) {
+          runtimeMock.state.promptRequestError = {
+            data: { parts: [{ type: "text", text: "PRIVATE plan" }] },
+            success: false,
+          };
+        } else {
+          runtimeMock.state.promptResult = {
+            data: {
+              info: {
+                error: {
+                  name: "APIError",
+                  data: { message: "PRIVATE plan", statusCode: status },
+                },
+              },
+              parts: [],
+            },
+          };
+        }
+        const error = yield* textGeneration
+          .generateCommitMessage(DEFAULT_COMMIT_MESSAGE_INPUT)
+          .pipe(Effect.flip);
+        const logged = Cause.pretty(Cause.fail(error));
+        expect(logged).toContain(
+          status === undefined ? "session.prompt request failed" : "HTTP 400",
+        );
+        expect(logged).not.toContain("PRIVATE");
+      }),
+    ),
+  );
+
   it.effect("parses JSON returned as plain text output", () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {

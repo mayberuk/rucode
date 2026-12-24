@@ -29,6 +29,7 @@ import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CommandPolicy from "./CommandPolicy.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as ContextHandoffSummaryService from "./ContextHandoffSummaryService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -189,6 +190,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       DelegateLaunches.layer,
       BackgroundCompactionService.layer,
       layerContextHandoffServiceProvided,
+      ContextHandoffSummaryService.layer,
       layerEventSink,
       IdAllocator.layer,
       ProjectStore.layer,

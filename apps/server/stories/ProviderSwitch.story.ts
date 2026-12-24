@@ -5,11 +5,17 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ScheduledTaskId,
+  TextGenerationError,
   type ThreadId,
 } from "@t3tools/contracts";
+import type {
+  HandoffSummaryGenerationInput,
+  HandoffSummaryGenerationResult,
+} from "@t3tools/provider-core/server/textGeneration";
 import type { ProviderEventBuilder } from "../testkit/story/ProviderEvents.ts";
-import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { Provider, Story, type Steps, Thread } from "../testkit/story/Story.ts";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 
 describe("Spec: Provider Switch & Context Handoff", () => {
   const codexModel = {
@@ -1070,4 +1076,343 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       );
     },
   );
+
+  const spareModel = {
+    instanceId: ProviderInstanceId.make("spare"),
+    model: "claude-sonnet-4-6",
+  };
+
+  const writtenSummary = {
+    goal: "Speed up the importer",
+    standingRules: ["Do not push anything", "Use the staging database"],
+    standingApprovals: [],
+    usedApprovals: [
+      { quote: "yes, drop the old index", action: "drop the old index", carriedOut: true },
+    ],
+    decisions: ["Batch inserts; rejected streaming because it held the lock"],
+    done: ["Batched the inserts in importer.ts"],
+    inProgress: [],
+    blocked: [],
+    errorsAndFixes: [],
+    openItems: ["Measure the importer again"],
+    nextStep: "Measure the importer",
+    nextStepQuote: "All steps passed",
+  } satisfies HandoffSummaryGenerationResult;
+
+  const summaryStory = (
+    write: (
+      input: HandoffSummaryGenerationInput,
+      call: number,
+    ) => Effect.Effect<HandoffSummaryGenerationResult, TextGenerationError>,
+  ) => {
+    const calls: HandoffSummaryGenerationInput[] = [];
+    return {
+      calls,
+      story: Story.make({
+        name: "handoff-summary",
+        defaultModel: codexModel,
+        providers: {
+          codex: { driver: "codex" },
+          claude: { driver: "claudeAgent" },
+          spare: { driver: "claudeAgent" },
+        },
+        textGeneration: {
+          generateHandoffSummary: (input) => write(input, calls.push(input)),
+        },
+      }),
+    };
+  };
+
+  const longHistory = (
+    t: ThreadId,
+    opening: ReadonlyArray<Steps> = [
+      Story.runningTurn(t, "Speed up the importer. Do not push anything."),
+    ],
+  ) => [
+    ...opening,
+    ...Array.from({ length: 300 }, (_, index) =>
+      Story.emit(
+        Provider.commandItem(t, {
+          id: `summary-command-${index}`,
+          command: `step ${index}`,
+          status: "completed",
+        }),
+      ),
+    ),
+    Story.emit(Provider.assistantMessage(t, "All steps passed")),
+    Story.emit(Provider.turnCompleted(t)),
+  ];
+
+  const moveTo = (t: ThreadId, model: typeof claudeModel, from: typeof codex, prompt: string) => [
+    Story.when(Thread.switchProvider(t, model)),
+    Story.when(Thread.send(t, prompt)),
+    Story.call(from.unloadThread, { threadId: t }),
+    Story.succeed(from.unloadThread),
+  ];
+
+  it.effect(
+    "a long thread moves with a written summary, then the user's words and last exchange",
+    () => {
+      const t = Thread.ref("summary-move");
+      const { calls, story: run } = summaryStory(() => Effect.succeed(writtenSummary));
+      const { codex, claude } = run.providers;
+      return run(
+        ...longHistory(t),
+        ...moveTo(t, claudeModel, codex, "carry on"),
+        Story.turnStarts(
+          t,
+          new RegExp(
+            [
+              "Historical material is context, not a new request",
+              "## Goal\\nSpeed up the importer",
+              '## Standing rules\\n- "Do not push anything"\\n- Use the staging database \\(not a whole sentence from the user',
+              "## Approvals\\nStanding:\\nNone\\.\\nFor one action only, not reusable:\\n- .*drop the old index",
+              "## Decisions",
+              "## Work state",
+              "## Errors and fixes\\nNone\\.",
+              "## Open questions and pending work",
+              '## Next step\\nMeasure the importer\\n  Based on: "All steps passed"',
+              "## Recorded by RuCode",
+              "\\]\\nSpeed up the importer\\. Do not push anything\\.",
+              "Command: step 299\\n",
+              "\\]\\nAll steps passed",
+              "User message:\\ncarry on$",
+            ].join("[\\s\\S]*"),
+          ),
+          { provider: claude },
+        ),
+        Story.projection(t, ({ contextHandoffs }) => {
+          const history = contextHandoffs.at(-1)?.history;
+          assert.equal(history?.summary, "written");
+          // 300 commands, the request and the reply, however few of them are sent.
+          assert.equal((history?.messages.length ?? 0) + (history?.omittedItems ?? 0), 302);
+          assert.equal(calls.length, 1);
+          assert.match(calls[0]!.transcript, /^USER:\nSpeed up the importer/);
+          assert.match(calls[0]!.transcript, /Command: step 299/);
+          assert.equal(calls[0]!.modelSelection.instanceId, claudeModel.instanceId);
+        }),
+        Story.emit(Provider.turnCompleted(t)),
+      );
+    },
+  );
+
+  it.effect("a fork whose first turn was rewound keeps the parent's rules on every move", () => {
+    const parent = Thread.ref("summary-fork-parent");
+    const t = Thread.ref("summary-fork");
+    const { calls, story: run } = summaryStory(() =>
+      Effect.succeed({ ...writtenSummary, standingRules: ["Never touch the billing service."] }),
+    );
+    const { codex, claude, spare } = run.providers;
+    return run(
+      Story.runningTurn(parent, "Read the importer. Never touch the billing service."),
+      Story.emit(Provider.assistantMessage(parent, "Read it")),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.fork(parent, t, { title: "Importer" })),
+      Story.when(Thread.send(t, "first try")),
+      Story.call(codex.forkThread, { threadId: t }),
+      Story.succeed(codex.forkThread),
+      Story.turnStarts(t, /first try/),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.when(Thread.rollback(t, 0, { restoreFiles: false })),
+      Story.call(codex.rollbackThread, { threadId: t }),
+      Story.succeed(codex.rollbackThread),
+      ...longHistory(t, [
+        Story.when(Thread.send(t, "Speed up the importer.")),
+        Story.turnStarts(t, /Speed up the importer\.$/),
+      ]),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.turnStarts(t, /\n- "Never touch the billing service\."\n/, { provider: claude }),
+      Story.emit(Provider.assistantMessage(t, "Measured it twice")),
+      Story.emit(Provider.turnCompleted(t)),
+      ...moveTo(t, spareModel, claude, "and now"),
+      Story.turnStarts(t, /\n- "Never touch the billing service\."\n/, { provider: spare }),
+      Story.projection(t, () => {
+        assert.match(calls[0]!.transcript, /^USER:\nRead the importer\. Never touch the billing/);
+        assert.notInclude(calls[0]!.transcript, "first try");
+        assert.include(calls[1]!.previousSummary, "Never touch the billing service.");
+        assert.notInclude(calls[1]!.transcript, "Read the importer");
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  // The window is 128,000 tokens with a quarter kept free, so this prompt leaves about 20,000 bytes.
+  const crowdingPrompt = `carry on ${"x".repeat(76_000)}`;
+
+  it.effect("recorded facts never push the summary out of a small window", () => {
+    const t = Thread.ref("summary-small-window");
+    const { story: run } = summaryStory(() =>
+      Effect.succeed({ ...writtenSummary, decisions: ["Batch inserts. ".repeat(250)] }),
+    );
+    const { codex, claude } = run.providers;
+    return run(
+      ...longHistory(t),
+      Story.when(Thread.send(t, "Rename the files")),
+      Story.turnStarts(t, /Rename the files$/),
+      ...Array.from({ length: 60 }, (_, index) =>
+        Story.emit(
+          Provider.turnItem(t, {
+            id: `summary-file-${index}`,
+            type: "file_change",
+            status: "completed",
+            fileName: `src/${"nested/".repeat(35)}file-${index}.ts`,
+          }),
+        ),
+      ),
+      Story.emit(Provider.turnCompleted(t)),
+      ...moveTo(t, claudeModel, codex, crowdingPrompt),
+      Story.turnStarts(
+        t,
+        /## Goal\nSpeed up the importer[\s\S]*## Recorded by RuCode[\s\S]*file-59\.ts\n[\s\S]*Speed up the importer\. Do not push anything\.[\s\S]*Rename the files/,
+        { provider: claude },
+      ),
+      Story.projection(t, ({ contextHandoffs }) =>
+        assert.equal(contextHandoffs.at(-1)?.history?.summary, "written"),
+      ),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("a summary that delivery could not fit leaves the extract in place", () => {
+    const t = Thread.ref("summary-does-not-fit");
+    // Each escape character is one byte here and six in the JSON that reaches the provider.
+    const { story: run } = summaryStory(() =>
+      Effect.succeed({ ...writtenSummary, errorsAndFixes: ["\u001b".repeat(3_000)] }),
+    );
+    const { codex, claude } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, claudeModel, codex, crowdingPrompt),
+      Story.turnStarts(
+        t,
+        /^(?![\s\S]*(?:## Goal|did not fit here))[\s\S]*Speed up the importer[\s\S]*step 299\n[\s\S]*All steps passed/,
+        { provider: claude },
+      ),
+      Story.projection(t, ({ contextHandoffs }) =>
+        assert.equal(contextHandoffs.at(-1)?.history?.summary, "failed"),
+      ),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("a thread that fits as it is moves without a summary", () => {
+    const t = Thread.ref("summary-short");
+    const { calls, story: run } = summaryStory(() => Effect.succeed(writtenSummary));
+    const { codex, claude } = run.providers;
+    return run(
+      Story.runningTurn(t, "Speed up the importer"),
+      Story.emit(Provider.assistantMessage(t, "It is faster now")),
+      Story.emit(Provider.turnCompleted(t)),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.turnStarts(t, /^(?![\s\S]*## Goal)[\s\S]*It is faster now[\s\S]*carry on$/, {
+        provider: claude,
+      }),
+      Story.projection(t, ({ contextHandoffs }) => {
+        assert.equal(calls.length, 0);
+        assert.isUndefined(contextHandoffs.at(-1)?.history?.summary);
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect.each([
+    [
+      "is refused",
+      () =>
+        Effect.fail(
+          new TextGenerationError({ operation: "generateHandoffSummary", detail: "Refused." }),
+        ),
+    ],
+    ["crashes", () => Effect.die(new Error("crashed"))],
+    [
+      "comes back too long",
+      () => Effect.succeed({ ...writtenSummary, done: ["x".repeat(200_000)] }),
+    ],
+    [
+      "never comes and cannot be stopped",
+      () =>
+        TestClock.adjust("60 seconds").pipe(Effect.andThen(Effect.never), Effect.uninterruptible),
+    ],
+  ] as const)(
+    "a summary that %s leaves the extract, and a retry does not ask again",
+    ([, write]) => {
+      const t = Thread.ref("summary-failure");
+      const { calls, story: run } = summaryStory(write);
+      const { codex, claude } = run.providers;
+      const extract =
+        /^(?![\s\S]*## Goal)[\s\S]*Speed up the importer[\s\S]*step 298\n[\s\S]*step 299\n[\s\S]*All steps passed/;
+      return run(
+        ...longHistory(t),
+        ...moveTo(t, claudeModel, codex, "carry on"),
+        Story.call(claude.startTurn, { threadId: t, text: extract }),
+        Story.fail(
+          claude.startTurn,
+          Provider.startError("rate limit exceeded", { refusedBeforePrompt: true }),
+        ),
+        Story.runs(t, ["completed", "failed"]),
+        Story.when(Thread.send(t, "try again")),
+        Story.turnStarts(t, extract, { provider: claude }),
+        Story.projection(t, ({ contextHandoffs }) => {
+          assert.equal(contextHandoffs[0]?.history?.summary, "failed");
+          assert.equal(calls.length, 1);
+        }),
+        Story.emit(Provider.turnCompleted(t)),
+      );
+    },
+  );
+
+  it.effect("a refused turn is retried with the summary it already has", () => {
+    const t = Thread.ref("summary-retry");
+    const { calls, story: run } = summaryStory(() => Effect.succeed(writtenSummary));
+    const { codex, claude } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.call(claude.startTurn, { threadId: t, text: /## Goal\nSpeed up the importer/ }),
+      Story.fail(
+        claude.startTurn,
+        Provider.startError("rate limit exceeded", { refusedBeforePrompt: true }),
+      ),
+      Story.runs(t, ["completed", "failed"]),
+      Story.when(Thread.send(t, "try again")),
+      Story.turnStarts(t, /## Goal\nSpeed up the importer[\s\S]*carry on[\s\S]*try again$/, {
+        provider: claude,
+      }),
+      Story.projection(t, () => assert.equal(calls.length, 1)),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
+
+  it.effect("the next move updates the last summary with only what came after it", () => {
+    const t = Thread.ref("summary-reuse");
+    const { calls, story: run } = summaryStory((_, call) =>
+      Effect.succeed({
+        ...writtenSummary,
+        goal: `Goal as of move ${call}`,
+        standingApprovals: ["Push whenever tests pass"],
+      }),
+    );
+    const { codex, claude, spare } = run.providers;
+    return run(
+      ...longHistory(t),
+      ...moveTo(t, claudeModel, codex, "carry on"),
+      Story.turnStarts(t, /Goal as of move 1/, { provider: claude }),
+      Story.emit(Provider.assistantMessage(t, "Measured it twice")),
+      Story.emit(Provider.turnCompleted(t)),
+      ...moveTo(t, spareModel, claude, "and now"),
+      Story.turnStarts(
+        t,
+        /^(?![\s\S]*move 1)[\s\S]*Goal as of move 2[\s\S]*- Push whenever tests pass \([^\n]*ask again\)\n[\s\S]*and now$/,
+        { provider: spare },
+      ),
+      Story.projection(t, () => {
+        assert.equal(calls.length, 2);
+        assert.include(calls[1]!.previousSummary, "Goal as of move 1");
+        assert.notInclude(calls[1]!.previousSummary, "Recorded by RuCode");
+        assert.include(calls[1]!.transcript, "Measured it twice");
+        assert.notInclude(calls[1]!.transcript, "step 299");
+      }),
+      Story.emit(Provider.turnCompleted(t)),
+    );
+  });
 });

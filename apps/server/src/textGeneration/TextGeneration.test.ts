@@ -102,6 +102,7 @@ const PREFLIGHT_PRIMARY_STATES = [
   "disabled",
   "disabled, thread default model cannot generate text",
   "disabled, fallback disabled for project",
+  "ready, model cannot generate text",
 ] as const;
 
 it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
@@ -148,6 +149,19 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
                   slug: threadDefault.model,
                   name: threadDefault.model,
                   isCustom: true,
+                  supportsTextGeneration: false,
+                  capabilities: null,
+                },
+              ],
+            }
+          : {}),
+        ...(primaryState === "ready, model cannot generate text" && instanceId === primary
+          ? {
+              models: [
+                {
+                  slug: selection.model,
+                  name: selection.model,
+                  isCustom: false,
                   supportsTextGeneration: false,
                   capabilities: null,
                 },
@@ -214,6 +228,26 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           ProviderInstallationGate.layer,
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
+    );
+    // The conversation may reach only the login it moves to, so no other instance writes this one.
+    yield* service.generateHandoffSummary!({
+      cwd: "/tmp",
+      transcript: "USER:\nhello",
+      maxWords: 100,
+      modelSelection: selection,
+      projectId,
+    }).pipe(Effect.exit);
+    expect(calls.splice(0)).toEqual(
+      primaryState === "ready" || primaryState === "pending"
+        ? [selection]
+        : primaryState === "ready, model cannot generate text"
+          ? [
+              {
+                instanceId: primary,
+                model: DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("codex")],
+              },
+            ]
+          : [],
     );
     const generated = yield* service
       .generateThreadTitle({

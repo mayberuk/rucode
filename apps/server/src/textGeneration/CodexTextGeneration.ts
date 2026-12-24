@@ -28,6 +28,7 @@ import {
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
+  cliFailureText,
   normalizeCliError,
   toJsonSchemaObject,
 } from "@t3tools/provider-core/server/textGenerationUtils";
@@ -56,6 +57,13 @@ const CodexMcpServers = Schema.fromJsonString(
 );
 const decodeCodexMcpServers = Schema.decodeEffect(CodexMcpServers);
 
+/** `codex exec` repeats the whole prompt and the reply on stderr, so only its own error line is safe. */
+function codexErrorLine(stderr: string, prompt: string): string | undefined {
+  const lines = (text: string) => text.split("\n").map((line) => line.trim());
+  const promptLines = new Set(lines(prompt));
+  return lines(stderr).findLast((line) => /^error\b/iu.test(line) && !promptLines.has(line));
+}
+
 // mcp_servers={} merges instead of replacing; disable named entries and quote dotted names.
 const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
   names.length === 0
@@ -74,6 +82,7 @@ type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "
 const CODEX_THREAD_SOURCE = {
   generateThreadTitle: "thread_title",
   generateThreadRecap: "thread_recap",
+  generateHandoffSummary: "handoff_summary",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",
   generateBranchName: "branch_name",
@@ -417,9 +426,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ),
         );
 
-      const [stdout, stderr, exitCode] = yield* Effect.all(
+      const [, stderr, exitCode] = yield* Effect.all(
         [
-          readStreamAsString(operation, child.stdout),
+          child.stdout.pipe(Stream.runDrain, Effect.ignore),
           readStreamAsString(operation, child.stderr),
           child.exitCode.pipe(
             Effect.mapError((cause) =>
@@ -431,15 +440,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
 
       if (exitCode !== 0) {
-        const stderrDetail = stderr.trim();
-        const stdoutDetail = stdout.trim();
-        const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
+        const errorLine = codexErrorLine(stderr, prompt);
         return yield* new TextGenerationError({
           operation,
           detail:
-            detail.length > 0
-              ? `Codex CLI command failed: ${detail}`
-              : `Codex CLI command failed with code ${exitCode}.`,
+            errorLine === undefined
+              ? `Codex CLI command failed with code ${exitCode}.`
+              : `Codex CLI command failed: ${cliFailureText(errorLine)}`,
         });
       }
     });

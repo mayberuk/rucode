@@ -9,6 +9,7 @@
     "mcp-tool-use:compare": "node mcp-tool-use/compare-arms.ts",
     "thread-search": "node thread-search/run.ts",
     "thread-titles": "node --env-file-if-exists=../.env thread-titles/run.ts",
+    "handoff-summary": "node --env-file-if-exists=../.env handoff-summary/run.ts",
     "thread-recap": "node --env-file-if-exists=../.env thread-recap/run.ts",
     "pr-content": "node --env-file-if-exists=../.env pr-content/run.ts",
     "project-actions": "node --env-file-if-exists=../.env project-actions/run.ts",

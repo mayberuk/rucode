@@ -20,6 +20,7 @@ import { deepMerge } from "@t3tools/shared/Struct";
 
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
+  cliFailureText,
   normalizeCliError,
   toJsonSchemaObject,
 } from "@t3tools/provider-core/server/textGenerationUtils";
@@ -278,7 +279,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
     const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
     const workingDirectory =
-      operation === "generateThreadTitle" || operation === "generateThreadRecap"
+      operation === "generateThreadTitle" ||
+      operation === "generateThreadRecap" ||
+      operation === "generateHandoffSummary"
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),
             Effect.mapError((cause) =>
@@ -493,15 +496,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         if (exitCode === 0) return Effect.succeed(stdout);
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
+        // JSON without an error result holds the reply, which must not reach logs.
+        const notice = /^[[{]/u.test(stdoutDetail) ? "" : stdoutDetail;
         const detail =
-          claudeErrorResult(stdoutDetail) ??
-          (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
+          claudeErrorResult(stdoutDetail) ?? (stderrDetail.length > 0 ? stderrDetail : notice);
         return Effect.fail(
           new TextGenerationError({
             operation,
             detail:
               detail.length > 0
-                ? `Claude CLI command failed: ${detail}`
+                ? `Claude CLI command failed: ${cliFailureText(detail)}`
                 : `Claude CLI command failed with code ${exitCode}.`,
           }),
         );

@@ -16,6 +16,7 @@ import {
   buildThreadRecapPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
+import { buildHandoffSummaryPrompt } from "./handoffSummaryPrompt.ts";
 import {
   sanitizeCommitSubject,
   sanitizePrTitle,
@@ -120,11 +121,10 @@ export const generatedThreadTitle = (raw: string) => {
     : Effect.succeed(title);
 };
 
-const recapEntries = (entries: ReadonlyArray<string>) =>
-  entries
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .slice(0, 3);
+const recapEntries = (entries: ReadonlyArray<string>) => filledEntries(entries).slice(0, 3);
+
+const filledEntries = (entries: ReadonlyArray<string>) =>
+  entries.map((entry) => entry.trim()).filter(Boolean);
 
 const recapSingleLine = (text: string) =>
   text
@@ -269,6 +269,39 @@ export function fromRunner(
     };
   });
 
+  const generateHandoffSummary: NonNullable<ProviderTextGeneration["generateHandoffSummary"]> =
+    Effect.fn(`${name}.generateHandoffSummary`)(function* (input) {
+      const generated = yield* run({
+        operation: "generateHandoffSummary",
+        cwd: input.cwd,
+        modelSelection: input.modelSelection,
+        ...buildHandoffSummaryPrompt(input),
+      });
+      const goal = generated.goal.trim();
+      if (goal === "") {
+        return yield* new TextGenerationError({
+          operation: "generateHandoffSummary",
+          detail: "The model returned a handoff summary without a goal.",
+        });
+      }
+      return {
+        goal,
+        standingRules: filledEntries(generated.standingRules),
+        standingApprovals: filledEntries(generated.standingApprovals),
+        usedApprovals: generated.usedApprovals.filter(
+          ({ quote, action }) => `${quote}${action}`.trim() !== "",
+        ),
+        decisions: filledEntries(generated.decisions),
+        done: filledEntries(generated.done),
+        inProgress: filledEntries(generated.inProgress),
+        blocked: filledEntries(generated.blocked),
+        errorsAndFixes: filledEntries(generated.errorsAndFixes),
+        openItems: filledEntries(generated.openItems),
+        nextStep: generated.nextStep.trim(),
+        nextStepQuote: generated.nextStepQuote.trim(),
+      };
+    });
+
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -301,6 +334,7 @@ export function fromRunner(
     generateProjectActions,
     generateThreadTitle,
     generateThreadRecap,
+    generateHandoffSummary,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

@@ -42,6 +42,8 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  /** Echoes the prompt to stderr as `codex exec` does, then these lines, and exits 1. */
+  failAfterEcho?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -55,6 +57,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
+    failAfterEcho: input.failAfterEcho ?? null,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -99,7 +102,12 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "    outputPath = args[index] ?? null;",
         "  }",
         "}",
-        "for await (const _ of process.stdin) {}",
+        'let prompt = "";',
+        "for await (const chunk of process.stdin) prompt += chunk;",
+        "if (check.failAfterEcho !== null) {",
+        '  process.stderr.write("OpenAI Codex v0.177.3\\n--------\\nuser\\n" + prompt + "\\n" + check.failAfterEcho + "\\n");',
+        "  process.exit(1);",
+        "}",
         "function fail(message, code) {",
         '  process.stderr.write(message + "\\n");',
         "  process.exit(code);",
@@ -313,6 +321,37 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             expect(result.title).toBe("Remove default shapes");
           }),
       ),
+  );
+
+  it.effect.each([
+    {
+      name: "its last error",
+      failAfterEcho: "ERROR: Reconnecting... 1/5\nERROR: The model is not supported.",
+      detail: /^Codex CLI command failed: ERROR: The model is not supported\.$/,
+    },
+    {
+      name: "a capped error",
+      failAfterEcho: `ERROR: ${"x".repeat(5_000)}`,
+      detail: /^Codex CLI command failed: ERROR: x{100,600}…$/,
+    },
+    {
+      name: "its exit code",
+      failAfterEcho: "",
+      detail: /^Codex CLI command failed with code 1\.$/,
+    },
+  ])("reports $name, never the prompt Codex echoes", ({ failAfterEcho, detail }) =>
+    withFakeCodexEnv({ output: "", failAfterEcho }, (textGeneration) =>
+      Effect.gen(function* () {
+        const error = yield* textGeneration.generateHandoffSummary!({
+          cwd: process.cwd(),
+          transcript: "USER:\nPRIVATE plan\n\nTOOL:\nERROR: PRIVATE build log",
+          maxWords: 100,
+          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        }).pipe(Effect.flip);
+        expect(error.detail).toMatch(detail);
+        expect(Cause.pretty(Cause.fail(error))).not.toContain("PRIVATE");
+      }),
+    ),
   );
 
   it.effect("does not generate when Codex cannot list its MCP servers", () =>

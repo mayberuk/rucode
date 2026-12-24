@@ -433,6 +433,20 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   };
   const instanceId = ProviderInstanceId.make("claude-main");
 
+  it.effect("leaves the reply of a failed Claude CLI run out of its error", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ type: "result", structured_output: { goal: "PRIVATE plan" } }),
+        exitCode: 1,
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(textGeneration.generateThreadTitle(titleInput));
+          expect(error.detail).toBe("Claude CLI command failed with code 1.");
+        }),
+    ),
+  );
+
   /** Collects what a text generation hands the usage ledger. */
   function recording<A, E, R>(effect: Effect.Effect<A, E, R>) {
     const runs: Array<UsageLedgerRecorder.NoFileRun> = [];

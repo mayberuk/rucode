@@ -228,6 +228,18 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
         Effect.flatMap(resolve("generateThreadTitle"), (service) =>
           service.generateThreadTitle(input),
         ),
+      generateHandoffSummary: (input) =>
+        Effect.flatMap(
+          resolve("generateHandoffSummary"),
+          (service) =>
+            service.generateHandoffSummary?.(input) ??
+            Effect.fail(
+              new TextGenerationError({
+                operation: "generateHandoffSummary",
+                detail: `${options.driver} cannot write handoff summaries.`,
+              }),
+            ),
+        ),
       generateReviewGuide: (input) =>
         Effect.flatMap(resolve("generateReviewGuide"), (service) =>
           service.generateReviewGuide(input),

@@ -79,6 +79,7 @@ import {
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
+import * as ContextHandoffSummaryService from "./ContextHandoffSummaryService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.ts";
 import { ExternalSessionHolds, externalSessionHeldMessage } from "./ExternalSessionHolds.ts";
@@ -464,6 +465,7 @@ export const layer: Layer.Layer<
   | DelegateLaunches.DelegateLaunches
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
+  | ContextHandoffSummaryService.ContextHandoffSummaryService
   | IdAllocator.IdAllocatorV2
   | FileSystem.FileSystem
   | Path.Path
@@ -488,6 +490,7 @@ export const layer: Layer.Layer<
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
+    const handoffSummaries = yield* ContextHandoffSummaryService.ContextHandoffSummaryService;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
@@ -2225,26 +2228,37 @@ export const layer: Layer.Layer<
               .filter((source) => source.status === "rolled_back")
               .map((source) => source.id),
           );
-          return yield* projectionStore.sumTurnStartHistory(input.threadId, (item) => {
-            const acceptedNatively =
-              item.providerThreadId === providerThread.id &&
-              item.runId !== null &&
-              (nativeInputRunIds.has(item.runId) ||
-                (legacyInputRunIds.has(item.runId) &&
-                  !isCovered(item) &&
-                  !legacyRecoveredRunIds.has(item.runId) &&
-                  !rolledBackRunIds.has(item.runId)));
-            if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
-              return 0;
-            const historical = historicalMessage(item);
-            const nativeAttachments =
-              item.type === "user_message" && acceptedNatively
-                ? attachmentTokenAllowance(item.attachments)
-                : 0;
-            return (
-              (historical === null ? 0 : estimateTextTokens(historical.text)) + nativeAttachments
-            );
-          });
+          const deliveredSummaries = settledHandoffs.reduce(
+            (sum, handoff) =>
+              handoff.history?.summary === "written"
+                ? sum + estimateTextTokens(handoff.summaryText)
+                : sum,
+            0,
+          );
+          const deliveredHistory = yield* projectionStore.sumTurnStartHistory(
+            input.threadId,
+            (item) => {
+              const acceptedNatively =
+                item.providerThreadId === providerThread.id &&
+                item.runId !== null &&
+                (nativeInputRunIds.has(item.runId) ||
+                  (legacyInputRunIds.has(item.runId) &&
+                    !isCovered(item) &&
+                    !legacyRecoveredRunIds.has(item.runId) &&
+                    !rolledBackRunIds.has(item.runId)));
+              if (item.runId === run.id || (!acceptedNatively && !deliveredItemIds.has(item.id)))
+                return 0;
+              const historical = historicalMessage(item);
+              const nativeAttachments =
+                item.type === "user_message" && acceptedNatively
+                  ? attachmentTokenAllowance(item.attachments)
+                  : 0;
+              return (
+                (historical === null ? 0 : estimateTextTokens(historical.text)) + nativeAttachments
+              );
+            },
+          );
+          return deliveredHistory + deliveredSummaries;
         });
         const modelContextWindow =
           knownModelWindow ??
@@ -2272,17 +2286,20 @@ export const layer: Layer.Layer<
           missedRuns,
           missedRunIds,
           budget: Effect.gen(function* () {
-            return handoffBudget({
-              tokenCap,
-              modelContextWindow,
-              userText: turnContext === "" ? userText : `${turnContext}\n\n${userText}`,
-              attachments: promptAttachments,
-              providerThread: budgetProviderThread,
-              nativeContextEstimate:
-                budgetProviderThread.contextUsage?.usedTokens === undefined
-                  ? yield* nativeContextEstimate
-                  : 0,
-            });
+            const nativeEstimate =
+              budgetProviderThread.contextUsage?.usedTokens === undefined
+                ? yield* nativeContextEstimate
+                : 0;
+            return (withSummary: boolean) =>
+              handoffBudget({
+                tokenCap,
+                withSummary,
+                modelContextWindow,
+                userText: turnContext === "" ? userText : `${turnContext}\n\n${userText}`,
+                attachments: promptAttachments,
+                providerThread: budgetProviderThread,
+                nativeContextEstimate: nativeEstimate,
+              });
           }),
         };
       };
@@ -3057,8 +3074,47 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
-      const now = yield* DateTime.now;
       const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
+      handoffContext.budget = yield* Effect.cached(handoffContext.budget);
+      // A native command turn cannot carry inline history, so its handoff waits for the next turn.
+      if (!slashCommand || session.injectHistory !== undefined) {
+        const summarized = yield* handoffSummaries.summarize({
+          threadId: projection.thread.id,
+          run,
+          handoffs: effectiveHandoffs,
+          storedHandoffs: projection.contextHandoffs,
+          forkTransferIds,
+          providerThreads: projection.providerThreads,
+          nativeThreadId: loadedProviderThread.nativeThreadRef?.nativeId ?? undefined,
+          driver: session.driver,
+          budget: handoffContext.budget,
+          cwd: resolvedRuntimePolicy.cwd ?? process.cwd(),
+        });
+        if (summarized !== undefined) {
+          const stored = yield* eventSink.writeIfRunCurrent({
+            threadId: projection.thread.id,
+            runId: run.id,
+            activeAttemptId: attempt.id,
+            expectedStatus: "starting",
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId: projection.thread.id }),
+                type: "context-handoff.updated",
+                threadId: projection.thread.id,
+                runId: run.id,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: summarized.updatedAt,
+                payload: summarized,
+              },
+            ],
+          });
+          if (!stored.committed) return;
+          effectiveHandoffs = effectiveHandoffs.map((handoff) =>
+            handoff.id === summarized.id ? summarized : handoff,
+          );
+        }
+      }
+      const now = yield* DateTime.now;
       const { sameNativeThread, handoffUsage, deliveredItemIds, acceptedAttempts, budget } =
         handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
