@@ -46,6 +46,8 @@ import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
 import { OPEN_SHELVES_KEY } from "./openShelves";
 
 await installFakeDriver();
+// The route loads ChatView lazily; importing it here keeps its first load out of the timeout.
+await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
 const { openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom } = await import("./useWorkspaceArrangement");
