@@ -1,0 +1,247 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import {
+  type AtomCommandResult,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  profileTag,
+  resolveThreadProfiles,
+} from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
+import {
+  type EnvironmentId,
+  SIDEBAR_PROFILE_TAG_PREFIX,
+  type SidebarProfile,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { type AnyRouter, useRouter } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { Atom, type AtomRegistry } from "effect/reactivity";
+import { getMessages, msg } from "gt-react";
+import { useContext, useEffect } from "react";
+
+import { useComposerDraftStore, type DraftId } from "../../../composerDraftStore";
+import { environmentCatalog } from "../../../connection/catalog";
+import {
+  readThreadRouteTarget,
+  subscribeThreadRouteTarget,
+} from "../../../hooks/useThreadRouteTarget";
+import { withoutAssistantCitationHash } from "../../../lib/assistantCitationNavigation";
+import { primaryServerSettingsAtom } from "../../../state/server";
+import { environmentShell } from "../../../state/shell";
+import { environmentThreadShells } from "../../../state/threads";
+import type { ThreadRouteTarget } from "../../../threadRoutes";
+import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { isAppModalPage, isShellLessPage } from "../mainAppLocation";
+import {
+  activateProfile,
+  readActiveProfileState,
+  rememberScrollTop,
+  savedScrollTop,
+  saveRoute,
+  useActiveProfileState,
+} from "./activeProfile";
+import { switchTheme } from "./switchTheme";
+
+type ScrollViewport = Pick<Element, "scrollTop">;
+
+export interface SidebarProfilesState {
+  readonly profiles: ReadonlyArray<SidebarProfile>;
+  /** Null only while no workspace is set up. */
+  readonly active: SidebarProfile | null;
+  /** Workspace id of every loaded thread, by `scopedThreadKey`. */
+  readonly threadProfiles: ReadonlyMap<string, string>;
+  readonly switchTo: (profileId: string) => void;
+  /** Saves the open page as its workspace's last one. Navigation does this by itself. */
+  readonly rememberRoute: () => void;
+  /** Call as the thread list scrolls. */
+  readonly rememberScroll: (viewport: ScrollViewport) => void;
+  /** Call once the active workspace's rows are laid out. */
+  readonly restoreScroll: (viewport: ScrollViewport) => void;
+}
+
+export interface MoveThreadInput {
+  readonly thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">;
+  readonly profileId: string;
+  /** `threadEnvironment.setTag`, run without its own failure report. */
+  readonly setTag: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: {
+      readonly threadId: ThreadId;
+      readonly tag: string;
+      readonly tagged: boolean;
+    };
+  }) => Promise<AtomCommandResult<unknown, unknown>>;
+}
+
+const profilesAtom = Atom.make((get) => get(primaryServerSettingsAtom).sidebarProfiles).pipe(
+  Atom.withLabel("web-sidebar-profiles"),
+);
+
+// Not the visible list: a hidden or moved parent still decides where its tasks belong.
+const memberThreadsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
+
+const threadProfilesAtom = Atom.make((get) =>
+  resolveThreadProfiles(get(memberThreadsAtom), get(profilesAtom)),
+).pipe(Atom.withEquality(sameEntries), Atom.withLabel("web-sidebar-thread-profiles"));
+
+export function useSidebarProfiles(): SidebarProfilesState {
+  const router = useRouter();
+  const registry = useContext(RegistryContext);
+  const profiles = useAtomValue(profilesAtom);
+  const threadProfiles = useAtomValue(threadProfilesAtom);
+  const active = activeProfileOf(profiles, useActiveProfileState().activeId);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the router, which a notification, a link or the command menu can move without this hook
+  useEffect(() => {
+    const syncSettled = () => {
+      if (isSettled(router)) syncWithRoute(router, registry);
+    };
+    syncSettled();
+    // The router announces a page just before it marks it settled.
+    const unsubscribeRoute = subscribeThreadRouteTarget(
+      router,
+      () => syncWithRoute(router, registry),
+      registry,
+    );
+    const unsubscribeThreads = registry.subscribe(threadProfilesAtom, syncSettled);
+    return () => {
+      unsubscribeRoute();
+      unsubscribeThreads();
+    };
+  }, [registry, router]);
+
+  return {
+    profiles,
+    active,
+    threadProfiles,
+    switchTo: (profileId) => {
+      const next = profiles.find(({ id }) => id === profileId);
+      if (next === undefined) return;
+      if (isSettled(router)) syncWithRoute(router, registry);
+      activateProfile(profileId);
+      switchTheme(next.theme);
+      void router.navigate({ href: hrefToOpen(registry, profileId) });
+    },
+    rememberRoute: () => {
+      if (isSettled(router)) syncWithRoute(router, registry);
+    },
+    rememberScroll: (viewport) => {
+      if (active !== null) rememberScrollTop(active.id, viewport.scrollTop);
+    },
+    restoreScroll: (viewport) => {
+      if (active !== null) viewport.scrollTop = savedScrollTop(active.id);
+    },
+  };
+}
+
+/** Moves only the thread's workspace tag. Resolves false when the move was not saved. */
+export async function moveThreadToProfile({
+  thread,
+  profileId,
+  setTag,
+}: MoveThreadInput): Promise<boolean> {
+  const { environmentId, id: threadId } = thread;
+  const tag = profileTag(profileId);
+  const saved = await setTag({ environmentId, input: { threadId, tag, tagged: true } });
+  if (saved._tag === "Failure") {
+    const m = await getMessages();
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("Failed to move thread")),
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(saved), m) ?? m(msg("An error occurred.")),
+      }),
+    );
+    return false;
+  }
+  for (const other of thread.source.tags ?? []) {
+    if (other === tag || !other.startsWith(SIDEBAR_PROFILE_TAG_PREFIX)) continue;
+    // The newest workspace tag wins, so the move holds even when an old tag stays behind.
+    await setTag({ environmentId, input: { threadId, tag: other, tagged: false } });
+  }
+  return true;
+}
+
+const activeProfileOf = (profiles: ReadonlyArray<SidebarProfile>, activeId: string | null) =>
+  profiles.find(({ id }) => id === activeId) ?? profiles[0] ?? null;
+
+function sameEntries(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>) {
+  return left.size === right.size && [...left].every(([key, value]) => right.get(key) === value);
+}
+
+/** While a navigation loads, the location already names the next page and the matches do not. */
+const isSettled = (router: AnyRouter) =>
+  router.state.resolvedLocation?.href === router.state.location.href;
+
+/**
+ * The page each router last synced with, shared by every mounted hook. A thread is followed only
+ * when it is opened: moving the open thread, or switching in another tab, must not switch this one.
+ */
+const syncedTargets = new WeakMap<
+  AnyRouter,
+  { readonly threadKey: string | null; readonly draftId: DraftId | null }
+>();
+
+/** Makes the open thread's workspace active, then saves the page as that workspace's last one. */
+function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): void {
+  const profiles = registry.get(profilesAtom);
+  const active = activeProfileOf(profiles, readActiveProfileState().activeId);
+  const { href, pathname } = router.state.location;
+  if (active === null || isAppModalPage(pathname) || isShellLessPage(pathname)) return;
+
+  const target = readThreadRouteTarget(router, registry);
+  const threadKey = target?.kind === "server" ? scopedThreadKey(target.threadRef) : null;
+  let ownerId = active.id;
+  if (threadKey !== null) {
+    const profileId = registry.get(threadProfilesAtom).get(threadKey);
+    if (profileId === undefined) return;
+    const synced = syncedTargets.get(router);
+    const opened = synced?.threadKey !== threadKey && !isDraftOf(synced?.draftId, target);
+    if (profileId !== active.id && opened) {
+      activateProfile(profileId);
+      switchTheme(profiles.find(({ id }) => id === profileId)?.theme ?? null);
+      ownerId = profileId;
+    }
+    syncedTargets.set(router, { threadKey, draftId: null });
+    if (profileId !== ownerId) return;
+  } else {
+    syncedTargets.set(router, {
+      threadKey,
+      draftId: target?.kind === "draft" ? target.draftId : null,
+    });
+  }
+  saveRoute(ownerId, { href: withoutAssistantCitationHash(href), threadKey });
+}
+
+/** A new chat's thread arrives before its workspace tag, and was started here, not opened. */
+const isDraftOf = (draftId: DraftId | null | undefined, target: ThreadRouteTarget | null) => {
+  if (draftId == null || target?.kind !== "server") return false;
+  const started = useComposerDraftStore.getState().getPromotedDraftRedirect(draftId);
+  return started !== null && scopedThreadKey(started) === scopedThreadKey(target.threadRef);
+};
+
+function hrefToOpen(registry: AtomRegistry.AtomRegistry, profileId: string): string {
+  const route = readActiveProfileState().places[profileId]?.route;
+  // Storage is editable, and the router leaves the app for an absolute URL.
+  if (!route || !/^\/(?!\/)/.test(route.href)) return "/";
+  if (route.threadKey === null) return route.href;
+  const threadProfileId = registry.get(threadProfilesAtom).get(route.threadKey);
+  if (threadProfileId !== undefined) return threadProfileId === profileId ? route.href : "/";
+  return isThreadGone(registry, route.threadKey) ? "/" : route.href;
+}
+
+/** False while the thread may only be unlisted; its own page then loads it or goes to `/`. */
+function isThreadGone(registry: AtomRegistry.AtomRegistry, threadKey: string): boolean {
+  const ref = parseScopedThreadKey(threadKey);
+  if (ref === null) return true;
+  const catalog = registry.get(environmentCatalog.catalogValueAtom);
+  if (catalog.isReady && !catalog.entries.has(ref.environmentId)) return true;
+  const { status, snapshot } = registry.get(environmentShell.stateValueAtom(ref.environmentId));
+  const olderSettled = Option.getOrUndefined(snapshot)?.olderSettled;
+  return status === "live" && !olderSettled?.counts.some(({ count }) => count > 0);
+}

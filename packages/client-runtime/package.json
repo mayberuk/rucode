@@ -210,6 +210,7 @@
     "./state/sidebar-profiles/attention": "./src/state/sidebarProfiles/attention.ts",
     "./state/sidebar-profiles/arrange": "./src/state/sidebarProfiles/arrange.ts",
     "./state/sidebar-profiles/live-facts": "./src/state/sidebarProfiles/liveFacts.ts",
+    "./state/sidebar-profiles/membership": "./src/state/sidebarProfiles/membership.ts",
     "./state/thread-recap": {
       "types": "./src/state/threadRecap.ts",
       "default": "./src/state/threadRecap.ts"
