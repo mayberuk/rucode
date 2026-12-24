@@ -411,40 +411,58 @@ it.effect("keeps the pending upload and releases the claimed copy of a refused s
 
 const expectedMcpRefusal = { code: "invalid_request", message: fenceMessage };
 
-it.effect("returns a retryable MCP refusal for delegation from an active parent", () =>
-  withFence(({ hold }) =>
-    Effect.gen(function* () {
-      yield* seedThread(parentId, true);
-      const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      yield* Ref.set(hold, closed);
-      const error = yield* mcp
-        .delegateTask(threadScope, {
+const modelCases = [
+  { names: "a model", target: { model: modelSelection.model }, afterRelease: null },
+  { names: "no model", target: {}, afterRelease: "target.model" },
+];
+
+it.effect.each(modelCases)(
+  "returns a retryable MCP refusal for delegation that names $names from an active parent",
+  ({ target, afterRelease }) =>
+    withFence(({ hold }) =>
+      Effect.gen(function* () {
+        yield* seedThread(parentId, true);
+        const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const delegate = mcp.delegateTask(threadScope, {
           task: "Check the build",
+          target,
           clientRequestId: "delegate",
-        })
-        .pipe(Effect.flip);
-      expect(error).toMatchObject(expectedMcpRefusal);
-      expect((yield* threads.getThreadRecords(parentId, ["subagents"])).subagents).toEqual([]);
-    }),
-  ),
+        });
+        yield* Ref.set(hold, closed);
+        expect(yield* delegate.pipe(Effect.flip)).toMatchObject(expectedMcpRefusal);
+        expect((yield* threads.getThreadRecords(parentId, ["subagents"])).subagents).toEqual([]);
+
+        yield* Ref.set(hold, null);
+        if (afterRelease === null) {
+          expect(yield* delegate).toMatchObject({ model: modelSelection.model });
+        } else {
+          expect(yield* delegate.pipe(Effect.flip)).toMatchObject({
+            code: "invalid_request",
+            message: expect.stringContaining(afterRelease),
+          });
+        }
+      }),
+    ),
 );
 
-it.effect("returns a retryable MCP refusal when creation includes a prompt", () =>
-  withFence(({ hold }) =>
-    Effect.gen(function* () {
-      yield* seedThread(parentId, true);
-      const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
-      yield* Ref.set(hold, closed);
-      const error = yield* mcp
-        .createThreads(threadScope, {
-          threads: [{ prompt: "Check the build" }],
-          clientRequestId: "create",
-        })
-        .pipe(Effect.flip);
-      expect(error).toMatchObject(expectedMcpRefusal);
-    }),
-  ),
+it.effect.each(modelCases)(
+  "returns a retryable MCP refusal when creation that names $names includes a prompt",
+  ({ target }) =>
+    withFence(({ hold }) =>
+      Effect.gen(function* () {
+        yield* seedThread(parentId, true);
+        const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
+        yield* Ref.set(hold, closed);
+        const error = yield* mcp
+          .createThreads(threadScope, {
+            threads: [{ prompt: "Check the build", target }],
+            clientRequestId: "create",
+          })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject(expectedMcpRefusal);
+      }),
+    ),
 );
 
 it.effect("allows MCP creation without a message and refuses the first prompt on a replay", () =>
@@ -455,14 +473,20 @@ it.effect("allows MCP creation without a message and refuses the first prompt on
       const threads = yield* ThreadManagement.ThreadManagementService;
       yield* Ref.set(hold, closed);
       const created = yield* mcp.createThreads(threadScope, {
-        threads: [{ title: "Draft" }],
+        threads: [{ title: "Draft", target: { model: modelSelection.model } }],
         clientRequestId: "draft",
       });
       expect(created.threads).toMatchObject([{ status: "idle", runId: null, title: "Draft" }]);
 
       const error = yield* mcp
         .createThreads(threadScope, {
-          threads: [{ title: "Draft", prompt: "Check the build" }],
+          threads: [
+            {
+              title: "Draft",
+              prompt: "Check the build",
+              target: { model: modelSelection.model },
+            },
+          ],
           clientRequestId: "draft",
         })
         .pipe(Effect.flip);

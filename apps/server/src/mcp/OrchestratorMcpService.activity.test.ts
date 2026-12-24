@@ -1183,11 +1183,16 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         });
         expect(backgroundSent.threadId).toBe(foreignThreadId);
         const delegate = yield* service
-          .delegateTask(makeScope(), { task: "requires a run" })
+          .delegateTask(makeScope(), {
+            task: "requires a run",
+            target: { model: "gpt-5.4" },
+          })
           .pipe(Effect.flip);
         expect(delegate.code).toBe("parent_not_active");
         const create = yield* service
-          .createThreads(makeScope(), { threads: [{ prompt: "requires a run" }] })
+          .createThreads(makeScope(), {
+            threads: [{ prompt: "requires a run", target: { model: "gpt-5.4" } }],
+          })
           .pipe(Effect.flip);
         expect(create.code).toBe("parent_not_active");
         const secret = yield* service

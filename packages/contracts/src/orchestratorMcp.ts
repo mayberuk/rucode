@@ -143,7 +143,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   environmentId: Schema.optional(
     EnvironmentId.annotate({
       description:
-        "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
+        "Linked environment to run in. Provider defaults to yours; others and models come from `orchestrator_capabilities` with this `environmentId`.",
     }),
   ),
   projectId: Schema.optional(
@@ -228,6 +228,15 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
+
+/** Why `delegate_task` or `create_threads` refused a launch that names no model. */
+export const orchestratorMcpModelRequired = (input: {
+  /** Paths of the missing fields, such as `target.model`. */
+  readonly fields: ReadonlyArray<string>;
+  readonly callerModel: string;
+  readonly onLinkedEnvironment: boolean;
+}): string =>
+  `Nothing was started: pass ${input.fields.join(", ")}, for example "${input.callerModel}", the model this thread runs. orchestrator_capabilities${input.onLinkedEnvironment ? " with this environmentId" : ""} lists others.`;
 
 /** Why `t3_thread_send` refused a thread whose turn waits on these live questions. */
 export const orchestratorMcpQuestionBlocksSend = (

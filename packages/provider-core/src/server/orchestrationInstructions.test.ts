@@ -24,6 +24,15 @@ describe("T3 orchestration instructions", () => {
     );
   });
 
+  it("ask for a model on every delegate, with or without native subagents", () => {
+    for (const nativeSubagents of [true, false]) {
+      assert.include(
+        t3CodeOrchestrationSections(nativeSubagents)[0],
+        "Every `delegate_task` names `target.model`, even your own.",
+      );
+    }
+  });
+
   // Codex truncates an instruction entry over 4,000 bytes.
   it("keep every section under Codex's 4,000-byte entry limit", () => {
     for (const nativeSubagents of [true, false]) {

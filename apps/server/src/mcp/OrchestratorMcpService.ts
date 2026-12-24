@@ -70,6 +70,7 @@ import {
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
+  orchestratorMcpModelRequired,
   orchestratorMcpThreadMovedTo,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
@@ -129,6 +130,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -1656,6 +1658,11 @@ const make = Effect.gen(function* () {
     return selection;
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
+  const launchFence = yield* LaunchFence.LaunchFence;
+  const refuseFencedLaunch = LaunchFence.refuseLaunch.pipe(
+    Effect.provideService(LaunchFence.LaunchFence, launchFence),
+    Effect.mapError(dispatchFailure),
+  );
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -1993,27 +2000,20 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /**
-   * The user's top starred model on this instance, else their top visible model. With every model
-   * hidden it falls back to the provider's first model, as before, rather than refusing the call.
-   */
-  const instanceDefaultModel = Effect.fn("OrchestratorMcpService.instanceDefaultModel")(function* (
-    provider: ServerProvider,
+  const refuseMissingModel = Effect.fn("OrchestratorMcpService.refuseMissingModel")(function* (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
+    fields: ReadonlyArray<string>,
   ) {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    // Dispatch checks the fence too late: a held launch must hear that it can retry, not this.
+    yield* refuseFencedLaunch;
+    return yield* failure(
+      "invalid_request",
+      orchestratorMcpModelRequired({
+        fields,
+        callerModel: parent.thread.modelSelection.model,
+        onLinkedEnvironment: false,
+      }),
     );
-    const starred = new Set(
-      (settings.favorites ?? [])
-        .filter((favorite) => favorite.provider === provider.instanceId)
-        .map((favorite) => resolveModelFavoriteSlug([provider], favorite)),
-    );
-    const models = visibleModels(
-      provider,
-      settings.providerModelPreferences?.[provider.instanceId],
-    );
-    return (models.find((model) => starred.has(model.slug)) ?? models[0] ?? provider.models[0])
-      ?.slug;
   });
 
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
@@ -2025,6 +2025,9 @@ const make = Effect.gen(function* () {
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
+    if (input.target?.model === undefined && input.skipProjectEnablementFilter !== true) {
+      return yield* refuseMissingModel(input.parent, ["target.model"]);
+    }
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
     const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
@@ -2106,12 +2109,10 @@ const make = Effect.gen(function* () {
     const model =
       antigravityTarget?.model ??
       requestedModel ??
+      // Only a retry gets here without a model; dispatch replays its accepted command.
       (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
-        : input.skipProjectEnablementFilter === true
-          ? // A retry only replays its accepted command, so it resolves as before preferences.
-            provider.models[0]?.slug
-          : yield* instanceDefaultModel(provider));
+        : provider.models[0]?.slug);
     if (model === undefined) {
       return yield* failure(
         "model_unavailable",
@@ -3882,16 +3883,20 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
+        const createCommandId = (index: number) =>
+          stableCommandId({ scope, requestKey: key, operation: "create-thread", index });
+        const missingModels: Array<string> = [];
+        for (const [index, request] of input.threads.entries()) {
+          if (request.target?.model !== undefined) continue;
+          if (yield* threadManagement.hasReceipt(createCommandId(index))) continue;
+          missingModels.push(`threads[${index}].target.model`);
+        }
+        if (missingModels.length > 0) return yield* refuseMissingModel(parent, missingModels);
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>
             Effect.gen(function* () {
-              const commandId = stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "create-thread",
-                index,
-              });
+              const commandId = createCommandId(index);
               const threadId = stableThreadId({
                 scope,
                 requestKey: key,

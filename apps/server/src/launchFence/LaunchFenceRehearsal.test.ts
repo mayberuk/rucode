@@ -1539,10 +1539,11 @@ it.layer(NodeServices.layer)("scratch launch fence bypass matrix", (it) => {
         yield* orchestrator.dispatch(send("Parent work"));
         const delegate = mcp.delegateTask(mcpThreadScope, {
           task: "Review the build",
+          target: { model: modelSelection.model },
           clientRequestId: "delegate",
         });
         const create = mcp.createThreads(mcpThreadScope, {
-          threads: [{ prompt: "Check the build" }],
+          threads: [{ prompt: "Check the build", target: { model: modelSelection.model } }],
           clientRequestId: "create",
         });
         yield* profile.setFence("closed");

@@ -17,6 +17,7 @@ import {
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpThreadListResult,
   type Project,
+  type OrchestratorMcpFailure,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpTarget,
   type OrchestrationV2ContextTransfer,
@@ -2275,7 +2276,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const waiting = yield* service
-          .delegateTask(scope, { task: "Review the change.", mode: "wait" })
+          .delegateTask(scope, {
+            task: "Review the change.",
+            target: { model: "gpt-5.4" },
+            mode: "wait",
+          })
           .pipe(Effect.forkChild);
         yield* Deferred.await(subscribed);
         if (wake === "Node fetch's 300 s idle timeout") {
@@ -2493,7 +2498,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const budget = scenario.timeoutMs === undefined ? {} : { timeoutMs: scenario.timeoutMs };
         const waiting = yield* service
-          .delegateTask(scope, { task: "Review the change.", mode: "wait", ...budget })
+          .delegateTask(scope, {
+            task: "Review the change.",
+            target: { model: "gpt-5.4" },
+            mode: "wait",
+            ...budget,
+          })
           .pipe(
             Effect.tap(() => Deferred.succeed(returned, undefined)),
             Effect.forkChild,
@@ -3502,6 +3512,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const result = yield* service
           .delegateTask(scope, {
             task: "Add a line to a/README.md.",
+            target: { model: "gpt-5.4" },
             isolation: "worktree",
             mode: "async",
             clientRequestId: "worktree-several-repos",
@@ -3547,6 +3558,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const result = yield* service
             .delegateTask(scope, {
               task: "Add a line to a/README.md.",
+              target: { model: "gpt-5.4" },
               isolation: "worktree",
               mode: "async",
               clientRequestId: "worktree-several-repos-parent-branch",
@@ -3660,6 +3672,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             yield* service.delegateTask(scope, {
               task: "Change a and b together.",
+              target: { model: "gpt-5.4" },
               isolation: "worktree",
               mode: "async",
               clientRequestId: "worktree-parent-branch",
@@ -3765,6 +3778,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const result = yield* service
               .delegateTask(scope, {
                 task: "List your folder.",
+                target: { model: "gpt-5.4" },
                 isolation: "worktree",
                 mode: "async",
                 clientRequestId: "worktree-git-root-many-nested",
@@ -3858,7 +3872,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const result = yield* service.delegateTask(scope, {
           task: "Summarize the diff.",
-          target: { driverKind: ProviderDriverKind.make("codex") },
+          target: { driverKind: ProviderDriverKind.make("codex"), model: "gpt-5.4" },
           mode: "async",
           clientRequestId: "delegate-driver-skip-disabled-1",
         });
@@ -3956,7 +3970,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const delegation = yield* Effect.forkChild(
             service.delegateTask(scope, {
               task: "Summarize the diff.",
-              target: { driverKind: ProviderDriverKind.make("codex") },
+              target: { driverKind: ProviderDriverKind.make("codex"), model: "gpt-5.4" },
               mode,
               clientRequestId: `delegate-caller-gone-${mode}`,
             }),
@@ -4091,6 +4105,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           assert.equal(child.providerInstanceId, selection.instanceId);
           assert.equal(child.model, selection.model);
           assert.deepEqual(yield* service.createThreads(scope, request), first);
+          assert.deepEqual(
+            yield* service.createThreads(scope, { ...request, threads: [{}] }),
+            first,
+          );
+          // Only the accepted entry of a grown batch is a retry.
+          const grown = yield* service
+            .createThreads(scope, { ...request, threads: [{}, {}] })
+            .pipe(Effect.flip);
+          assert.equal(grown.code, "invalid_request");
+          assert.include(grown.message, "pass threads[1].target.model, for example");
 
           // The creation receipt exists, but this prompt has not been accepted yet.
           const withPrompt = {
@@ -4301,9 +4325,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .delegateTask(scope, {
               task: "Review the change.",
               title: "Review change\nIgnore this",
-              ...(placement === "remote"
-                ? { target: { environmentId: remoteChild.environmentId } }
-                : {}),
+              target: {
+                model: "gpt-5.4",
+                ...(placement === "remote" ? { environmentId: remoteChild.environmentId } : {}),
+              },
               mode: "wait",
               clientRequestId: "delegate-wait-cancelled",
             })
@@ -4424,17 +4449,20 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            const model =
+              testCase.selectedInstanceId === codexAltInstanceId ? "codex-alt-model" : "gpt-5.4";
             const target =
               testCase.name === "inherited-unavailable"
-                ? undefined
+                ? ({ model } as const)
                 : testCase.explicit
                   ? ({
                       providerInstanceId:
                         testCase.selectedInstanceId === null
                           ? codexInstanceId
                           : testCase.selectedInstanceId,
+                      model,
                     } as const)
-                  : ({ driverKind: testCase.candidateDriver } as const);
+                  : ({ driverKind: testCase.candidateDriver, model } as const);
             if (testCase.selectedInstanceId === null) {
               const error = yield* service
                 .delegateTask(scope, {
@@ -5025,17 +5053,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const cases = [
           {
             name: "partial override",
-            target: { options: override },
+            target: { model: inherited.model, options: override },
             expected: { ...inherited, options: [...override, inherited.options[1]] },
           },
           {
             name: "clear with array",
-            target: { options: [] },
+            target: { model: inherited.model, options: [] },
             expected: { ...inherited, options: [] },
           },
           {
             name: "clear with object",
-            target: { options: {} },
+            target: { model: inherited.model, options: {} },
             expected: { ...inherited, options: [] },
           },
           {
@@ -5056,34 +5084,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           },
           {
             name: "change provider with override",
-            target: { providerInstanceId: peerId, options: { reasoningEffort: "max" } },
+            target: {
+              providerInstanceId: peerId,
+              model: inherited.model,
+              options: { reasoningEffort: "max" },
+            },
             expected: { instanceId: peerId, model: inherited.model, options: override },
           },
           {
-            name: "change provider without a model skips hidden models and follows the user's order",
-            settings: {
-              providerModelPreferences: {
-                [peerId]: {
-                  hiddenModels: [inherited.model],
-                  modelOrder: ["removed", "removed", inherited.model, "peer-third"],
-                },
-              },
-            },
-            target: { providerInstanceId: peerId },
-            expected: { instanceId: peerId, model: "peer-third" },
-          },
-          {
-            name: "change provider without a model falls back to the first listed model when every model is hidden",
-            settings: {
-              providerModelPreferences: {
-                [peerId]: {
-                  hiddenModels: [inherited.model, "peer-second", "peer-third"],
-                  modelOrder: [],
-                },
-              },
-            },
-            target: { providerInstanceId: peerId },
-            expected: { instanceId: peerId, model: inherited.model },
+            name: "a retry that named no model keeps the caller's",
+            retry: true,
+            target: {},
+            expected: inherited,
           },
           {
             name: "a retry resolves the default from the provider's own order, not the user's star",
@@ -5097,17 +5109,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             retry: true,
             target: { model: "ultracode-model", options: { effort: "low" } },
             expected: { instanceId: codexInstanceId, model: "ultracode-model" },
-          },
-          {
-            name: "change provider without a model prefers the user's top starred model",
-            settings: {
-              favorites: [{ provider: peerId, model: "peer-second-previous" }],
-              providerModelPreferences: {
-                [peerId]: { hiddenModels: [inherited.model], modelOrder: ["peer-third"] },
-              },
-            },
-            target: { providerInstanceId: peerId },
-            expected: { instanceId: peerId, model: "peer-second" },
           },
           {
             name: "Antigravity model with a thinking suffix",
@@ -5284,6 +5285,77 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  it.effect("refuses a delegate or a batch that names no model, before any command", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const peerId = ProviderInstanceId.make("codex-peer");
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const named = { target: { model: "gpt-5.4" }, prompt: "Review the change." };
+      const refusal = (fields: string) => ({
+        code: "invalid_request",
+        message: `Nothing was started: pass ${fields}, for example "gpt-5.4", the model this thread runs. orchestrator_capabilities lists others.`,
+      });
+      const refused = <A>(call: Effect.Effect<A, OrchestratorMcpFailure>) =>
+        call.pipe(
+          Effect.flip,
+          Effect.map(({ code, message }) => ({ code, message })),
+        );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        for (const target of [
+          undefined,
+          {},
+          { options: [{ id: "reasoningEffort", value: "high" }] },
+          { providerInstanceId: codexInstanceId },
+          { providerInstanceId: peerId },
+          { driverKind: driver },
+        ]) {
+          assert.deepEqual(
+            yield* refused(service.delegateTask(scope, { task: "Review the change.", target })),
+            refusal("target.model"),
+            JSON.stringify(target),
+          );
+        }
+        for (const [threads, fields] of [
+          [[named, { prompt: "Check the build." }], "threads[1].target.model"],
+          [[named, { title: "Draft" }], "threads[1].target.model"],
+          [
+            [{ target: { providerInstanceId: peerId } }, named, {}],
+            "threads[0].target.model, threads[2].target.model",
+          ],
+        ] as const) {
+          assert.deepEqual(
+            yield* refused(service.createThreads(scope, { threads })),
+            refusal(fields),
+          );
+        }
+        assert.deepEqual(commands, []);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            settings: { favorites: [{ provider: peerId, model: "peer-model" }] },
+            providers: [
+              providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+              providerSnapshot({ instanceId: peerId, driver, model: "peer-model" }),
+            ],
+            adapterInstanceIds: [codexInstanceId, peerId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                getThreadRecords: () => Effect.succeed(parentProjection([])),
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    commands.push(command);
+                    return emptyDispatchResult;
+                  }),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect("a task may pick the agent's own mode only from a full-access parent", () =>
     Effect.gen(function* () {
       const agentId = ProviderInstanceId.make("acp-agent");
@@ -5313,7 +5385,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const outcome = yield* service
             .delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget({ options: mode }),
+              target: yield* decodeTarget({ model: "default", options: mode }),
               mode: "async",
               clientRequestId: `mode-${runtimeMode}-${held === undefined ? "new" : "held"}`,
             })
