@@ -1628,7 +1628,9 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
-        const validated = yield* requirePullRequestRepository(cwd, input);
+        const draft = input.draft ?? true;
+        const checkRepository = () => requirePullRequestRepository(cwd, { ...input, draft });
+        const validated = yield* checkRepository();
         yield* requireGrant(
           thread.id,
           validated === undefined
@@ -1636,7 +1638,7 @@ const make = Effect.gen(function* () {
             : {
                 action: "open-pull-request",
                 repository: validated.key,
-                draft: input.draft === true,
+                draft,
               },
         );
         const create = Effect.fnUntraced(function* (
@@ -1667,7 +1669,8 @@ const make = Effect.gen(function* () {
               title: input.title,
               body: input.body,
               baseBranch: input.base,
-              draft: input.draft,
+              draft,
+              draftDefaulted: input.draft === undefined,
               private: input.private,
               labels: input.labels,
               pushHooks,
@@ -1722,12 +1725,12 @@ const make = Effect.gen(function* () {
               pushHooks,
             });
             if (answer === "accepted") {
-              yield* requirePullRequestRepository(cwd, input);
+              yield* checkRepository();
               approvedDigest = outcome.digest;
               continue;
             }
             if (answer === "unavailable") {
-              yield* requirePullRequestRepository(cwd, input);
+              yield* checkRepository();
               hooksSkipped = true;
               return yield* create("off").pipe(
                 Effect.catchTags({ GitPushHooksUnapprovedError: createFailure }),

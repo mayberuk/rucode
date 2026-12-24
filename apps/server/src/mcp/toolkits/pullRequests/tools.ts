@@ -836,7 +836,9 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     title: TrimmedNonEmptyString,
     body: Schema.String,
     base: Schema.optional(TrimmedNonEmptyString),
-    draft: Schema.optional(Schema.Boolean),
+    draft: Schema.optional(Schema.Boolean).annotate({
+      description: "A new PR is a draft by default; false opens it ready for review.",
+    }),
     confirmRepository: Schema.optional(TrimmedNonEmptyString).pipe(
       Schema.annotateEncoded({
         description:

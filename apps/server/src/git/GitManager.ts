@@ -302,6 +302,8 @@ export class GitManager extends Context.Service<
       readonly body: string;
       readonly baseBranch?: string | undefined;
       readonly draft?: boolean | undefined;
+      /** `draft` was not asked for, so it never converts a pull request that was already open. */
+      readonly draftDefaulted?: boolean | undefined;
       /**
        * Opens it where only people with write access see it. The branch goes to the host's
        * private companion repository and never to the repository itself. Fails on a host
@@ -3774,13 +3776,15 @@ export const make = Effect.gen(function* () {
       opened.status === "created" &&
       (yield* sourceControlProvider(input.cwd)).createsDraftChangeRequests === true &&
       !("isDraft" in opened && opened.isDraft === false);
+    const wantsDraft =
+      input.draft === true &&
+      !(input.draftDefaulted === true && opened.status === "opened_existing");
     // The pull request is open either way, so a draft that could not be made is reported with it.
-    const notDrafted =
-      input.draft === true && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
+    const notDrafted = wantsDraft && !openedAsDraft ? yield* draftOpened(input, opened) : undefined;
     const result =
       notDrafted !== undefined
         ? { ...opened, notDrafted }
-        : input.draft === true && "isDraft" in opened && opened.isDraft === false
+        : wantsDraft && "isDraft" in opened && opened.isDraft === false
           ? { ...opened, isDraft: true }
           : opened;
     if (input.labels === undefined) return result;

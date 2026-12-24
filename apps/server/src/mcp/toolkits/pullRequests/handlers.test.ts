@@ -2208,7 +2208,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       ...args,
       headBranch: undefined,
       baseBranch: undefined,
-      draft: undefined,
+      draft: true,
+      draftDefaulted: true,
       private: undefined,
       labels: undefined,
       pushHooks: undefined,
@@ -2320,7 +2321,6 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       ["a third repository", fork, { confirmRepository: "acme/other" }],
       ["a confirmation with a matching prefix", fork, { confirmRepository: "acme/app-extra" }],
       ["a host-qualified confirmation", fork, { confirmRepository: "github.com/acme/app" }],
-      ["an unspecified draft with the same host and owner", sameOwner, {}],
       ["an explicit non-draft with the same host and owner", sameOwner, { draft: false }],
       ["a draft with the same host only", fork, { draft: true }],
       [
@@ -2353,6 +2353,12 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       ["a padded confirmation", fork, { confirmRepository: "  acme/app  " }],
       ["a confirmed draft to another owner", fork, { draft: true, confirmRepository: "Acme/App" }],
       ["a draft with the same host and owner", sameOwner, { draft: true }],
+      ["an unspecified draft with the same host and owner", sameOwner, {}],
+      [
+        "a confirmed non-draft to another owner",
+        fork,
+        { draft: false, confirmRepository: "Acme/App" },
+      ],
       [
         "the same canonical key in different case",
         { ...upstream, origin: { canonicalKey: "GITHUB.COM/ACME/APP" } },
@@ -2372,7 +2378,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
               Effect.sync(() => {
                 expect(request).toStrictEqual({
                   ...createRequest,
-                  draft: "draft" in input ? input.draft : undefined,
+                  draft: "draft" in input ? input.draft : true,
+                  draftDefaulted: !("draft" in input),
                 });
                 return created;
               }).pipe(Effect.tap(() => Ref.update(pushes, (count) => count + 1))),
@@ -2761,7 +2768,9 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       Effect.gen(function* () {
         const coordinator = makeCoordinator(true);
         const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
-        const error = yield* harness.call("pull_request_create", args).pipe(Effect.flip);
+        const error = yield* harness
+          .call("pull_request_create", { ...args, draft: false })
+          .pipe(Effect.flip);
         expect(error._tag).toBe("PullRequestForgeError");
         expect((error as { detail?: string }).detail).toBe(
           "outside_grant: outside-grant; raise a call card for Biruk instead",
@@ -2804,11 +2813,14 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
-    it.effect("opens a draft on github.com/mayberuk/x and records one use", () =>
+    it.effect.each([
+      { asked: "asked for", input: { draft: true } },
+      { asked: "defaulted", input: {} },
+    ])("opens a draft, $asked, on github.com/mayberuk/x and records one use", ({ input }) =>
       Effect.gen(function* () {
         const coordinator = makeCoordinator(true);
         const { harness, pushes } = yield* createHarness("mayberuk/x", coordinator.layer);
-        const result = yield* harness.call("pull_request_create", { ...args, draft: true });
+        const result = yield* harness.call("pull_request_create", { ...args, ...input });
         expect(result).toMatchObject({ repository: "mayberuk/x", number: 43, created: true });
         expect(pushes).toEqual(["/workspace/worktree"]);
         expect(coordinator.checks).toEqual([

@@ -75,6 +75,7 @@ import { ProjectToolkit } from "./tools.ts";
 const isLaunchRefusal = Schema.is(
   Schema.Union([LaunchFenceHeldError, OrchestratorRuntimeModeAboveCeilingError]),
 );
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 function projectFailure(error: Project.ProjectServiceError) {
   if (error._tag === "ProjectOperationError") return unavailable();
@@ -441,6 +442,12 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "A launch retry must use the original project.",
         });
+      // Inheriting would spend the caller's model on work nobody picked it for.
+      if (!replaying && caller !== undefined && input.modelSelection === undefined)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Pass modelSelection. This thread's own is ${encodeJson(caller.modelSelection)}. No thread was created.`,
+        });
       const project =
         replaying && input.workspaceStrategy?.type !== "existing_worktree"
           ? undefined
@@ -624,7 +631,6 @@ const launchesThread = McpToolAccess.startsThreads(
       const modelSelection =
         launchedModel ??
         validatedModelSelection ??
-        caller?.modelSelection ??
         (projectDefaults
           ? resolveNewThreadModelSelection({
               defaultSelection: projectDefaults.defaultModelSelection,

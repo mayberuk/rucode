@@ -6,6 +6,7 @@ import {
   ChatAttachmentId,
   EnvironmentId,
   EventId,
+  GitRefName,
   LaunchFenceHeldError,
   type LaunchFenceHold,
   OrchestratorMcpFailure,
@@ -868,6 +869,9 @@ const launchForInitiative = Effect.fn("test.launchForInitiative")(function* (
       title: "Driver",
       message: "Run the part",
       projectId,
+      ...(harness.callerThread === undefined
+        ? {}
+        : { modelSelection: harness.callerThread.modelSelection }),
       ...params,
     } as Parameters<typeof call<"t3_thread_launch">>[1]).pipe(Effect.exit);
     const result =
@@ -959,6 +963,7 @@ it.effect("a retried initiative launch leaves the thread's group alone and says 
       projectId,
       clientRequestId: "driver-1",
       initiative: { initiativeId: "rucode-small-fixes" },
+      modelSelection: launcherThread.modelSelection,
     });
     const [first, retried] = yield* Effect.all([launch, launch]).pipe(Effect.provideContext(built));
     expect(first.at(-1)?.result).toMatchObject({
@@ -996,6 +1001,7 @@ it.effect("a repeated initiative launch keeps the time of the first", () =>
       projectId,
       clientRequestId: "driver-1",
       initiative: { initiativeId: "rucode-small-fixes" },
+      modelSelection: launcherThread.modelSelection,
     });
     yield* Effect.gen(function* () {
       yield* launch;
@@ -1058,6 +1064,7 @@ it.effect("a repeated initiative launch keeps the first launcher and initiative"
         projectId,
         clientRequestId: "driver-1",
         initiative,
+        modelSelection: launcherThread.modelSelection,
       });
     yield* Effect.gen(function* () {
       yield* launch({ initiativeId: "rucode-small-fixes" });
@@ -1593,6 +1600,41 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
       expect(ids[2]).not.toEqual(ids[0]);
       // Without a key every launch is new.
       expect(ids[3]).not.toEqual(ids[4]);
+    }),
+  ),
+);
+
+it.effect("a thread's launch must name a model, except to retry an accepted one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: launcherThread,
+      });
+      const launch = (params: { readonly modelSelection?: ModelSelection }) =>
+        call("t3_thread_launch", {
+          projectId,
+          title: "Worker",
+          clientRequestId: "worker-1",
+          workspaceStrategy: { type: "worktree", baseRef: GitRefName.make("main") },
+          ...params,
+        }).pipe(Effect.map((results) => results.at(-1)?.result));
+
+      expect(yield* launch({})).toMatchObject({
+        code: "invalid_request",
+        message:
+          'Pass modelSelection. This thread\'s own is {"instanceId":"claudeAgent","model":"claude-opus"}. No thread was created.',
+      });
+      expect(launched).toHaveLength(0);
+
+      const picked = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-picked" };
+      yield* launch({ modelSelection: picked });
+      expect(yield* launch({})).toMatchObject({
+        threadId: launched[0]?.threadId,
+        modelSelection: picked,
+      });
     }),
   ),
 );

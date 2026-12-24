@@ -4151,6 +4151,39 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { repository: "pingdotgg/codething-mvp", number: 7, action: "draft" },
       ]);
 
+      // A draft the caller did not ask for leaves a ready PR as it is, and still drafts a new one.
+      for (const { prListSequence, drafted } of [
+        { prListSequence: [[open]], drafted: [] },
+        {
+          prListSequence: [[], [open]],
+          drafted: [{ repository: "pingdotgg/codething-mvp", number: 7, action: "draft" }],
+        },
+      ]) {
+        const defaultedActions: Array<PullRequestActionInput> = [];
+        const defaulted = yield* makeManager({
+          providerScenario: { prListSequence, createsDraftChangeRequests: false },
+          pullRequests: {
+            summary: () => Effect.succeed(makePullRequestSummary({ isDraft: false })),
+            runAction: (action) => Effect.sync(() => void defaultedActions.push(action)),
+          },
+        });
+        const opened = yield* defaulted.manager.createPullRequest({
+          cwd: repoDir,
+          projectId: ProjectId.make("project-1"),
+          title: "Feature",
+          body: "Body",
+          draft: true,
+          draftDefaulted: true,
+        });
+        expect(defaultedActions).toMatchObject(drafted);
+        expect(defaultedActions).toHaveLength(drafted.length);
+        expect(opened.notDrafted).toBeUndefined();
+        if (drafted.length === 0) {
+          expect(opened).toMatchObject({ status: "opened_existing", number: 7 });
+          expect(opened).not.toHaveProperty("isDraft");
+        }
+      }
+
       // An open PR into another base is not the one asked for: a new PR opens, the old is untouched.
       // A host without its own probe reads one PR by default, which could hide the match.
       const intoDevelop = {
