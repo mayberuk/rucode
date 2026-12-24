@@ -1,8 +1,4 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { mSource, msg, useMessages } from "gt-react";
 import { ClipboardListIcon } from "lucide-react";
@@ -10,7 +6,6 @@ import { ClipboardListIcon } from "lucide-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -24,16 +19,15 @@ function LeavePlanModeButton(props: {
   const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
-  const leave = async () => {
+  const leave = () => {
     props.onError(null);
-    const result = await setInteractionMode({
+    return leavePlanMode({
       environmentId: props.environmentId,
-      input: { threadId: props.threadId, interactionMode: DEFAULT_INTERACTION_MODE },
+      threadId: props.threadId,
+      setInteractionMode,
+      resolve: m,
+      onError: (detail) => props.onError(detail ?? m(msg("Could not turn off Plan mode."))),
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      props.onError(thrownErrorMessage(error, m) ?? m(msg("Could not turn off Plan mode.")));
-    }
   };
   return (
     <Button

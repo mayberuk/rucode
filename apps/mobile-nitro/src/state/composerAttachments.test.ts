@@ -1,4 +1,5 @@
 import type { EditQueuedRunInput } from "@t3tools/client-runtime/operations";
+import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import {
   AuthOrchestrationOperateScope,
   ChatAttachmentId,
@@ -32,15 +33,15 @@ import {
   setNewChatTarget,
 } from "./composerDrafts.ts";
 
-const { registry, phaseAtoms, configAtoms, runAttachmentUploadCycle, uploadCacheFile } = vi.hoisted(
-  () => ({
+const { registry, phaseAtoms, configAtoms, runAttachmentUploadCycle, uploadCacheFile, uiAlert } =
+  vi.hoisted(() => ({
     registry: { current: undefined as unknown },
     phaseAtoms: new Map<string, unknown>(),
     configAtoms: new Map<string, unknown>(),
     runAttachmentUploadCycle: vi.fn(),
     uploadCacheFile: vi.fn(),
-  }),
-);
+    uiAlert: vi.fn(),
+  }));
 
 vi.mock("app-t3uikit", () => ({ T3UIKit: vi.fn() }));
 vi.mock("./preferences.ts", () => ({
@@ -56,7 +57,7 @@ vi.mock("../platform/native.ts", () => ({
     removeCacheFiles: async () => {},
   }),
 }));
-vi.mock("../ui/uikit.ts", () => ({ showAlert: async () => {} }));
+vi.mock("../ui/uikit.ts", () => ({ alert: uiAlert, showAlert: async () => {} }));
 vi.mock("../i18n/messages.ts", () => ({ m: String }));
 vi.mock("../connection/runtime.ts", () => ({ connectionAtomRuntime: {} }));
 vi.mock("./assets.ts", () => ({ assetEnvironment: {} }));
@@ -66,7 +67,9 @@ vi.mock("./registry.ts", () => ({
   },
 }));
 vi.mock("./environments.ts", () => ({
+  environmentCatalog: {},
   environmentPresentations: { connectionPhaseAtom: (id: string) => phaseAtoms.get(id) },
+  environmentShell: {},
 }));
 vi.mock("./server.ts", () => ({
   environmentSession: {
@@ -347,4 +350,77 @@ it("saves without the queued file after deleting its last inline chip", async ()
   expect(await saveQueuedRunEdit(ref, text, [], composerDraftContext(key, text))).toBeNull();
   expect(saved?.edit?.attachments).toEqual([]);
   expect(saved?.edit?.context?.records).toEqual([]);
+});
+
+// This file mocks ./threads.ts for the modules above; Plan mode is checked on the real one.
+const realThreads = () => vi.importActual<typeof import("./threads.ts")>("./threads.ts");
+const planRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("plan") };
+
+it("sends a message without leaving the thread's Plan mode", async () => {
+  const { environmentThreadDetails, sendMessage, threadEnvironment } = await realThreads();
+  const thread = {
+    projection: {
+      thread: {
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+        modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      },
+      runs: [],
+    },
+  };
+  using _thread = vi
+    .spyOn(environmentThreadDetails, "threadAtom")
+    .mockReturnValue(
+      Atom.make(thread) as unknown as ReturnType<typeof environmentThreadDetails.threadAtom>,
+    );
+  using startTurn = vi
+    .spyOn(threadEnvironment.startTurn, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 1 }));
+  using setInteractionMode = vi
+    .spyOn(threadEnvironment.setInteractionMode, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 1 }));
+
+  await sendMessage({ ...planRef, text: "Next step" });
+
+  expect(startTurn).toHaveBeenCalledExactlyOnceWith(
+    atoms,
+    expect.objectContaining({ input: expect.objectContaining({ interactionMode: "plan" }) }),
+  );
+  expect(setInteractionMode).not.toHaveBeenCalled();
+});
+
+it("switches Plan mode off from Turn off", async () => {
+  const { threadEnvironment, turnOffPlanMode } = await realThreads();
+  using setInteractionMode = vi
+    .spyOn(threadEnvironment.setInteractionMode, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 1 }));
+  uiAlert.mockClear();
+
+  await turnOffPlanMode(planRef);
+
+  expect(setInteractionMode).toHaveBeenCalledExactlyOnceWith(atoms, {
+    environmentId: planRef.environmentId,
+    input: { threadId: planRef.threadId, interactionMode: "default" },
+  });
+  expect(uiAlert).not.toHaveBeenCalled();
+});
+
+it("shows why Turn off failed", async () => {
+  const { threadEnvironment, turnOffPlanMode } = await realThreads();
+  using _setInteractionMode = vi.spyOn(threadEnvironment.setInteractionMode, "run").mockReturnValue(
+    Effect.fail(
+      new EnvironmentRpcUnavailableError({
+        environmentId: planRef.environmentId,
+        message: "Offline.",
+      }),
+    ),
+  );
+  uiAlert.mockClear();
+
+  await turnOffPlanMode(planRef);
+
+  expect(uiAlert).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("Could not turn off Plan mode"),
+    "Offline.",
+  );
 });

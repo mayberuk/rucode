@@ -26,6 +26,7 @@ import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import { DateTime } from "effect";
+import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -58,6 +59,7 @@ const state = vi.hoisted(() => ({
     { text: string; attachments: DraftComposerImageAttachment[] }
   >,
   approve: vi.fn(),
+  setInteractionMode: vi.fn(),
   answer: vi.fn(),
   dismiss: vi.fn(),
   feedback: vi.fn(),
@@ -152,7 +154,8 @@ vi.mock("./preferences", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   return { mobilePreferencesAtom: Atom.make(AsyncResult.success({})) };
 });
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({ Alert: { alert: vi.fn() }, View: "View" }));
+vi.mock("../components/ui/Notice", () => ({ Notice: "Notice" }));
 vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
@@ -194,6 +197,7 @@ vi.mock("./threads", async () => {
     },
     threadEnvironment: {
       respondToApproval: state.approve,
+      setInteractionMode: state.setInteractionMode,
       respondToUserInput: state.answer,
       dismissUserInput: state.dismiss,
       uploadFeedback: state.feedback,
@@ -258,6 +262,7 @@ vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError: vi.fn() }));
 
 import { Alert } from "react-native";
+import { PlanModeNotice } from "../features/threads/PlanModeNotice";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { appAtomRegistry } from "./atom-registry";
@@ -342,6 +347,36 @@ describe("mobile resume", () => {
     expect(startTurn).toHaveBeenCalledWith(
       expect.objectContaining({ input: expect.objectContaining({ interactionMode: "plan" }) }),
     );
+  });
+});
+
+describe("mobile Plan mode notice", () => {
+  const pressTurnOff = async (result: AsyncResult.AsyncResult<unknown, Error>) => {
+    state.setInteractionMode.mockResolvedValue(result);
+    const notice = PlanModeNotice({
+      environmentId: EnvironmentId.make("secondary"),
+      threadId: ThreadId.make("thread"),
+      canOperate: true,
+    });
+    const { action } = notice.props.children.props;
+    expect(action.label).toBe("Turn off");
+    action.onPress();
+    // The notice's own await on the command was registered first, so it has run by now.
+    await state.setInteractionMode.mock.results[0]?.value;
+  };
+
+  it("switches Plan mode off from Turn off", async () => {
+    await pressTurnOff(AsyncResult.success(undefined));
+    expect(state.setInteractionMode).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "secondary",
+      input: { threadId: "thread", interactionMode: "default" },
+    });
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it("shows why Turn off failed", async () => {
+    await pressTurnOff(AsyncResult.failure(Cause.fail(new Error("Offline."))));
+    expect(Alert.alert).toHaveBeenCalledExactlyOnceWith("Could not turn off Plan mode", "Offline.");
   });
 });
 
