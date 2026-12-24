@@ -591,6 +591,12 @@ it.each(WIDTHS)("Coordinator open, at $width px", async ({ width, compact }) => 
   await fold.click();
   await expect.element(fold).toHaveAttribute("aria-expanded", "true");
   await expectRows(["coordinator", "scheduler", "sync", "groups", "plant", ...QUIET, ...SHELVES]);
+  // A driver shows the icon that the other rows of its repository show.
+  const iconOf = (id: string) => row(id).querySelector("[data-slot=project-monogram]")?.textContent;
+  expect(iconOf("sync")).toBeDefined();
+  expect(iconOf("groups")).toBe(iconOf("sync"));
+  expect(iconOf("scheduler")).toBeDefined();
+  expect(iconOf("plant")).toBe(iconOf("scheduler"));
   expect(rowWords("groups")).toEqual([
     "Build sidebar thread groups",
     "Draft · idle 38m",

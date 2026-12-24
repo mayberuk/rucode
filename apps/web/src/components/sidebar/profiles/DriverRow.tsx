@@ -1,5 +1,10 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import type {
   DriverFact,
   DriverSpend,
@@ -12,10 +17,14 @@ import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useProject } from "~/state/entities";
+import { useProjectIconFallbacks } from "~/state/projects";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
+import { ProjectFavicon } from "../../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { splitTitleStatus } from "../rowLabels.logic";
 import { LivePillBadge } from "./LivePillBadge";
@@ -75,6 +84,9 @@ function DriverRow({
   const m = useMessages();
   const locale = useLocale();
   const { title } = splitTitleStatus(thread.title);
+  const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const iconFallbacks = useProjectIconFallbacks(project, groupingSettings);
   let words: string | null = null;
   switch (fact?.kind) {
     case "idle":
@@ -103,6 +115,13 @@ function DriverRow({
       className={`${rowClassName} py-1.5`}
     >
       <span className="flex h-5 min-w-0 items-center gap-1.5">
+        {project === null ? null : (
+          <ProjectFavicon
+            project={project}
+            fallbackProjects={iconFallbacks}
+            className="size-3.5 shrink-0"
+          />
+        )}
         <span
           className="min-w-0 flex-1 truncate text-sm text-sidebar-foreground"
           dir={textDirection(title)}
