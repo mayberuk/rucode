@@ -496,7 +496,10 @@ describe("Spec: Turn app context", () => {
           ]).flat(),
         ).pipe(
           Effect.provideService(CoordinatorTurnContext, {
-            provider: () => Effect.succeed(hasOverseer ? [coordinatorEntry] : []),
+            provider: (threadId) =>
+              threadId === thread
+                ? Effect.succeed(hasOverseer ? [coordinatorEntry] : [])
+                : Effect.die(`unexpected thread ${threadId}`),
           }),
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
