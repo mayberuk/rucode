@@ -622,7 +622,7 @@ it.effect(
               lastError: "Turned off in settings.",
             },
             failed("url", "Couldn't reach the server at [address]. Check the URL."),
-            failed("host", "getaddrinfo ENOTFOUND [redacted]"),
+            failed("host", "getaddrinfo ENOTFOUND [address]"),
             failed("ports", "ECONNREFUSED [address], [address], [address], [address]"),
             failed("token", "The key [redacted] was refused at 12:30."),
           ],
@@ -666,6 +666,44 @@ it.effect(
       ),
     );
   },
+);
+
+const hostErrors: ReadonlyArray<readonly [message: string, lastError: string]> = [
+  ["getaddrinfo ENOTFOUND llm.internal.example", "getaddrinfo ENOTFOUND [address]"],
+  ["getaddrinfo EAI_AGAIN llm.internal.example", "getaddrinfo EAI_AGAIN [address]"],
+  ["getaddrinfo ENOTFOUND modelbox", "getaddrinfo ENOTFOUND [address]"],
+  [
+    "Hostname/IP does not match certificate's altnames: Host: llm.internal.example. is not in the cert's altnames: DNS:*.gateway.corp",
+    "Hostname/IP does not match certificate's altnames: Host: [address]. is not in the cert's altnames: DNS:*.[address]",
+  ],
+  ["ssh: connect to host build.internal.example failed", "ssh: connect to host [address] failed"],
+  ["Request to api.vendor-example.com timed out.", "Request to [address] timed out."],
+  ["The account dev@llm.example.com was refused.", "The account [redacted] was refused."],
+  [
+    "Version 1.2.3 could not read auth.status from settings.json.",
+    "Version 1.2.3 could not read auth.status from settings.json.",
+  ],
+];
+
+it.effect("t3_provider_status hides bare hostnames when no endpoint is known", () =>
+  Effect.gen(function* () {
+    expect(yield* callTool("t3_provider_status")).toMatchObject({
+      result: { providers: hostErrors.map(([, lastError]) => ({ lastError })) },
+    });
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        caller: outsideCaller({ access: "read-only" }),
+        providers: hostErrors.map(([message], index) =>
+          provider(`failing-${index}`, {
+            status: "error",
+            auth: { status: "unknown" },
+            message,
+          }),
+        ),
+      }),
+    ),
+  ),
 );
 
 const restartIdle = {
