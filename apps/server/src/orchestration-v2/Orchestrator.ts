@@ -254,6 +254,7 @@ import {
   ProjectionStoreV2,
   ProjectionStoreThreadNotFoundError,
   type ProjectionRecordField,
+  type ProjectionTimelineOutline,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
   type ProjectionRecordFilter,
@@ -655,6 +656,9 @@ export interface OrchestratorV2Shape {
   ) => Effect.Effect<ProjectionTimelinePage, OrchestratorProjectionError>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
+  readonly getTimelineOutline: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ProjectionTimelineOutline, OrchestratorProjectionError>;
   readonly getMessagesById: (
     threadId: ThreadId,
     messageIds: ReadonlyArray<MessageId>,
@@ -22169,6 +22173,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     getMessageCount: Effect.fn("OrchestratorV2.getMessageCount")(function (threadId) {
       return projectionStore
         .getMessageCount(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    }),
+    getTimelineOutline: Effect.fn("OrchestratorV2.getTimelineOutline")(function (threadId) {
+      return projectionStore
+        .getTimelineOutline(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
     getRunCount: Effect.fn("OrchestratorV2.getRunCount")(function (threadId) {

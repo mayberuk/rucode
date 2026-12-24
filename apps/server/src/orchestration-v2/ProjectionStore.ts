@@ -53,6 +53,8 @@ import type {
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
   OrchestrationV2OlderSettledCount,
   OrchestrationV2OlderSettledCursor,
   OrchestrationV2ProjectedTurnItem,
@@ -807,6 +809,28 @@ export interface ProjectionTimelinePage {
   readonly hasEarlier: boolean;
 }
 
+/** Enough of a message's start to cut any outline line from, without reading it whole. */
+const TIMELINE_OUTLINE_TEXT_CHARS = 1_000;
+
+/** A visible message or notification, as an outline of the thread reads it. */
+export interface ProjectionTimelineOutlineRow {
+  readonly position: number;
+  readonly type: "user_message" | "assistant_message" | "notification";
+  readonly runId: RunId | null;
+  readonly createdBy: OrchestrationV2Actor | null;
+  readonly creationSource: OrchestrationV2CreationSource | null;
+  readonly senderThreadId: ThreadId | null;
+  readonly notificationKind: string | null;
+  readonly time: string;
+  readonly text: string;
+}
+export interface ProjectionTimelineOutline {
+  readonly totalItems: number;
+  readonly rows: ReadonlyArray<ProjectionTimelineOutlineRow>;
+  /** The thread's own runs; inherited history has none. */
+  readonly runStatuses: ReadonlyMap<string, OrchestrationV2Run["status"]>;
+}
+
 export interface ShellSnapshotOptions {
   readonly location?: "active" | "archive";
   readonly projectId?: ProjectId;
@@ -907,6 +931,9 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     options: ProjectionTimelinePageOptions,
   ) => Effect.Effect<ProjectionTimelinePage, ProjectionStoreV2Error>;
+  readonly getTimelineOutline: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ProjectionTimelineOutline, ProjectionStoreV2Error>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
   /** Bytes of tool output a transcript export is sure to hold, or 0 when it can fit in `limit`. */
   readonly getTranscriptByteFloor: (
@@ -12619,6 +12646,77 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
         );
 
+    const getTimelineOutline: ProjectionStoreV2Shape["getTimelineOutline"] = (threadId) =>
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const index = yield* readSnapshotTimelineIndex(threadId, false);
+            const wanted = index.visible.flatMap((row, position) => {
+              const { type, runId } = row.item;
+              return row.synthetic === undefined &&
+                (type === "user_message" || type === "assistant_message" || type === "notification")
+                ? [{ position, type, runId, threadId: row.sourceThreadId, id: row.sourceItemId }]
+                : [];
+            });
+            const sources = yield* encodeTimelineSources(wanted);
+            const found = yield* sql<{
+              readonly thread_id: string;
+              readonly turn_item_id: string;
+              readonly created_by: OrchestrationV2Actor | null;
+              readonly creation_source: OrchestrationV2CreationSource | null;
+              readonly sender_thread_id: ThreadId | null;
+              readonly notification_kind: string | null;
+              readonly time: string;
+              readonly text: string | null;
+            }>`
+              SELECT item.thread_id, item.turn_item_id,
+                json_extract(item.payload_json, '$.createdBy') AS created_by,
+                json_extract(item.payload_json, '$.creationSource') AS creation_source,
+                json_extract(item.payload_json, '$.senderThreadId') AS sender_thread_id,
+                json_extract(item.payload_json, '$.source.kind') AS notification_kind,
+                COALESCE(json_extract(item.payload_json, '$.startedAt'), item.updated_at) AS time,
+                substr(json_extract(item.payload_json, '$.text'), 1, ${TIMELINE_OUTLINE_TEXT_CHARS})
+                  AS text
+              FROM orchestration_v2_projection_turn_items item JOIN json_each(${sources}) wanted
+              ON item.thread_id = json_extract(wanted.value, '$.threadId')
+                AND item.turn_item_id = json_extract(wanted.value, '$.id')`;
+            const byIdentity = new Map(
+              found.map((row) => [`${row.thread_id}:${row.turn_item_id}`, row]),
+            );
+            return {
+              totalItems: index.visible.length,
+              runStatuses: new Map(
+                index.records.runs.map((run) => [String(run.id), run.status] as const),
+              ),
+              rows: wanted.flatMap(({ position, type, runId, threadId: owner, id }) => {
+                const row = byIdentity.get(`${owner}:${id}`);
+                return row === undefined
+                  ? []
+                  : [
+                      {
+                        position,
+                        type,
+                        runId,
+                        createdBy: row.created_by,
+                        creationSource: row.creation_source,
+                        senderThreadId: row.sender_thread_id,
+                        notificationKind: row.notification_kind,
+                        time: row.time,
+                        text: row.text ?? "",
+                      },
+                    ];
+              }),
+            };
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
+              ? cause
+              : new ProjectionStoreReadError({ threadId, cause }),
+          ),
+        );
+
     // A window from inside one long turn starts after its prompt. Rows before the window are
     // read from older pages; the prompt joins the window on its own, so the open shows it.
     const readDetachedPrompt = Effect.fn("ProjectionStore.readDetachedPrompt")(function* (
@@ -15033,6 +15131,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadSnapshot: readOnReader(getThreadSnapshot),
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
       getTimelinePage: readOnReader(getTimelinePage),
+      getTimelineOutline: readOnReader(getTimelineOutline),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
       searchThread: readOnReader(searchThread),
       searchThreadStream,
