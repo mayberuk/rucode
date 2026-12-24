@@ -3593,19 +3593,27 @@ const make = Effect.gen(function* () {
         target: input.target,
         role: input.role,
       });
-      const committedThread = isRetryOfAcceptedDelegation
-        ? yield* threadManagement
-            .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
-            .pipe(Effect.mapError(threadManagementFailure))
-        : null;
+      const reliedOnProfile =
+        input.target?.model === undefined ||
+        (input.target.profile !== undefined &&
+          input.target.providerInstanceId === undefined &&
+          input.target.driverKind === undefined);
+      const committedThread =
+        isRetryOfAcceptedDelegation && reliedOnProfile
+          ? yield* threadManagement
+              .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
+              .pipe(Effect.mapError(threadManagementFailure))
+          : null;
       const target = yield* resolveTargetRechecking({
         parent,
+        // The profile's model may have changed since, so such a retry resolves without the profile.
         ...(committedThread === null
           ? profiled
           : {
               target: {
                 ...input.target,
-                providerInstanceId: committedThread.modelSelection.instanceId,
+                providerInstanceId:
+                  input.target?.providerInstanceId ?? committedThread.modelSelection.instanceId,
               },
             }),
         providers,

@@ -5811,6 +5811,34 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             clientRequestId: "profile-only-task",
           };
           const delegatedByProfile = yield* service.delegateTask(scope, profileOnly);
+          const instanceOnly = {
+            task: "Check the tests.",
+            target: { providerInstanceId: reviewId },
+            clientRequestId: "instance-only-task",
+          };
+          const delegatedByInstance = yield* service.delegateTask(scope, instanceOnly);
+          const explicit = {
+            task: "Check the docs.",
+            target: { providerInstanceId: codexInstanceId, model: "gpt-5.4" },
+            clientRequestId: "explicit-task",
+          };
+          const delegatedExplicitly = yield* service.delegateTask(scope, explicit);
+          assert.isNotNull(delegatedExplicitly.childThreadId);
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make("child:stop"),
+            threadId: delegatedExplicitly.childThreadId!,
+          });
+          yield* orchestrator.dispatch({
+            type: "provider.switch",
+            commandId: CommandId.make("child:switch"),
+            threadId: delegatedExplicitly.childThreadId!,
+            modelSelection: { instanceId: reviewId, model: "sonnet" },
+          });
+          assert.equal(
+            (yield* service.delegateTask(scope, explicit)).taskId,
+            delegatedExplicitly.taskId,
+          );
 
           yield* settings.updateSettings({
             providerInstances: {
@@ -5826,6 +5854,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             (yield* service.delegateTask(scope, profileOnly)).taskId,
             delegatedByProfile.taskId,
           );
+          assert.equal(
+            (yield* service.delegateTask(scope, instanceOnly)).taskId,
+            delegatedByInstance.taskId,
+          );
 
           yield* settings.updateSettings({
             providerInstances: {
@@ -5839,10 +5871,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             (yield* service.delegateTask(scope, profileOnly)).taskId,
             delegatedByProfile.taskId,
           );
+          assert.equal(
+            (yield* service.delegateTask(scope, instanceOnly)).taskId,
+            delegatedByInstance.taskId,
+          );
           const parent = yield* orchestrator.getThreadProjection(parentThreadId);
           assert.deepEqual(
             parent.subagents.map(({ id }) => id).toSorted(),
-            [delegated.taskId, delegatedByProfile.taskId].toSorted(),
+            [delegated, delegatedByProfile, delegatedByInstance, delegatedExplicitly]
+              .map(({ taskId }) => taskId)
+              .toSorted(),
           );
         }).pipe(
           Effect.provide(
