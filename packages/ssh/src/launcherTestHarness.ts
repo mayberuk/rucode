@@ -89,6 +89,18 @@ export function runLauncher(
     // A server holds the home; `machine` is the claim file it left or still holds.
     readonly serverOwner?: { readonly machine: string; readonly held: boolean };
     readonly allowFailure?: boolean;
+    // A RuCode user service on the remote. Starting it publishes its runtime record.
+    readonly service?: {
+      readonly platform: "linux" | "darwin";
+      // How the unit names its home: as `.t3`, through a symlink to it, or some other directory.
+      readonly serves?: "symlink" | "other";
+      // Linux: not enabled. macOS: loaded in launchd with no process.
+      readonly disabled?: boolean;
+      readonly loaded?: boolean;
+      // The manager still has it running or restarting.
+      readonly running?: boolean;
+      readonly startFails?: boolean;
+    };
     // The desktop publishes runtime and removes the marker right after the first runtime read.
     readonly publishAfterFirstRuntimeRead?: boolean;
     // Writing a lock owner fails after the file is created (a full disk) until this clock time.
@@ -203,6 +215,71 @@ if [ -n "$TEST_SERVER_UID$TEST_SERVER_RUID" ] && [ "$*" = "-o ruid= -o uid= -p $
 fi
 PATH=/usr/bin:/bin exec ps "$@"`,
     );
+    // Always faked, so no launcher run can reach the service manager of the machine running tests.
+    executable(
+      "systemctl",
+      `if [ "$*" = "--user is-active t3code.service" ]; then
+  if [ "$TEST_SERVICE_RUNNING" = 1 ]; then printf 'activating\\n'; exit 0; fi
+  printf 'inactive\\n'; exit 3
+fi
+printf 'service systemctl %s\\n' "$*" >> "$HOME/events"
+if [ "$*" = "--user start t3code.service" ]; then
+  if [ "$TEST_SERVICE_START_FAILS" = 1 ]; then printf 'Unit failed to start.\\n' >&2; exit 1; fi
+  mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.json"
+fi`,
+    );
+    executable(
+      "launchctl",
+      `if [ "$1" = print ]; then
+  if [ "$TEST_SERVICE_RUNNING" = 1 ]; then printf '\\tpid = 42\\n'; exit 0; fi
+  if [ "$TEST_SERVICE_LOADED" = 1 ]; then printf '\\tstate = waiting\\n'; exit 0; fi
+  exit 113
+fi
+printf 'service launchctl %s\\n' "$*" >> "$HOME/events"
+if [ "$TEST_SERVICE_START_FAILS" = 1 ]; then printf 'Bootstrap failed: 5\\n' >&2; exit 5; fi
+mkdir -p "$HOME/.t3/userdata"; printf '{}' > "$HOME/.t3/userdata/server-runtime.json"`,
+    );
+    const service = options.service;
+    let plistPath = "";
+    if (service) {
+      const os = service.platform === "darwin" ? "Darwin" : "Linux";
+      executable(
+        "uname",
+        `if [ "\${1:-}" = -s ]; then printf '${os}\\n'; else exec /usr/bin/uname "$@"; fi`,
+      );
+      const t3Home = NodePath.join(home, ".t3");
+      let served = t3Home;
+      if (service.serves === "symlink") {
+        // Needs quoting in a systemd unit and escaping in a plist.
+        served = NodePath.join(home, "t3 & link");
+        NodeFS.symlinkSync(t3Home, served);
+      } else if (service.serves === "other") {
+        served = NodePath.join(home, "other-home");
+        NodeFS.mkdirSync(served);
+      }
+      if (service.platform === "linux") {
+        const units = NodePath.join(home, ".config/systemd/user");
+        NodeFS.mkdirSync(NodePath.join(units, "default.target.wants"), { recursive: true });
+        const value = /\s/.test(served) ? `"${served}"` : served;
+        NodeFS.writeFileSync(
+          NodePath.join(units, "t3code.service"),
+          `[Service]\nEnvironment=T3CODE_HOME=${value}\nExecStart=/fake/t3\n`,
+        );
+        if (!service.disabled)
+          NodeFS.symlinkSync(
+            NodePath.join(units, "t3code.service"),
+            NodePath.join(units, "default.target.wants/t3code.service"),
+          );
+      } else {
+        const agents = NodePath.join(home, "Library/LaunchAgents");
+        NodeFS.mkdirSync(agents, { recursive: true });
+        plistPath = NodePath.join(agents, "com.t3tools.t3code.service.plist");
+        NodeFS.writeFileSync(
+          plistPath,
+          `<dict>\n  <key>EnvironmentVariables</key>\n  <dict>\n    <key>T3CODE_HOME</key>\n    <string>${served.replaceAll("&", "&amp;")}</string>\n  </dict>\n</dict>\n`,
+        );
+      }
+    }
     const sshLaunchDir = NodePath.join(home, ".t3/ssh-launch");
     if (options.launchLocks) {
       NodeFS.mkdirSync(sshLaunchDir, { recursive: true });
@@ -288,6 +365,12 @@ ${script}`,
       env: {
         ...process.env,
         HOME: home,
+        XDG_CONFIG_HOME: "",
+        XDG_RUNTIME_DIR: "",
+        DBUS_SESSION_BUS_ADDRESS: "",
+        TEST_SERVICE_RUNNING: service?.running ? "1" : "0",
+        TEST_SERVICE_LOADED: service?.loaded ? "1" : "0",
+        TEST_SERVICE_START_FAILS: service?.startFails ? "1" : "0",
         NODE_COMPILE_CACHE: NodePath.join(home, "compile-cache"),
         PATH: `${bin}:/usr/bin:/bin`,
         TEST_REAL_NODE: process.execPath,
@@ -314,6 +397,7 @@ ${script}`,
       );
     return {
       status: result.status,
+      plistPath,
       stderr: result.stderr,
       output: result.status === 0 ? JSON.parse(result.stdout.trim()) : undefined,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),

@@ -104,6 +104,14 @@ const REMOTE_UPDATE_WAIT_MS =
 // last poll adds a reuse probe.
 const REMOTE_OWNER_WAIT_MS =
   REMOTE_READY_TIMEOUT_MS + REMOTE_REUSE_READY_TIMEOUT_MS + SSH_READY_PROBE_TIMEOUT_MS;
+// `t3 service install` and `restart` leave the service down only while they rewrite its files.
+const REMOTE_SERVICE_DOWN_GRACE_SECONDS = 30;
+// The 120s stop step of bootService.ts, the grace above, then a start that may migrate.
+const REMOTE_SERVICE_WAIT_MS =
+  120_000 +
+  REMOTE_SERVICE_DOWN_GRACE_SECONDS * 1000 +
+  REMOTE_READY_TIMEOUT_MS +
+  REMOTE_MIGRATION_GRACE_MS;
 // The lock covers two reuse probes, readiness, migration grace, three server exit waits,
 // the runtime record wait, the update wait and the owner wait. Each probe can overrun
 // its deadline by one request.
@@ -123,7 +131,9 @@ const REMOTE_LAUNCH_TIMEOUT_MS =
   REMOTE_UPDATE_WAIT_MS +
   REMOTE_OWNER_WAIT_MS +
   REMOTE_MIGRATION_GRACE_MS +
-  REMOTE_LAUNCH_BASE_TIMEOUT_MS;
+  REMOTE_LAUNCH_BASE_TIMEOUT_MS +
+  // The lock holder's service wait and ours.
+  2 * REMOTE_SERVICE_WAIT_MS;
 // A cold Dev build launch fetches and installs, or waits on the build lock, as long as an
 // archive install may, then launches the checkout the way a node-script runner does.
 const REMOTE_SOURCE_LAUNCH_TIMEOUT_MS = REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + REMOTE_LAUNCH_TIMEOUT_MS;
@@ -976,6 +986,98 @@ const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.t3" ] && [ ! -e "$HOME/.t3
   (cd "$HOME" && mkdir -p "$(readlink .t3)")
 fi`;
 
+// An installed RuCode service owns its home, so a launch waits for it instead of starting a server.
+// The unit is read directly: service-state.json outlives an uninstall.
+const REMOTE_BOOT_SERVICE_SCRIPT = `SERVICE_PLIST=""
+serves_this_home() {
+  [ -n "$1" ] && [ "$1" -ef "$DEFAULT_SERVER_HOME" ]
+}
+boot_service_installed() {
+  case "$(uname -s 2>/dev/null || true)" in
+    Darwin)
+      SERVICE_PLIST="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
+      [ -f "$SERVICE_PLIST" ] || return 1
+      serves_this_home "$(sed -n '/<key>T3CODE_HOME<\\/key>/{n;s/^[[:space:]]*<string>\\(.*\\)<\\/string>[[:space:]]*$/\\1/p;}' "$SERVICE_PLIST" 2>/dev/null | sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\\&/g')"
+      ;;
+    Linux)
+      for UNIT_DIR in "\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" "$HOME/.config/systemd/user"; do
+        # Enabling links the unit here. A file check needs no user bus, unlike is-enabled.
+        [ -L "$UNIT_DIR/default.target.wants/t3code.service" ] || continue
+        if serves_this_home "$(sed -n 's/^Environment=T3CODE_HOME=//p' "$UNIT_DIR/t3code.service" 2>/dev/null | sed 's/[[:space:]]*$//; s/^"\\(.*\\)"$/\\1/; s/\\\\\\(.\\)/\\1/g; s/%%/%/g')"; then
+          return 0
+        fi
+      done
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+# A login shell can lack XDG_RUNTIME_DIR, without which --user finds no bus.
+user_systemctl() {
+  XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user "$@"
+}
+# Running covers starting and stopping: only a service the manager has given up on is started.
+boot_service_running() {
+  if [ -n "$SERVICE_PLIST" ]; then
+    launchctl print "gui/$(id -u)/com.t3tools.t3code.service" 2>/dev/null | grep -q '^[[:space:]]*pid = '
+    return
+  fi
+  case "$(user_systemctl is-active t3code.service 2>/dev/null || true)" in
+    active | activating | deactivating | reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+start_boot_service() {
+  if [ -z "$SERVICE_PLIST" ]; then
+    # A tripped start limit refuses every start until the failed state is cleared.
+    user_systemctl reset-failed t3code.service >/dev/null 2>&1 || true
+    user_systemctl start t3code.service >&2
+  elif launchctl print "gui/$(id -u)/com.t3tools.t3code.service" >/dev/null 2>&1; then
+    launchctl kickstart "gui/$(id -u)/com.t3tools.t3code.service" >&2
+  else
+    launchctl bootstrap "gui/$(id -u)" "$SERVICE_PLIST" >&2
+  fi
+}
+wait_for_boot_service() {
+  SERVICE_WAITED=0
+  SERVICE_DOWN=0
+  SERVICE_STARTED=0
+  SERVICE_DEADLINE=$(($(date +%s) + @@T3_SERVICE_WAIT_SECONDS@@))
+  while ! adopt_default_server; do
+    REMOTE_PID=""
+    REMOTE_PORT=""
+    REMOTE_MANAGED=""
+    # A held home means a server or an offline maintenance step is using it.
+    if home_owned; then
+      fail_if_owned_elsewhere
+      SERVICE_DOWN=0
+    elif boot_service_running; then
+      SERVICE_DOWN=0
+    else
+      SERVICE_DOWN=$((SERVICE_DOWN + 1))
+    fi
+    if [ "$SERVICE_DOWN" -gt @@T3_SERVICE_DOWN_GRACE_SECONDS@@ ]; then
+      if [ "$SERVICE_STARTED" -eq 1 ]; then
+        printf 'The RuCode service for %s was started but did not stay running, so no second server was started. Run \`t3 service status\` on this machine, then retry the connection.\\n' "$DEFAULT_SERVER_HOME" >&2
+        exit 1
+      fi
+      if ! start_boot_service; then
+        printf 'The RuCode service for %s is installed but stopped and could not be started, so no second server was started. Run \`t3 service status\` on this machine, then retry the connection.\\n' "$DEFAULT_SERVER_HOME" >&2
+        exit 1
+      fi
+      SERVICE_STARTED=1
+      SERVICE_DOWN=0
+      continue
+    fi
+    if [ "$SERVICE_WAITED" -ge @@T3_SERVICE_WAIT_SECONDS@@ ] || [ "$(date +%s)" -ge "$SERVICE_DEADLINE" ]; then
+      printf 'The RuCode service for %s did not become ready, so no second server was started. Run \`t3 service status\` on this machine, then retry the connection.\\n' "$DEFAULT_SERVER_HOME" >&2
+      exit 1
+    fi
+    sleep 1
+    SERVICE_WAITED=$((SERVICE_WAITED + 1))
+  done
+}`;
+
 // The desktop app on the host also takes .launch.lock while it takes the home back from a managed server (DesktopHomeOwner.ts).
 const REMOTE_LAUNCH_SCRIPT = `set -eu
 # sh -s executes complete commands as they arrive. Parse the entire launch before
@@ -999,6 +1101,7 @@ RUNNER_NEXT="$STATE_DIR/run-t3.next.$$"
 LAUNCH_LOCK="$DEFAULT_SERVER_HOME/ssh-launch/.launch.lock"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
+${REMOTE_BOOT_SERVICE_SCRIPT}
 # The state directory and log are for their owner only. A umask set here would reach the server.
 chmod 700 "$STATE_DIR"
 cleanup_launch() {
@@ -1026,7 +1129,12 @@ elif ! ensure_remote_node_path; then
   exit 1
 fi
 # Hold the home lock until the server is recorded and ready for other launches to reuse.
-t3_acquire_lock "$LAUNCH_LOCK" @@T3_LAUNCH_LOCK_WAIT_SECONDS@@ "RuCode server" launch
+LAUNCH_LOCK_WAIT=@@T3_LAUNCH_LOCK_WAIT_SECONDS@@
+# The lock holder may be waiting for the service.
+if boot_service_installed; then
+  LAUNCH_LOCK_WAIT=$((LAUNCH_LOCK_WAIT + @@T3_SERVICE_WAIT_SECONDS@@))
+fi
+t3_acquire_lock "$LAUNCH_LOCK" "$LAUNCH_LOCK_WAIT" "RuCode server" launch
 RUNNER_CHANGED=0
 if [ ! -f "$RUNNER_FILE" ] || ! cmp -s "$RUNNER_NEXT" "$RUNNER_FILE"; then
   RUNNER_CHANGED=1
@@ -1409,6 +1517,16 @@ if [ -z "$REMOTE_PORT" ]; then
     REMOTE_MANAGED=""
   fi
 fi
+fail_if_owned_elsewhere() {
+  OWNER_HOST="$(owner_elsewhere || true)"
+  if [ -n "$OWNER_HOST" ]; then
+    printf 'The RuCode server that holds %s runs on %s, which shares this home directory, so no server was started here. To use T3 on both machines, stop that server and replace %s with a symlink to a directory on a disk the machines do not share. Each machine then has its own RuCode home.\\n' "$DEFAULT_SERVER_HOME" "$OWNER_HOST" "$DEFAULT_SERVER_HOME" >&2
+    exit 1
+  fi
+}
+if [ -z "$REMOTE_PORT" ] && boot_service_installed; then
+  wait_for_boot_service
+fi
 # A server that holds the home without answering yet is still starting, and a
 # boot service holds it between two servers while it updates. A second server
 # would lose the home to it or take the home from it, so wait while the home is
@@ -1421,11 +1539,7 @@ while [ -z "$REMOTE_PORT" ] && ! managed_server_running "$(cat "$PID_FILE" 2>/de
   REMOTE_PID=""
   REMOTE_PORT=""
   REMOTE_MANAGED=""
-  OWNER_HOST="$(owner_elsewhere || true)"
-  if [ -n "$OWNER_HOST" ]; then
-    printf 'The RuCode server that holds %s runs on %s, which shares this home directory, so no server was started here. To use T3 on both machines, stop that server and replace %s with a symlink to a directory on a disk the machines do not share. Each machine then has its own RuCode home.\\n' "$DEFAULT_SERVER_HOME" "$OWNER_HOST" "$DEFAULT_SERVER_HOME" >&2
-    exit 1
-  fi
+  fail_if_owned_elsewhere
   if [ "$OWNER_WAITED" -ge @@T3_READY_TIMEOUT_SECONDS@@ ] || [ "$(date +%s)" -ge "$OWNER_DEADLINE" ]; then
     printf 'A RuCode server or boot service holds %s but did not become ready, so no second server was started. Retry once it has started.\\n' "$DEFAULT_SERVER_HOME" >&2
     exit 1
@@ -1636,7 +1750,9 @@ function remoteLaunchTimeoutMs(mode: RemoteRunnerMode): number {
       return REMOTE_LAUNCH_TIMEOUT_MS;
     case "archive":
       // The fixed archive budget must cover migration grace for the lock holder and our launch.
-      return REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * REMOTE_MIGRATION_GRACE_MS;
+      return (
+        REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS + 2 * (REMOTE_MIGRATION_GRACE_MS + REMOTE_SERVICE_WAIT_MS)
+      );
     case "source":
       return REMOTE_SOURCE_LAUNCH_TIMEOUT_MS;
   }
@@ -1705,6 +1821,8 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     T3_READY_PROBE_TIMEOUT_MS: String(SSH_READY_PROBE_TIMEOUT_MS),
     T3_PID_EXIT_WAIT_TICKS: String(REMOTE_PID_EXIT_WAIT_MS / 100),
     T3_LAUNCH_LOCK_WAIT_SECONDS: String(REMOTE_LAUNCH_LOCK_WAIT_SECONDS),
+    T3_SERVICE_DOWN_GRACE_SECONDS: String(REMOTE_SERVICE_DOWN_GRACE_SECONDS),
+    T3_SERVICE_WAIT_SECONDS: String(REMOTE_SERVICE_WAIT_MS / 1000),
     T3_RUNTIME_RECORD_WAIT_SECONDS: String(REMOTE_RUNTIME_RECORD_WAIT_SECONDS),
   });
 }
