@@ -1,3 +1,4 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
@@ -14,6 +15,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useUiStateStore } from "~/uiStateStore";
 import {
@@ -300,6 +302,50 @@ it("says an empty workspace has no threads yet and offers a new one", async () =
     .toBeVisible();
   await page.getByRole("button", { name: "New thread" }).filter({ hasText: "New thread" }).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
+});
+
+it("lists a thread continued in another workspace only where it continues", async () => {
+  const { app } = await openWorkspaces({
+    home: [
+      plain("home-notes"),
+      plain("home-moved", {
+        handoff: {
+          state: "departed",
+          handoffId: "handoff-1",
+          label: "work",
+          environmentId: WORK_LOGIN,
+          threadId: ThreadId.make("work-moved"),
+        },
+      }),
+    ],
+    work: [plain("work-moved")],
+  });
+  await using _app = app;
+  await expectRows([homeRow("home-notes")]);
+
+  await workspace("Work").click();
+  await expectRows([workRow("work-moved")]);
+});
+
+it("says an empty workspace has no threads yet beside another login's unsent draft", async () => {
+  using drafts = new DisposableStack();
+  const before = useComposerDraftStore.getState();
+  drafts.defer(() => useComposerDraftStore.setState(before, true));
+  const draftId = DraftId.make("home-draft");
+  before.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    threadId: ThreadId.make("home-draft-thread"),
+    createdAt: "2026-03-17T19:12:28.000Z",
+  });
+  before.setPrompt(draftId, "Unsent at home");
+  const { app } = await openWorkspaces({ work: [] });
+  await using _app = app;
+  const empty = page.getByRole("status").filter({ hasText: "No threads yet" });
+  await expect.element(page.getByText("Unsent at home")).toBeVisible();
+  await expect.element(empty).not.toBeInTheDocument();
+
+  await workspace("Work").click();
+  await expect.element(empty).toBeVisible();
+  await expect.element(page.getByText("Unsent at home")).toBeVisible();
 });
 
 const switchWorkLogin = (enabled: boolean) =>

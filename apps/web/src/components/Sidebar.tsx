@@ -484,6 +484,7 @@ type SidebarOptimisticDrop = {
 
 interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
+  readonly otherWorkspaceThreads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
@@ -682,6 +683,7 @@ function useSidebarThreads(input: {
 
   const partition = partitionSidebarThreads({
     threads,
+    otherWorkspaceThreads: input.otherWorkspaceThreads,
     scopedProjectKeys,
     delegatedUnderParent,
     routeRowThreadKey,
@@ -935,11 +937,13 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingShelfEnabled,
     sortActiveBySend,
     pairSeatKeys,
+    otherWorkspaceThreads,
   } = input;
   const preciseNow = new Date().toISOString();
   const split =
     pairSeatKeys.size > 0
       ? splitThreadListThreads(threads, {
+          listedElsewhere: otherWorkspaceThreads,
           scopedProjectKeys,
           delegatedUnderParent,
           openThreadKey: routeRowThreadKey,
@@ -966,6 +970,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads: visible,
+    listedElsewhere: otherWorkspaceThreads,
     now: preciseNow,
     scopedProjectKeys,
     delegatedUnderParent,
@@ -2854,7 +2859,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     showThreadList &&
     !waitingFilterOn &&
-    draftIds.length === 0 &&
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
@@ -2862,9 +2866,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showEmptyState = useComposerDraftStore(
     (store) =>
       canShowEmptyState &&
+      // Draft rows list in every workspace; only the open one's count against its empty state.
+      !draftIds.some((draftId) => {
+        const session = store.draftThreadsByThreadKey[draftId];
+        return session !== undefined && workspace.showsLogin(session.environmentId);
+      }) &&
       !Object.entries(store.draftThreadsByThreadKey).some(
         ([draftKey, session]) =>
           session.promotedTo == null &&
+          workspace.showsLogin(session.environmentId) &&
           !excludedEnvironmentIds.has(session.environmentId) &&
           (scopedProjectKeys === null ||
             scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)) &&
