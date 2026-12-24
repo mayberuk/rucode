@@ -88,6 +88,8 @@ const SPACE_ACTIVATED_SELECTOR = [
 const SCROLLBAR_HIT_PX = 16;
 // Native scrolling can start several frames after a passive wheel listener runs.
 const WHEEL_SCROLL_WINDOW_MS = 150;
+// A busy page delivers that scroll late, but still within its next few frames.
+const WHEEL_SCROLL_WINDOW_FRAMES = 10;
 
 /**
  * Owns the timeline scroll node's input listeners for as long as the node is
@@ -114,14 +116,33 @@ export function attachTimelineViewport(
   const cancelMiddleScroll = () => {
     middleScrollPending = false;
   };
-  let lastDiagonalWheel = -Infinity;
+  let diagonalScrollPending = false;
+  let diagonalScrollFrame = 0;
+  const cancelDiagonalScroll = () => {
+    diagonalScrollPending = false;
+    view.cancelAnimationFrame(diagonalScrollFrame);
+  };
+  const awaitDiagonalScroll = (wheelTime: number, framesLeft: number) => {
+    diagonalScrollPending = true;
+    diagonalScrollFrame = view.requestAnimationFrame((time) => {
+      if (framesLeft > 1 || time - wheelTime < WHEEL_SCROLL_WINDOW_MS) {
+        awaitDiagonalScroll(wheelTime, framesLeft - 1);
+      } else {
+        diagonalScrollPending = false;
+      }
+    });
+  };
+  // Frames stop on a hidden page, which would leave the window open until it is shown again.
+  const cancelDiagonalScrollWhenHidden = () => {
+    if (doc.visibilityState === "hidden") cancelDiagonalScroll();
+  };
   const handleWheel = (event: WheelEvent) => {
     cancelMiddleScroll();
-    lastDiagonalWheel = -Infinity;
+    cancelDiagonalScroll();
     if (event.ctrlKey || event.shiftKey) return;
     // A sideways swipe can scroll a table or move the timeline up. Wait for the native scroll.
     if (event.deltaY < 0 && isHorizontalWheel(event.deltaY, event)) {
-      lastDiagonalWheel = event.timeStamp;
+      awaitDiagonalScroll(event.timeStamp, WHEEL_SCROLL_WINDOW_FRAMES);
       return;
     }
     if (!isTimelineScrollTarget(event.target, scrollNode, event.deltaY, event)) return;
@@ -200,17 +221,14 @@ export function attachTimelineViewport(
   const frameHasInput = () =>
     scrollNode.querySelector("iframe:hover") !== null ||
     (doc.activeElement?.localName === "iframe" && scrollNode.contains(doc.activeElement));
-  const handleScroll = (event: Event) => {
+  const handleScroll = () => {
     if (
       scrolledUp({
         top: scrollNode.scrollTop,
         height: scrollNode.scrollHeight,
         programmatic: programmaticHolds > 0,
       }) &&
-      (middleScrollPending ||
-        event.timeStamp - lastDiagonalWheel < WHEEL_SCROLL_WINDOW_MS ||
-        selectingText() ||
-        frameHasInput()) &&
+      (middleScrollPending || diagonalScrollPending || selectingText() || frameHasInput()) &&
       // LegendList updates its scroll state on the next animation frame.
       resolveTimelineIsAtEnd({
         contentLength: scrollNode.scrollHeight,
@@ -248,6 +266,7 @@ export function attachTimelineViewport(
   view.addEventListener("pointercancel", cancelMiddleScroll, true);
   view.addEventListener("blur", cancelMiddleScroll);
   view.addEventListener("pointercancel", releaseMouse, true);
+  doc.addEventListener("visibilitychange", cancelDiagonalScrollWhenHidden);
   const unregisterKeyDown = registerCommands({}, { observe: handleKeyDown, view });
   return {
     scrollNode,
@@ -273,6 +292,8 @@ export function attachTimelineViewport(
       return () => followReleasedListeners.delete(listener);
     },
     dispose: () => {
+      cancelDiagonalScroll();
+      doc.removeEventListener("visibilitychange", cancelDiagonalScrollWhenHidden);
       view.removeEventListener("message", handleFrameResize, true);
       listeners.clear();
       followReleasedListeners.clear();
