@@ -4895,6 +4895,7 @@
   "6c11f1262e9345cf": "Mostrar la pregunta y sus opciones",
   "8d81f55316b149aa": "Ocultar la pregunta y sus opciones",
   "2b5e43938bc6c7cf": "Descartar la pregunta sin responder",
+  "d2fc7f216d9cea79": "Modo de planificación",
   "271e17a1d7f9d0f5": "La conexión se interrumpió antes de que se confirmara la respuesta.",
   "c839a808fdd4ac49": ["En espera hasta las ", ["time"], " salvo que lo apruebes"],
   "ef3d76ebf72441cb": ["Se seguirá con ", ["option"], " a las ", ["time"]],

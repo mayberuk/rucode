@@ -139,7 +139,6 @@ import {
   type ThreadAccountMode,
   type ThreadContextRecord,
   type ThreadId,
-  ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -457,6 +456,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { planModeBannerItem } from "./chat/ComposerPlanModeBanner";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -684,9 +684,7 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
     reportFailure: false,
   });
-  const setThreadInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode, {
-    reportFailure: false,
-  });
+
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
@@ -2593,7 +2591,6 @@ export default function ChatView(props: ChatViewProps) {
     createdAt: string;
     branch?: string;
     runtimeMode: RuntimeMode;
-    interactionMode: ProviderInteractionMode;
   }): Promise<AtomCommandResult<void, unknown>> => {
     if (!serverThread) {
       return AsyncResult.success(undefined);
@@ -2638,19 +2635,6 @@ export default function ChatView(props: ChatViewProps) {
       }
     }
 
-    if (input.interactionMode !== serverThread.interactionMode) {
-      result = mapAtomCommandResult(
-        await setThreadInteractionMode({
-          environmentId,
-          input: {
-            threadId: input.threadId,
-            interactionMode: input.interactionMode,
-            createdAt: input.createdAt,
-          },
-        }),
-        () => undefined,
-      );
-    }
     return result;
   };
 
@@ -3344,6 +3328,15 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
+    const planModeItems =
+      serverThread?.interactionMode === "plan"
+        ? [
+            planModeBannerItem(
+              { environmentId, threadId: serverThread.id, canOperate: canOperateThread },
+              messages,
+            ),
+          ]
+        : [];
     // A run's sessions are steered through dispatch and taken over from the pair menu.
     const cliSessionItems =
       threadRun !== null || cliSessionComposer.bannerItem === null
@@ -3373,6 +3366,7 @@ export default function ChatView(props: ChatViewProps) {
         ...accountSwitchItems,
         ...usageLimitsItems,
         ...projectCloneItems,
+        ...planModeItems,
         ...freshSessionItems,
         ...heldSendItems,
         ...systemItems,
@@ -3388,6 +3382,7 @@ export default function ChatView(props: ChatViewProps) {
       ...accountSwitchItems,
       ...usageLimitsItems,
       ...projectCloneItems,
+      ...planModeItems,
       ...freshSessionItems,
       ...heldSendItems,
       ...systemItems,

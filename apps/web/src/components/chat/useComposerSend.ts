@@ -44,7 +44,6 @@ import {
   type ThreadContextRecord,
   type ThreadAccountMode,
   type ThreadId,
-  ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
@@ -387,7 +386,6 @@ interface ComposerSendInput {
     createdAt: string;
     branch?: string;
     runtimeMode: RuntimeMode;
-    interactionMode: ProviderInteractionMode;
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
@@ -1905,7 +1903,6 @@ export function useComposerSend(input: ComposerSendInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
       });
       if (settingsResult._tag === "Failure") {
         failure = settingsResult;

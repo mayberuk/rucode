@@ -31,7 +31,6 @@ import {
   type ProviderDriverKind,
   type ScopedThreadRef,
   type ThreadId,
-  ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
@@ -166,7 +165,6 @@ interface ThreadLifecycleInput {
     createdAt: string;
     branch?: string;
     runtimeMode: RuntimeMode;
-    interactionMode: ProviderInteractionMode;
   }) => Promise<AtomCommandResult<void, unknown>>;
 }
 
@@ -633,7 +631,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       createdAt,
       ...(localCheckoutBranchMismatch ? { branch: localCheckoutBranchMismatch.currentBranch } : {}),
       runtimeMode,
-      interactionMode: DEFAULT_INTERACTION_MODE,
     });
     const result =
       settingsResult._tag === "Failure"

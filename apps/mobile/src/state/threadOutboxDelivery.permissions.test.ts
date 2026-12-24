@@ -689,3 +689,14 @@ describe("queued delivery timing", () => {
     expect(remaining()).toEqual([]);
   });
 });
+
+describe("queued send modes", () => {
+  it("leaves a plan thread in Plan mode", async () => {
+    setOperateGrant("secondary", true);
+    appAtomRegistry.set(state.threadShells, [{ ...state.thread, interactionMode: "plan" }]);
+    await state.manager.enqueue(message({ interactionMode: "default" }));
+    await runDrain();
+    expect(state.start).toHaveBeenCalled();
+    expect(state.interaction).not.toHaveBeenCalled();
+  });
+});

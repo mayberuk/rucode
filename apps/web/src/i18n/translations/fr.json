@@ -4931,6 +4931,7 @@
   "6c11f1262e9345cf": "Afficher la question et ses options",
   "8d81f55316b149aa": "Masquer la question et ses options",
   "2b5e43938bc6c7cf": "Ignorer la question sans répondre",
+  "d2fc7f216d9cea79": "Mode plan",
   "271e17a1d7f9d0f5": "La connexion a été interrompue avant la confirmation de la réponse.",
   "c839a808fdd4ac49": ["En attente jusqu’à ", ["time"], " sauf si vous approuvez"],
   "ef3d76ebf72441cb": [["option"], " sera retenu à ", ["time"]],

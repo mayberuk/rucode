@@ -4653,6 +4653,7 @@
   "6c11f1262e9345cf": "Visa frågan och dess alternativ",
   "8d81f55316b149aa": "Dölj frågan och dess alternativ",
   "2b5e43938bc6c7cf": "Stäng frågan utan att svara",
+  "d2fc7f216d9cea79": "Planeringsläge",
   "271e17a1d7f9d0f5": "Anslutningen bröts innan svaret hann bekräftas.",
   "c839a808fdd4ac49": ["Väntar till ", ["time"], " om du inte godkänner"],
   "ef3d76ebf72441cb": ["Går vidare med ", ["option"], " kl. ", ["time"]],

@@ -3118,3 +3118,31 @@ it("leaves an existing thread's workspace alone when a message is sent to it", a
   await sent("and again");
   expect(tagCommands()).toEqual([]);
 });
+
+it("keeps a plan thread in Plan mode when a message is sent to it", async () => {
+  const thread = {
+    ...threadWithHistory("thread-plan-send", 1),
+    shell: { interactionMode: "plan" as const },
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using mounted = await mountComposerThread(thread);
+  await insertText("keep planning");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toContainEqual(
+      expect.objectContaining({ threadId: thread.id, text: "keep planning" }),
+    ),
+  );
+  await expect.element(mounted.editor).not.toHaveTextContent("keep planning");
+  const modeChanges = () =>
+    dispatchedCommands().filter((command) => command.type === "thread.interaction-mode.set");
+  expect(modeChanges()).toEqual([]);
+
+  await expect.element(page.getByText("Plan mode", { exact: true })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Turn off" }));
+  await vi.waitFor(() =>
+    expect(modeChanges()).toEqual([
+      expect.objectContaining({ threadId: thread.id, interactionMode: "default" }),
+    ]),
+  );
+});

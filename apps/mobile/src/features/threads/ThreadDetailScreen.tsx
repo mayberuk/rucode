@@ -224,6 +224,7 @@ import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
+import { PlanModeNotice } from "./PlanModeNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { AccountSwitchBanner } from "./AccountSwitchBanner";
@@ -2109,6 +2110,13 @@ function ThreadDetailBody(
                         onDismiss={() => props.onDismissFeedback(submission.id)}
                       />
                     ))}
+                    {props.selectedThread.interactionMode === "plan" ? (
+                      <PlanModeNotice
+                        environmentId={props.selectedThread.environmentId}
+                        threadId={props.selectedThread.id}
+                        canOperate={props.canOperateThread}
+                      />
+                    ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}

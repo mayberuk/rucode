@@ -5070,6 +5070,7 @@
   "6c11f1262e9345cf": "Frage und Optionen anzeigen",
   "8d81f55316b149aa": "Frage und Optionen ausblenden",
   "2b5e43938bc6c7cf": "Frage ohne Antwort schließen",
+  "d2fc7f216d9cea79": "Planungsmodus",
   "271e17a1d7f9d0f5": "Die Verbindung wurde unterbrochen, bevor die Antwort bestätigt war.",
   "c839a808fdd4ac49": ["Wartet bis ", ["time"], ", sofern du nicht zustimmst"],
   "ef3d76ebf72441cb": ["Es geht mit ", ["option"], " weiter um ", ["time"]],
