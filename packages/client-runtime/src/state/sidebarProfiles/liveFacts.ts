@@ -7,6 +7,28 @@ import type {
 } from "@t3tools/contracts";
 import { isRunFinished, readFact } from "@t3tools/shared/coordinator";
 
+import { sameData } from "../sameData.ts";
+
+// Keep in step with what the rows read. A publication that changes none of it must draw nothing.
+const rowFacts = (record: CoordinatorThreadRecord) => [
+  record.link.releasedAt,
+  record.settledAt,
+  record.stage.value,
+  record.stageClaim,
+  record.waitingOn.value,
+  record.pullRequests.value,
+  record.spend.value,
+  // Whole, because a gate is shown only while its observation is fresh.
+  record.run,
+];
+
+export function sameRowFacts(
+  left: CoordinatorThreadRecord,
+  right: CoordinatorThreadRecord,
+): boolean {
+  return sameData(rowFacts(left), rowFacts(right));
+}
+
 export interface LivePill {
   readonly kind: "gate" | "ci";
   readonly startedAtMs: number | null;

@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
 import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import {
+  sameRowFacts,
   type SettledGroup,
   settledGroupOf,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
@@ -56,7 +57,6 @@ import { shallow } from "zustand/shallow";
 import { environmentCatalog } from "../../../connection/catalog";
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
 import { useServerConfigEnvironmentIds } from "../../../state/entities";
-import { useEnvironments } from "../../../state/environments";
 import { environmentPresentations } from "../../../state/presentation";
 import { readEnvironmentScope } from "../../../state/session";
 import { environmentShell } from "../../../state/shell";
@@ -67,7 +67,7 @@ import { useThreadSelectionStore } from "../../../threadSelectionStore";
 import { useUiStateStore } from "../../../uiStateStore";
 import type { PairWaitingKind } from "../../chat/pair/pairState";
 import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
-import { useCoordinatorHomes } from "../../coordinator/useCoordinator";
+import { coordinatorHomesAtom } from "../../coordinator/useCoordinator";
 import {
   resolveSidebarDecisionRowKeys,
   resolveSidebarRowStatus,
@@ -84,7 +84,7 @@ import type { SidebarRouteReveal } from "../routeReveal";
 import { readActiveProfileState } from "./activeProfile";
 import type { ProfileSwitcherItem } from "./ProfileSwitcher";
 import { switchTheme } from "./switchTheme";
-import { moveThreadToProfile, useSidebarProfiles } from "./useSidebarProfiles";
+import { moveThreadToProfile, sidebarProfilesAtom, useSidebarProfiles } from "./useSidebarProfiles";
 
 type ThreadShells = ReadonlyArray<EnvironmentThreadShell>;
 
@@ -242,12 +242,21 @@ const contactAtom = Atom.make((get): LoginContact => {
   return { threads, live, lost };
 }).pipe(Atom.withLabel("web-sidebar-login-contact"));
 
-const lostLoginsAtom = Atom.make((get) => get(contactAtom).lost).pipe(
-  Atom.withEquality(shallow),
-  Atom.withLabel("web-sidebar-lost-logins"),
-);
+// Each atom below stays empty while no workspace is set up, so nothing they watch draws the sidebar.
+const NO_LOST_LOGINS: ReadonlyMap<EnvironmentId, LostLogin> = new Map();
+const NO_LIST_STATES: ReadonlyMap<EnvironmentId, ListState> = new Map();
+const NO_LOGIN_LABELS: ReadonlyMap<EnvironmentId, string> = new Map();
+const NO_COORDINATOR_ROWS = {
+  records: new Map<string, CoordinatorThreadRecord>(),
+  readableLogins: new Set<EnvironmentId>(),
+};
+
+const lostLoginsAtom = Atom.make((get) =>
+  get(sidebarProfilesAtom).length === 0 ? NO_LOST_LOGINS : get(contactAtom).lost,
+).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-lost-logins"));
 
 const loginListStatesAtom = Atom.make((get) => {
+  if (get(sidebarProfilesAtom).length === 0) return NO_LIST_STATES;
   const states = new Map<EnvironmentId, ListState>();
   for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
     if (!entry.enabled) continue;
@@ -262,6 +271,50 @@ const loginListStatesAtom = Atom.make((get) => {
   return states;
 }).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-login-list-states"));
 
+/** Each login as "machine · login". */
+const loginLabelsAtom = Atom.make((get) => {
+  if (get(sidebarProfilesAtom).length === 0) return NO_LOGIN_LABELS;
+  return new Map(
+    [...get(environmentPresentations.presentationsAtom)].map(
+      ([environmentId, { entry, serverConfig }]) => {
+        const machine = serverConfig?.environment.host?.machineLabel ?? entry.target.label;
+        const login = serverConfig?.host?.login;
+        return [environmentId, login ? `${machine} · ${login}` : machine] as const;
+      },
+    ),
+  );
+}).pipe(Atom.withEquality(shallow), Atom.withLabel("web-sidebar-login-labels"));
+
+export const coordinatorRowsAtom = Atom.make((get): typeof NO_COORDINATOR_ROWS => {
+  if (get(sidebarProfilesAtom).length === 0) return NO_COORDINATOR_ROWS;
+  const homes = get(coordinatorHomesAtom);
+  return {
+    records: new Map(
+      homes.flatMap(({ environmentId, feed }) =>
+        feed.kind === "live" || feed.kind === "lost"
+          ? feed.snapshot.threads.map(
+              (record) => [keyOf({ environmentId, id: record.threadId }), record] as const,
+            )
+          : [],
+      ),
+    ),
+    // A feed that failed or lost permission is no longer among the homes.
+    readableLogins: new Set(homes.map(({ environmentId }) => environmentId)),
+  };
+}).pipe(
+  Atom.withEquality(
+    (left: typeof NO_COORDINATOR_ROWS, right: typeof NO_COORDINATOR_ROWS) =>
+      left.readableLogins.size === right.readableLogins.size &&
+      [...left.readableLogins].every((id) => right.readableLogins.has(id)) &&
+      left.records.size === right.records.size &&
+      [...left.records].every(([key, record]) => {
+        const other = right.records.get(key);
+        return other !== undefined && sameRowFacts(record, other);
+      }),
+  ),
+  Atom.withLabel("web-sidebar-coordinator-rows"),
+);
+
 export function useWorkspaceArrangement(
   input: WorkspaceArrangementInput,
 ): WorkspaceArrangementState {
@@ -272,10 +325,10 @@ export function useWorkspaceArrangement(
   const lostLogins = useAtomValue(lostLoginsAtom);
   const listStates = useAtomValue(loginListStatesAtom);
   const serverConfigs = useServerConfigEnvironmentIds();
-  const homes = useCoordinatorHomes();
+  const { records, readableLogins } = useAtomValue(coordinatorRowsAtom);
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const snoozeClock = useSnoozeWakeClock(profiles.length === 0 ? NO_THREADS : allThreads);
-  const { environments } = useEnvironments();
+  const loginLabels = useAtomValue(loginLabelsAtom);
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
   const openShelves = useOpenShelves();
   const [unfoldedIds, setUnfoldedIds] = useState<ReadonlyArray<string>>([]);
@@ -323,15 +376,6 @@ export function useWorkspaceArrangement(
     }
   }, [continuations, setTag]);
 
-  const records = new Map(
-    homes.flatMap(({ environmentId, feed }) =>
-      feed.kind === "live" || feed.kind === "lost"
-        ? feed.snapshot.threads.map(
-            (record) => [keyOf({ environmentId, id: record.threadId }), record] as const,
-          )
-        : [],
-    ),
-  );
   const workspaces = arrangeWorkspaces({
     ...input,
     profiles,
@@ -340,8 +384,7 @@ export function useWorkspaceArrangement(
     listStates,
     serverConfigs,
     records,
-    // A feed that failed or lost permission is no longer among the homes.
-    readableLogins: new Set(homes.map(({ environmentId }) => environmentId)),
+    readableLogins,
     lastVisitedAtById,
     clockKey: snoozeClock,
   });
@@ -362,15 +405,8 @@ export function useWorkspaceArrangement(
         thread.environmentId === environmentId && threadProfiles.get(keyOf(thread)) === activeId,
     );
   const namesLogins = [...listStates.keys()].filter(showsLogin).length > 1;
-  const loginLabel = (environmentId: EnvironmentId) => {
-    const environment = environments.find((entry) => entry.environmentId === environmentId);
-    const machine =
-      environment?.serverConfig?.environment.host?.machineLabel ??
-      environment?.label ??
-      gt`Unknown machine`;
-    const login = environment?.serverConfig?.host?.login;
-    return login ? `${machine} · ${login}` : machine;
-  };
+  const loginLabel = (environmentId: EnvironmentId) =>
+    loginLabels.get(environmentId) ?? gt`Unknown machine`;
 
   const isElsewhere = (threadKey: string) => {
     const profileId = threadProfiles.get(threadKey);

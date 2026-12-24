@@ -45,7 +45,9 @@ import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "../../threadSidebarWidth";
 import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
 
 await installFakeDriver();
+const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
 const { openApp } = await import("../../../../test/openApp");
+const { coordinatorRowsAtom } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { __setClientSettingsForTests, getClientSettings } = await import("~/hooks/useSettings");
 const { refreshCoordinatorFeed } = await import("../../coordinator/useCoordinator");
@@ -428,13 +430,24 @@ async function openScene(
       }
     }),
   );
-  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow).toBe("live"));
+  // With no workspace the pinned row stands in for the tile, and names its state in its own words.
+  const shown = options.profiles?.length === 0 ? "runs" : "live";
+  await vi.waitFor(() => expect(tile()?.dataset.coordinatorRow).toBe(shown));
   return {
     disposal: stack.move(),
     failFeed: (error: FeedError) => {
       for (const queue of subscribers) Queue.failCauseUnsafe(queue, Cause.fail(error));
     },
     path: () => app.router.state.location.pathname,
+    /** Sends a new report and waits until the client holds it. */
+    report: async (next: CoordinatorSnapshot) => {
+      const feed = coordinatorSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} });
+      for (const queue of subscribers) Queue.offerUnsafe(queue, next);
+      await vi.waitFor(() => {
+        const held = appAtomRegistry.get(feed);
+        expect(held._tag === "Success" && held.value.generatedAt).toBe(next.generatedAt);
+      });
+    },
     publish: (next: Scene) => {
       records = next.records;
       install(next.threads);
@@ -630,6 +643,38 @@ const WORK_SCENE: Scene = {
     }),
   ],
 };
+
+it.each<[string, ReadonlyArray<SidebarProfile>, boolean]>([
+  ["no workspace is set up", [], false],
+  ["workspaces are set up", [PERSONAL, WORK], true],
+])(
+  "tells the sidebar only what its rows show of a report when %s",
+  async (_name, profiles, told) => {
+    const scene = await openScene(BACK, { profiles });
+    await using _scene = scene.disposal;
+    const changed = vi.fn();
+    using watch = new DisposableStack();
+    watch.defer(appAtomRegistry.subscribe(coordinatorRowsAtom, changed));
+
+    await scene.report({
+      ...snapshot(
+        BACK.records.map((entry) => ({ ...entry, title: "Renamed", lastHeardAt: iso(-1) })),
+      ),
+      generatedAt: iso(-1),
+    });
+    expect(changed).not.toHaveBeenCalled();
+
+    await scene.report({
+      ...snapshot(
+        BACK.records.map((entry) =>
+          entry.threadId === plant.id ? record("plant", forPerson("Keep the check?", 1)) : entry,
+        ),
+      ),
+      generatedAt: iso(-2),
+    });
+    expect(changed).toHaveBeenCalledTimes(told ? 1 : 0);
+  },
+);
 
 it("keeps a chosen coordinator, its question and its drivers on a login listed first elsewhere", async () => {
   const scene = await openScene(

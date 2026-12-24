@@ -16,6 +16,7 @@ import {
   resolveDriverSpend,
   resolveFoldPill,
   resolveLivePill,
+  sameRowFacts,
   settledGroupOf,
   type DriverFactInput,
   type LivePill,
@@ -63,6 +64,36 @@ const record = (overrides: Partial<CoordinatorThreadRecord> = {}): CoordinatorTh
   hold: null,
   lastHeardAt: NOW,
   ...overrides,
+});
+
+describe("sameRowFacts", () => {
+  const held = record();
+  const later = "2026-12-23T12:00:01.000Z";
+
+  it("ignores what no row shows", () => {
+    expect(
+      sameRowFacts(
+        held,
+        record({
+          title: "Renamed",
+          lastHeardAt: later,
+          status: fact({ threadStatus: "running", update: "Working", needs: "nothing" }),
+          spend: { ...fact(null), observedAt: later },
+          stage: { ...fact(null), observedAt: later },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each<[string, Partial<CoordinatorThreadRecord>]>([
+    ["what it waits on", { waitingOn: fact({ kind: "person", label: "Merge?", since: NOW }) }],
+    ["its spend", { spend: fact({ usd: 1, unpricedTurns: 0 } as Spend) }],
+    ["its settling", { settledAt: later }],
+    ["its release", { link: { ...held.link, releasedAt: later } }],
+    ["when its run was seen", { run: { ...fact(null), observedAt: later } }],
+  ])("tells apart %s", (_name, overrides) => {
+    expect(sameRowFacts(held, record(overrides))).toBe(false);
+  });
 });
 
 const gateRun = (overrides: Partial<DispatchRunView> = {}): DispatchRunView => ({

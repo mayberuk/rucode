@@ -135,6 +135,7 @@ const homeAtom = Atom.make((get): HomeState => {
   return { defaultHome, homes, threadIds, remembered };
 }).pipe(Atom.keepAlive, Atom.withLabel("coordinator:homes"));
 
+export const coordinatorHomesAtom = Atom.make((get) => get(homeAtom).homes);
 export const coordinatorThreadIdsAtom = Atom.make((get) => get(homeAtom).threadIds);
 
 export function useCoordinatorHomes(): ReadonlyArray<SidebarHome> {

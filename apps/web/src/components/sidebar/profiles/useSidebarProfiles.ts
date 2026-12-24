@@ -93,15 +93,15 @@ interface MoveThreadInput {
   }) => Promise<AtomCommandResult<unknown, unknown>>;
 }
 
-const profilesAtom = Atom.make((get) => get(primaryServerSettingsAtom).sidebarProfiles).pipe(
-  Atom.withLabel("web-sidebar-profiles"),
-);
+export const sidebarProfilesAtom = Atom.make(
+  (get) => get(primaryServerSettingsAtom).sidebarProfiles,
+).pipe(Atom.withLabel("web-sidebar-profiles"));
 
 // Not the visible list: a hidden or moved parent still decides where its tasks belong.
 const memberThreadsAtom = quietThreadShellList(environmentThreadShells.threadShellsAtom);
 
 const membershipsAtom = Atom.make((get) => {
-  const profiles = get(profilesAtom);
+  const profiles = get(sidebarProfilesAtom);
   return resolveThreadMemberships(
     get(memberThreadsAtom),
     profiles,
@@ -115,7 +115,7 @@ const threadProfilesAtom = Atom.make(
 
 /** Threads whose workspace is known only through the thread they continue. */
 const continuationsAtom = Atom.make((get): ReadonlyArray<Continuation> => {
-  if (get(profilesAtom).length < 2) return NO_CONTINUATIONS;
+  if (get(sidebarProfilesAtom).length < 2) return NO_CONTINUATIONS;
   const memberships = get(membershipsAtom);
   return get(memberThreadsAtom).flatMap(({ environmentId, id: threadId }) => {
     const membership = memberships.get(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
@@ -128,7 +128,7 @@ const continuationsAtom = Atom.make((get): ReadonlyArray<Continuation> => {
 export function useSidebarProfiles(): SidebarProfilesState {
   const router = useRouter();
   const registry = useContext(RegistryContext);
-  const profiles = useAtomValue(profilesAtom);
+  const profiles = useAtomValue(sidebarProfilesAtom);
   const threadProfiles = useAtomValue(threadProfilesAtom);
   const continuations = useAtomValue(continuationsAtom);
   const active = activeProfileOf(profiles, useActiveProfileState().activeId);
@@ -271,7 +271,7 @@ const syncedTargets = new WeakMap<
 
 /** Makes the open thread's workspace active, then saves the page as that workspace's last one. */
 function syncWithRoute(router: AnyRouter, registry: AtomRegistry.AtomRegistry): void {
-  const profiles = registry.get(profilesAtom);
+  const profiles = registry.get(sidebarProfilesAtom);
   const active = activeProfileOf(profiles, readActiveProfileState().activeId);
   const { href, pathname } = router.state.location;
   if (active === null || isAppModalPage(pathname) || isShellLessPage(pathname)) return;
