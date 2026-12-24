@@ -703,8 +703,9 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-26
-    timeout-minutes: 10
+    # Hosted arm64 macOS jobs go unassigned for capacity while Intel ones start at once.
+    runs-on: macos-26-intel
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -723,8 +724,15 @@ jobs:
             args:
               - --filter=@t3tools/scripts...
 
+      # Homebrew has no Intel openjdk, so ktlint and detekt run on the image's Java.
+      # libexec/ktlint skips Homebrew's wrapper, which hard-codes its own openjdk.
+      # No upgrades: swiftlint has no Intel bottle, so a newer one would build from source.
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+        run: |
+          brew install --ignore-dependencies $(brew bundle list --formula --file apps/mobile/Brewfile)
+          echo "$(brew --prefix ktlint)/libexec" >> "$GITHUB_PATH"
 
       - name: Lint mobile native sources
         run: vp run lint:mobile

@@ -746,6 +746,8 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
           description: trimmed(check.description),
           url: trimmed(check.detailsUrl) ?? trimmed(check.targetUrl),
           ...(typeof check.isRequired === "boolean" ? { required: check.isRequired } : {}),
+          // An environment's protection rules hold the job until someone approves it.
+          ...(check.status?.trim().toUpperCase() === "WAITING" ? { idle: true } : {}),
         },
         workflowName: trimmed(check.workflowName),
         at:

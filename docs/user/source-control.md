@@ -100,6 +100,7 @@ Without a supported hosting integration, the link is saved but its status cannot
 
 - **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the thread's repo using your configured sign-in (refusing merges if the head moved since last read).
 - **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes.
+  - The agent hears about the first failed CI job right away, then once more when every check has finished, with all failures listed. GitLab child pipelines report each of their jobs.
   - GitLab watches can update within seconds when your server's `settings.json` maps the GitLab host to a gitlab-streams origin, for example `"gitlabStreamHosts": { "gitlab.example.com": "https://gitlab-streams.example.com" }`.
     RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
   - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.

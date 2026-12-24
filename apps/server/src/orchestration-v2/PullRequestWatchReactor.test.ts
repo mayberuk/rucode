@@ -18,6 +18,11 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { driver as gitLabDriver } from "@t3tools/source-control-gitlab/server/driver";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -27,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -1667,5 +1673,291 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           deliverable ? [wakeMessageId] : [],
         );
       }),
+  );
+
+  // regression: a failed job in a child pipeline woke the agent only when the whole child ended
+  it.effect("wakes for a child pipeline's first failed job, then once more with all of them", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("runtime-gitlab-child-pipeline-watch");
+      const projectId = ProjectId.make("gitlab-child-pipeline-watch-project");
+      yield* seedProject({
+        projectId,
+        title: "GitLab watch",
+        workspaceRoot: "/workspace/gitlab-watch",
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("gitlab-child-watch-create"),
+        threadId,
+        projectId,
+        title: "GitLab watch",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+
+      type Job = readonly [id: number, name: string, status: string, retried?: boolean];
+      let sha = "a".repeat(40);
+      let pipelineId = 90;
+      let status = "RUNNING";
+      let jobs: ReadonlyArray<Job> = [];
+      const graphqlJob = ([id, name, jobStatus, retried]: Job) => ({
+        id: `gid://gitlab/Ci::Build/${id}`,
+        name,
+        status: jobStatus,
+        allowFailure: name === "advisory",
+        retried: retried === true,
+        webPath: `/acme/web/-/jobs/${id}`,
+      });
+      let checkReads = 0;
+      const jobCalls: Array<string> = [];
+      const answer = (args: ReadonlyArray<string>, stdin: string): unknown => {
+        const path = args[1] ?? "";
+        if (path !== "graphql") {
+          return path.includes("/merge_requests/7") && !/\/(discussions|notes|commits)/.test(path)
+            ? {
+                iid: 7,
+                title: "Watched",
+                web_url: "https://gitlab.example.test/acme/web/-/merge_requests/7",
+                source_branch: "feature",
+                target_branch: "main",
+                state: "opened",
+                sha,
+                merge_status: "can_be_merged",
+                author: { username: "agent-user" },
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+                head_pipeline: { id: pipelineId, project_id: 42, status: status.toLowerCase() },
+              }
+            : path === "user"
+              ? { username: "agent-user" }
+              : /^projects\/[^/]+$/.test(path)
+                ? { merge_method: "merge", squash_option: "default_off" }
+                : [];
+        }
+        const child = {
+          id: `gid://gitlab/Ci::Pipeline/${pipelineId + 1}`,
+          status,
+          path: `/acme/web/-/pipelines/${pipelineId + 1}`,
+          project: { id: "gid://gitlab/Project/42" },
+        };
+        if (stdin.includes("stages(first")) {
+          checkReads++;
+          const trigger = {
+            id: "gid://gitlab/Ci::Bridge/1",
+            name: "tests",
+            status,
+            downstreamPipeline: { ...child, jobs: { nodes: jobs.map(graphqlJob) } },
+          };
+          const stages = { nodes: [{ name: "test", status, jobs: { nodes: [trigger] } }] };
+          return {
+            data: {
+              project: {
+                mergeRequest: { headPipeline: { path: "/acme/web/-/pipelines/90", stages } },
+              },
+            },
+          };
+        }
+        const failed = jobs.filter(
+          ([, , jobStatus, retried]) => jobStatus === "FAILED" && !retried,
+        );
+        return {
+          data: {
+            project: {
+              mergeRequest: {
+                userPermissions: { adminMergeRequest: false, updateMergeRequest: true },
+                state: "opened",
+                mergeStatusEnum: "CAN_BE_MERGED",
+                conflicts: false,
+                diffHeadSha: sha,
+                userNotesCount: 0,
+                notes: { nodes: [] },
+                headPipeline: {
+                  id: `gid://gitlab/Ci::Pipeline/${pipelineId}`,
+                  status,
+                  succeeded: { count: 0 },
+                  failed: { count: 0 },
+                  stopped: { count: 0 },
+                  jobs: {
+                    pageInfo: { hasNextPage: false },
+                    nodes: [
+                      {
+                        name: "tests",
+                        status,
+                        downstreamPipeline: { ...child, failed: { count: failed.length } },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        };
+      };
+      const layerGitLabHost = Layer.mergeAll(
+        TestSourceControlHost.layer({
+          process: {
+            run: (input) =>
+              Effect.sync(() => {
+                if (/\/jobs\/\d+\//.test(input.args[1] ?? "")) {
+                  jobCalls.push(input.args[1]!);
+                  return TestSourceControlHost.processOutput("expected 1, got 2\n");
+                }
+                return TestSourceControlHost.processOutput(
+                  JSON.stringify(answer(input.args, input.stdin ?? "")),
+                );
+              }),
+          },
+        }),
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NodeCrypto.layerSecureRandom,
+        FetchHttpClient.layer,
+        FeatureFlags.layerTest(),
+        SourceControlRateLimit.layer,
+      );
+      const gitLab = yield* gitLabDriver.make.pipe(Effect.provide(layerGitLabHost));
+      assert.isNotNull(gitLab.pullRequests);
+      if (gitLab.pullRequests === null) return;
+      const harness = yield* makePullRequestServiceHarness({
+        projects: [
+          {
+            id: projectId,
+            title: "GitLab watch",
+            workspaceRoot: "/workspace/gitlab-watch",
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-10-01T00:00:00.000Z",
+            updatedAt: "2026-10-01T00:00:00.000Z",
+            repositoryIdentity: {
+              canonicalKey: "gitlab.example.test/acme/web",
+              displayName: "acme/web",
+              provider: SourceControlProviderKind.make("gitlab"),
+              locator: {
+                source: "git-remote",
+                remoteName: "origin",
+                remoteUrl: "https://gitlab.example.test/acme/web.git",
+              },
+            },
+          },
+        ],
+        providers: [gitLab.pullRequests],
+      });
+      const pullRequests = harness.service;
+      const wakes = Effect.map(
+        orchestrator.getThreadRecords(threadId, ["messages"]),
+        ({ messages }) =>
+          messages.flatMap((message) => (message.notification ? [message.text] : [])),
+      );
+      const makeReactor = PullRequestWatchReactor.makeWithSource(pullRequests).pipe(
+        Effect.provide(NodeCrypto.layer),
+      );
+      let reactor = yield* makeReactor;
+      const sweep = Effect.gen(function* () {
+        yield* TestClock.adjust("2 minutes");
+        yield* reactor.sweep;
+        yield* worker.drain();
+        return yield* wakes;
+      });
+
+      jobs = [
+        [1, "flaky", "RUNNING"],
+        [2, "advisory", "RUNNING"],
+        [3, "unit 1/2", "RUNNING"],
+        [4, "unit 2/2", "RUNNING"],
+        [5, "slow", "RUNNING"],
+      ];
+      const watches = yield* PullRequestWatchService.PullRequestWatchService.pipe(
+        Effect.provide(
+          PullRequestWatchService.layer.pipe(
+            Layer.provide([harness.layer, NodeCrypto.layerSecureRandom]),
+          ),
+        ),
+      );
+      yield* watches.setWatching({
+        threadId,
+        target: { url: "https://gitlab.example.test/acme/web/-/merge_requests/7" },
+        watching: true,
+      });
+      assert.deepEqual(yield* sweep, []);
+
+      // An allowed failure and a job GitLab already retries are not news.
+      jobs = [
+        [1, "flaky", "FAILED", true],
+        [6, "flaky", "RUNNING"],
+        [2, "advisory", "FAILED"],
+        ...jobs.slice(2),
+      ];
+      assert.deepEqual(yield* sweep, []);
+
+      jobs = jobs.map((job) => (job[0] === 3 ? [3, "unit 1/2", "FAILED"] : job));
+      const [first, ...others] = yield* sweep;
+      assert.deepEqual(others, []);
+      assert.include(
+        first,
+        "test / tests / unit 1/2 https://gitlab.example.test/acme/web/-/jobs/3",
+      );
+      assert.include(first, "still running");
+      assert.notInclude(first, "advisory");
+      assert.notInclude(first, "flaky");
+
+      // Neither a restart, a passing job nor a second failure wakes the agent before the end.
+      reactor = yield* makeReactor;
+      assert.lengthOf(yield* sweep, 1);
+      const readsBefore = checkReads;
+      jobs = jobs.map((job) => (job[0] === 6 ? [6, "flaky", "SUCCESS"] : job));
+      assert.lengthOf(yield* sweep, 1);
+      assert.equal(checkReads, readsBefore);
+      jobs = jobs.map((job) => (job[0] === 4 ? [4, "unit 2/2", "FAILED"] : job));
+      assert.lengthOf(yield* sweep, 1);
+
+      jobs = jobs.map((job) => (job[0] === 5 ? [5, "slow", "SUCCESS"] : job));
+      status = "FAILED";
+      const [, finished, ...more] = yield* sweep;
+      assert.deepEqual(more, []);
+      assert.include(finished, "Every check has finished on aaaaaaa: 2 passed, 2 still failing:");
+      assert.include(
+        finished,
+        "test / tests / unit 1/2 https://gitlab.example.test/acme/web/-/jobs/3",
+      );
+      assert.include(
+        finished,
+        "test / tests / unit 2/2 https://gitlab.example.test/acme/web/-/jobs/4",
+      );
+      assert.notInclude(finished, "advisory");
+      const readsAtEnd = checkReads;
+      assert.lengthOf(yield* sweep, 2);
+      reactor = yield* makeReactor;
+      assert.lengthOf(yield* sweep, 2);
+      assert.isAtMost(checkReads - readsAtEnd, 1);
+
+      const reference = { projectId, repository: "acme/web", number: 7 };
+      const check = "test / tests / unit 2/2";
+      const logs = yield* pullRequests.checkLogs({ ...reference, check, tailLines: 5 });
+      assert.include(logs[0]?.log, "expected 1, got 2");
+      const reruns = yield* pullRequests.rerunChecks({ ...reference, check });
+      assert.deepEqual(reruns, [{ name: check, rerun: true, detail: null }]);
+      assert.deepEqual(jobCalls, ["projects/42/jobs/4/trace", "projects/42/jobs/4/retry"]);
+
+      sha = "b".repeat(40);
+      pipelineId = 92;
+      status = "RUNNING";
+      jobs = [
+        [13, "unit 1/2", "FAILED"],
+        [14, "unit 2/2", "RUNNING"],
+      ];
+      const afterPush = yield* sweep;
+      assert.lengthOf(afterPush, 3);
+      assert.include(afterPush[2], "Checks failed on bbbbbbb:");
+      assert.include(afterPush[2], "/-/jobs/13");
+    }),
   );
 });

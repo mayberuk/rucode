@@ -282,10 +282,13 @@ printf() {
 }
 ${script}`,
       encoding: "utf8",
-      timeout: 30_000,
+      // The "waits for" tests load the server's source in eight new Node processes and take 18 s on a
+      // passing CI runner, over 30 s on a loaded one. Below the test timeout, so a hang still shows its events.
+      timeout: 50_000,
       env: {
         ...process.env,
         HOME: home,
+        NODE_COMPILE_CACHE: NodePath.join(home, "compile-cache"),
         PATH: `${bin}:/usr/bin:/bin`,
         TEST_REAL_NODE: process.execPath,
         TEST_CLEAR_MARKER: options.clearMarkerOnReady ? "1" : "0",
