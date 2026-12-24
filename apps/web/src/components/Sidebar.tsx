@@ -1318,7 +1318,14 @@ function SidebarPairActionRunner(props: {
 }
 
 /** The dock, drawn while `dockRef` is set, shares the room between header and footer with the list. */
-function SidebarFrame(props: {
+function SidebarFrame({
+  header,
+  footer,
+  frameRef,
+  dockRef,
+  sweeping,
+  children,
+}: {
   readonly header: ReactNode;
   readonly footer: ReactNode;
   readonly frameRef: RefCallback<HTMLDivElement>;
@@ -1329,21 +1336,21 @@ function SidebarFrame(props: {
 }) {
   return (
     <SidebarFolderDrop>
-      {props.header}
+      {header}
       <div
-        ref={props.frameRef}
-        className={props.dockRef === null ? "contents" : "flex min-h-0 flex-1 flex-col"}
+        ref={frameRef}
+        className={dockRef === null ? "contents" : "flex min-h-0 flex-1 flex-col"}
       >
-        {props.children}
-        {props.dockRef === null ? null : (
+        {children}
+        {dockRef === null ? null : (
           <div
-            ref={props.dockRef}
+            ref={dockRef}
             data-sidebar-dock=""
-            className={cn("contents", props.sweeping && "**:pointer-events-none")}
+            className={cn("contents", sweeping && "**:pointer-events-none")}
           />
         )}
       </div>
-      {props.footer}
+      {footer}
     </SidebarFolderDrop>
   );
 }

@@ -2,7 +2,7 @@ import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -171,14 +171,37 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await expect.element(recent).not.toBeInTheDocument();
 });
 
-it("widens the header icon buttons' touch targets without covering each other", async () => {
-  const touch = async (enabled: boolean) => {
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
+// Not CDP touch emulation: switching it off leaves the shared page at `hover: none` with no
+// pointer, which breaks hover in every test file that runs after this one.
+function forceCoarsePointerStyles(): Disposable {
+  const asCoarse = new Map([
+    ["(pointer: coarse)", "all"],
+    ["not (pointer: fine)", "all"],
+    ["(pointer: fine)", "not all"],
+  ]);
+  const restore: Array<() => void> = [];
+  const visit = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule) {
+        const { media } = rule;
+        const original = media.mediaText;
+        const forced = asCoarse.get(original);
+        if (forced !== undefined) {
+          media.mediaText = forced;
+          restore.push(() => (media.mediaText = original));
+        }
+      }
+      if ("cssRules" in rule) visit(rule.cssRules as CSSRuleList);
+    }
   };
-  await touch(true);
-  await using _touch = { [Symbol.asyncDispose]: () => touch(false) };
+  for (const sheet of document.styleSheets) visit(sheet.cssRules);
+  return { [Symbol.dispose]: () => restore.forEach((undo) => undo()) };
+}
+
+it("widens the header icon buttons' touch targets without covering each other", async () => {
   const { app } = await openSearchApp();
   await using _app = app;
+  using _coarse = forceCoarsePointerStyles();
   const projectsLocator = page.getByRole("combobox", { name: "Projects" });
   await expect.element(projectsLocator).toBeVisible();
   const projects = projectsLocator.element();
