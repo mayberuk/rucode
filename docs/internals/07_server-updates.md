@@ -37,6 +37,34 @@ On an enforced profile, updates, restarts, runtime publication, and pruning requ
 fence and quiet protected work. Stale or unreadable fences still block launches. Both maintenance
 requirements apply with `force`.
 
+## Restarting on an agent's request
+
+[`SafeRestart`](../../apps/server/src/restart/SafeRestart.ts) restarts the background service for an
+agent. It refuses new launches, waits until a restart would cut nothing off, then restarts. The
+request returns at once because the calling thread is itself mid-turn. The test is whether work
+lives in the database or in a process the restart ends.
+
+| Blocks the restart                                  | Safe to restart over                                              |
+| --------------------------------------------------- | ----------------------------------------------------------------- |
+| A turn preparing, starting or running               | Queued runs and owed wakes                                        |
+| A waiting run with a pending question or approval   | A parent waiting on delegated tasks; each child counts for itself |
+| A live native subagent                              | Pull request watches                                              |
+| A running scheduled task                            | Scheduled tasks that are not running                              |
+| A running dispatch part                             | A finished background shell                                       |
+| A background shell the next process would not adopt | A background shell the next process would adopt                   |
+
+A running dispatch part blocks because the server cannot prove that the part's process outlives it,
+and stopping one midway loses real work. Loosen this only with evidence. Work that cannot be read
+counts as blocking.
+
+The launch hold is in memory, not a record on disk, so it ends with the process and the new one
+starts open. A wait that times out or is cancelled reopens launches and stops nothing.
+
+On an enforced profile the hold authorizes nothing. The request needs the operator's valid closed
+fence, and the restart itself still requires quiet protected work, which counts stored work such as
+queued runs and pull request watches. Those do not extend the wait: the restart fails once nothing
+else blocks it.
+
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.
