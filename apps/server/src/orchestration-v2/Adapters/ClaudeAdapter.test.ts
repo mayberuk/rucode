@@ -2179,11 +2179,6 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     { name: "delegated child", policy: {}, child: true },
     { name: "auto-accept-edits", policy: { runtimeMode: "auto-accept-edits" }, child: false },
     { name: "auto", policy: { runtimeMode: "auto" }, child: false },
-    {
-      name: "restricted dontAsk",
-      policy: { runtimeMode: "approval-required", approvalPolicy: "never" },
-      child: false,
-    },
   ] as const)("keeps every T3 tool pre-approved for a $name thread", ({ policy, child }) =>
     Effect.gen(function* () {
       const h = yield* openWithT3Tools(
@@ -2202,6 +2197,22 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       );
       assert.deepEqual(h.claude.latestOptions()?.allowedTools, [
         ClaudeAdapter.CLAUDE_T3_MCP_TOOL_WILDCARD,
+      ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves T3 tools that write to be denied on an approval-required thread that never asks", () =>
+    Effect.gen(function* () {
+      const h = yield* openWithT3Tools({
+        runtimeMode: "approval-required",
+        approvalPolicy: "never",
+      });
+      const options = h.claude.latestOptions();
+      assert.equal(options?.permissionMode, "dontAsk");
+      assert.deepEqual(options?.allowedTools, [
+        ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+        "mcp__t3-code__coordinator_report_status",
+        "mcp__t3-code__request_secret",
       ]);
     }).pipe(Effect.provide(layerAdapterTest)),
   );

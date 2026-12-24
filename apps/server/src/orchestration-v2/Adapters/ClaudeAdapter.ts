@@ -3561,7 +3561,7 @@ function isClaudeJarvisAllowedTool(toolName: string): boolean {
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
-  /** Plan mode, or a Supervised thread that can prompt. */
+  /** Plan mode, or a Supervised thread, whether it prompts or denies. */
   readonly asksBeforeWrites?: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
   /**
@@ -16693,7 +16693,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // Full access stays pre-approved even where it runs in default for lack of bypass.
             asksBeforeWrites:
               queryPolicy.permissionMode === "plan" ||
-              (queryPolicy.permissionMode === "default" &&
+              ((queryPolicy.permissionMode === "default" ||
+                queryPolicy.permissionMode === "dontAsk") &&
                 turnInput.runtimePolicy.runtimeMode !== "full-access"),
             ...(queryPolicy.allowedTools === undefined
               ? {}
