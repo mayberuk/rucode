@@ -496,6 +496,57 @@ describe("evaluatePullRequestWatch", () => {
     ]);
   });
 
+  it("holds failures after the first while CI jobs run, but not for a check that may never end", () => {
+    const job = (name: string, status: PullRequestCheck["status"]) => ({
+      ...check(name, status),
+      url: `${run(1)}/job/${name}`,
+    });
+    const bot = check("CodeRabbit", "pending");
+    const lint = job("lint", "failure");
+    const unit = job("unit", "failure");
+    const read = (...checks: ReadonlyArray<PullRequestCheck>) => detail({ checks });
+
+    const first = evaluatePullRequestWatch(
+      watch(),
+      read(lint, job("unit", "pending"), job("e2e", "pending"), bot),
+      noRemarks,
+    );
+    assert.deepEqual(first.changes, [{ kind: "checks-failed", failed: [lint], moreRunning: true }]);
+    const second = evaluatePullRequestWatch(
+      first.next,
+      read(lint, unit, job("e2e", "pending"), bot),
+      noRemarks,
+    );
+    assert.deepEqual(second.changes, []);
+
+    const onlyBot = evaluatePullRequestWatch(
+      second.next,
+      read(lint, unit, job("e2e", "success"), bot),
+      noRemarks,
+    );
+    assert.deepEqual(onlyBot.changes, [{ kind: "checks-failed", failed: [unit] }]);
+
+    const settled = read(lint, unit, job("e2e", "success"), check("CodeRabbit", "success"));
+    const finished = { kind: "checks-finished" as const, passed: 2, failing: [lint, unit] };
+    for (const before of [second, onlyBot]) {
+      const end = evaluatePullRequestWatch(before.next, settled, noRemarks);
+      assert.deepEqual(end.changes, [finished]);
+      assert.deepEqual(evaluatePullRequestWatch(end.next, settled, noRemarks).changes, []);
+    }
+
+    // Optional failures held behind passing required checks are named at the end too.
+    const required = { ...job("build", "success"), required: true };
+    const optional = evaluatePullRequestWatch(
+      evaluatePullRequestWatch(watch(), read(required, lint, job("unit", "pending")), noRemarks)
+        .next,
+      read(required, lint, unit),
+      noRemarks,
+    );
+    assert.deepEqual(optional.changes, [
+      { kind: "checks-finished", passed: 1, failing: [lint, unit] },
+    ]);
+  });
+
   it("reports passed once the required checks pass, whatever the others do", () => {
     const required = (name: string, status: PullRequestCheck["status"]) => ({
       ...check(name, status),
