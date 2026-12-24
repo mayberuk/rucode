@@ -1,0 +1,77 @@
+import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { plural, part, useGT, useMessages } from "gt-react";
+import { MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
+import type { SyntheticEvent } from "react";
+
+import { textDirection } from "~/textDirection";
+import { formatElapsedDurationLabel } from "~/timestampFormat";
+import { InlineButton } from "../../ui/button";
+
+const stopRow = (event: SyntheticEvent) => event.stopPropagation();
+
+/** A waiting tile's third line: what is asked, how many more wait behind it, and for how long. */
+export function AskLine({
+  ask,
+  nowMs,
+  compact,
+  onDismiss,
+}: {
+  ask: ThreadAsk;
+  nowMs: number;
+  compact: boolean;
+  onDismiss?: () => void;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const Icon = ask.kind === "approval" ? ShieldQuestionIcon : MessageCircleQuestionIcon;
+  const fallback: Record<ThreadAsk["kind"], string> = {
+    question: gt`Has a question`,
+    "possible-question": gt`Has a question`,
+    approval: gt`Needs approval`,
+    action: gt`Waiting on you`,
+    request: gt`Has a request`,
+    decision: gt`Needs a decision`,
+    failed: gt`Run failed`,
+  };
+  const text = ask.text ?? fallback[ask.kind];
+  const count = ask.more;
+  const spokenMore =
+    ask.kind === "action"
+      ? gt`${plural({ count }, { one: part`${{ count }} more action`, other: part`${{ count }} more actions` })}`
+      : gt`${plural({ count }, { one: part`${{ count }} more question`, other: part`${{ count }} more questions` })}`;
+  const age = ask.askedAt === null ? "" : formatElapsedDurationLabel(ask.askedAt, nowMs, messages);
+
+  return (
+    <div className="group/ask flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
+      <Icon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+      <span className="min-w-0 truncate text-sidebar-foreground/90" dir={textDirection(text)}>
+        {text}
+      </span>
+      {count > 0 ? (
+        <span className="shrink-0">
+          <span aria-hidden>{compact ? `+${count}` : gt`+${{ count }} more`}</span>
+          <span className="sr-only">{spokenMore}</span>
+        </span>
+      ) : null}
+      {ask.kind === "possible-question" && onDismiss ? (
+        // Screen-reader-only rather than hidden, so it stays a keyboard stop while out of sight.
+        <span className="sr-only shrink-0 focus-within:not-sr-only group-hover/ask:not-sr-only group-focus-visible/sidebar-row:not-sr-only group-has-[:focus-visible]/sidebar-row:not-sr-only group-any-hover/sidebar-row:not-sr-only">
+          <InlineButton
+            tone="muted"
+            aria-label={gt`Dismiss possible question`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onDismiss();
+            }}
+            onPointerDown={stopRow}
+          >
+            {gt`Dismiss`}
+          </InlineButton>
+        </span>
+      ) : null}
+      {age ? (
+        <span className="ml-auto shrink-0 tabular-nums text-sidebar-foreground">{age}</span>
+      ) : null}
+    </div>
+  );
+}
