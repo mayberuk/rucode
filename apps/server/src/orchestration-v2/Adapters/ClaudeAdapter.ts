@@ -2980,7 +2980,6 @@ const CLAUDE_WIDENING_LAUNCH_FLAGS = [
   "agents",
   "bare",
   "safe-mode",
-  "setting-sources",
 ];
 
 /** Keeps the lists that only refuse, and the switches only when on. */
@@ -3022,33 +3021,41 @@ function restrictiveClaudeSandbox(sandbox: NonNullable<ClaudeSdkSettings["sandbo
             ["strictAllowlist", "allowManagedDomainsOnly"],
           ),
         }),
+    // A masked credential still reaches a command, so it is refused instead.
     ...(credentials === undefined
       ? {}
       : {
           credentials: {
             ...(credentials.files === undefined
               ? {}
-              : { files: credentials.files.filter((file) => file.mode === "deny") }),
+              : { files: credentials.files.map(({ path }) => ({ path, mode: "deny" as const })) }),
             ...(credentials.envVars === undefined
               ? {}
-              : { envVars: credentials.envVars.filter((envVar) => envVar.mode === "deny") }),
+              : {
+                  envVars: credentials.envVars.map(({ name }) => ({ name, mode: "deny" as const })),
+                }),
           },
         }),
   };
 }
 
 // A block list without "$defaults" replaces Claude Code's built-in rules.
+function withClaudeBuiltInRules(rules: ReadonlyArray<string>) {
+  return rules.includes("$defaults") ? [...rules] : ["$defaults", ...rules];
+}
+
 function additiveClaudeAutoMode(autoMode: NonNullable<ClaudeSdkSettings["autoMode"]>) {
   const { soft_deny, hard_deny } = autoMode;
   return {
     ...pickClaudeRestrictions(autoMode, [], ["classifyAllShell"]),
-    ...(soft_deny?.includes("$defaults") ? { soft_deny } : {}),
-    ...(hard_deny?.includes("$defaults") ? { hard_deny } : {}),
+    ...(soft_deny === undefined ? {} : { soft_deny: withClaudeBuiltInRules(soft_deny) }),
+    ...(hard_deny === undefined ? {} : { hard_deny: withClaudeBuiltInRules(hard_deny) }),
   };
 }
 
 // --settings arrives in the flag settings layer, so what it grants or switches off is a launch
-// argument too. Hooks stay, because one may be the guard that denies a call.
+// argument too. Only permissions, sandbox and autoMode are allowlists; other keys pass unless named
+// here. Hooks stay, because one may be the guard that denies a call.
 function claudeStricterThreadSettings(settings: ClaudeSdkSettings): ClaudeSdkSettings {
   const {
     permissions,
@@ -3056,10 +3063,18 @@ function claudeStricterThreadSettings(settings: ClaudeSdkSettings): ClaudeSdkSet
     autoMode,
     env,
     disableAllHooks: _disableAllHooks,
+    enableAllProjectMcpServers: _enableAllProjectMcpServers,
+    enabledMcpjsonServers: _enabledMcpjsonServers,
+    skipWebFetchPreflight: _skipWebFetchPreflight,
     ...rest
   } = settings;
-  // Plugin folders load plugins; the rest of env is what startup profiles set.
-  const { CLAUDE_CODE_PLUGIN_DIRS: _pluginDirs, ...keptEnv } = env ?? {};
+  // These load plugins or skip hooks; the rest of env is what startup profiles set.
+  const {
+    CLAUDE_CODE_PLUGIN_DIRS: _pluginDirs,
+    CLAUDE_CODE_SIMPLE: _simple,
+    CLAUDE_CODE_SAFE_MODE: _safeMode,
+    ...keptEnv
+  } = env ?? {};
   return {
     ...rest,
     ...(env === undefined ? {} : { env: keptEnv }),
@@ -3068,7 +3083,13 @@ function claudeStricterThreadSettings(settings: ClaudeSdkSettings): ClaudeSdkSet
       : {
           permissions: pickClaudeRestrictions(
             permissions,
-            ["deny", "ask", "disableBypassPermissionsMode", "disableAutoMode"],
+            [
+              "deny",
+              "ask",
+              "disableBypassPermissionsMode",
+              "disableAutoMode",
+              "workingDirectoriesAsGiven",
+            ],
             [
               "blockReadsOutsideWorkingDirectories",
               "blockWritesOutsideWorkingDirectories",
@@ -3151,13 +3172,15 @@ export function makeClaudeQueryOptions(input: {
     ? {}
     : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
   const restrictedLaunch = input.restrictedLaunch === true;
-  // "manual" is the CLI's other name for default.
+  // "manual" is the CLI's other name for default. acceptEdits narrows Auto but widens Default.
+  const launchMode = launchArgPermissionMode === "manual" ? "default" : launchArgPermissionMode;
   const downgradedLaunchMode =
-    launchArgPermissionMode === "plan"
-      ? "plan"
-      : launchArgPermissionMode === "default" || launchArgPermissionMode === "manual"
-        ? "default"
-        : undefined;
+    launchMode === "default" ||
+    launchMode === "plan" ||
+    launchMode === "dontAsk" ||
+    (launchMode === "acceptEdits" && input.permissionMode === "auto")
+      ? launchMode
+      : undefined;
   // Launch arguments may narrow a full-access thread, never widen a stricter one.
   const fullAccess = input.permissionMode === "bypassPermissions";
   const extraArgs: Record<string, string | null> = restrictedLaunch
@@ -3169,6 +3192,13 @@ export function makeClaudeQueryOptions(input: {
     for (const flag of CLAUDE_WIDENING_LAUNCH_FLAGS) delete extraArgs[flag];
     // A list means the sandbox cut the tool set down, which --tools would undo.
     if (Array.isArray(input.tools)) delete extraArgs.tools;
+    // Dropping the list would load sources the instance excluded. The user's deny and ask rules
+    // must load whatever it says.
+    const sources = extraArgs["setting-sources"];
+    if (typeof sources === "string") {
+      const listed = sources.split(",").filter((source) => source.trim() !== "");
+      extraArgs["setting-sources"] = Array.from(new Set([...listed, "user"])).join(",");
+    }
   }
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
