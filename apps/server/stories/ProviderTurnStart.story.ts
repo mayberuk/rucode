@@ -189,16 +189,30 @@ describe("Spec: Provider turn startup", () => {
     },
   );
 
-  it.effect("refuses a queued turn on a session a terminal opened, without retry", () => {
+  it.effect("refuses a turn on a held session without retry", () => {
     const thread = Thread.ref("session-held");
     let held = false;
-    return story(
+    // The queued turn is on a second provider, so it still has a session to open when refused.
+    return Story.make({
+      name: "provider-turn-start-held",
+      providers: { codex: {}, claude: { driver: "claudeAgent", scriptOpenSession: true } },
+    })(
       Story.runningTurn(thread, "Original request"),
-      Story.when(Thread.send(thread, "Continue", { explicitQueue: true })),
+      Story.when(
+        Thread.send(thread, "Continue", {
+          explicitQueue: true,
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("claude"),
+            model: "claude-sonnet-4-6",
+          },
+        }),
+      ),
       Story.projection(thread, () => {
         held = true;
       }),
       Story.emit(Provider.turnCompleted(thread)),
+      Story.call(Provider.unloadThread, { threadId: thread }),
+      Story.succeed(Provider.unloadThread),
       Story.runs(thread, ["completed", "failed"]),
       Story.advance("1 minute"),
       Story.runs(thread, ["completed", "failed"]),
