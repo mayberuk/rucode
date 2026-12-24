@@ -1,7 +1,20 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  makeProviderSettingsSchema,
+  SettingsSecretValue,
+  SourceControlProviderKind,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appSignInTargetForRemote, sourceControlClients } from "./sourceControlClients.ts";
+import {
+  appSignInTargetForRemote,
+  clearedSourceControlHostSettings,
+  isSourceControlHostFieldSet,
+  sourceControlClients,
+  sourceControlHostSettingsFields,
+  visibleSourceControlHostFields,
+} from "./sourceControlClients.ts";
 
 const parse = (url: string) => {
   const parsed = sourceControlClients.parseChangeRequestUrl(url);
@@ -243,5 +256,116 @@ describe("appSignInTargetForRemote", () => {
         repository: "octocat/Hello-World",
       });
     }
+  });
+});
+
+describe("source control host settings fields", () => {
+  const text = Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("")));
+  const settings = makeProviderSettingsSchema(
+    {
+      token: SettingsSecretValue.pipe(
+        Schema.withDecodingDefault(Effect.succeed("")),
+        Schema.annotateKey({ title: "Token", providerSettingsForm: { control: "password" } }),
+      ),
+      mode: Schema.String.pipe(
+        Schema.withDecodingDefault(Effect.succeed("cli")),
+        Schema.annotateKey({
+          title: "Mode",
+          providerSettingsForm: {
+            control: "select",
+            options: [
+              { value: "cli", label: "CLI" },
+              { value: "program", label: "Program" },
+            ],
+          },
+        }),
+      ),
+      path: text.pipe(
+        Schema.annotateKey({
+          title: "Path",
+          description: "Program to run.",
+          providerSettingsForm: {
+            placeholder: "/bin/tool",
+            visibleWhen: { field: "mode", values: ["program"] },
+          },
+        }),
+      ),
+      internal: text.pipe(Schema.annotateKey({ providerSettingsForm: { hidden: true } })),
+    },
+    { order: ["mode", "path", "token"] },
+  );
+  const fields = sourceControlHostSettingsFields(settings);
+  const visible = (values: Record<string, string>) =>
+    visibleSourceControlHostFields(fields, (key) => values[key] ?? "").map((field) => field.key);
+
+  it("says which control and default each shown field has", () => {
+    expect(fields).toEqual([
+      {
+        key: "mode",
+        label: "Mode",
+        description: undefined,
+        placeholder: undefined,
+        control: "select",
+        options: [
+          { value: "cli", label: "CLI" },
+          { value: "program", label: "Program" },
+        ],
+        defaultValue: "cli",
+        visibleWhen: undefined,
+      },
+      {
+        key: "path",
+        label: "Path",
+        description: "Program to run.",
+        placeholder: "/bin/tool",
+        control: "text",
+        options: [],
+        defaultValue: "",
+        visibleWhen: { field: "mode", values: ["program"] },
+      },
+      {
+        key: "token",
+        label: "Token",
+        description: undefined,
+        placeholder: undefined,
+        control: "password",
+        options: [],
+        defaultValue: "",
+        visibleWhen: undefined,
+      },
+    ]);
+  });
+
+  it.each([
+    { name: "nothing is chosen", values: {}, keys: ["mode", "token"] },
+    { name: "the default is chosen", values: { mode: "cli" }, keys: ["mode", "token"] },
+    { name: "its choice is made", values: { mode: "program" }, keys: ["mode", "path", "token"] },
+    {
+      name: "it still holds a value",
+      values: { mode: "cli", path: "/opt/tool" },
+      keys: ["mode", "path", "token"],
+    },
+  ])("shows a conditional field only when needed: $name", ({ values, keys }) => {
+    expect(visible(values)).toEqual(keys);
+  });
+
+  it("puts every field back to its default on Remove", () => {
+    expect(clearedSourceControlHostSettings(fields)).toEqual({ mode: "cli", path: "", token: "" });
+  });
+
+  it.each([
+    { name: "nothing saved", key: "mode", saved: undefined, set: false },
+    { name: "an emptied value", key: "path", saved: "", set: false },
+    { name: "the default", key: "mode", saved: "cli", set: false },
+    { name: "another choice", key: "mode", saved: "program", set: true },
+    { name: "a path", key: "path", saved: "/opt/tool", set: true },
+    { name: "a redacted secret", key: "token", saved: { redacted: true }, set: true },
+  ])("offers Remove for a saved field: $name", ({ key, saved, set }) => {
+    expect(
+      isSourceControlHostFieldSet(
+        fields.find((field) => field.key === key)!,
+        saved,
+      ),
+    ).toBe(set);
   });
 });

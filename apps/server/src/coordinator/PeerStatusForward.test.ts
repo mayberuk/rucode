@@ -92,6 +92,7 @@ it.effect.each([
         const store = yield* CoordinatorStore.CoordinatorStore;
         const peer = yield* PeerClient.PeerMcpClient;
         return PeerClient.PeerMcpClient.of({
+          diagnose: peer.diagnose,
           call: (input) =>
             Effect.gen(function* () {
               const retry = calls++ > 0;

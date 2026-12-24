@@ -1,25 +1,36 @@
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
+  EnvironmentId,
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
   McpServerName,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  OrchestratorMcpLinkDiagnosis,
   ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ServerProviderAuthStatus,
+  ServerProviderState,
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as RestartGuard from "../../../dispatchPair/RestartGuard.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as Project from "../../../project/ProjectService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as SafeRestart from "../../../restart/SafeRestart.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -154,9 +165,100 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const EnvironmentDiagnoseTool = Tool.make("t3_environment_diagnose", {
+  ...shared,
+  dependencies: [...shared.dependencies, PeerMcpClient.PeerMcpClient],
+  description:
+    "Find out why a linked environment does not work: `reason`, and the `check` that refused. `reason: null` means the link works.",
+  // Not OrchestratorMcpEnvironmentTarget, which would send the call over the link it diagnoses.
+  parameters: Schema.Struct({
+    environmentId: EnvironmentId.annotate({
+      description: "The linked environment to check, from t3_environment_links.",
+    }),
+  }),
+  success: OrchestratorMcpLinkDiagnosis,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
+const ProviderStatusTool = Tool.make("t3_provider_status", {
+  ...shared,
+  dependencies: [...shared.dependencies, ProviderRegistry.ProviderRegistry],
+  description:
+    "Read which account each provider instance is signed in to, and its last error. Models: `orchestrator_capabilities`.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: Schema.Struct({
+    providers: Schema.Array(
+      Schema.Struct({
+        instanceId: ProviderInstanceId,
+        driver: ProviderDriverKind,
+        displayName: Schema.NullOr(Schema.String),
+        enabled: Schema.Boolean,
+        status: ServerProviderState,
+        authStatus: ServerProviderAuthStatus,
+        account: Schema.NullOr(Schema.String),
+        checkedAt: Schema.String,
+        lastError: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const RestartBlockers = Schema.Array(
+  Schema.Struct({
+    kind: Schema.Literals([
+      "turn",
+      "question",
+      "subagent",
+      "background_shell",
+      "scheduled_task",
+      "dispatch_part",
+    ]),
+    threadId: Schema.NullOr(ThreadId),
+    title: Schema.NullOr(Schema.String),
+  }),
+);
+const RestartSources = Schema.Array(Schema.Literals(RestartGuard.restartSources));
+const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
+  ...shared,
+  dependencies: [...shared.dependencies, SafeRestart.SafeRestart],
+  description:
+    "Restart the RuCode server once no running work would be cut off, refusing new launches until then. Returns at once with what it waits for; live full-access or default caller only.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    action: Schema.optional(
+      Schema.Literals(["start", "status", "cancel"]).annotate({ description: "Default `start`." }),
+    ),
+    waitMinutes: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 240 })).annotate({
+        description: "For `start`: give up after this long, 1 to 240. Default 30.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    state: Schema.Literals(["idle", "waiting", "restarting"]),
+    waitingFor: RestartBlockers,
+    unreadable: RestartSources,
+    deadline: Schema.NullOr(Schema.String),
+    serverStartedAt: Schema.String,
+    lastOutcome: Schema.NullOr(
+      Schema.Struct({
+        kind: Schema.Literals(["cancelled", "timed-out", "failed"]),
+        message: Schema.String,
+        blockers: RestartBlockers,
+        unreadable: RestartSources,
+      }),
+    ),
+    next: Schema.String,
+  }),
+}).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  EnvironmentDiagnoseTool,
+  ProviderStatusTool,
+  EnvironmentRestartTool,
 );

@@ -129,6 +129,7 @@ export type SourceControlHostSettings = NonNullable<SourceControlDefinition["set
 
 /** The fields a host declares, in its own order, with what its schema says about each. */
 export function sourceControlHostSettingsFields(settings: SourceControlHostSettings) {
+  const defaults = readSourceControlHostSettings(settings, {}) as Record<string, unknown>;
   const order = Schema.resolveAnnotations(settings)?.providerSettingsFormSchema?.order ?? [];
   const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   return Object.keys(settings.fields)
@@ -145,8 +146,44 @@ export function sourceControlHostSettingsFields(settings: SourceControlHostSetti
           description:
             typeof annotations?.description === "string" ? annotations.description : undefined,
           placeholder: form.placeholder,
-          secret: form.control === "password",
+          control: form.control === "password" || form.control === "select" ? form.control : "text",
+          options: form.options ?? [],
+          defaultValue: typeof defaults[key] === "string" ? defaults[key] : "",
+          visibleWhen: form.visibleWhen,
         },
       ];
     });
+}
+
+type SourceControlHostField = ReturnType<typeof sourceControlHostSettingsFields>[number];
+
+/** Whether the saved value is something Remove would change. */
+export function isSourceControlHostFieldSet(field: SourceControlHostField, saved: unknown) {
+  return typeof saved === "string"
+    ? saved !== "" && saved !== field.defaultValue
+    : saved !== undefined;
+}
+
+/**
+ * The patch that puts every field back to its default. A select saves the default itself; the rest
+ * save `""`, which their schema reads as the default without the web form showing them as filled.
+ */
+export function clearedSourceControlHostSettings(fields: ReadonlyArray<SourceControlHostField>) {
+  return Object.fromEntries(
+    fields.map((field) => [field.key, field.control === "select" ? field.defaultValue : ""]),
+  );
+}
+
+/** As the web form: a conditional field shows while its choice is made or it still holds a value. */
+export function visibleSourceControlHostFields(
+  fields: ReturnType<typeof sourceControlHostSettingsFields>,
+  valueOf: (key: string) => string,
+) {
+  return fields.filter(({ key, visibleWhen }) => {
+    if (!visibleWhen || valueOf(key)) return true;
+    const controller = fields.find((field) => field.key === visibleWhen.field);
+    return visibleWhen.values.includes(
+      valueOf(visibleWhen.field) || controller?.defaultValue || "",
+    );
+  });
 }

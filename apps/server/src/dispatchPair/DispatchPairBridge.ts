@@ -41,6 +41,7 @@ import {
   type DpPairStateEntry,
   runDpPair,
 } from "./dpPairCli.ts";
+import { CLOSED_LIFECYCLES } from "./pairView.ts";
 import { type ExecutorOutcome, type ExecutorPair, IntentExecutor } from "./IntentExecutor.ts";
 
 export class DispatchPairBridge extends Context.Service<
@@ -71,7 +72,6 @@ const PASS_CONCURRENCY = 4;
 /** dp contract: a locked ledger is retried after these waits, then left for the next pass. */
 const LOCKED_RETRY_DELAYS = [Duration.millis(250), Duration.seconds(1), Duration.seconds(4)];
 const ROLES: ReadonlyArray<DispatchPairRole> = ["driver", "supervisor"];
-const CLOSED_LIFECYCLES: ReadonlySet<string> = new Set(["stopped", "settled", "declined"]);
 const RESTART_REPORT_LIFECYCLES: ReadonlySet<string> = new Set(["running", "degraded"]);
 const TERMINAL_RECEIPT_STAGES: ReadonlySet<string> = new Set(["accepted", "failed", "void"]);
 

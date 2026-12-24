@@ -111,34 +111,34 @@ import {
 export class GitLabMergeRequestReadError extends Schema.TaggedError<GitLabMergeRequestReadError>()(
   "GitLabMergeRequestReadError",
   {
-    command: Schema.Literal("glab"),
+    command: Schema.String,
     cwd: Schema.String,
     operation: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   get detail(): string {
-    return `GitLab CLI returned an unreadable ${this.operation} response.`;
+    return `${GitLabCli.programName(this.command)} returned an unreadable ${this.operation} response.`;
   }
 
   override get message(): string {
-    return `GitLab CLI failed in ${this.operation}: ${this.detail}`;
+    return `${GitLabCli.programName(this.command)} failed in ${this.operation}: ${this.detail}`;
   }
 }
 
 export class GitLabViewerUnavailableError extends Schema.TaggedError<GitLabViewerUnavailableError>()(
   "GitLabViewerUnavailableError",
   {
-    command: Schema.Literal("glab"),
+    command: Schema.String,
     cwd: Schema.String,
   },
 ) {
   get detail(): string {
-    return "GitLab CLI returned no username for the authenticated account.";
+    return `${GitLabCli.programName(this.command)} returned no username for the authenticated account.`;
   }
 
   override get message(): string {
-    return `GitLab CLI failed in getViewerUsername: ${this.detail}`;
+    return `${GitLabCli.programName(this.command)} failed in getViewerUsername: ${this.detail}`;
   }
 }
 

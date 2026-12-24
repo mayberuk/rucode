@@ -328,6 +328,7 @@ const make = Effect.gen(function* () {
           access: link.access,
           expiresAt: DateTime.formatIso(link.expiresAt),
           lastError: link.lastError,
+          ...(link.reason === undefined ? {} : { reason: link.reason }),
         })),
         notListed: NOT_LISTED,
       };

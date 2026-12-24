@@ -51,3 +51,9 @@ it("refuses a t3_thread_fresh_handoff without a file", () => {
   expect(Exit.isFailure(decode({ file: "  " }))).toBe(true);
   expect(Exit.isSuccess(decode({ file: "/tmp/handoff.md" }))).toBe(true);
 });
+
+it("asks for a model on delegate_task and on every create_threads entry", () => {
+  const { delegate_task: delegate, create_threads: create } = OrchestratorToolkit.tools;
+  expect(delegate.description).toContain("Needs `target.model` unless");
+  expect(create.description).toContain("Each entry needs `target.model` unless");
+});

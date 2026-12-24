@@ -66,6 +66,8 @@ export class PullRequestProviderError extends Schema.TaggedError<PullRequestProv
      * Shown beside that repository in the list; `detail` is about the failed call instead.
      */
     accessHint: Schema.optional(Schema.String),
+    /** Told in place of the provider's `unavailableRequirement`, when another program failed. */
+    requirement: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

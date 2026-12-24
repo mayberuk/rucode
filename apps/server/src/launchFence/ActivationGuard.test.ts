@@ -130,6 +130,25 @@ it.layer(NodeServices.layer)("activation guard", (it) => {
       }),
   );
 
+  it.effect("does not let the restart hold authorize an update on an enforced profile", () =>
+    Effect.gen(function* () {
+      const profile = yield* makeProfile;
+      const fence = yield* LaunchFence.make({
+        dir: profile.baseDir,
+        account: "operator",
+        enforced: true,
+      });
+      yield* fence.restartHold.acquire;
+      const error = yield* ActivationGuard.checkForHome(profile.baseDir).pipe(
+        Effect.provide(ActivationGuard.layerInProcess),
+        Effect.provideService(LaunchFence.LaunchFence, fence),
+        Effect.provideService(RestartGuard.RestartGuard, RestartGuard.idle),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({ _tag: "ActivationRefusedError", reason: "open" });
+    }),
+  );
+
   it.effect(
     "uses the fence alone until a server is running and reads its status again after success",
     () =>

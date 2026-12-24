@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 
+import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -183,6 +184,13 @@ export const dispatchFailure = (
               message: Array.from(error.detail).slice(0, 1000).join(""),
             })
           : unavailable();
+
+/** A held launch must hear that it can retry, not that it named no model: dispatch checks the fence too late for that. */
+export const refuseUnnamedModel = (message: string) =>
+  LaunchFence.refuseLaunch.pipe(
+    Effect.mapError(dispatchFailure),
+    Effect.andThen(Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message }))),
+  );
 
 export interface CallerLimits {
   readonly runtimeMode: RuntimeMode;

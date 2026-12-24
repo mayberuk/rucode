@@ -15,11 +15,15 @@ import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
 import * as GitLabPullRequestProvider from "./GitLabPullRequestProvider.ts";
 import * as GitLabSourceControlProvider from "./GitLabSourceControlProvider.ts";
 import * as GitLabStreamEvents from "./streams/gitLabStreamEvents.ts";
+import * as GitLabTransport from "./GitLabTransport.ts";
 
 export { gitLabCommand, make as makeGitLabCli } from "./GitLabCli.ts";
 
 const services = Layer.merge(
-  GitLabPullRequestCli.layer.pipe(Layer.provideMerge(GitLabCli.layer)),
+  GitLabTransport.layer.pipe(
+    Layer.provide(GitLabPullRequestCli.layer),
+    Layer.provideMerge(GitLabCli.layer),
+  ),
   GitLabCredentials.layer,
 );
 

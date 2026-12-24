@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone launcher resolves fence paths without a Path layer.
 /**
  * LaunchFence - the outside operator's record that this account is paused for an update. The
- * server only reads it, live, at each choke point; `dp fence` alone writes and releases it.
+ * server reads it live at each choke point and never writes it; `dp fence` alone writes and releases
+ * it. The server's own restart hold lives in memory, so it dies with the process it stops.
  *
  * @module LaunchFence
  */
@@ -13,6 +14,7 @@ import {
   LaunchFenceHold,
   LaunchFenceRecord,
   LaunchFenceUpdateNotAuthorizedError,
+  RESTART_HOLD_REASON,
   rfc3339Millis,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -24,13 +26,21 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 export interface LaunchFenceValue {
   /** Whether updates, restarts and publication need a closed fence. Launch refusal ignores it. */
   readonly enforced: boolean;
-  /** Reads the record afresh on every call; `null` means the fence is open. */
+  /** The record, read afresh on every call, else the restart hold; `null` means launches are open. */
   readonly read: Effect.Effect<LaunchFenceHold | null>;
+  /** The operator's record only. When absent, `read` carries nothing else. */
+  readonly readRecord?: Effect.Effect<LaunchFenceHold | null>;
+  /** Refuses launches while this server restarts. It never authorizes an update. */
+  readonly restartHold?: {
+    readonly acquire: Effect.Effect<void>;
+    readonly release: Effect.Effect<void>;
+  };
 }
 
 /**
@@ -74,7 +84,8 @@ export const updateAuthorization = (
 
 /** The one predicate every update path uses: the fence must be readable, ours and unexpired. */
 export const requireValidClosedFence = Effect.gen(function* () {
-  const hold = yield* (yield* LaunchFence).read;
+  const fence = yield* LaunchFence;
+  const hold = yield* fence.readRecord ?? fence.read;
   if (hold?.state === "closed") return hold;
   return yield* notAuthorized(hold);
 });
@@ -108,6 +119,8 @@ const classify = (content: string, account: string, nowMillis: number): LaunchFe
   return { state: nowMillis >= expiresAt ? "stale" : "closed", record };
 };
 
+const restarting: LaunchFenceHold = { state: "closed", reason: RESTART_HOLD_REASON };
+
 /** Reads `<dir>/<account>.json` on every call; nothing is cached. */
 export const make = Effect.fn("LaunchFence.make")(function* (options: {
   readonly dir: string;
@@ -115,7 +128,8 @@ export const make = Effect.fn("LaunchFence.make")(function* (options: {
   readonly enforced: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
-  const read: LaunchFenceValue["read"] = !isUsableAccount(options.account)
+  const held = yield* Ref.make(false);
+  const readRecord: LaunchFenceValue["read"] = !isUsableAccount(options.account)
     ? Effect.succeed(unreadable("the fence account name is not usable"))
     : Effect.gen(function* () {
         const path = NodePath.join(options.dir, `${options.account}.json`);
@@ -128,7 +142,18 @@ export const make = Effect.fn("LaunchFence.make")(function* (options: {
           }),
         );
       });
-  return { enforced: options.enforced, read } satisfies LaunchFenceValue;
+  const read = readRecord.pipe(
+    Effect.filterOrElse(
+      (record) => record !== null,
+      () => Effect.map(Ref.get(held), (isHeld) => (isHeld ? restarting : null)),
+    ),
+  );
+  return {
+    enforced: options.enforced,
+    read,
+    readRecord,
+    restartHold: { acquire: Ref.set(held, true), release: Ref.set(held, false) },
+  } satisfies LaunchFenceValue;
 });
 
 const nonEmpty = (value: string | undefined) =>

@@ -1,5 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -7,6 +8,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -77,12 +79,13 @@ const layerFixedPeerLink = (
         }),
       recordOutcome: () => Effect.void,
       recordExpiry: () => Effect.void,
+      inspect: () => Effect.succeed({ label: box.label, savedLogin: true, lastRefusal: null }),
       ...overrides,
     }),
   );
 
-/** One `probe` call to a linked peer at a remote address, answered by `http`. */
-const probeThrough = Effect.fn(function* (
+/** A client whose linked peer is at a remote address, answered by `http`. */
+const clientThrough = Effect.fn(function* (
   http: HttpClient.HttpClient,
   links: Partial<PeerLinks.PeerLinks["Service"]> = {},
 ) {
@@ -98,14 +101,23 @@ const probeThrough = Effect.fn(function* (
       ),
     ),
   );
-  return Context.get(context, PeerMcpClient.PeerMcpClient).call({
-    environmentId: box.environmentId,
-    tool: "probe",
-    arguments: {},
-    limits: { runtimeMode: "approval-required", interactionMode: "plan" },
-    success: Result,
-  });
+  return Context.get(context, PeerMcpClient.PeerMcpClient);
 });
+
+/** One `probe` call through such a client. */
+const probeThrough = (
+  http: HttpClient.HttpClient,
+  links: Partial<PeerLinks.PeerLinks["Service"]> = {},
+) =>
+  Effect.map(clientThrough(http, links), (client) =>
+    client.call({
+      environmentId: EnvironmentId.make("environment-box"),
+      tool: "probe",
+      arguments: {},
+      limits: { runtimeMode: "approval-required", interactionMode: "plan" },
+      success: Result,
+    }),
+  );
 
 const probeResult = JSON.stringify({
   result: { content: [{ type: "text", text: '{"modes":"approval-required/plan"}' }] },
@@ -223,7 +235,7 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
   Effect.gen(function* () {
     const sessionHeaders: Array<string | undefined> = [];
     const statuses = [200, 202, 404, 200, 202, 200, 200, 200];
-    const outcomes: Array<string | null> = [];
+    const outcomes: Array<Outcome> = [];
     const expiries: Array<string> = [];
     const http = HttpClient.make((request) =>
       Effect.sync(() => {
@@ -260,7 +272,7 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
       }),
     );
     const probe = yield* probeThrough(http, {
-      recordOutcome: (_, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
+      recordOutcome: (_, outcome) => Effect.sync(() => outcomes.push(outcome)),
       recordExpiry: (_, expiresAt) =>
         Effect.sync(() => expiries.push(DateTime.formatIso(expiresAt))),
     });
@@ -269,7 +281,11 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
     }
     // An answer with neither a result nor an error is the link's problem, not the call's.
     const empty = yield* probe.pipe(Effect.flip);
-    expect(outcomes).toEqual([null, null, empty.message]);
+    expect(outcomes).toEqual([
+      { error: null },
+      { error: null },
+      { error: empty.message, reason: "version_skew" },
+    ]);
     // Only the handshake answered with an expiry, and it is kept.
     expect(expiries).toEqual(["1970-01-02T00:00:00.000Z"]);
     expect(sessionHeaders).toEqual([
@@ -327,6 +343,8 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
   }),
 );
 
+type Outcome = Parameters<PeerLinks.PeerLinks["Service"]["recordOutcome"]>[1];
+
 /** Answers each request in order with a status, or drops the connection for "drop". */
 const answering = (answers: ReadonlyArray<number | "drop">) => {
   let requests = 0;
@@ -371,15 +389,88 @@ it.effect.each([
   },
 ] as const)("tells the agent what failed and whether to retry: $name", (failure) =>
   Effect.gen(function* () {
-    const outcomes: Array<string | null> = [];
+    const outcomes: Array<Outcome> = [];
     const probe = yield* probeThrough(answering(failure.answers), {
-      recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
+      recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome)),
     });
     const failed = yield* Effect.flip(probe);
     // Still the code RemoteDelegation follows again, unlike a revoked or expired link.
     expect(failed.code).toBe("orchestration_error");
     for (const said of failure.says) expect(failed.message).toMatch(said);
     // A lost transport says nothing lasting about the link, so the listing stays clean.
-    expect(outcomes).toEqual([]);
+    expect(outcomes).toEqual([{ error: failed.message, reason: "offline", transient: true }]);
   }),
+);
+
+it.effect.each([
+  {
+    name: "a revoked link",
+    answers: [401],
+    code: "capability_denied",
+    reason: "credential_rejected",
+  },
+  {
+    name: "links off there",
+    answers: [403],
+    code: "orchestration_error",
+    reason: "credential_rejected",
+  },
+  {
+    name: "a link revoked after the session started",
+    answers: [200, 202, 401],
+    code: "capability_denied",
+    reason: "credential_rejected",
+  },
+  {
+    name: "an answer that does not decode",
+    answers: [200, 202, 200],
+    code: "orchestration_error",
+    reason: "version_skew",
+  },
+] as const)("records and logs why a call failed: $name", ({ answers, code, reason }) =>
+  Effect.gen(function* () {
+    const outcomes: Array<Outcome> = [];
+    const logged: Array<unknown> = [];
+    const logger = Logger.make(({ logLevel, message }) => logged.push({ logLevel, message }));
+    const probe = yield* probeThrough(answering(answers), {
+      recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome)),
+    });
+    const failed = yield* Effect.flip(probe).pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+    );
+    expect(failed.code).toBe(code);
+    expect(outcomes).toEqual([{ error: failed.message, reason }]);
+    expect(logged).toEqual([
+      {
+        logLevel: "Warn",
+        message: [
+          "peer link refused a call",
+          { environmentId: EnvironmentId.make("environment-box"), reason },
+        ],
+      },
+    ]);
+  }),
+);
+
+it.effect.each([
+  { name: "a rejected credential", answers: [401], reason: "credential_rejected" },
+  { name: "links off there", answers: [403], reason: "credential_rejected" },
+  { name: "a gateway error", answers: [502], reason: "offline" },
+  { name: "no answer", answers: ["drop"], reason: "offline" },
+  { name: "a gateway error after initialize", answers: [200, 503], reason: "offline" },
+  { name: "an answer it does not know", answers: [400], reason: "version_skew" },
+  { name: "a working link", answers: [200, 202], reason: null },
+] as const)(
+  "diagnoses the initialize, calling no tool and recording nothing: $name",
+  ({ answers, reason }) =>
+    Effect.gen(function* () {
+      // `answering` dies on a request past its list, such as a tool call.
+      const client = yield* clientThrough(answering(answers), {
+        recordOutcome: () => Effect.die("a diagnosis records nothing"),
+        recordExpiry: () => Effect.die("a diagnosis records nothing"),
+      });
+      const diagnosis = yield* client.diagnose(EnvironmentId.make("environment-box"));
+      expect(diagnosis.reason).toBe(reason);
+      expect(diagnosis.reachableOrigin).toBe("https://peer.example");
+    }),
 );

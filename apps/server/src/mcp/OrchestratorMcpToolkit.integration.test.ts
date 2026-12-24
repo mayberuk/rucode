@@ -80,6 +80,7 @@ const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDeleg
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
+const decodeForkResult = Schema.decodeUnknownEffect(Schema.Struct({ targetThreadId: ThreadId }));
 const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 
 const codexSelection = {
@@ -228,7 +229,10 @@ describe("orchestrator MCP toolkit", () => {
       const layerAdapterRegistry = CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
         transcript,
       ).pipe(Layer.provide(McpProviderSessions.layer));
-      const layerTest = McpHttpServer.layerOrchestratorToolkit.pipe(
+      const layerTest = Layer.merge(
+        McpHttpServer.layerOrchestratorToolkit,
+        McpHttpServer.layerThreadToolkit,
+      ).pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(layerAdapterRegistry),
         Layer.provide(layerProviderRegistry),
@@ -356,6 +360,16 @@ describe("orchestrator MCP toolkit", () => {
           latestTerminalResultContextTransferId: null,
         });
         expect(delegated.resultContextTransferId).not.toBeNull();
+        const retriedCall = yield* invoke("delegate_task", {
+          task: delegatedPrompt,
+          mode: "async",
+          clientRequestId: "delegate-codex-replay-1",
+        });
+        expect(retriedCall.structuredContent).toMatchObject({
+          taskId: delegated.taskId,
+          childThreadId: delegated.childThreadId,
+        });
+        expect((yield* orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
 
         const delegatedChild = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),
@@ -811,6 +825,16 @@ describe("orchestrator MCP toolkit", () => {
             .filter(({ fields }) => fields.includes("runs") || fields.includes("contextTransfers"))
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
+
+        const forkCall = yield* invoke("t3_thread_transfer", {
+          action: "fork",
+          threadId: delegated.childThreadId,
+        });
+        expect(forkCall.isError, JSON.stringify(forkCall.content)).not.toBe(true);
+        const { targetThreadId } = yield* decodeForkResult(forkCall.structuredContent);
+        const fork = yield* orchestrator.getThreadProjection(targetThreadId);
+        expect(fork.thread.modelSelection).toEqual(codexSelection);
+        expect(fork.thread.forkedFrom).toMatchObject({ threadId: delegated.childThreadId });
       }).pipe(Effect.provide(layerTest));
     }),
   );

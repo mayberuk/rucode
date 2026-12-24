@@ -1,4 +1,8 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  makeProviderSettingsSchema,
+  SourceControlProviderKind,
+  TrimmedString,
+} from "@t3tools/contracts";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
@@ -12,6 +16,9 @@ import {
   projectChangeRequestHost,
   remoteWebOrigin,
 } from "@t3tools/source-control-core/shared/definition";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import { gitLabMediaUrl, isGitLabProjectRelativePath } from "./gitLabMedia.ts";
 import { icon } from "./icon.ts";
 import { gitLabReferenceAutolinks } from "./referenceAutolinks.ts";
@@ -59,6 +66,70 @@ function withCanonicalKey<Identity extends { readonly canonicalKey: string }>(
 function webHost(host: string): string {
   return host === "altssh.gitlab.com" ? "gitlab.com" : host;
 }
+
+const TRANSPORTS = ["glab", "command", "gateway"] as const;
+
+// Settings saves `""` for a removed field and for a select's first option.
+const emptyMeans = <Value extends string>(fallback: Value) =>
+  SchemaTransformation.transform({
+    decode: (saved: Value | "") => saved || fallback,
+    encode: (value: Value): Value | "" => value,
+  });
+
+const text = (fallback: string, annotations: Schema.Annotations.Key<string>) =>
+  TrimmedString.pipe(
+    Schema.decodeTo(Schema.String, emptyMeans(fallback)),
+    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.annotateKey(annotations),
+  );
+
+export const settings = makeProviderSettingsSchema(
+  {
+    transport: Schema.Literals(["", ...TRANSPORTS]).pipe(
+      Schema.decodeTo(Schema.Literals(TRANSPORTS), emptyMeans<(typeof TRANSPORTS)[number]>("glab")),
+      Schema.withDecodingDefault(Effect.succeed("glab" as const)),
+      Schema.annotateKey({
+        title: "Connect through",
+        description:
+          "The program that reads and writes GitLab. A gateway only reads; writes still use glab.",
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "glab", label: "glab" },
+            { value: "command", label: "Another program" },
+            { value: "gateway", label: "Gateway for reads" },
+          ],
+        },
+      }),
+    ),
+    command: text("", {
+      title: "Program path",
+      description: "Run instead of glab, with the same arguments.",
+      providerSettingsForm: {
+        placeholder: "/usr/local/bin/glab",
+        visibleWhen: { field: "transport", values: ["command", "gateway"] },
+      },
+    }),
+    gatewayCommand: text("mcp-gateway", {
+      title: "Gateway program",
+      providerSettingsForm: {
+        placeholder: "mcp-gateway",
+        visibleWhen: { field: "transport", values: ["gateway"] },
+      },
+    }),
+    gatewayHost: text("", {
+      title: "Gateway GitLab host",
+      description: "The one host the gateway serves. Empty means any host except gitlab.com.",
+      providerSettingsForm: {
+        placeholder: "gitlab.example.com",
+        visibleWhen: { field: "transport", values: ["gateway"] },
+      },
+    }),
+  },
+  { order: ["transport", "command", "gatewayCommand", "gatewayHost"] },
+);
+
+export type GitLabSettings = typeof settings.Type;
 
 export const definition = defineSourceControl({
   kind: KIND,
@@ -145,4 +216,5 @@ export const definition = defineSourceControl({
   },
   isRepositoryRelativePath: isGitLabProjectRelativePath,
   mediaUrl: gitLabMediaUrl,
+  settings,
 });

@@ -33,6 +33,19 @@ describe("resolveT3McpToolPresentation", () => {
   });
 });
 
+describe("server upkeep tools", () => {
+  it.each([
+    ["t3_environment_diagnose", "Diagnose a linked environment"],
+    ["t3_provider_status", "Check provider logins"],
+    ["t3_environment_restart", "Manage a server restart"],
+  ])("names %s for what it does", (name, displayName) => {
+    expect(resolveT3McpToolPresentation(`mcp__t3-code__${name}`)).toEqual({
+      displayName,
+      logo: "t3-code",
+    });
+  });
+});
+
 describe("usage_read", () => {
   it("is named for what it reads", () => {
     expect(resolveT3McpToolPresentation("mcp__t3-code__usage_read")).toEqual({

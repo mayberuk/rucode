@@ -5,6 +5,7 @@ import {
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpEnvironmentLink,
   OrchestratorMcpThreadFreshHandoffInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
@@ -12,6 +13,7 @@ import {
 const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
 const decodeDelegateTaskResult = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
 const decodeFreshHandoffInput = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffInput);
+const decodeEnvironmentLink = Schema.decodeUnknownSync(OrchestratorMcpEnvironmentLink);
 const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitResult);
 // A linked machine's answer is decoded from its JSON text with the plain schema, as PeerMcpClient does.
 const decodePeerCapabilities = Schema.decodeUnknownSync(
@@ -204,6 +206,19 @@ describe("orchestrator MCP contracts", () => {
     });
 
     expect(decodePeerCapabilities(answer).providers[0]?.limitedUntil).toBe(expected);
+  });
+
+  it("decodes a link from a server that names no reason", () => {
+    const link = {
+      environmentId: "environment-remote",
+      label: "Remote",
+      status: "unreachable",
+      access: "auto",
+      expiresAt: "2026-12-01T00:00:00.000Z",
+      lastError: null,
+    };
+
+    expect(decodeEnvironmentLink(link)).toStrictEqual(link);
   });
 
   it.each([
