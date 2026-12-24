@@ -993,6 +993,10 @@ export const layerWithOptions = (
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
               tools: yield* routeThroughGateway(credential.config, tools, mcpGatewayEnabled),
+              interactionMode: projectionStore.getThread(threadId).pipe(
+                Effect.map((thread) => thread.interactionMode),
+                Effect.orElseSucceed(() => "plan" as const),
+              ),
               hasPendingWake: Effect.gen(function* () {
                 const { subagents } = yield* projectionStore.getThreadRecords(
                   threadId,

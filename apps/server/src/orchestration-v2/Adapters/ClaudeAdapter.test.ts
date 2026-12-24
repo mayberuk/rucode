@@ -40,6 +40,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   ProviderDriverKind,
+  ProviderInteractionMode,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
@@ -97,6 +98,12 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { CoordinatorToolkit } from "../../mcp/toolkits/coordinator/tools.ts";
+import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
+import { PreviewStandardToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { SlackToolkit } from "../../mcp/toolkits/slack/tools.ts";
+import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1222,6 +1229,59 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("pre-approves no writing T3 tool on a thread that asks before writes", () => {
+    const readOnly = new Set(
+      [
+        ...Object.values(OrchestratorToolkit.tools),
+        ...Object.values(ThreadToolkit.tools),
+        ...Object.values(WorktreeToolkit.tools),
+        ...Object.values(ProjectToolkit.tools),
+        ...Object.values(EnvironmentToolkit.tools),
+        ...Object.values(ThemeToolkit.tools),
+        ...Object.values(HomeWidgetToolkit.tools),
+        ...Object.values(PreviewControlsToolkit.tools),
+        ...Object.values(PreviewStandardToolkit.tools),
+        ...Object.values(HtmlToolkit.tools),
+        ...Object.values(MessageToolkit.tools),
+        ...Object.values(CoordinatorToolkit.tools),
+        ...Object.values(IssuesToolkit.tools),
+        ...Object.values(PullRequestsToolkit.tools),
+        ...Object.values(SlackToolkit.tools),
+        ...Object.values(ToolSearchToolkit.tools),
+      ]
+        .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
+        .map((tool) => `mcp__t3-code__${tool.name}`),
+    );
+    const unprompted = ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS;
+
+    // Spelled out so that pre-approving another tool is a deliberate edit here too.
+    assert.deepEqual(unprompted, [
+      ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+      "mcp__t3-code__ci_logs",
+      "mcp__t3-code__coordinator_flags",
+      "mcp__t3-code__coordinator_handover_context",
+      "mcp__t3-code__coordinator_overview",
+      "mcp__t3-code__list_issues",
+      "mcp__t3-code__list_notes",
+      "mcp__t3-code__list_thread_issues",
+      "mcp__t3-code__list_thread_pull_requests",
+      "mcp__t3-code__preview_status",
+      "mcp__t3-code__pull_request_list",
+      "mcp__t3-code__pull_request_read",
+      "mcp__t3-code__read_issue",
+      "mcp__t3-code__read_pull_request_guide",
+      "mcp__t3-code__t3_slack_search",
+      "mcp__t3-code__tool_search",
+      "mcp__t3-code__coordinator_report_status",
+      "mcp__t3-code__request_secret",
+    ]);
+    // The two that only reach the person or report on this thread's own run.
+    assert.deepEqual(
+      unprompted.filter((tool) => !readOnly.has(tool)),
+      ["mcp__t3-code__coordinator_report_status", "mcp__t3-code__request_secret"],
+    );
+  });
+
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = makeMcpSession(threadId);
@@ -2125,6 +2185,94 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       },
     ]);
   });
+
+  const openWithT3Tools = (
+    runtimePolicy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>,
+    turn: ClaudeTurnOptions = {},
+  ) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ runtimePolicy });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+      yield* h.startTurn("Tidy up the threads.", turn);
+      return h;
+    });
+
+  it.effect.each([
+    { name: "approval-required", policy: { runtimeMode: "approval-required" } },
+    { name: "full access in plan", policy: { interactionMode: "plan" } },
+    {
+      name: "approval-required in plan",
+      policy: { runtimeMode: "approval-required", interactionMode: "plan" },
+    },
+  ] as const)("asks before a T3 tool that writes on an $name thread", ({ policy }) =>
+    Effect.gen(function* () {
+      const h = yield* openWithT3Tools(policy);
+      const options = h.claude.latestOptions();
+      assert.deepEqual(options?.allowedTools, [
+        ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
+      ]);
+
+      const decision = yield* h.claude
+        .requestToolPermission({
+          toolName: "mcp__t3-code__t3_thread_send",
+          toolInput: { threadId: "thread-other", message: "go" },
+          toolUseID: "tool-thread-send",
+        })
+        .pipe(Effect.forkScoped);
+      const first = yield* Effect.raceFirst(
+        h.harness.awaitRequest().pipe(Effect.map((req) => ({ type: "request", req }) as const)),
+        Fiber.join(decision).pipe(Effect.map((result) => ({ type: "decision", result }) as const)),
+      );
+      assert.equal(first.type, "request", "the tool ran without asking");
+      if (first.type !== "request") return;
+      yield* h.runtime.respondToRuntimeRequest({ requestId: first.req.id, decision: "decline" });
+      assert.equal((yield* Fiber.join(decision))?.behavior, "deny");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // Delegated children and coordinators run in Full access and have nobody watching for a prompt.
+  it.effect.each([
+    { name: "full access", policy: {}, child: false },
+    { name: "delegated child", policy: {}, child: true },
+    { name: "auto-accept-edits", policy: { runtimeMode: "auto-accept-edits" }, child: false },
+    { name: "auto", policy: { runtimeMode: "auto" }, child: false },
+  ] as const)("keeps every T3 tool pre-approved for a $name thread", ({ policy, child }) =>
+    Effect.gen(function* () {
+      const h = yield* openWithT3Tools(
+        policy,
+        child
+          ? {
+              appThread: {
+                lineage: {
+                  rootThreadId: ThreadId.make("thread-parent"),
+                  parentThreadId: ThreadId.make("thread-parent"),
+                  relationshipToParent: "subagent",
+                },
+              },
+            }
+          : {},
+      );
+      assert.deepEqual(h.claude.latestOptions()?.allowedTools, [
+        ClaudeAdapter.CLAUDE_T3_MCP_TOOL_WILDCARD,
+      ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "leaves T3 tools that write to be denied on an approval-required thread that never asks",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* openWithT3Tools({
+          runtimeMode: "approval-required",
+          approvalPolicy: "never",
+        });
+        const options = h.claude.latestOptions();
+        assert.equal(options?.permissionMode, "dontAsk");
+        assert.deepEqual(options?.allowedTools, [
+          ...ClaudeAdapter.CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
+        ]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
     Effect.gen(function* () {
@@ -9235,6 +9383,113 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
+
+  // Claude's order: hooks run first and their deny holds under bypass, which then runs unasked.
+  const toolOutcome = (
+    options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
+    toolName: string,
+    agentId?: string,
+  ) =>
+    Effect.promise(async (signal) => {
+      for (const matcher of options?.hooks?.PreToolUse ?? []) {
+        for (const hook of matcher.hooks) {
+          const output = await hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: toolName,
+              tool_input: {},
+              tool_use_id: "toolu_wake",
+              ...(agentId === undefined ? {} : { agent_id: agentId }),
+            } as never,
+            "toolu_wake",
+            { signal },
+          );
+          if (JSON.stringify(output).includes('"permissionDecision":"deny"')) return "denied";
+        }
+      }
+      return options?.permissionMode === "bypassPermissions" ? "ran unprompted" : "prompted";
+    });
+
+  const writingTools = ["Bash", "Edit", "Write", "Agent", "mcp__t3-code__t3_thread_send"];
+  const harmlessTools = ["Read", "Grep", "mcp__t3-code__send_to_user"];
+  const outcomes = (
+    options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
+    tools: ReadonlyArray<string>,
+    agentId?: string,
+  ) => Effect.forEach(tools, (tool) => toolOutcome(options, tool, agentId));
+
+  it.effect("a background wake cannot write once a full-access thread moves to plan mode", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      let mode: ProviderInteractionMode = "default";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.sync(() => mode) }),
+      );
+
+      yield* h.startTurn("Run the build.");
+      yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+      yield* h.awaitTerminal(1);
+      const options = h.claude.latestOptions();
+      assert.equal(options?.permissionMode, "bypassPermissions");
+
+      mode = "plan";
+      // Claude starts the wake itself, before T3 has a turn for it.
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      assert.deepEqual(
+        yield* outcomes(options, writingTools),
+        writingTools.map(() => "denied" as const),
+      );
+      assert.deepEqual(
+        yield* outcomes(options, harmlessTools),
+        harmlessTools.map(() => "ran unprompted" as const),
+      );
+
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.awaitContinuation(1);
+      yield* h.startWakeTurn("Background task completed.", {
+        runtimePolicy: { interactionMode: "plan" },
+      });
+      // The wake's process is the one running the background work, so it is kept, not replaced.
+      assert.equal(h.claude.processCount(), 1);
+      assert.equal(h.claude.closeCount(), 0);
+      assert.equal(yield* toolOutcome(options, "Bash"), "denied");
+      yield* h.claude.emitAndWait(wakeResult);
+      yield* h.awaitTerminal(2);
+
+      mode = "default";
+      assert.equal(yield* toolOutcome(options, "Bash"), "ran unprompted");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("plan mode applies to leftover agents, not to the turn already running", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      let mode: ProviderInteractionMode = "default";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.sync(() => mode) }),
+      );
+      yield* h.startTurn("Run the build.");
+      const options = h.claude.latestOptions();
+
+      mode = "plan";
+      assert.equal(yield* toolOutcome(options, "Bash"), "ran unprompted");
+      yield* h.finishTurn();
+      assert.equal(yield* toolOutcome(options, "Bash", "agent-background"), "denied");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("denies a wake's write when the thread's mode cannot be read", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.die("projection unavailable") }),
+      );
+      yield* h.startTurn("Run the build.");
+      yield* h.finishTurn();
+      assert.equal(yield* toolOutcome(h.claude.latestOptions(), "Bash"), "denied");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 
   it.effect(
     "routes a self-started turn with no wake notification to one background continuation",
