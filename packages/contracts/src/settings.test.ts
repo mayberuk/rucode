@@ -714,3 +714,87 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("ServerSettings sidebar workspaces", () => {
+  const icons = [
+    "house",
+    "briefcase",
+    "sparkles",
+    "cpu",
+    "folder",
+    "monitor",
+    "laptop",
+    "hash",
+  ] as const;
+  const colors = ["violet", "teal", "blue", "green", "amber", "rose"] as const;
+  const work = {
+    id: "work",
+    name: "Work",
+    icon: "briefcase",
+    iconColor: "blue",
+    theme: null,
+    environmentIds: ["env-work"],
+    coordinatorEnvironmentId: "env-work",
+  };
+  const personal = {
+    ...work,
+    id: "personal",
+    name: "Personal",
+    icon: "house",
+    theme: "t3-chat",
+    environmentIds: [],
+    coordinatorEnvironmentId: null,
+  };
+  const numbered = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...personal,
+      id: `space-${index}`,
+      icon: icons[index % icons.length],
+      iconColor: colors[index % colors.length],
+    }));
+  const malformed = [
+    ["an unknown icon", { ...work, id: "bad", icon: "rocket" }],
+    ["an unknown icon colour", { ...work, id: "bad", iconColor: "pink" }],
+    ["a 41 character name", { ...work, id: "bad", name: "n".repeat(41) }],
+    ["a blank name", { ...work, id: "bad", name: "   " }],
+    ["a 41 character id", { ...work, id: "a".repeat(41) }],
+    ["an upper case id", { ...work, id: "Work" }],
+    ["an id starting with a dash", { ...work, id: "-work" }],
+    ["a missing field", { id: "bad", name: "Bad" }],
+    ["a value that is not an object", "work"],
+  ] as const;
+
+  it("reads an absent list as empty", () => {
+    expect(decodeServerSettings({}).sidebarProfiles).toEqual([]);
+  });
+
+  it.each(malformed)("drops a saved entry with %s and keeps the rest", (_label, bad) => {
+    const settings = decodeServerSettings({
+      sidebarProfiles: [work, bad, personal],
+      hideTaggedThreads: true,
+    });
+    expect(settings.sidebarProfiles).toEqual([work, personal]);
+    expect(settings.hideTaggedThreads).toBe(true);
+  });
+
+  it("keeps the first of two saved entries that share an id", () => {
+    expect(
+      decodeServerSettings({ sidebarProfiles: [work, { ...personal, id: "work" }, personal] })
+        .sidebarProfiles,
+    ).toEqual([work, personal]);
+  });
+
+  it("accepts a change at every limit", () => {
+    const limits = [{ ...personal, id: "a".repeat(40), name: "n".repeat(40) }, ...numbered(7)];
+    expect(decodeServerSettingsPatch({ sidebarProfiles: limits }).sidebarProfiles).toEqual(limits);
+  });
+
+  it.each<readonly [string, ReadonlyArray<unknown>]>([
+    ...malformed.map(([label, bad]) => [label, [work, bad]] as const),
+    ["nine entries", numbered(9)],
+    ["a repeated id", [work, { ...personal, id: "work" }]],
+    ["one coordinator login twice", [work, { ...personal, coordinatorEnvironmentId: "env-work" }]],
+  ])("refuses a change with %s", (_label, sidebarProfiles) => {
+    expect(() => decodeServerSettingsPatch({ sidebarProfiles })).toThrow();
+  });
+});

@@ -123,6 +123,54 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
+export const SidebarProfileIcon = Schema.Literals([
+  "house",
+  "briefcase",
+  "sparkles",
+  "cpu",
+  "folder",
+  "monitor",
+  "laptop",
+  "hash",
+]);
+export type SidebarProfileIcon = typeof SidebarProfileIcon.Type;
+export const SidebarProfileIconColor = Schema.Literals([
+  "violet",
+  "teal",
+  "blue",
+  "green",
+  "amber",
+  "rose",
+]);
+export type SidebarProfileIconColor = typeof SidebarProfileIconColor.Type;
+/** A sidebar workspace. "Profile" in code because a workspace is a thread's working folder. */
+export const SidebarProfile = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/)),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(40)),
+  icon: SidebarProfileIcon,
+  iconColor: SidebarProfileIconColor,
+  /** A theme palette id; null leaves the current theme. */
+  theme: Schema.NullOr(Schema.String),
+  /** Each entry is one machine and login. */
+  environmentIds: Schema.Array(EnvironmentId),
+  coordinatorEnvironmentId: Schema.NullOr(EnvironmentId),
+});
+export type SidebarProfile = typeof SidebarProfile.Type;
+/** A thread tagged with this prefix and a workspace id belongs to that workspace. */
+export const SIDEBAR_PROFILE_TAG_PREFIX = "profile:";
+
+const decodeSidebarProfile = Schema.decodeUnknownOption(SidebarProfile);
+const SidebarProfileListPatch = Schema.Array(SidebarProfile).check(
+  Schema.isMaxLength(8),
+  Schema.makeFilter((profiles: ReadonlyArray<SidebarProfile>) => {
+    const ids = profiles.map((profile) => profile.id);
+    const coordinators = profiles.flatMap((profile) => profile.coordinatorEnvironmentId ?? []);
+    return new Set(ids).size < ids.length || new Set(coordinators).size < coordinators.length
+      ? "Workspace ids and coordinator logins must not repeat."
+      : true;
+  }),
+);
+
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
 export const SnoozePresetDay = Schema.Literals([
@@ -1762,6 +1810,27 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** The first entry is the default workspace. Bad entries drop alone, as do repeated ids. */
+  sidebarProfiles: Schema.Array(Schema.Unknown).pipe(
+    Schema.decodeTo(
+      Schema.Array(SidebarProfile),
+      SchemaTransformation.transform<
+        ReadonlyArray<typeof SidebarProfile.Encoded>,
+        ReadonlyArray<unknown>
+      >({
+        decode: (values) => {
+          const profiles = new Map<string, SidebarProfile>();
+          for (const value of values) {
+            const profile = Option.getOrUndefined(decodeSidebarProfile(value));
+            if (profile && !profiles.has(profile.id)) profiles.set(profile.id, profile);
+          }
+          return [...profiles.values()];
+        },
+        encode: (values) => values,
+      }),
+    ),
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -2534,6 +2603,7 @@ export const ServerSettingsPatch = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
+  sidebarProfiles: Schema.optionalKey(SidebarProfileListPatch),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   accountSwitching: Schema.optionalKey(AccountSwitchingSettings),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),

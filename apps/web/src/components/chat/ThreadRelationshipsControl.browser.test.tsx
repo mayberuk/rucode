@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
     pair: { seats: ReadonlyArray<{ threadId: string | null }> };
     role: string;
   } | null,
+  titlesRead: null as ((value: unknown) => unknown) | null,
+  hiddenKeys: new Set<string>(),
 }));
 
 vi.mock(import("./pair/pairState"), () => ({
@@ -91,7 +93,7 @@ vi.mock(import("../../state/entities"), () => ({
       ? []
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useProjects: (() => []) as never,
-  useHiddenThreadKeys: (() => new Set()) as never,
+  useHiddenThreadKeys: (() => state.hiddenKeys) as never,
   useAnyEnvironmentHiding: (() => false) as never,
   useThreadHasSubagents: (() => false) as never,
 }));
@@ -115,17 +117,21 @@ vi.mock(import("../../lib/archivedThreadsState"), () => ({
   })) as never,
 }));
 vi.mock(import("../../state/use-atom-command"), () => ({
-  useAtomCommand: (() => async () =>
-    state.commandSucceeds
+  useAtomCommand: ((command: unknown) => async (value: unknown) => {
+    if (command === threadTitlesRead && state.titlesRead !== null) return state.titlesRead(value);
+    return state.commandSucceeds
       ? AsyncResult.success(undefined)
-      : AsyncResult.failure(Cause.fail(new Error("Connection lost")))) as never,
+      : AsyncResult.failure(Cause.fail(new Error("Connection lost")));
+  }) as never,
 }));
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 
 import { render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
+import { threadTitlesRead } from "../../state/orchestration";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -145,6 +151,8 @@ function setup() {
   state.threadTitlesLookup = "settled";
   state.archivedThreads = [];
   state.pair = null;
+  state.titlesRead = null;
+  state.hiddenKeys = new Set();
   state.projection = {
     thread: {
       id: threadId,
@@ -622,4 +630,142 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
+});
+
+const coordinatorId = ThreadId.make("coordinator");
+const coordinatorKey = `${environmentId}/${coordinatorId}`;
+
+function setupOverseen(thread: Record<string, unknown> = {}) {
+  setup();
+  const projection = state.projection as { thread: Record<string, unknown> };
+  state.projection = {
+    ...projection,
+    thread: { ...projection.thread, overseenByThreadId: coordinatorId, ...thread },
+  };
+}
+
+const loadCoordinator = () => state.remoteShells.set(coordinatorKey, { title: "Ship the release" });
+
+const panel = (showSideChats = false) => (
+  <ToastProvider timeout={0}>
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats={showSideChats}
+    />
+  </ToastProvider>
+);
+
+const readingTitles = (result: unknown) => (value: unknown) => {
+  expect(value).toEqual({ environmentId, input: { threadIds: [coordinatorId] } });
+  return result;
+};
+
+it.each([
+  ["a thread on this server", {}, "Source"],
+  [
+    "a thread on a linked environment",
+    {
+      lineage: { parentThreadId: null, relationshipToParent: null },
+      delegatedFrom: { environmentId: "linked", threadId: "planner", title: "Linked planner" },
+    },
+    "Linked planner",
+  ],
+])(
+  "puts the coordinator first in Lineage, above the row for %s that started the work",
+  async (_name, thread, parentTitle) => {
+    setupOverseen(thread);
+    loadCoordinator();
+    await using screen = await render(panel(), { router: "/environment/fork" });
+    await expect.element(screen.getByText("Lineage", { exact: true })).toBeVisible();
+    const rows = Array.from(screen.container.querySelectorAll("li"));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toBe("Overseen by Ship the release");
+    expect(rows[0]!.querySelector("svg.lucide-orbit")).not.toBeNull();
+    expect(rows[1]!.textContent).toContain(parentTitle);
+    await screen.getByRole("button", { name: "Overseen by Ship the release" }).click();
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/environment/coordinator"),
+    );
+  },
+);
+
+it("names the coordinator Coordinator until its thread loads, with no other relationship", async () => {
+  setupOverseen({ lineage: { parentThreadId: null, relationshipToParent: null } });
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("Lineage", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Overseen by Coordinator" }))
+    .toBeVisible();
+  loadCoordinator();
+  // The panel is memoized, so change a prop to make it read the shell again.
+  await screen.rerender(panel(true));
+  await expect
+    .element(screen.getByRole("button", { name: "Overseen by Ship the release" }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Overseen by Coordinator");
+});
+
+it.each([null, undefined])("shows no overseer row for an overseer of %s", async (overseer) => {
+  setupOverseen({ overseenByThreadId: overseer });
+  loadCoordinator();
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("Source", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Overseen by");
+});
+
+it("leaves a hidden coordinator out of Lineage", async () => {
+  setupOverseen();
+  loadCoordinator();
+  state.hiddenKeys = new Set([threadKey({ environmentId, threadId: coordinatorId })]);
+  await using screen = await render(panel());
+  await expect.element(screen.getByText("Source", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Overseen by");
+});
+
+it("opens a coordinator that exists but has no shell yet", async () => {
+  setupOverseen();
+  state.titlesRead = readingTitles(AsyncResult.success({ [coordinatorId]: "Ship the release" }));
+  await using screen = await render(panel(), { router: "/environment/fork" });
+  await screen.getByRole("button", { name: "Overseen by Coordinator" }).click();
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/environment/coordinator"),
+  );
+});
+
+it.each([
+  ["cannot be read", AsyncResult.failure(Cause.fail(new Error("Connection lost")))],
+  ["is gone", AsyncResult.success({})],
+])("keeps the row and says so when the coordinator's thread %s", async (_name, result) => {
+  setupOverseen();
+  state.titlesRead = readingTitles(result);
+  await using screen = await render(panel(), { router: "/environment/fork" });
+  const row = screen.getByRole("button", { name: "Overseen by Coordinator" });
+  await row.click();
+  await expect.element(page.getByText("Could not open the thread", { exact: true })).toBeVisible();
+  await expect.element(row).toBeVisible();
+  expect(screen.router?.state.location.pathname).toBe("/environment/fork");
+});
+
+it("reads a coordinator once and does not pull the user back after they move on", async () => {
+  setupOverseen();
+  const reply = Promise.withResolvers<unknown>();
+  let reads = 0;
+  state.titlesRead = (value) => {
+    reads += 1;
+    return readingTitles(reply.promise)(value);
+  };
+  await using screen = await render(panel(), { router: "/environment/fork" });
+  const row = screen.getByRole("button", { name: "Overseen by Coordinator" });
+  await row.click();
+  await row.click();
+  expect(reads).toBe(1);
+  await screen.router!.navigate({
+    to: "/$environmentId/$threadId",
+    params: { environmentId, threadId: "elsewhere" },
+  });
+  reply.resolve(AsyncResult.success({ [coordinatorId]: "Ship the release" }));
+  await reply.promise;
+  expect(screen.router?.state.location.pathname).toBe("/environment/elsewhere");
 });

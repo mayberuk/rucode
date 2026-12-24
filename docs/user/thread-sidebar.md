@@ -98,6 +98,18 @@ Use **N waiting** in the sidebar header to filter every section to threads that 
 
 On web and desktop, select **Board** in the sidebar to see open dispatch initiatives and their progress. Select an initiative to open its board.
 
+## Workspaces
+
+Workspaces split the sidebar into groups, such as **Personal** and **Work**. Each has its own look, its own coordinator, and its own machines. Workspaces are on web and desktop only. The iPhone and Android apps don't have them yet, so their thread list stays one list.
+
+- **Set up** (web/desktop): Open **Settings → General → Sidebar → Workspaces** and choose **Set up workspaces**. RuCode makes **Personal** for your primary machine and the logins that match it, and **Work** for the rest. Your primary machine must be connected first. You can have up to 8 workspaces; the first one is the default.
+- **Change one**: Choose **Edit workspace** in the switcher or on the settings page to change its name, icon, or look.
+- **Count**: A number beside each workspace's name counts the threads in it that ask you something: a question, an approval, a request, a decision, a failure, or a possible question. A possible question, which may be an agent asking you something, counts until you choose **Dismiss** on it. A thread is counted once, in one workspace.
+- **Where a new chat goes**: A new chat goes into the workspace that is open when you press send. If none is open, RuCode files it by its machine's login when exactly one workspace lists that login, and otherwise in the first workspace.
+- **Move a thread** (web/desktop): Open the thread's menu, choose **Move to workspace**, then pick the workspace. The option is hidden when there is only one workspace. It is also hidden for a workspace's coordinator, which stays in the workspace that chose it.
+- **As of**: When RuCode loses contact with a login, the workspace's switcher entry shows the time it was lost, and the coordinator's line says **as of** that time if it runs on that login. Quiet threads on that login show the time in place of their age or status, except inside project folders and thread groups. The time replaces the count in the switcher; its tooltip still gives the count, with that login's threads counted as they stood then.
+- **Back to one list**: Open **Settings → General → Sidebar → Workspaces** and choose **Remove** on each workspace. Its threads move to the workspaces that remain, and nothing is deleted. Removing the last workspace puts the sidebar back to one list.
+
 ## Settle, snooze, and archive
 
 | Action      | When to use          | Effect                                                                                                                                         |

@@ -660,7 +660,7 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onSteerNextQueuedMessage: () => boolean;
-  captureDetachedSend?: () => (
+  captureDetachedSend?: () => ((
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
@@ -672,7 +672,7 @@ export interface ChatComposerProps {
       readonly prompt: string;
       readonly sendContext: ReturnType<ChatComposerHandle["getSendContext"]>;
     },
-  ) => void;
+  ) => void) & { readonly asPressed: (submit: () => void) => void };
   onResume: () => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
@@ -3188,7 +3188,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
-          submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+          const submitLive = () =>
+            submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+          if (capturedDetachedSend) capturedDetachedSend.asPressed(submitLive);
+          else submitLive();
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;

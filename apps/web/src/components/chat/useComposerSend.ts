@@ -118,7 +118,16 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
-import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import {
+  environmentServerConfigsAtom,
+  primaryServerSettingsAtom,
+  serverEnvironment,
+} from "../../state/server";
+import { readActiveProfileState } from "../sidebar/profiles/activeProfile";
+import {
+  saveNewThreadProfile,
+  type SaveNewThreadProfileInput,
+} from "../sidebar/profiles/saveNewThreadProfile";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
@@ -384,6 +393,16 @@ interface ComposerSendInput {
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
 }
 
+type OpenWorkspace = Pick<SaveNewThreadProfileInput, "activeProfileId" | "profiles">;
+
+/** The workspace the sidebar shows now, which falls back to the first one. */
+function readOpenWorkspace(): OpenWorkspace {
+  const profiles = appAtomRegistry.get(primaryServerSettingsAtom).sidebarProfiles;
+  const { activeId } = readActiveProfileState();
+  const open = profiles.find(({ id }) => id === activeId) ?? profiles[0];
+  return { activeProfileId: open?.id ?? null, profiles };
+}
+
 /**
  * Everything the composer's send button can start: a turn on this thread or a new one,
  * a multiple-model start, a queued or steering message, a plan follow-up or implementation
@@ -477,6 +496,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag);
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
@@ -609,6 +629,8 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    // Read at the press, before any wait, so a switch in flight does not move a new chat.
+    openWorkspace = readOpenWorkspace(),
   ): Promise<void> {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1801,6 +1823,7 @@ export function useComposerSend(input: ComposerSendInput) {
         targets: multipleTargets,
         sendSnapshot,
         createdAt: messageCreatedAt,
+        openWorkspace,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
@@ -2059,6 +2082,14 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (isLocalDraftThread) {
+          void saveNewThreadProfile({
+            environmentId,
+            threadId: threadIdForSend,
+            ...openWorkspace,
+            setTag: setThreadTag,
+          });
+        }
         if (heldComments) clearSentHeldComments(routeThreadKey, heldComments);
         if (heldAnswers) {
           const answerStore = useHeldAnswersStore.getState();
@@ -2359,8 +2390,26 @@ export function useComposerSend(input: ComposerSendInput) {
     if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
-  const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
-    args[0]?.preventDefault();
+  // Set while the composer's own submit runs after dictation, which cannot pass it as an argument.
+  const pressedWorkspaceRef = useRef<OpenWorkspace | null>(null);
+  const onSendWithRouting = async (...pressed: Parameters<typeof onSend>) => {
+    pressed[0]?.preventDefault();
+    const [
+      event,
+      dispatchMode,
+      intent,
+      annotation,
+      detached,
+      workspace = pressedWorkspaceRef.current ?? readOpenWorkspace(),
+    ] = pressed;
+    const args: Parameters<typeof onSend> = [
+      event,
+      dispatchMode,
+      intent,
+      annotation,
+      detached,
+      workspace,
+    ];
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);
@@ -2371,6 +2420,22 @@ export function useComposerSend(input: ComposerSendInput) {
   };
   // No load-balancing refresh: it bails once the draft is no longer displayed, which is the
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
-  const captureDetachedSend = useStableCallback(() => onSend);
+  const captureDetachedSend = useStableCallback(() => {
+    const send = onSend;
+    const workspace = readOpenWorkspace();
+    const detachedSend: typeof onSend = (event, dispatchMode, intent, annotation, detached) =>
+      send(event, dispatchMode, intent, annotation, detached, workspace);
+    return Object.assign(detachedSend, {
+      /** Runs the composer's own submit as pressed in the workspace open at capture. */
+      asPressed: (submit: () => void) => {
+        pressedWorkspaceRef.current = workspace;
+        try {
+          submit();
+        } finally {
+          pressedWorkspaceRef.current = null;
+        }
+      },
+    });
+  });
   return { onSend: onSendWithRouting, captureDetachedSend };
 }

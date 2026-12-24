@@ -42,6 +42,7 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThemeImportDialog } from "./ThemeImportDialog";
+import { useSaveThemeOnOpenWorkspace } from "./WorkspacesSettings";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
@@ -603,10 +604,17 @@ export function ThemeLibrary({
     );
   };
 
+  const saveThemeOnOpenWorkspace = useSaveThemeOnOpenWorkspace();
+
   const persistTheme = (nextTheme: string) => {
     const didSave = setTheme(nextTheme);
     if (!didSave) notifyThemeSaveFailure();
     return didSave;
+  };
+
+  // Not part of persistTheme, which also restores defaults when nobody picked a theme.
+  const pickTheme = (nextTheme: string) => {
+    if (persistTheme(nextTheme)) saveThemeOnOpenWorkspace(nextTheme);
   };
 
   const handleRemoveTheme = (
@@ -789,7 +797,7 @@ export function ThemeLibrary({
               initialAppearance,
             })
           }
-          onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
+          onUse={() => pickTheme(appearanceMode === "system" ? "system" : appearanceMode)}
           onUseMode={handlePairPick(null)}
           theme={standardTheme}
         />
@@ -809,7 +817,7 @@ export function ThemeLibrary({
                 initialAppearance,
               })
             }
-            onUse={() => persistTheme(maintainerTheme.id)}
+            onUse={() => pickTheme(maintainerTheme.id)}
             onUseMode={handlePairPick(maintainerTheme.id)}
             theme={card}
           />
@@ -835,7 +843,7 @@ export function ThemeLibrary({
             }
             onUse={() => {
               const half = singleAppearanceOf(environmentTheme);
-              if (half === null) persistTheme(environmentTheme.id);
+              if (half === null) pickTheme(environmentTheme.id);
               else assignHalf(half, environmentTheme.id);
             }}
             onUseMode={handlePairPick(environmentTheme.id)}
@@ -869,7 +877,7 @@ export function ThemeLibrary({
           onUse={(customTheme) => {
             const modes = getThemeModes(customTheme);
             if (modes.length === 1) assignHalf(modes[0]!, customTheme.id);
-            else persistTheme(customTheme.id);
+            else pickTheme(customTheme.id);
           }}
           onUseMode={(customTheme, mode) => handlePairPick(customTheme.id)(mode)}
           themes={themes}

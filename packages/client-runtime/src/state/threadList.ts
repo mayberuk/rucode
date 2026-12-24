@@ -58,6 +58,8 @@ export interface FilterVisibleThreadListOptions {
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
   /** Scoped key of the thread on screen. It keeps its row when a coordinator takes it over. */
   readonly openThreadKey?: string | null | undefined;
+  /** Threads listed apart from these; a copy here of a thread that moved to one of them is hidden. */
+  readonly listedElsewhere?: readonly VisibleThreadListThread[] | undefined;
 }
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
@@ -132,20 +134,23 @@ function filterThreadsInScope<T extends VisibleThreadListThread>(
   const delegatedUnderParent = options.delegatedUnderParent ?? EMPTY_KEYS;
   const environmentId = options.environmentId ?? null;
   const scopedProjectKeys = options.scopedProjectKeys ?? null;
-  const listed = threads.filter(
-    (thread) =>
-      thread.archivedAt === null &&
-      !isShownUnderParent(
-        { environmentId: thread.environmentId, threadId: thread.id },
-        thread.lineage,
-        delegatedUnderParent,
-      ) &&
-      (environmentId === null || thread.environmentId === environmentId) &&
-      (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+  const inScope = (thread: VisibleThreadListThread) =>
+    thread.archivedAt === null &&
+    !isShownUnderParent(
+      { environmentId: thread.environmentId, threadId: thread.id },
+      thread.lineage,
+      delegatedUnderParent,
+    ) &&
+    (environmentId === null || thread.environmentId === environmentId) &&
+    (scopedProjectKeys === null ||
+      scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`));
+  const listed = threads.filter(inScope);
+  // Only a continuation some list shows hides its source; otherwise both would vanish.
+  const movedCopies = movedThreadCopyKeys(
+    options.listedElsewhere?.length
+      ? [...listed, ...options.listedElsewhere.filter(inScope)]
+      : listed,
   );
-  // Only a continuation the list shows hides its source; otherwise both would vanish.
-  const movedCopies = movedThreadCopyKeys(listed);
   if (movedCopies.size === 0) return listed;
   return listed.filter(
     (thread) =>
@@ -239,6 +244,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
   /** Scoped key of the thread on screen. It keeps its row when a coordinator takes it over. */
   readonly openThreadKey?: string | null | undefined;
+  readonly listedElsewhere?: FilterVisibleThreadListOptions["listedElsewhere"];
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;

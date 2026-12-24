@@ -20,6 +20,10 @@ import {
   type ThreadUnseenCompletionInput,
   waitsOnlyOnUserAction,
 } from "@t3tools/client-runtime/state/thread-status";
+import {
+  sidebarStatusCountsAsWaiting,
+  type SidebarThreadStatus,
+} from "@t3tools/client-runtime/state/sidebar-profiles/status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import { isDispatchPairSeatThreadId } from "@t3tools/contracts";
@@ -75,6 +79,8 @@ import {
   isRecentThreadSwitcherOpen,
   subscribeToRecentThreadSwitcherOpen,
 } from "./recentThreads/recentThreadVisitsStore";
+
+export { sidebarStatusCountsAsWaiting, type SidebarThreadStatus };
 
 export function shouldNavigateAfterThreadPark(input: {
   readonly threadKey: string;
@@ -1231,8 +1237,6 @@ export function resolveAdjacentThreadId<T>(input: {
   return threadIds[(currentIndex + step + threadIds.length) % threadIds.length] ?? null;
 }
 
-export type SidebarThreadStatus = ThreadListStatus | "decision";
-
 export function shouldRecedeSidebarThread(input: {
   status: SidebarThreadStatus;
   isUnread: boolean;
@@ -1324,24 +1328,6 @@ export function resolveSidebarFolderDot(
     else if (status === "working" || status === "preparing") working = true;
   }
   return failed ? "failed" : unread ? "unread" : working ? "working" : null;
-}
-
-/**
- * Whether a row status counts toward the header count and the waiting filter.
- * Limited is shown on its row but never counted: it clears by itself when the plan resets.
- */
-export function sidebarStatusCountsAsWaiting(status: SidebarThreadStatus): boolean {
-  switch (status) {
-    case "approval":
-    case "input":
-    case "action":
-    case "request":
-    case "decision":
-    case "failed":
-      return true;
-    default:
-      return false;
-  }
 }
 
 export interface SidebarSectionLists<T> {

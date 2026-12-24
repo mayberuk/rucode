@@ -60,6 +60,7 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   setThreadAccountMode,
+  setThreadTag,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
@@ -436,6 +437,42 @@ describe("V2 environment commands", () => {
           commandId: CommandId.make("account-mode-1"),
           threadId: v2ThreadId,
           accountMode,
+        },
+      ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sets and clears a thread tag with thread.tag.set", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+
+      for (const [commandId, tagged] of [
+        ["tag-1", true],
+        ["tag-2", false],
+      ] as const) {
+        yield* setThreadTag({
+          commandId: CommandId.make(commandId),
+          threadId: v2ThreadId,
+          tag: "profile:work",
+          tagged,
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      }
+
+      expect(commands).toStrictEqual([
+        {
+          type: "thread.tag.set",
+          commandId: CommandId.make("tag-1"),
+          threadId: v2ThreadId,
+          tag: "profile:work",
+          tagged: true,
+        },
+        {
+          type: "thread.tag.set",
+          commandId: CommandId.make("tag-2"),
+          threadId: v2ThreadId,
+          tag: "profile:work",
+          tagged: false,
         },
       ]);
     }).pipe(Effect.provide(layerTestRandom)),

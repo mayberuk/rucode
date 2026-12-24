@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import {
   memo,
+  useId,
   Fragment,
   useRef,
   useState,
@@ -80,6 +81,7 @@ import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-
 import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
 import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
 import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
+import { AsOfStamp } from "./profiles/AsOfStamp";
 
 import type { MessageResolver } from "../../i18n/messages";
 import type { PairWaitingKind } from "../chat/pair/pairState";
@@ -160,6 +162,7 @@ import {
 } from "./SidebarThreadHostPressure";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import {
+  moveSidebarRowToken,
   resolveSidebarRowLines,
   sidebarRowItemFlexClassName,
   type SidebarRowItemId,
@@ -886,7 +889,36 @@ type SidebarThreadRowProps = {
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
+  /** Drawn after the repository name on a card and after the title in a folder or group. */
+  roleLabel?: string | undefined;
+  /** Card rows: takes the status' place, and the row's own CI, shell and watch label with it. */
+  statusPill?: ReactNode;
+  /** Card rows with no status pill: when contact with the login ended, stamped in its place. */
+  lostSinceMs?: number | null;
+  /** Card rows: drawn instead of the bottom line, whatever the layout puts there. */
+  askLine?: ReactNode;
 };
+
+function withWorkspaceDetails(props: SidebarThreadRowProps): SidebarThreadRowProps {
+  if (props.variant === "slim") {
+    return { ...props, roleLabel: undefined, statusPill: undefined, askLine: undefined };
+  }
+  if (props.variant !== "card") return { ...props, statusPill: undefined, askLine: undefined };
+  const card =
+    props.statusPill == null && props.lostSinceMs != null
+      ? { ...props, statusPill: <AsOfStamp since={new Date(props.lostSinceMs)} /> }
+      : props;
+  if (card.askLine == null) return card;
+  // A title or time arranged on the bottom line moves up rather than vanish under the ask.
+  let layout = card.layout;
+  if (layout.bottom.some((token) => token.id === "title")) {
+    layout = moveSidebarRowToken(layout, "title", "middle", layout.middle.length);
+  }
+  if (layout.bottom.some((token) => token.id === "time")) {
+    layout = moveSidebarRowToken(layout, "time", "top", layout.top.length);
+  }
+  return { ...card, layout };
+}
 
 // Mounted only while renaming, so each rename starts uncommitted.
 function ThreadRenameInput(props: {
@@ -952,7 +984,12 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
-export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: SidebarThreadRowProps) {
+  const props = withWorkspaceDetails(rowProps);
+  const hasAsk = props.askLine != null;
+  const hasPill = props.statusPill != null;
+  const pillId = useId();
+  const askId = useId();
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1308,7 +1345,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     jarvisWaitingCount !== null && jarvisWaitingCount > 0
       ? gt`${plural({ count: jarvisWaitingCount }, { one: part`${{ count: jarvisWaitingCount }} waiting on you`, other: part`${{ count: jarvisWaitingCount }} waiting on you` })}`
       : null;
-  const watcher = watcherLabel(thread);
+  const watcher = hasPill ? null : watcherLabel(thread);
   const watcherKindLabel =
     watcher === null
       ? null
@@ -1684,8 +1721,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
+  ) : hasPill ? (
+    <span id={pillId} className="contents">
+      {props.statusPill}
+    </span>
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+  ) : null;
+  const roleTag = props.roleLabel ? (
+    <span className="shrink-0 font-medium text-sidebar-foreground/80 text-xs">
+      · {props.roleLabel}
+    </span>
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -1693,15 +1739,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return projectFavicon;
       case "projectName":
         return props.projectDisplayName ? (
-          <span
-            className={cn(
-              "truncate font-normal text-secondary-label text-xs",
-              sidebarRowItemFlexClassName(token, titleStretches),
-            )}
-            dir={textDirection(props.projectDisplayName)}
-          >
-            {props.projectDisplayName}
-          </span>
+          <>
+            <span
+              className={cn(
+                "truncate font-normal text-secondary-label text-xs",
+                sidebarRowItemFlexClassName(token, titleStretches),
+              )}
+              dir={textDirection(props.projectDisplayName)}
+            >
+              {props.projectDisplayName}
+            </span>
+            {roleTag}
+          </>
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
@@ -1878,8 +1927,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         },
   );
   const middleFolds = resolvedLines.middle === null;
-  const bottomFolds = resolvedLines.bottom === null;
+  const bottomFolds = !hasAsk && resolvedLines.bottom === null;
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
+  const nameIsDrawn =
+    Boolean(props.projectDisplayName) &&
+    (hasAsk ? (["top", "middle"] as const) : (["top", "middle", "bottom"] as const)).some((line) =>
+      tokensFor(line).some((token) => token.id === "projectName"),
+    );
   // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
   // Read from the layout: agents folded in from another line join after it.
   const slotTime = props.layout.top.at(-1)?.id === "time" ? props.layout.top.at(-1) : undefined;
@@ -1889,7 +1943,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  const metaLine = bottomFolds ? null : (
+  const metaLine = bottomFolds ? null : hasAsk ? (
+    <div id={askId} className="mt-0.5 min-w-0">
+      {props.askLine}
+    </div>
+  ) : (
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
@@ -2053,6 +2111,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {draftIndicator}
             {titleStatusTag}
             {title}
+            {roleTag}
             {coordinatedMark}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2261,6 +2320,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
+            // The label replaces the row's contents for a screen reader, so these are added back.
+            aria-describedby={
+              [hasPill && pillId, hasAsk && askId].filter(Boolean).join(" ") || undefined
+            }
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
@@ -2306,6 +2369,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <SidebarJarvisCount count={jarvisWaitingCount} />
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {nameIsDrawn ? null : roleTag}
             </div>
             {sortable?.isDragging ? (
               dragDestination

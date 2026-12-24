@@ -17,6 +17,7 @@ import {
   TurnItemId,
   WS_METHODS,
   WsRpcGroup,
+  type AuthEnvironmentScope,
   type VcsStatusStreamEvent,
   type ModelSelection,
   type OrchestrationProjectShell,
@@ -24,6 +25,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -41,6 +43,7 @@ import type {
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { APP_VERSION } from "~/branding";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -113,11 +116,12 @@ const makeServerConfig = (
   supportsIssues = false,
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  capabilities: Record<string, unknown> = {},
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: { ...descriptor.capabilities, ...capabilities, issues: supportsIssues },
     },
     auth,
     cwd: "/workspace/render",
@@ -258,6 +262,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** Laid over the shell the fields above build. */
+  readonly shell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -335,6 +341,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.shell,
   };
 }
 
@@ -405,6 +412,7 @@ let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
+let applyTagCommands = false;
 let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
@@ -439,6 +447,17 @@ const publishSnapshots = () => {
     Effect.runSync(Queue.offerAll(shellSubscriber, [shellSnapshot(), { kind: "synchronized" }]));
   }
 };
+type TagCommand = Extract<OrchestrationV2Command, { readonly type: "thread.tag.set" }>;
+const withTag = (thread: FakeThread, { tag, tagged }: TagCommand): FakeThread => {
+  const tags = (thread.tags ?? []).filter((held) => held !== tag || tagged);
+  return { ...thread, tags: tagged && !tags.includes(tag) ? [...tags, tag] : tags };
+};
+const threadUpdate = (thread: FakeThread): OrchestrationV2ShellStreamItem => ({
+  kind: "thread.updated",
+  sequence: (sequence += 1),
+  location: "active",
+  thread: shellOf(thread),
+});
 const configSubscribers = new Set<Queue.Queue<ReturnType<typeof configSnapshot>>>();
 const subscribeConfig = () =>
   subscribe([configSnapshot()], (queue) => {
@@ -469,6 +488,14 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
+        if (applyTagCommands && command.type === "thread.tag.set" && shellSubscriber !== null) {
+          threads = threads.map((thread) =>
+            thread.id === command.threadId ? withTag(thread, command) : thread,
+          );
+          const changed = threads.find((thread) => thread.id === command.threadId);
+          if (changed) Effect.runSync(Queue.offer(shellSubscriber, threadUpdate(changed)));
+          return Effect.succeed({ sequence });
+        }
         if (command.type !== "thread.fork" || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
         const fork: FakeThread = {
@@ -547,17 +574,18 @@ const handlers: Record<string, (input: never) => unknown> = {
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
-const client = new Proxy(handlers, {
-  get: (target, method: string) =>
-    target[method] ??
-    (() => {
-      const rpc = WsRpcGroup.requests.get(method);
-      return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
-    }),
-});
+const clientOf = (answers: typeof handlers) =>
+  new Proxy(answers, {
+    get: (target, method: string) =>
+      target[method] ??
+      (() => {
+        const rpc = WsRpcGroup.requests.get(method);
+        return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
+      }),
+  }) as unknown as WsRpcProtocolClient;
 
 const session: EnvironmentConnectionLease["session"] = {
-  client: client as unknown as WsRpcProtocolClient,
+  client: clientOf(handlers),
   initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
@@ -567,29 +595,52 @@ const session: EnvironmentConnectionLease["session"] = {
   closed: Effect.suspend(() => Deferred.await(sessionLost)),
 };
 
-/** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
+interface FakeConnection {
+  readonly environmentId: EnvironmentId;
+  readonly origin: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly label: string;
+  readonly session: EnvironmentConnectionLease["session"];
+  readonly refusal: () => ConnectionAttemptError | null;
+}
+const firstConnection: FakeConnection = {
+  environmentId: ENVIRONMENT_ID,
+  origin: window.location.origin,
+  scopes: AuthStandardClientScopes,
+  label: descriptor.label,
+  session,
+  refusal: () => connectRefusal,
+};
+let secondConnection: FakeConnection | null = null;
+
+/** Stands in for client-runtime's ConnectionDriver: every connection opens a session above. */
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
-    Effect.suspend(() =>
-      connectRefusal !== null
-        ? Effect.fail(connectRefusal)
-        : session.ready.pipe(
+    Effect.suspend(() => {
+      const connection =
+        entry.target.environmentId === secondConnection?.environmentId
+          ? secondConnection
+          : firstConnection;
+      const refusal = connection.refusal();
+      return refusal !== null
+        ? Effect.fail(refusal)
+        : connection.session.ready.pipe(
             Effect.as({
               prepared: {
-                environmentId: ENVIRONMENT_ID,
-                label: descriptor.label,
-                httpBaseUrl: window.location.origin,
-                socketUrl: window.location.origin.replace(/^http/, "ws"),
+                environmentId: connection.environmentId,
+                label: connection.label,
+                httpBaseUrl: connection.origin,
+                socketUrl: connection.origin.replace(/^http/, "ws"),
                 httpAuthorization: null,
                 target: entry.target,
               },
-              session,
+              session: connection.session,
               refusedRouteIds: [],
             }),
-          ),
-    ),
+          );
+    }),
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };
@@ -614,6 +665,8 @@ export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   options?: {
     readonly acceptCommands?: boolean;
+    /** Sends the thread back with its tags changed after an accepted `thread.tag.set`. */
+    readonly applyTagCommands?: boolean;
     readonly keybindings?: ResolvedKeybindingsConfig;
     readonly extraProjects?: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "title">>;
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
@@ -621,6 +674,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    /** Added to what the server config reports, on top of the descriptor's. */
+    readonly capabilities?: Record<string, unknown>;
   },
 ): Disposable {
   threads = fixtures;
@@ -630,11 +685,13 @@ export function installFakeEnvironment(
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.capabilities,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
+  applyTagCommands = options?.applyTagCommands === true;
   projects = [
     project,
     ...(options?.extraProjects ?? []).map((extra) => ({
@@ -647,13 +704,19 @@ export function installFakeEnvironment(
   holdCommand = options?.holdCommand ?? (() => false);
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
-    if (url.origin !== window.location.origin) return realFetch(input, init);
-    if (url.pathname === "/.well-known/t3/environment") return json(encodedDescriptor);
+    const served = [firstConnection, secondConnection].find(
+      (connection) => connection?.origin === url.origin,
+    );
+    if (!served) return realFetch(input, init);
+    if (url.pathname === "/.well-known/t3/environment") {
+      const { environmentId, label } = served;
+      return json({ ...encodedDescriptor, environmentId, label });
+    }
     if (url.pathname === "/api/auth/session") {
       return json({
         authenticated: true,
         auth,
-        scopes: AuthStandardClientScopes,
+        scopes: served.scopes,
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
@@ -670,6 +733,7 @@ export function installFakeEnvironment(
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
       dispatched = [];
       acceptCommands = false;
+      applyTagCommands = false;
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
@@ -730,4 +794,183 @@ export async function dropConnection(): Promise<{ readonly restore: () => void }
     sessionLost = Deferred.makeUnsafe();
   };
   return { restore, [Symbol.dispose]: restore };
+}
+
+/**
+ * Puts `fakeDriver` under the app's connection layer without a module mock. Call it before the app
+ * is imported: its runtime builds that layer once and keeps it.
+ */
+export async function installFakeDriver(): Promise<void> {
+  const { EnvironmentRegistry } = await import("@t3tools/client-runtime/connection");
+  // The package does not export the service, so this names its key.
+  const ConnectionDriver = Context.Service<unknown, FakeDriver>(
+    "@t3tools/client-runtime/connection/driver/ConnectionDriver",
+  );
+  // Effect leaves `build` out of the public type.
+  const layer = EnvironmentRegistry.layer as typeof EnvironmentRegistry.layer & {
+    readonly build: (...args: ReadonlyArray<unknown>) => Effect.Effect<Context.Context<never>>;
+  };
+  const build = layer.build.bind(layer);
+  Object.assign(layer, {
+    build: (...args: ReadonlyArray<unknown>) =>
+      build(...args).pipe(Effect.provideService(ConnectionDriver, fakeDriver)),
+  });
+}
+
+interface SecondEnvironment extends AsyncDisposable {
+  /** Sends the thread list a `holdThreads` environment has kept back. */
+  readonly sendThreads: () => void;
+  /** Ends its session and refuses reconnects; the first environment stays live. */
+  readonly drop: () => void;
+  /** Lets the next connection attempt through; something must still ask for one. */
+  readonly allowReconnect: () => void;
+  /** Commands the app dispatched to it, oldest first. */
+  readonly dispatched: ReadonlyArray<OrchestrationV2Command>;
+}
+
+/**
+ * Pairs a second environment beside the installed one, until disposed. It applies
+ * `thread.tag.set` and leaves every other command unanswered.
+ */
+export async function addSecondEnvironment(
+  fixtures: ReadonlyArray<FakeThread>,
+  options: {
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly holdThreads?: boolean;
+    /** The older settled threads its shell says it leaves out. */
+    readonly olderSettled?: OrchestrationV2ShellSnapshot["olderSettled"];
+    /** What this client may do there. Defaults to what the first environment grants. */
+    readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+    /** Other RPC methods this login answers, as `answerRpc` does for the first. */
+    readonly answers?: Record<string, (input: never) => unknown>;
+  },
+): Promise<SecondEnvironment> {
+  if (secondConnection !== null) throw new Error("A second environment is already installed");
+  const [connections, { environmentCatalog }, { appAtomRegistry }, { runAtomCommand }] =
+    await Promise.all([
+      import("@t3tools/client-runtime/connection"),
+      import("~/connection/catalog"),
+      import("~/rpc/atomRegistry"),
+      import("@t3tools/client-runtime/state/runtime"),
+    ]);
+  const { environmentId, label } = options;
+  const first = makeServerConfig([CODEX_PROVIDER]);
+  const config: ServerConfig = {
+    ...first,
+    environment: { ...first.environment, environmentId, label },
+  };
+  const configStream = () =>
+    subscribe([{ version: 1 as const, type: "snapshot" as const, config }]);
+  const dispatchedHere: OrchestrationV2Command[] = [];
+  let held = options.holdThreads === true;
+  let own = fixtures;
+  let subscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
+  let lost = Deferred.makeUnsafe<never, ConnectionAttemptError>();
+  let refusal: ConnectionAttemptError | null = null;
+  const list = (): ReadonlyArray<OrchestrationV2ShellStreamItem> => [
+    {
+      kind: "snapshot",
+      snapshot: {
+        schemaVersion: 1,
+        snapshotSequence: sequence,
+        projects: [{ ...project, title: label, workspaceRoot: `/workspace/${label}` }],
+        threads: own.map(shellOf),
+        ...(options.olderSettled ? { olderSettled: options.olderSettled } : {}),
+        archivedThreads: [],
+      },
+    },
+    { kind: "synchronized" },
+  ];
+  const run = async <A>(result: Promise<{ readonly _tag: string; readonly value?: A }>) => {
+    const settled = await result;
+    if (settled._tag !== "Success") throw new Error(`The second environment: ${settled._tag}`);
+  };
+  // `.test` never resolves, so a request the fetch stub misses fails instead of leaving the machine.
+  const origin = "https://second.test";
+  secondConnection = {
+    environmentId,
+    origin,
+    scopes: options.scopes ?? AuthStandardClientScopes,
+    label,
+    refusal: () => refusal,
+    session: {
+      ...session,
+      client: clientOf({
+        [WS_METHODS.subscribeServerConfig]: configStream,
+        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+          subscribe<OrchestrationV2ShellStreamItem>(held ? [] : list(), (queue) => {
+            subscriber = queue;
+            return () => {
+              if (subscriber === queue) subscriber = null;
+            };
+          }),
+        [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
+          const thread = own.find((candidate) => candidate.id === input.threadId);
+          return thread === undefined
+            ? Stream.never
+            : subscribe<OrchestrationV2ThreadStreamItem>([
+                { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
+                { kind: "synchronized" },
+              ]);
+        },
+        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) => {
+          dispatchedHere.push(command);
+          if (command.type !== "thread.tag.set") return Effect.never;
+          own = own.map((thread) =>
+            thread.id === command.threadId ? withTag(thread, command) : thread,
+          );
+          const changed = own.find((thread) => thread.id === command.threadId);
+          if (changed && subscriber !== null) {
+            Effect.runSync(Queue.offer(subscriber, threadUpdate(changed)));
+          }
+          return Effect.succeed({ sequence });
+        },
+        ...options.answers,
+      }),
+      initialConfig: Effect.succeed(config),
+      subscribeServerConfig: configStream,
+      closed: Effect.suspend(() => Deferred.await(lost)),
+    },
+  };
+  const connectionId = `fake-${environmentId}`;
+  await run(
+    runAtomCommand(
+      appAtomRegistry,
+      environmentCatalog.register,
+      new connections.BearerConnectionRegistration({
+        target: new connections.BearerConnectionTarget({ environmentId, label, connectionId }),
+        profile: new connections.BearerConnectionProfile({
+          connectionId,
+          environmentId,
+          label,
+          httpBaseUrl: origin,
+          wsBaseUrl: origin.replace(/^http/, "ws"),
+        }),
+        credential: new connections.BearerConnectionCredential({ token: "fake" }),
+      }),
+    ),
+  );
+  return {
+    dispatched: dispatchedHere,
+    sendThreads: () => {
+      held = false;
+      if (subscriber !== null) Effect.runSync(Queue.offerAll(subscriber, list()));
+    },
+    drop: () => {
+      refusal = new connections.ConnectionBlockedError({
+        reason: "configuration",
+        detail: "The fake environment dropped the connection.",
+      });
+      Deferred.doneUnsafe(lost, Effect.fail(refusal));
+    },
+    allowReconnect: () => {
+      refusal = null;
+      lost = Deferred.makeUnsafe();
+    },
+    [Symbol.asyncDispose]: async () => {
+      await run(runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId));
+      secondConnection = null;
+    },
+  };
 }

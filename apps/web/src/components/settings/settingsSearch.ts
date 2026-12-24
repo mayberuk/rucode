@@ -548,6 +548,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
+    id: "workspaces",
+    title: msg("Workspaces"),
+    to: "/settings/general",
+    searchTerms: [msg("workspace personal work coordinator sidebar")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
+  {
     id: "project-order",
     title: msg("Project order"),
     to: "/settings/general",

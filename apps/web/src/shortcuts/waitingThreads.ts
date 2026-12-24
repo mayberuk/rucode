@@ -24,7 +24,10 @@ export interface WaitingContext {
   readonly pairWaitingThreadKeys?: ReadonlyMap<string, PairWaitingKind>;
 }
 
-/** The sidebar header count's rule, so the jump lands only where the count says something waits. */
+/**
+ * The sidebar header count's rule while no workspace is set up. Workspaces count by their own
+ * rule, so the jump can then differ from them.
+ */
 export function isThreadWaiting(thread: EnvironmentThreadShell, context: WaitingContext): boolean {
   const decisionThreadKeys =
     context.decisionThreadKeys ?? readDispatchDecisionThreadKeys([thread.environmentId]);

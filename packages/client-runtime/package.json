@@ -206,6 +206,11 @@
     "./state/thread-list": "./src/state/threadList.ts",
     "./state/thread-selection": "./src/state/threadSelection.ts",
     "./state/thread-status": "./src/state/threadStatus.ts",
+    "./state/sidebar-profiles/status": "./src/state/sidebarProfiles/status.ts",
+    "./state/sidebar-profiles/attention": "./src/state/sidebarProfiles/attention.ts",
+    "./state/sidebar-profiles/arrange": "./src/state/sidebarProfiles/arrange.ts",
+    "./state/sidebar-profiles/live-facts": "./src/state/sidebarProfiles/liveFacts.ts",
+    "./state/sidebar-profiles/membership": "./src/state/sidebarProfiles/membership.ts",
     "./state/thread-recap": {
       "types": "./src/state/threadRecap.ts",
       "default": "./src/state/threadRecap.ts"

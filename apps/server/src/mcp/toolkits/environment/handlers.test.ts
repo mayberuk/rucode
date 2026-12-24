@@ -470,6 +470,102 @@ it.live("t3_environment_read names the server's login to a linked environment on
   });
 });
 
+const workspace = (id: string) => ({
+  id,
+  name: id,
+  icon: "briefcase" as const,
+  iconColor: "blue" as const,
+  theme: null,
+  environmentIds: [environmentId],
+  coordinatorEnvironmentId: null,
+});
+
+const readPreferences = Effect.gen(function* () {
+  const toolkit = yield* EnvironmentToolkit;
+  const results = yield* toolkit
+    .handle("t3_environment_read", {})
+    .pipe(Stream.unwrap, Stream.runCollect);
+  return (results.at(-1)!.encodedResult as { preferences: Record<string, unknown> }).preferences;
+});
+
+const updatePreferences = (sidebarProfiles: ReadonlyArray<ReturnType<typeof workspace>>) =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const results = yield* toolkit
+      .handle("t3_environment_preferences_update", { sidebarProfiles })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const { isFailure, encodedResult } = results.at(-1)!;
+    return { isFailure, result: encodedResult };
+  });
+
+it.live.each([
+  { name: "none saved", settings: {}, expected: [] },
+  {
+    name: "a saved list",
+    settings: { sidebarProfiles: [workspace("personal"), workspace("work")] },
+    expected: [workspace("personal"), workspace("work")],
+  },
+])("t3_environment_read returns the sidebar workspaces: $name", ({ settings, expected }) =>
+  Effect.gen(function* () {
+    expect((yield* readPreferences).sidebarProfiles).toEqual(expected);
+  }).pipe(Effect.provide(layerEnvironment({ settings }))),
+);
+
+it.live("t3_environment_preferences_update replaces the workspace list and nothing else", () =>
+  Effect.gen(function* () {
+    const before = yield* readPreferences;
+    const saved = yield* updatePreferences([workspace("school")]);
+    const expected = { ...before, sidebarProfiles: [workspace("school")] };
+    expect(saved).toEqual({ isFailure: false, result: expected });
+    expect(yield* readPreferences).toEqual(expected);
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        settings: {
+          environmentName: "Box",
+          sidebarProfiles: [workspace("personal"), workspace("work")],
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("t3_environment_preferences_update refuses a list with a repeated id", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const refused = yield* updatePreferences([workspace("work"), workspace("work")]);
+    expect(refused).toMatchObject({
+      isFailure: true,
+      result: {
+        reason: {
+          description: expect.stringContaining(
+            "Workspace ids and coordinator logins must not repeat.",
+          ),
+        },
+      },
+    });
+    expect((yield* settings.getSettings).sidebarProfiles).toEqual([workspace("personal")]);
+  }).pipe(
+    Effect.provide(layerEnvironment({ settings: { sidebarProfiles: [workspace("personal")] } })),
+  ),
+);
+
+it.effect("t3_environment_preferences_update keeps the workspaces without full access", () =>
+  Effect.gen(function* () {
+    const settings = yield* Settings.ServerSettingsService;
+    const refused = yield* updatePreferences([workspace("work")]);
+    expect(refused).toMatchObject({ isFailure: true, result: { code: "capability_denied" } });
+    expect((yield* settings.getSettings).sidebarProfiles).toEqual([workspace("personal")]);
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        threadMode: "auto",
+        settings: { sidebarProfiles: [workspace("personal")] },
+      }),
+    ),
+  ),
+);
+
 const outsideCaller = (
   client: Pick<McpInvocationContext.McpClientCaller, "access"> &
     Partial<McpInvocationContext.McpClientCaller>,
