@@ -301,7 +301,6 @@ describe.each(SUPPORTED_LOCALES.filter((locale) => locale !== DEFAULT_LOCALE))(
           coordinatorThreadId={COORDINATOR}
           nowMs={NOW}
           compact={false}
-          stale={false}
         />,
         { locale },
       );

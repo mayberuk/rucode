@@ -203,8 +203,12 @@ describe("ProfileSwitcher", () => {
     const row = page.getByRole("group", { name: "Workspace" }).element();
     const buttons = [...row.querySelectorAll("button")];
     let edge = row.getBoundingClientRect().left;
+    let top = -Infinity;
     for (const button of buttons) {
       const box = button.getBoundingClientRect();
+      // A crowded switcher wraps, so each line starts over at the left.
+      if (box.top >= top + box.height) edge = row.getBoundingClientRect().left;
+      top = box.top;
       expect(box.left).toBeGreaterThanOrEqual(edge - 0.5);
       // Content an item clips cannot cover anything.
       if (getComputedStyle(button).overflowX === "visible") {
@@ -213,8 +217,8 @@ describe("ProfileSwitcher", () => {
         }
       }
       edge = box.right;
+      expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5);
     }
-    expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5);
     return buttons;
   }
 

@@ -86,8 +86,8 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                 makesRoom && time
                   ? "min-w-0 flex-auto"
                   : profile.id === activeId
-                    ? cn("flex-1", makesRoom ? "min-w-22" : crowded ? "min-w-19" : "min-w-7")
-                    : cn("flex-1", makesRoom ? "min-w-16" : crowded ? "min-w-11.5" : "min-w-0"),
+                    ? cn("flex-1", makesRoom ? "min-w-22" : crowded ? "min-w-24" : "min-w-7")
+                    : cn("flex-1", makesRoom ? "min-w-16" : crowded ? "min-w-17" : "min-w-0"),
               )}
             >
               <Tooltip>
@@ -97,10 +97,7 @@ export function ProfileSwitcher({ items, activeId, switchTo, nowMs }: ProfileSwi
                     <ToggleGroupItem
                       value={profile.id}
                       aria-label={label}
-                      className={cn(
-                        "min-w-0 flex-1 shrink overflow-hidden",
-                        crowded && "gap-0.5 px-1",
-                      )}
+                      className="min-w-0 flex-1 shrink overflow-hidden"
                     />
                   }
                 >
