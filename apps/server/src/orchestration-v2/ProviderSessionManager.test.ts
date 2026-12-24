@@ -2815,6 +2815,23 @@ it.effect(
         );
 
         assert.isFalse(yield* captured!.hasPendingWake!);
+        assert.equal(yield* captured!.interactionMode!, "default");
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "thread.interaction-mode-updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                ...(yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(threadId)),
+                interactionMode: "plan",
+              },
+            },
+          ],
+        });
+        // Read now, not as it was when the session opened.
+        assert.equal(yield* captured!.interactionMode!, "plan");
 
         const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
         const nodeId = idAllocator.derive.rootNode({ runId });

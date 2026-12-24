@@ -40,6 +40,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   ProviderDriverKind,
+  ProviderInteractionMode,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
@@ -9235,6 +9236,113 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
+
+  // Claude's order: hooks run first and their deny holds under bypass, which then runs unasked.
+  const toolOutcome = (
+    options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
+    toolName: string,
+    agentId?: string,
+  ) =>
+    Effect.promise(async (signal) => {
+      for (const matcher of options?.hooks?.PreToolUse ?? []) {
+        for (const hook of matcher.hooks) {
+          const output = await hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: toolName,
+              tool_input: {},
+              tool_use_id: "toolu_wake",
+              ...(agentId === undefined ? {} : { agent_id: agentId }),
+            } as never,
+            "toolu_wake",
+            { signal },
+          );
+          if (JSON.stringify(output).includes('"permissionDecision":"deny"')) return "denied";
+        }
+      }
+      return options?.permissionMode === "bypassPermissions" ? "ran unprompted" : "prompted";
+    });
+
+  const writingTools = ["Bash", "Edit", "Write", "Agent", "mcp__t3-code__t3_thread_send"];
+  const harmlessTools = ["Read", "Grep", "mcp__t3-code__send_to_user"];
+  const outcomes = (
+    options: ClaudeAdapter.ClaudeAgentSdkQueryOptions | undefined,
+    tools: ReadonlyArray<string>,
+    agentId?: string,
+  ) => Effect.forEach(tools, (tool) => toolOutcome(options, tool, agentId));
+
+  it.effect("a background wake cannot write once a full-access thread moves to plan mode", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      let mode: ProviderInteractionMode = "default";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.sync(() => mode) }),
+      );
+
+      yield* h.startTurn("Run the build.");
+      yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+      yield* h.awaitTerminal(1);
+      const options = h.claude.latestOptions();
+      assert.equal(options?.permissionMode, "bypassPermissions");
+
+      mode = "plan";
+      // Claude starts the wake itself, before T3 has a turn for it.
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      assert.deepEqual(
+        yield* outcomes(options, writingTools),
+        writingTools.map(() => "denied" as const),
+      );
+      assert.deepEqual(
+        yield* outcomes(options, harmlessTools),
+        harmlessTools.map(() => "ran unprompted" as const),
+      );
+
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.awaitContinuation(1);
+      yield* h.startWakeTurn("Background task completed.", {
+        runtimePolicy: { interactionMode: "plan" },
+      });
+      // The wake's process is the one running the background work, so it is kept, not replaced.
+      assert.equal(h.claude.processCount(), 1);
+      assert.equal(h.claude.closeCount(), 0);
+      assert.equal(yield* toolOutcome(options, "Bash"), "denied");
+      yield* h.claude.emitAndWait(wakeResult);
+      yield* h.awaitTerminal(2);
+
+      mode = "default";
+      assert.equal(yield* toolOutcome(options, "Bash"), "ran unprompted");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("plan mode applies to leftover agents, not to the turn already running", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      let mode: ProviderInteractionMode = "default";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.sync(() => mode) }),
+      );
+      yield* h.startTurn("Run the build.");
+      const options = h.claude.latestOptions();
+
+      mode = "plan";
+      assert.equal(yield* toolOutcome(options, "Bash"), "ran unprompted");
+      yield* h.finishTurn();
+      assert.equal(yield* toolOutcome(options, "Bash", "agent-background"), "denied");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("denies a wake's write when the thread's mode cannot be read", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(
+        makeMcpSession(h.threadId, { interactionMode: Effect.die("projection unavailable") }),
+      );
+      yield* h.startTurn("Run the build.");
+      yield* h.finishTurn();
+      assert.equal(yield* toolOutcome(h.claude.latestOptions(), "Bash"), "denied");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 
   it.effect(
     "routes a self-started turn with no wake notification to one background continuation",

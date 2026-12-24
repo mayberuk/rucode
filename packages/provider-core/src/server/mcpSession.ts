@@ -3,6 +3,7 @@ import type {
   OrchestrationV2AppThread,
   ProjectId,
   ProviderInstanceId,
+  ProviderInteractionMode,
   ResolvedMcpServer,
   ThreadId,
 } from "@t3tools/contracts";
@@ -68,6 +69,8 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  /** The thread's mode now, which a process opened by an earlier turn may not reflect. */
+  readonly interactionMode?: Effect.Effect<ProviderInteractionMode>;
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */

@@ -76,6 +76,7 @@ import {
   getSubagentMessages,
   type GetSubagentMessagesOptions,
   type HookCallback,
+  type HookJSONOutput,
   type HookCallbackMatcher,
   type McpServerStatus as ClaudeMcpServerStatus,
   query,
@@ -3142,6 +3143,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly onPreToolUse?: HookCallback;
   readonly sessionStart?: HookCallbackMatcher;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
@@ -3377,6 +3379,7 @@ export function makeClaudeQueryOptions(input: {
     ...(deviceInstructions ||
     browserInstructions ||
     input.onStop !== undefined ||
+    input.onPreToolUse !== undefined ||
     input.sessionStart !== undefined
       ? {
           hooks: {
@@ -3399,6 +3402,9 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.onPreToolUse === undefined
+              ? {}
+              : { PreToolUse: [{ hooks: [input.onPreToolUse] }] }),
             ...(input.sessionStart === undefined ? {} : { SessionStart: [input.sessionStart] }),
           },
         }
@@ -3488,6 +3494,34 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__send_to_user",
   "mcp__t3-code__t3_submit_output",
 ];
+
+// The read list plus the tools that only reach the person or report on this thread's own run.
+export const CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
+  ...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+  "mcp__t3-code__coordinator_report_status",
+  "mcp__t3-code__request_secret",
+];
+
+// What work left over from before a switch to Plan mode may still call.
+const CLAUDE_PLAN_LEFTOVER_TOOLS = new Set<string>([
+  ...CLAUDE_READ_ONLY_ALLOWED_TOOLS,
+  ...CLAUDE_UNPROMPTED_T3_MCP_ALLOWED_TOOLS,
+  "ToolSearch",
+  "TaskOutput",
+  "TaskGet",
+  "TaskList",
+  "AskUserQuestion",
+  "ExitPlanMode",
+]);
+
+const CLAUDE_PLAN_LEFTOVER_DENIAL: HookJSONOutput = {
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "deny",
+    permissionDecisionReason:
+      "This thread is now in Plan mode, so work started before the switch cannot change anything. Report what you found and stop.",
+  },
+};
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
@@ -16621,6 +16655,32 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }),
             );
           const jarvisThread = isJarvisThread(turnInput.appThread);
+          // Claude starts background wakes in the live process before T3 has a turn for them, and
+          // bypass never reaches canUseTool. A hook deny holds in every permission mode.
+          const threadMode = mcpSession?.interactionMode;
+          const onPreToolUse: HookCallback | undefined =
+            threadMode === undefined || jarvisThread || queryPolicy.permissionMode === "plan"
+              ? undefined
+              : (hookInput) =>
+                  runPromise(
+                    Effect.gen(function* () {
+                      if (hookInput.hook_event_name !== "PreToolUse") return {};
+                      const turn = yield* Ref.get(activeTurn);
+                      // A mode change applies from the next turn, not to the one a person runs now.
+                      if (
+                        turn !== null &&
+                        !isClaudeProviderContinuationTurn(turn.input) &&
+                        turn.input.runtimePolicy.interactionMode === "default"
+                      ) {
+                        return {};
+                      }
+                      if (CLAUDE_PLAN_LEFTOVER_TOOLS.has(hookInput.tool_name)) return {};
+                      return (yield* threadMode) === "plan" ? CLAUDE_PLAN_LEFTOVER_DENIAL : {};
+                    }).pipe(
+                      // A callback that throws lets the call through.
+                      Effect.catchCause(() => Effect.succeed(CLAUDE_PLAN_LEFTOVER_DENIAL)),
+                    ),
+                  );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -16993,6 +17053,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            ...(onPreToolUse === undefined ? {} : { onPreToolUse }),
             sessionStart,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
