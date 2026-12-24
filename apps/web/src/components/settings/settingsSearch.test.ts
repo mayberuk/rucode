@@ -103,6 +103,14 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds Workspaces on the General page by workspace, personal, work or coordinator", () => {
+    for (const query of ["workspaces", "workspace", "personal", "work", "coordinator"]) {
+      expect(searchSettings(query), query).toContainEqual(
+        expect.objectContaining({ id: "workspaces", to: "/settings/general" }),
+      );
+    }
+  });
+
   it("lists Coordinators and machines under Connections and finds it by coordinator or machines", () => {
     const connections = settingsNavGroups(false, false).find(
       (group) => group.heading === "Connections",

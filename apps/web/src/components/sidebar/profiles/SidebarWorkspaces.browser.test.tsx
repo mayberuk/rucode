@@ -1,0 +1,354 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  AuthOrchestrationReadScope,
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  type SidebarProfile,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { useUiStateStore } from "~/uiStateStore";
+import {
+  addSecondEnvironment,
+  dispatchedCommands,
+  ENVIRONMENT_ID,
+  type FakeThread,
+  installFakeDriver,
+  installFakeEnvironment,
+  rejectPendingCommand,
+  threadWithHistory,
+} from "../../../../test/fakeEnvironment";
+import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
+
+await installFakeDriver();
+const { openApp } = await import("../../../../test/openApp");
+
+const WORK_LOGIN = EnvironmentId.make("environment-work");
+const PERSONAL: SidebarProfile = {
+  id: "personal",
+  name: "Personal",
+  icon: "house",
+  iconColor: "violet",
+  theme: null,
+  environmentIds: [ENVIRONMENT_ID],
+  coordinatorEnvironmentId: null,
+};
+const WORK: SidebarProfile = {
+  id: "work",
+  name: "Work",
+  icon: "briefcase",
+  iconColor: "blue",
+  theme: null,
+  environmentIds: [WORK_LOGIN],
+  coordinatorEnvironmentId: null,
+};
+
+const plain = (name: string, shell: FakeThread["shell"] = {}): FakeThread => ({
+  ...threadWithHistory(name, 1),
+  title: name,
+  shell,
+});
+const asking = (name: string, shell: FakeThread["shell"] = {}): FakeThread =>
+  plain(name, {
+    ...shell,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(`${name}-request`),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+    },
+  });
+const drivenBy = (name: string, coordinator: string): FakeThread =>
+  plain(name, { overseenByThreadId: ThreadId.make(coordinator) });
+
+const homeRow = (name: string) => `${ENVIRONMENT_ID}:${name}`;
+const workRow = (name: string) => `${WORK_LOGIN}:${name}`;
+
+const listedRows = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-sidebar-row]")]
+    .map((row) => row.dataset.sidebarRow)
+    .sort();
+const expectRows = (rows: ReadonlyArray<string>) =>
+  vi.waitFor(() => expect(listedRows()).toEqual([...rows].sort()));
+
+const workspace = (name: string) =>
+  page.getByRole("group", { name: "Workspace" }).getByRole("button", { name, exact: true });
+
+async function openWorkspaces(
+  options: {
+    readonly home?: ReadonlyArray<FakeThread>;
+    readonly work?: ReadonlyArray<FakeThread>;
+    readonly profiles?: ReadonlyArray<SidebarProfile>;
+    readonly environment?: Parameters<typeof installFakeEnvironment>[1];
+    readonly second?: Partial<Parameters<typeof addSecondEnvironment>[1]>;
+    readonly path?: string;
+  } = {},
+) {
+  await using stack = new AsyncDisposableStack();
+  localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY);
+  const uiState = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(uiState));
+  useUiStateStore.setState({ sidebarExcludedEnvironmentIds: [], sidebarProjectScopeKeys: [] });
+  const home = options.home ?? [plain("home-notes"), asking("home-question")];
+  const work = options.work ?? [
+    plain("work-audit"),
+    asking("work-question"),
+    drivenBy("work-driver", "work-lead"),
+  ];
+  stack.use(
+    installFakeEnvironment(home, {
+      acceptCommands: true,
+      applyTagCommands: true,
+      settings: { sidebarProfiles: options.profiles ?? [PERSONAL, WORK] },
+      ...options.environment,
+    }),
+  );
+  const second = stack.use(
+    await addSecondEnvironment(work, {
+      environmentId: WORK_LOGIN,
+      label: "work",
+      ...options.second,
+    }),
+  );
+  await page.viewport(1400, 900);
+  stack.use(await openApp(options.path ?? `/${ENVIRONMENT_ID}/${home[0]!.id}`));
+  return { app: stack.move(), second };
+}
+
+it("lists both logins in one list and draws no switcher while no workspace is set up", async () => {
+  const { app } = await openWorkspaces({ profiles: [] });
+  await using _app = app;
+  await expectRows([
+    homeRow("home-notes"),
+    homeRow("home-question"),
+    workRow("work-audit"),
+    workRow("work-question"),
+  ]);
+  await expect.element(page.getByRole("button", { name: "2 waiting" })).toBeVisible();
+  await expect.element(page.getByRole("group", { name: "Workspace" })).not.toBeInTheDocument();
+});
+
+it("lists only the open workspace's threads, with every workspace's count on the switcher", async () => {
+  const { app } = await openWorkspaces();
+  await using _app = app;
+  await expect.element(workspace("Personal, 1 waiting")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(workspace("Work, 1 waiting")).toHaveAttribute("aria-pressed", "false");
+  await expectRows([homeRow("home-notes"), homeRow("home-question")]);
+  await expect
+    .element(page.getByRole("button", { name: "1 waiting", exact: true }))
+    .not.toBeInTheDocument();
+
+  await workspace("Work, 1 waiting").click();
+  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expect.element(workspace("Work, 1 waiting")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+});
+
+it("keeps every count through a project filter, a machine filter and a search", async () => {
+  const other = ProjectId.make("project-other");
+  const { app } = await openWorkspaces({
+    environment: {
+      acceptCommands: true,
+      extraProjects: [{ id: other, title: "other" }],
+      settings: { sidebarProfiles: [PERSONAL, WORK] },
+    },
+    home: [plain("home-elsewhere", { projectId: other }), asking("home-question")],
+  });
+  await using _app = app;
+  await expectRows([homeRow("home-elsewhere"), homeRow("home-question")]);
+  const expectCounts = async () => {
+    await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+    await expect.element(workspace("Work, 1 waiting")).toBeVisible();
+  };
+
+  await page.getByLabelText("Projects", { exact: true }).click();
+  await page.getByRole("option", { name: "other" }).click();
+  await expectRows([homeRow("home-elsewhere")]);
+  await expectCounts();
+
+  useUiStateStore.setState({
+    sidebarExcludedEnvironmentIds: [ENVIRONMENT_ID, WORK_LOGIN],
+    sidebarProjectScopeKeys: [],
+  });
+  await expectRows([]);
+  await expectCounts();
+
+  await userEvent.fill(page.getByRole("combobox", { name: "Search threads" }), "nothing like it");
+  await expectCounts();
+});
+
+it("searches the open workspace, folded drivers included, and nothing outside it", async () => {
+  const { app } = await openWorkspaces({
+    home: [plain("home-billing")],
+    work: [plain("work-billing"), drivenBy("work-billing-driver", "work-lead")],
+  });
+  await using _app = app;
+  await workspace("Work").click();
+  await expectRows([workRow("work-billing")]);
+
+  await userEvent.fill(page.getByRole("combobox", { name: "Search threads" }), "billing");
+  const results = page.getByRole("listbox", { name: "Thread search results" }).getByRole("option");
+  await expect.element(results).toHaveLength(2);
+  await expect.element(results.filter({ hasText: "work-billing-driver" })).toBeVisible();
+  await expect.element(results.filter({ hasText: "home-billing" })).not.toBeInTheDocument();
+});
+
+async function pickMove(row: string, target: string) {
+  await page.getByTestId("sidebar-row-card").filter({ hasText: row }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move to workspace" }).click();
+  await page.getByRole("menuitem", { name: target, exact: true }).click();
+}
+
+it("moves a thread to another workspace and updates both counts", async () => {
+  const { app } = await openWorkspaces();
+  await using _app = app;
+  await pickMove("home-question", "Work");
+  await expectRows([homeRow("home-notes")]);
+  await expect.element(workspace("Personal")).toBeVisible();
+  await expect.element(workspace("Work, 2 waiting")).toBeVisible();
+  expect(dispatchedCommands().filter(({ type }) => type === "thread.tag.set")).toMatchObject([
+    { threadId: "home-question", tag: "profile:work", tagged: true },
+  ]);
+
+  await workspace("Work, 2 waiting").click();
+  await expectRows([homeRow("home-question"), workRow("work-audit"), workRow("work-question")]);
+});
+
+it("leaves the thread where it was and says so when the move cannot be saved", async () => {
+  const { app } = await openWorkspaces({
+    environment: {
+      acceptCommands: true,
+      applyTagCommands: true,
+      holdCommand: ({ type }) => type === "thread.tag.set",
+      settings: { sidebarProfiles: [PERSONAL, WORK] },
+    },
+  });
+  await using _app = app;
+  await pickMove("home-question", "Work");
+  await vi.waitFor(() => rejectPendingCommand("The disk is full."));
+  await expect.element(page.getByText("Failed to move thread")).toBeVisible();
+  await expectRows([homeRow("home-notes"), homeRow("home-question")]);
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expect.element(workspace("Work, 1 waiting")).toBeVisible();
+});
+
+it("does not offer the move where this client may only read", async () => {
+  const readOnly = EnvironmentId.make("environment-read-only");
+  const { app, second } = await openWorkspaces({
+    profiles: [PERSONAL, { ...WORK, environmentIds: [readOnly] }],
+    second: { environmentId: readOnly, scopes: [AuthOrchestrationReadScope] },
+  });
+  await using _app = app;
+  await workspace("Work, 1 waiting").click();
+  await expectRows([`${readOnly}:work-audit`, `${readOnly}:work-question`]);
+  await page
+    .getByTestId("sidebar-row-card")
+    .filter({ hasText: "work-audit" })
+    .click({ button: "right" });
+  await expect
+    .element(page.getByRole("menuitem", { name: "Move to workspace" }))
+    .toHaveAttribute("aria-disabled", "true");
+  expect(second.dispatched).toEqual([]);
+});
+
+it("shows loading rows until the open workspace's threads arrive", async () => {
+  const { app, second } = await openWorkspaces({ second: { holdThreads: true } });
+  await using _app = app;
+  await workspace("Work").click();
+  await expect.element(page.getByRole("status", { name: "Loading threads" })).toBeVisible();
+  await expect.element(page.getByText("No threads yet")).not.toBeInTheDocument();
+
+  second.sendThreads();
+  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await expect
+    .element(page.getByRole("status", { name: "Loading threads" }))
+    .not.toBeInTheDocument();
+  await expect.element(workspace("Work, 1 waiting")).toBeVisible();
+});
+
+it("says so and offers to try again when the open workspace's threads cannot load", async () => {
+  const { app, second } = await openWorkspaces({ second: { holdThreads: true } });
+  await using _app = app;
+  await workspace("Work").click();
+  await expect.element(page.getByRole("status", { name: "Loading threads" })).toBeVisible();
+  second.drop();
+  await expect.element(page.getByText("Couldn't load this workspace's threads")).toBeVisible();
+
+  second.allowReconnect();
+  second.sendThreads();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expectRows([workRow("work-audit"), workRow("work-question")]);
+});
+
+it("says an empty workspace has no threads yet and offers a new one", async () => {
+  const { app } = await openWorkspaces({ work: [] });
+  await using _app = app;
+  await workspace("Work").click();
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "No threads yet" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "New thread" }).filter({ hasText: "New thread" }).click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+});
+
+it("keeps a lost login's threads and count with the time, while the other login stays live", async () => {
+  const lostAt = "2026-12-24T12:00:00.000Z";
+  using clock = new DisposableStack();
+  clock.defer(() => vi.useRealTimers());
+  vi.setSystemTime(lostAt);
+  const { app, second } = await openWorkspaces({
+    work: [
+      plain("work-audit"),
+      asking("work-question"),
+      asking("work-snoozed", {
+        snoozedAt: DateTime.makeUnsafe("2026-12-24T11:00:00.000Z"),
+        snoozedUntil: DateTime.makeUnsafe("2026-12-24T12:30:00.000Z"),
+      }),
+    ],
+  });
+  await using _app = app;
+  const rows = [workRow("work-audit"), workRow("work-question"), "shelf:snoozed"];
+  await workspace("Work, 1 waiting").click();
+  await expectRows(rows);
+
+  second.drop();
+  const time = formatDayAwareTimestamp(
+    lostAt,
+    DEFAULT_CLIENT_SETTINGS.timestampFormat,
+    Date.parse(lostAt),
+  );
+  await expect.element(workspace(`Work, last heard ${time}, 1 waiting then`)).toBeVisible();
+  await expect.element(workspace("Personal, 1 waiting")).toBeVisible();
+  await expectRows(rows);
+
+  // The snooze has ended by now, but nobody has heard from its login since.
+  vi.setSystemTime("2026-12-24T12:45:00.000Z");
+  await workspace("Personal, 1 waiting").click();
+  await pickMove("home-question", "Work");
+  await expect.element(workspace("Personal")).toBeVisible();
+  await expect.element(workspace(`Work, last heard ${time}, 2 waiting then`)).toBeVisible();
+});
+
+it("puts the list back where the workspace left it", async () => {
+  const { app } = await openWorkspaces({
+    home: Array.from({ length: 40 }, (_, index) => plain(`home-${index}`)),
+  });
+  await using _app = app;
+  await vi.waitFor(() => expect(listedRows()).toHaveLength(40));
+  const viewport = document
+    .querySelector("[data-sidebar-row]")!
+    .closest('[data-slot="scroll-area-viewport"]')!;
+  viewport.scrollTop = 600;
+  await vi.waitFor(() => expect(viewport.scrollTop).toBe(600));
+  await workspace("Work, 1 waiting").click();
+  await expectRows([workRow("work-audit"), workRow("work-question")]);
+  await workspace("Personal").click();
+  await vi.waitFor(() => expect(listedRows()).toHaveLength(40));
+  await vi.waitFor(() => expect(viewport.scrollTop).toBe(600));
+});

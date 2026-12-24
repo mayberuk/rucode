@@ -9,11 +9,15 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+import { Skeleton } from "../ui/skeleton";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle } from "../ui/toggle";
+import { ProfileSwitcher } from "./profiles/ProfileSwitcher";
+import type { WorkspaceArrangementState } from "./profiles/useWorkspaceArrangement";
 import { SidebarProjectGroupingMenu } from "./SidebarProjectGroupingMenu";
 import { textDirection } from "~/textDirection";
 import {
@@ -42,6 +46,8 @@ export interface SidebarThreadHeaderProps {
   waitingCount: number;
   waitingFilterOn: boolean;
   onWaitingFilterChange: (on: boolean) => void;
+  /** The workspace switcher shows the counts instead. */
+  hideWaitingFilter?: boolean;
 }
 
 export function SidebarThreadHeader({
@@ -64,6 +70,7 @@ export function SidebarThreadHeader({
   waitingCount,
   waitingFilterOn,
   onWaitingFilterChange,
+  hideWaitingFilter = false,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
@@ -102,7 +109,7 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {/* Stays while the filter is on, even at zero, so it can always be turned off. */}
-        {waitingCount > 0 || waitingFilterOn ? (
+        {!hideWaitingFilter && (waitingCount > 0 || waitingFilterOn) ? (
           <Toggle size="compact" pressed={waitingFilterOn} onPressedChange={onWaitingFilterChange}>
             {gt`${plural({ count: waitingCount }, { one: part`${{ count: waitingCount }} waiting`, other: part`${{ count: waitingCount }} waiting` })}`}
           </Toggle>
@@ -132,6 +139,61 @@ export function SidebarThreadHeader({
         </SidebarHeaderIconButton>
       </div>
     </div>
+  );
+}
+
+/** Apart from the sidebar, which would otherwise render again every minute. */
+export function SidebarWorkspaceSwitcher(
+  props: Omit<ComponentProps<typeof ProfileSwitcher>, "nowMs">,
+) {
+  const nowMinute = useNowMinute();
+  return (
+    <div className="pt-1.5">
+      <ProfileSwitcher {...props} nowMs={Date.parse(`${nowMinute}:00Z`)} />
+    </div>
+  );
+}
+
+/** What an open workspace without rows says in place of its list. */
+export function SidebarWorkspaceEmpty({
+  listState,
+  onRetry,
+  onNewThread,
+}: {
+  listState: WorkspaceArrangementState["listState"];
+  onRetry: () => void;
+  onNewThread: () => void;
+}) {
+  const gt = useGT();
+  if (listState === "loading") {
+    return (
+      // Takes back the message padding, so the rows that follow land on these.
+      <div
+        role="status"
+        aria-label={gt`Loading threads`}
+        className="-mx-2 -my-6 flex flex-col gap-1 self-stretch"
+      >
+        <Skeleton shape="card" className="h-19" />
+        <Skeleton shape="card" className="h-19" />
+        <Skeleton shape="card" className="h-19" />
+      </div>
+    );
+  }
+  return listState === "failed" ? (
+    <>
+      <span role="status">{gt`Couldn't load this workspace's threads`}</span>
+      <Button size="xs" variant="outline" onClick={onRetry}>
+        {gt`Try again`}
+      </Button>
+    </>
+  ) : (
+    <>
+      <span role="status">{gt`No threads yet`}</span>
+      <Button size="xs" variant="outline" onClick={onNewThread}>
+        <SquarePenIcon />
+        {gt`New thread`}
+      </Button>
+    </>
   );
 }
 
