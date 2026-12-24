@@ -1,7 +1,7 @@
 import { THREAD_LIST_SETTLED_PAGE_COUNT } from "@t3tools/client-runtime/state/thread-list";
 import { plural, part, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { Fragment, type ReactNode, useLayoutEffect, useState } from "react";
+import { Fragment, type ReactNode, useId, useLayoutEffect, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
@@ -56,6 +56,7 @@ export function DockedShelves({
   settled,
 }: DockedShelvesProps) {
   const gt = useGT();
+  const idPrefix = useId();
   const [openIds, setOpenIds] = useOpenShelves();
   const [inline, setInline] = useState(false);
 
@@ -142,9 +143,18 @@ export function DockedShelves({
     >
       {shelves.map((shelf) => (
         <Fragment key={shelf.id}>
-          {shelf.open ? <ul className="min-h-0 overflow-y-auto">{shelf.rows}</ul> : null}
+          {shelf.open ? (
+            <ul
+              id={`${idPrefix}${shelf.id}`}
+              aria-label={shelf.label}
+              className="min-h-0 overflow-y-auto"
+            >
+              {shelf.rows}
+            </ul>
+          ) : null}
           <CollapsibleSectionHeader
             data-sidebar-row={`shelf:${shelf.id}`}
+            aria-controls={shelf.open ? `${idPrefix}${shelf.id}` : undefined}
             expanded={shelf.open}
             onClick={() =>
               setOpenIds((ids) =>

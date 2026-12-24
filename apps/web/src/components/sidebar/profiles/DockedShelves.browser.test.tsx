@@ -76,6 +76,26 @@ function placement() {
 }
 
 describe("DockedShelves", () => {
+  it("names each open list and points its heading at it", async () => {
+    using _storage = cleanStorage();
+    await using screen = await render(<Harness />);
+    const controlled = (label: string) => heading(screen, label).getAttribute("aria-controls");
+    expect(headings(screen).map((button) => button.getAttribute("aria-controls"))).toEqual([
+      null,
+      null,
+      null,
+    ]);
+
+    await open(screen, "Snoozed");
+    await open(screen, "Settled");
+    for (const label of ["Snoozed", "Settled"]) {
+      const list = lists(screen).find((element) => element.id === controlled(label));
+      expect(list?.getAttribute("aria-label")).toBe(label);
+    }
+    expect(controlled("Snoozed")).not.toBe(controlled("Settled"));
+    expect(controlled("In progress")).toBeNull();
+  });
+
   it("starts closed with counts, and toggles one shelf alone", async () => {
     using _storage = cleanStorage();
     await using screen = await render(<Harness />);
