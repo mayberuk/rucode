@@ -6857,7 +6857,7 @@
   "c59b1794dfab8bef": [["time"], "에 소진 예상 (", ["hours", "number"], "시간 남음)"],
   "239b60aa6c1a2684": "일시 중지 후보",
   "c4cea6e0ab5f7c2a": [["initiative"], " · 시간당 ", ["rate"]],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], "개 확인 필요 · ", ["running"], "개 실행 중 · ", ["queued"], "개 대기 중"],
   "c317fa79a76d4963": "소스",
   "552a619e54d5a384": "이 리비전에는 아티팩트가 없습니다",
   "92bb23bf0e906311": ["이 브랜치는 ", ["baseBranch"], "보다 오래되었습니다."],

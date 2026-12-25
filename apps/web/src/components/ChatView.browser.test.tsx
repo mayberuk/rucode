@@ -9,6 +9,7 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  type DispatchDecisionCard,
   type OrchestrationV2Command,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
@@ -1882,6 +1883,61 @@ it("a thread's terminal session holds Send only once its status settles, sits be
   await expect.element(page.getByRole("button", { name: "Take over" })).toBeEnabled();
   await expect.element(page.getByText("Open in a terminal · idle")).toBeVisible();
   await expect.element(heldSend).toBeDisabled();
+});
+
+it("answers a thread's open decision from the composer", async () => {
+  const thread = threadWithHistory("composer-decision-thread", 1);
+  using _environment = installFakeEnvironment([thread]);
+  const card: DispatchDecisionCard = {
+    id: "dispatch.decision:/home/me/repo#d-1",
+    threadId: thread.id,
+    kind: "dispatch.decision",
+    placement: { type: "time", at: RUN_AT },
+    updatedAt: RUN_AT,
+    actions: [],
+    data: {
+      decisionId: "d-1",
+      dir: "/home/me/repo",
+      decisionKind: "scope",
+      question: "Close the initiative without the last wave?",
+      options: [
+        { key: "drop", label: "Drop the wave and close", recommended: false },
+        { key: "keep", label: "Keep it open", recommended: false },
+      ],
+      defaultKey: null,
+      state: "open",
+      choice: null,
+      chosenBy: null,
+      chosenVia: null,
+      raisedAt: RUN_AT,
+      applyAfter: null,
+      resolvedAt: null,
+      needsPerson: true,
+      protection: null,
+      initiative: "nov18",
+      part: "ui",
+      wave: 3,
+      phase: null,
+      answerable: "yes",
+      answer: null,
+    },
+  };
+  using _cards = answerRpc(WS_METHODS.pluginCardsSubscribeThread, () =>
+    Stream.concat(Stream.succeed({ threadId: thread.id, cards: [card] }), Stream.never),
+  );
+  const answers: unknown[] = [];
+  using _answer = answerRpc(WS_METHODS.pluginCardsAnswerDecision, (input: unknown) => {
+    answers.push(input);
+    return Effect.succeed({ delivery: "started" });
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+
+  await page.getByRole("button", { name: /Keep it open/ }).click();
+  await page.getByRole("button", { name: "Answer", exact: true }).click();
+
+  await vi.waitFor(() =>
+    expect(answers).toEqual([{ threadId: thread.id, cardId: card.id, optionKey: "keep" }]),
+  );
 });
 
 it("a terminal-session status that fails to load holds nothing", async () => {

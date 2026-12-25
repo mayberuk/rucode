@@ -6650,7 +6650,7 @@
   "c59b1794dfab8bef": ["预计 ", ["time"], " 用完（剩余 ", ["hours", "number"], " 小时）"],
   "239b60aa6c1a2684": "可暂停的工作",
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/小时"],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], " 项等你处理 · ", ["running"], " 个运行中 · ", ["queued"], " 个排队中"],
   "c317fa79a76d4963": "源代码",
   "552a619e54d5a384": "此版本没有构件",
   "92bb23bf0e906311": ["此分支落后于 ", ["baseBranch"], "。"],

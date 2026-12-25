@@ -7758,7 +7758,7 @@
   "c59b1794dfab8bef": ["Aufgebraucht um ", ["time"], " (noch ", ["hours", "number"], " Std.)"],
   "239b60aa6c1a2684": "Was sich pausieren lässt",
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/Std."],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], " für dich offen · ", ["running"], " aktiv · ", ["queued"], " in der Warteschlange"],
   "c317fa79a76d4963": "Quelltext",
   "552a619e54d5a384": "Keine Artefakte für diese Version",
   "92bb23bf0e906311": ["Dieser Branch ist nicht auf dem Stand von ", ["baseBranch"], "."],

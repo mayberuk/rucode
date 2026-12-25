@@ -167,6 +167,14 @@ describe("KeybindingsSettings.logic", () => {
     ).toBe(expected);
   });
 
+  it("lists no seat row, even for a resolved seat binding", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([{ command: "seat.previous", key: "mod+alt+[" }]),
+      "Linux x86_64",
+    );
+    expect(rows.filter((row) => row.command.startsWith("seat."))).toEqual([]);
+  });
+
   it("lists Board: Open as a default row bound to mod+alt+g", () => {
     const row = buildKeybindingRows(
       mergeWithDefaultKeybindings(compileResolvedKeybindingsConfig([])),

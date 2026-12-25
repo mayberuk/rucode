@@ -7321,7 +7321,7 @@
   "c59b1794dfab8bef": ["Tar slut ", ["time"], " (", ["hours", "number"], " tim kvar)"],
   "239b60aa6c1a2684": "Vad som kan pausas",
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/tim"],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], " väntar på dig · ", ["running"], " pågår · ", ["queued"], " i kö"],
   "c317fa79a76d4963": "Källkod",
   "552a619e54d5a384": "Inga artefakter för den här versionen",
   "92bb23bf0e906311": ["Den här grenen är inaktuell jämfört med ", ["baseBranch"], "."],

@@ -7615,7 +7615,7 @@
   "c59b1794dfab8bef": ["Épuisement à ", ["time"], " (encore ", ["hours", "number"], " h)"],
   "239b60aa6c1a2684": "Tâches à mettre en pause",
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/h"],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], " à traiter · ", ["running"], " en cours · ", ["queued"], " en attente"],
   "c317fa79a76d4963": "Code source",
   "552a619e54d5a384": "Aucun artefact pour cette révision",
   "92bb23bf0e906311": ["Cette branche n’est pas à jour par rapport à ", ["baseBranch"], "."],

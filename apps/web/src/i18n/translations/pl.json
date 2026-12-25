@@ -8157,7 +8157,7 @@
   "c59b1794dfab8bef": ["Limit wyczerpie się o ", ["time"], " (pozostało ", ["hours", "number"], " godz.)"],
   "239b60aa6c1a2684": "Co można wstrzymać",
   "c4cea6e0ab5f7c2a": [["initiative"], " · ", ["rate"], "/godz."],
-  "2624370142e61ffa": [["needsYou"], " waiting on you · ", ["running"], " running · ", ["queued"], " queued"],
+  "2624370142e61ffa": [["needsYou"], " czeka na Twoją reakcję · ", ["running"], " w toku · ", ["queued"], " w kolejce"],
   "c317fa79a76d4963": "Źródło",
   "552a619e54d5a384": "Brak artefaktów dla tej wersji",
   "92bb23bf0e906311": ["Ta gałąź jest nieaktualna względem ", ["baseBranch"], "."],
