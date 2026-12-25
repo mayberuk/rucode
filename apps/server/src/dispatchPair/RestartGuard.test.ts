@@ -31,11 +31,16 @@ import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as BootService from "../cloud/bootService.ts";
+import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
+import * as LaunchFence from "../launchFence/LaunchFence.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as SafeRestart from "../restart/SafeRestart.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
 import * as DispatchPairState from "./DispatchPairState.ts";
 import * as DispatchPairStore from "./DispatchPairStore.ts";
@@ -1230,6 +1235,43 @@ it.effect("logs an unreadable source when its readability changes, not on every 
     ),
   );
 });
+
+it.effect.each([
+  { hold: null, listed: true },
+  { hold: { state: "closed", reason: "restarting" }, listed: false },
+] as const)("a status read counts a person's unstarted prompt: $listed", (row) =>
+  Effect.gen(function* () {
+    yield* addThread("deferred", ["completed", "starting"]);
+    yield* addMessage("deferred");
+    yield* addStartEffect("deferred", "pending");
+    const guard = yield* guardWith([]);
+    const restarts = yield* SafeRestart.SafeRestart.pipe(
+      Effect.provide(
+        SafeRestart.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(RestartGuard.RestartGuard, guard),
+              Layer.succeed(LaunchFence.LaunchFence, {
+                enforced: false,
+                read: Effect.succeed(row.hold),
+              }),
+              Layer.mock(BootService.BootService)({}),
+              Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({ managed: true }),
+              Layer.succeed(HostProcess.Platform, "linux"),
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-restart-cut-off-" }).pipe(
+                Layer.provide(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(yield* restarts.cutOff).toEqual({
+      blockers: row.listed ? [blocks("turn", "deferred")] : [],
+      unreadable: [],
+    });
+  }).pipe(Effect.provide(layerProjections)),
+);
 
 it.effect("lists nothing for the idle guard", () =>
   Effect.gen(function* () {

@@ -112,6 +112,15 @@ export class RestartGuard extends Context.Service<
   }
 >()("t3/dispatchPair/RestartGuard") {}
 
+/**
+ * Whether a person's unstarted prompt is as safe as a queued run. Only true while launches are
+ * held: without a hold nothing defers it and it is about to run.
+ */
+export const DeferPendingStarts = Context.Reference<boolean>(
+  "t3/dispatchPair/RestartGuard/DeferPendingStarts",
+  { defaultValue: () => true },
+);
+
 export const idle: RestartGuard["Service"] = {
   workInProgress: Effect.succeed({ workingThreads: 0, runningParts: 0 }),
   protectedWork: Effect.succeed(noProtectedWork),
@@ -435,7 +444,7 @@ const make = Effect.gen(function* () {
   const readThreadBlockers = Effect.gen(function* () {
     const findProcesses = yield* Effect.cached(taskProcesses.find);
     const threadIds = yield* projections.getRecoveryThreadIds("runtime");
-    const pendingStarts = yield* readPendingStarts;
+    const pendingStarts = (yield* DeferPendingStarts) ? yield* readPendingStarts : new Set<RunId>();
     return merge(
       yield* Effect.forEach(threadIds, (threadId) =>
         orUnreadable(

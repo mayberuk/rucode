@@ -32,6 +32,9 @@ import {
   type GrantCaller,
 } from "./CoordinatorGrant.ts";
 
+// `CoordinatorCall.question`'s own limit.
+const QUESTION_MAX_LENGTH = 280;
+
 /** What the wake rules and the panel react to. */
 export type CallChange =
   | {
@@ -186,7 +189,7 @@ const make = Effect.gen(function* () {
       );
 
   const findOpen = Effect.fn("CoordinatorCalls.findOpen")(function* (
-    draft: RaiseCallParameters,
+    draft: RaiseCallParameters & Pick<CoordinatorCall, "environmentId">,
     status: "waits-for-you" | "to-review",
   ) {
     const question = normalizeQuestion(draft.question);
@@ -200,6 +203,7 @@ const make = Effect.gen(function* () {
         (call) =>
           call.class === "direction" &&
           call.threadId === draft.threadId &&
+          call.environmentId === draft.environmentId &&
           call.dispatchDecision?.dir === draft.dispatchDecision?.dir &&
           call.dispatchDecision?.id === draft.dispatchDecision?.id &&
           normalizeQuestion(call.question) === question,
@@ -235,11 +239,29 @@ const make = Effect.gen(function* () {
     // Another environment is asked first: the transaction holds the database's write lock.
     const reading =
       request == null ? undefined : yield* grant.readNamedEnvironment(caller, request);
+    // A card about another environment says which, and only merges with one about the same.
+    const other = reading === undefined || reading.state === "self" ? undefined : reading;
+    const named =
+      other === undefined
+        ? ""
+        : ` (restarts ${truncate(other.label?.replace(/\s+/g, " ") ?? "environment", 60)}: ${other.environmentId})`;
+    const room = QUESTION_MAX_LENGTH - named.length;
+    if (draft.question.length > room) {
+      return yield* new CoordinatorError({
+        reason: "call_card_invalid",
+        detail: `question: too-long; keep it to ${room} characters so the card can name the environment`,
+      });
+    }
+    const card = {
+      ...draft,
+      question: `${draft.question}${named}`,
+      ...(other === undefined ? {} : { environmentId: other.environmentId }),
+    };
     const result = yield* store
       .inTransaction(
         Effect.gen(function* () {
           const now = yield* nowIso;
-          const review = request == null ? null : yield* findOpen(draft, "to-review");
+          const review = request == null ? null : yield* findOpen(card, "to-review");
           const verdict =
             request == null ? null : yield* grant.check(caller, request, review === null, reading);
           const status: CallStatus =
@@ -248,7 +270,7 @@ const make = Effect.gen(function* () {
               : verdict?.allowed
                 ? "to-review"
                 : "waits-for-you";
-          const found = status === "waits-for-you" ? yield* findOpen(draft, status) : review;
+          const found = status === "waits-for-you" ? yield* findOpen(card, status) : review;
           if (found !== null) {
             const repeats = (found.repeats ?? 1) + 1;
             const call = { ...found, repeats };
@@ -266,7 +288,8 @@ const make = Effect.gen(function* () {
             threadId: draft.threadId,
             class: draft.class,
             status,
-            question: draft.question,
+            question: card.question,
+            ...(card.environmentId === undefined ? {} : { environmentId: card.environmentId }),
             options: draft.options,
             recommended: draft.recommended,
             chosen: status === "waits-for-you" ? null : (draft.chosen ?? draft.recommended),

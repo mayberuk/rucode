@@ -516,6 +516,8 @@ const callFields = {
     }),
   ),
   dispatchDecision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
+  /** The other environment a restart card is about; absent when it is about this one. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   helperThreadId: Schema.NullOr(ThreadId),
   repeats: Schema.optionalKey(PositiveInt),
   answeredIn: Schema.optionalKey(Schema.Literals(["desk", "chat"])),

@@ -30,6 +30,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
@@ -45,6 +46,8 @@ export type GrantCaller =
 export interface EnvironmentReading {
   readonly environmentId: EnvironmentId;
   readonly state: "self" | "idle" | "not-idle";
+  /** What the link calls it; absent when nothing is linked under that id. */
+  readonly label?: string;
 }
 
 type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
@@ -152,6 +155,7 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const peers = yield* PeerMcpClient;
+  const links = yield* PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
@@ -372,11 +376,16 @@ const make = Effect.gen(function* () {
     const { environmentId } = request;
     const reading = (state: EnvironmentReading["state"]) => ({ environmentId, state });
     if (environmentId === (yield* environment.getEnvironmentId)) return reading("self");
+    const link = Option.flatten(yield* links.get(environmentId).pipe(Effect.option));
+    const named = (state: EnvironmentReading["state"]) => ({
+      ...reading(state),
+      ...(Option.isSome(link) ? { label: link.value.label } : {}),
+    });
     const modes =
       caller.kind === "person"
         ? ({ runtimeMode: "full-access", interactionMode: "default" } as const)
         : yield* projections.getThreadShell(caller.threadId).pipe(Effect.mapError(unreadable));
-    if (modes === null) return reading("not-idle");
+    if (modes === null) return named("not-idle");
     const status = yield* peers
       .call({
         environmentId,
@@ -387,7 +396,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.timeout("30 seconds"), Effect.option);
     const cutOff = Option.getOrUndefined(status)?.cutOff;
-    return reading(
+    return named(
       cutOff !== undefined && cutOff.blockers.length === 0 && cutOff.unreadable.length === 0
         ? "idle"
         : "not-idle",

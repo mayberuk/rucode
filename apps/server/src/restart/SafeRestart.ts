@@ -336,7 +336,14 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SafeRestart.cancel"),
   );
 
-  const cutOff = restartGuard.restartBlockers;
+  // A status read takes no hold, unlike the wait.
+  const cutOff = fence.read.pipe(
+    Effect.flatMap((hold) =>
+      restartGuard.restartBlockers.pipe(
+        Effect.provideService(RestartGuard.DeferPendingStarts, hold !== null),
+      ),
+    ),
+  );
   return SafeRestart.of({ request, status, cutOff, cancel });
 });
 

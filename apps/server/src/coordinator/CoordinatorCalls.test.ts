@@ -23,6 +23,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -31,7 +32,11 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
-import { noLinkedEnvironments, stubEnvironment } from "./CoordinatorGrant.testkit.ts";
+import {
+  noLinkedEnvironments,
+  OWN_ENVIRONMENT,
+  stubEnvironment,
+} from "./CoordinatorGrant.testkit.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import * as Rules from "./WakeRules.ts";
@@ -164,6 +169,82 @@ const watchActed = (calls: CoordinatorCalls["Service"]) =>
 
 const approveMerge: CallDecision = { action: "approve", option: "merge" };
 
+const FIRST = EnvironmentId.make("environment-first");
+const SECOND = EnvironmentId.make("environment-second");
+// Both report nothing but failure, so every card about them waits for the person.
+const linkedTwice = callsLayer.pipe(
+  Layer.provideMerge(
+    grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra)))),
+  ),
+  Layer.provide(
+    Layer.mock(PeerLinks)({
+      get: (environmentId) =>
+        Effect.succeed(
+          environmentId === FIRST ? Option.some({ label: "Second login" } as never) : Option.none(),
+        ),
+    }),
+  ),
+  Layer.provide(noLinkedEnvironments),
+);
+const restartDraft = (environmentId?: EnvironmentId, question = "Restart RuCode now?") =>
+  draft({
+    question,
+    grantRequest: {
+      action: "restart-rucode",
+      ...(environmentId === undefined ? {} : { environmentId }),
+    },
+  });
+
+describe("restart cards", () => {
+  it.effect("never merge across environments, and say which one they are about", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const raise = (input: RaiseCallParameters) => calls.raise(person, input);
+      const first = yield* raise(restartDraft(FIRST));
+      const second = yield* raise(restartDraft(SECOND));
+      assert.isFalse(second.merged);
+      assert.strictEqual(
+        first.call.question,
+        "Restart RuCode now? (restarts Second login: environment-first)",
+      );
+      assert.strictEqual(
+        second.call.question,
+        "Restart RuCode now? (restarts environment: environment-second)",
+      );
+
+      // Copying a card's words for this environment must not land on that card.
+      const own = yield* raise(restartDraft(undefined, first.call.question));
+      assert.isFalse(own.merged);
+
+      const again = yield* raise(restartDraft(FIRST));
+      assert.isTrue(again.merged);
+      assert.strictEqual(again.call.id, first.call.id);
+      assert.strictEqual((yield* calls.open).length, 3);
+    }).pipe(Effect.provide(linkedTwice)),
+  );
+
+  it.effect("keeps naming this environment the same as naming none", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const unnamed = yield* calls.raise(person, restartDraft());
+      const named = yield* calls.raise(person, restartDraft(OWN_ENVIRONMENT));
+      assert.isTrue(named.merged);
+      assert.strictEqual(named.call.question, unnamed.call.question);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a question with no room left to name the environment", () =>
+    Effect.gen(function* () {
+      const { calls } = yield* begin;
+      const error = yield* calls
+        .raise(person, restartDraft(FIRST, `Restart${" now".repeat(65)}?`))
+        .pipe(Effect.flip);
+      assert.strictEqual(error.reason, "call_card_invalid");
+      assert.deepStrictEqual(yield* calls.open, []);
+    }).pipe(Effect.provide(linkedTwice)),
+  );
+});
+
 describe("raising a call", () => {
   it.effect("asks a named environment before taking the write lock", () => {
     const inTransaction: Array<boolean> = [];
@@ -202,7 +283,7 @@ describe("raising a call", () => {
             grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra)))),
           ),
           Layer.provide(peers.pipe(Layer.provide(infra))),
-          Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, stubEnvironment)),
+          Layer.provide(noLinkedEnvironments),
         ),
       ),
     );
