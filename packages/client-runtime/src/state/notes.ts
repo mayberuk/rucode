@@ -1,6 +1,12 @@
-import { type Note, type NotesListResult, WS_METHODS } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type Note,
+  type NotesListResult,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
@@ -48,19 +54,28 @@ export function createNoteEnvironmentAtoms<R, E>(
     mode: "serial",
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   } as const;
+  const changes = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
+  const refreshTrigger = ({ environmentId }: { readonly environmentId: EnvironmentId }) =>
+    changes(environmentId);
   const command = {
     scheduler: commandScheduler,
     concurrency: serialPerEnvironment,
+    onSuccess: (
+      { environmentId }: { readonly environmentId: EnvironmentId },
+      registry: AtomRegistry.AtomRegistry,
+    ) => Effect.sync(() => registry.update(changes(environmentId), (count) => count + 1)),
   };
   const list = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:notes:list",
     tag: WS_METHODS.notesList,
     staleTimeMs: STALE_TIME_MS,
+    refreshTrigger,
   });
   const get = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:notes:get",
     tag: WS_METHODS.notesGet,
     staleTimeMs: STALE_TIME_MS,
+    refreshTrigger,
   });
   const listWhileBusy = refreshWhileBusy(isListBusy);
   const getWhileBusy = refreshWhileBusy(isNoteBusy);
@@ -72,11 +87,13 @@ export function createNoteEnvironmentAtoms<R, E>(
       label: "environment-data:notes:five",
       tag: WS_METHODS.notesFive,
       staleTimeMs: STALE_TIME_MS,
+      refreshTrigger,
     }),
     search: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:notes:search",
       tag: WS_METHODS.notesSearch,
       staleTimeMs: STALE_TIME_MS,
+      refreshTrigger,
     }),
     add: createEnvironmentRpcCommand(runtime, {
       ...command,

@@ -171,7 +171,7 @@ export const ListIssuesResult = Schema.Struct({
 });
 export type ListIssuesResult = typeof ListIssuesResult.Type;
 
-export const ListNotesResult = Schema.Struct({
+const ListNotesResult = Schema.Struct({
   ...ListIssuesResult.fields,
   issues: Schema.Array(
     Schema.Struct({

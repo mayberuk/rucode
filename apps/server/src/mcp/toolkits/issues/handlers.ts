@@ -286,25 +286,37 @@ const make = Effect.gen(function* () {
     input: Tool.Parameters<typeof IssuesToolkit.tools.list_notes>,
   ) {
     const listed = yield* listEntries(input, NOTES_HOST);
+    const errors = [...listed.errors];
     const entries = yield* Effect.forEach(
       listed.issues,
       (entry) =>
         noteActions.get({ key: entry.key }).pipe(
-          Effect.map((note) => ({
-            ...entry,
-            status: note.status,
-            comesBack: note.comesBack,
-            someday: note.someday,
-            flag: note.flag,
-            built: note.built,
-            closedAt: note.closedAt,
-            repeatOf: note.repeatOf,
-            startedByItself: note.brokeAgain !== null,
-          })),
+          Effect.map((note) => [
+            {
+              ...entry,
+              status: note.status,
+              comesBack: note.comesBack,
+              someday: note.someday,
+              flag: note.flag,
+              built: note.built,
+              closedAt: note.closedAt,
+              repeatOf: note.repeatOf,
+              startedByItself: note.brokeAgain !== null,
+            },
+          ]),
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              errors.push({
+                projectId: entry.projectId,
+                message: `${entry.key}: ${error.detail}`,
+              });
+              return [];
+            }),
+          ),
         ),
       { concurrency: 8 },
     );
-    return { ...listed, issues: entries };
+    return { ...listed, issues: entries.flat(), errors };
   });
 
   return {
