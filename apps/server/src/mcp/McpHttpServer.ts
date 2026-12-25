@@ -384,6 +384,45 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.logDebug("coordinator role lookup failed", { cause }).pipe(Effect.as(undefined)),
           ),
         );
+  const remotelyOverseen = (threadId: ThreadId): Effect.Effect<boolean> =>
+    Option.isNone(coordinator)
+      ? Effect.succeed(false)
+      : coordinator.value.remoteOversightOf(threadId).pipe(
+          Effect.map((remote) => remote !== null),
+          Effect.catchCause((cause) =>
+            Effect.logDebug("remote oversight lookup failed", { cause }).pipe(Effect.as(false)),
+          ),
+        );
+  // Not `coordinatorRoleOf`: an unlinked child asks on every request, and `overseerOf` reads all
+  // facts and dispatch runs for an overseen parent.
+  const coordinatesOrIsOverseen = (threadId: ThreadId): Effect.Effect<boolean> =>
+    Option.isNone(coordinator)
+      ? Effect.succeed(false)
+      : Effect.gen(function* () {
+          return (
+            (yield* coordinator.value.isCoordinatorThread(threadId)) ||
+            (yield* coordinator.value.isOverseen(threadId))
+          );
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("launcher oversight lookup failed", { cause }).pipe(Effect.as(false)),
+          ),
+        );
+  // A session's tool list is fixed at start and a child's own link is written later by event
+  // ingest, so the parent's link, already committed, decides the listing too.
+  const delegateMayReport = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    role: McpInvocationContext.McpInvocationScope["coordinatorRole"],
+  ) {
+    if (role === "overseen" || (yield* remotelyOverseen(threadId))) return true;
+    if (Option.isNone(projections)) return false;
+    const thread = yield* projections.value
+      .findThread(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const parent = thread?.lineage.parentThreadId;
+    if (parent == null) return false;
+    return (yield* coordinatesOrIsOverseen(parent)) || (yield* remotelyOverseen(parent));
+  });
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -512,6 +551,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const coordinatorRole =
       limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
+    const mayReport =
+      limited.thread?.subagent === true &&
+      (yield* delegateMayReport(limited.thread.threadId, coordinatorRole));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -526,6 +568,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
+      ...(mayReport ? { delegateMayReport: true } : {}),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });

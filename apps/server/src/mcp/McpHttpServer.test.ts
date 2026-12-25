@@ -13,6 +13,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as NetService from "@t3tools/shared/Net";
@@ -48,6 +49,8 @@ import * as McpOAuth from "../auth/McpOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as CoordinatorService from "../coordinator/CoordinatorService.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
@@ -81,6 +84,9 @@ import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as McpSessionRegistryTestkit from "./McpSessionRegistry.testkit.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
+import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
+import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
+import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
@@ -1745,6 +1751,7 @@ const CoordinatorProbeReading = Schema.Struct({
     overseenOnly: Schema.Boolean,
     coordinatorOrOverseen: Schema.Boolean,
   }),
+  reportsStatus: Schema.Boolean,
 });
 
 const coordinatorProbe = Toolkit.make(
@@ -1764,7 +1771,17 @@ const withCoordinatorProbe = <A, E>(
     readonly world: {
       readonly coordinators: Set<string>;
       readonly overseen: Map<string, string>;
+      /** Threads whose status report reached the coordinator service. */
+      readonly reported: Array<string>;
+      /** Threads whose whole record was asked for. */
+      readonly recordReads: Array<string>;
     };
+    readonly connect: (
+      token: string,
+    ) => Effect.Effect<
+      (method: string, params: object) => Effect.Effect<string, HttpClientError.HttpClientError>,
+      HttpClientError.HttpClientError
+    >;
     readonly open: (
       token: string,
       extraHeaders?: Record<string, string>,
@@ -1792,6 +1809,12 @@ const withCoordinatorProbe = <A, E>(
           "lookupFails",
           "subagent",
           "subagentOverseen",
+          "subagentPlain",
+          "subagentRemote",
+          "childOfCoordinator",
+          "childOfOverseen",
+          "childOfRemote",
+          "childOfStranger",
           ...outsideTokens,
         ].map((token): [string, McpInvocationContext.McpInvocationScope] => [
           token,
@@ -1804,7 +1827,7 @@ const withCoordinatorProbe = <A, E>(
                   threadId: ThreadId.make(`thread-${token}`),
                   providerSessionId: token,
                   providerInstanceId: ProviderInstanceId.make("codex"),
-                  ...(token.startsWith("subagent") ? { subagent: true } : {}),
+                  ...(/^(subagent|child)/.test(token) ? { subagent: true } : {}),
                 },
             client: outsideTokens.includes(token)
               ? {
@@ -1832,7 +1855,34 @@ const withCoordinatorProbe = <A, E>(
           ["thread-untitled", ""],
           ["thread-subagentOverseen", "Coordinator"],
         ]),
+        reported: [] as Array<string>,
+        recordReads: [] as Array<string>,
       };
+      const parents = new Map([
+        ["thread-childOfCoordinator", "thread-coordinator"],
+        ["thread-childOfOverseen", "thread-overseen"],
+        ["thread-childOfRemote", "thread-subagentRemote"],
+        ["thread-childOfStranger", "thread-plain"],
+      ]);
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the thread's lineage is read.
+      const lineage = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        findThread: (id) =>
+          Effect.succeed({
+            id,
+            lineage: { parentThreadId: parents.get(id) ?? null },
+          } as unknown as OrchestrationV2AppThread),
+      });
+      const coordinatorTools = McpHttpServer.toolkitRegistration(
+        CoordinatorToolkit,
+        CoordinatorHandlers.layer,
+      ).pipe(
+        Layer.provide(CoordinatorHandover.layer),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- a status report never calls it.
+        Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- a status report never calls it.
+        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+        Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
+      );
       const coordinatorLookupFails = new Set(["thread-lookupFails"]);
       const overseerLookupFails = new Set(["thread-coordinatorOverseerFails"]);
 
@@ -1840,26 +1890,32 @@ const withCoordinatorProbe = <A, E>(
         coordinator: Layer.Layer<CoordinatorService.CoordinatorService> | null,
       ) =>
         McpHttpServer.layerMcpTransport(
-          McpHttpServer.toolkitRegistration(
-            coordinatorProbe,
-            McpToolAccess.toLayer(coordinatorProbe, {
-              coordinator_probe: McpToolAccess.reads((_: { readonly note?: string | undefined }) =>
-                McpInvocationContext.McpInvocationContext.pipe(
-                  Effect.map((scope) => ({
-                    role: scope.coordinatorRole ?? "none",
-                    sender: scope.client?.senderThread?.threadId ?? "none",
-                    visible: {
-                      coordinatorOnly: McpInvocationContext.coordinatorOnly(),
-                      overseenOnly: McpInvocationContext.overseenOnly(),
-                      coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
-                    },
-                  })),
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(
+              coordinatorProbe,
+              McpToolAccess.toLayer(coordinatorProbe, {
+                coordinator_probe: McpToolAccess.reads(
+                  (_: { readonly note?: string | undefined }) =>
+                    McpInvocationContext.McpInvocationContext.pipe(
+                      Effect.map((scope) => ({
+                        role: scope.coordinatorRole ?? "none",
+                        sender: scope.client?.senderThread?.threadId ?? "none",
+                        visible: {
+                          coordinatorOnly: McpInvocationContext.coordinatorOnly(),
+                          overseenOnly: McpInvocationContext.overseenOnly(),
+                          coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
+                        },
+                        reportsStatus: McpInvocationContext.visibleToThreads(),
+                      })),
+                    ),
                 ),
-              ),
-            }),
+              }),
+            ),
+            coordinatorTools,
           ),
         ).pipe(
           Layer.provide(coordinator ?? Layer.empty),
+          Layer.provide(lineage),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
@@ -1901,13 +1957,32 @@ const withCoordinatorProbe = <A, E>(
           coordinatorLookupFails.has(id)
             ? Effect.die("lookup failed")
             : Effect.succeed(world.coordinators.has(id)),
+        isOverseen: (id) => Effect.succeed(world.overseen.has(id)),
         overseerOf: (id) => {
+          world.recordReads.push(id);
           if (overseerLookupFails.has(id)) return Effect.die("overseer lookup failed");
           const title = world.overseen.get(id);
           return Effect.succeed(
             title === undefined ? null : { threadId: ThreadId.make("thread-coordinator"), title },
           );
         },
+        reportStatus: (_caller, id) =>
+          Effect.sync(() => {
+            world.reported.push(id);
+            return { recorded: true, overseer: null, stageIgnored: null, woke: false };
+          }),
+        remoteOversightOf: (id) =>
+          Effect.succeed(
+            id === "thread-subagentRemote"
+              ? {
+                  environmentId: EnvironmentId.make("work"),
+                  coordinatorName: "Work",
+                  matchedBy: "scope",
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  releasedAt: null,
+                }
+              : null,
+          ),
       });
 
       const httpClient = yield* HttpClient.HttpClient;
@@ -1923,7 +1998,7 @@ const withCoordinatorProbe = <A, E>(
       const decodeProbeText = Schema.decodeUnknownEffect(
         Schema.fromJsonString(CoordinatorProbeReading),
       );
-      const open = (token: string, extraHeaders: Record<string, string> = {}) =>
+      const connect = (token: string, extraHeaders: Record<string, string> = {}) =>
         Effect.gen(function* () {
           const headers = {
             accept: "application/json, text/event-stream",
@@ -1942,24 +2017,29 @@ const withCoordinatorProbe = <A, E>(
             "mcp-session-id": initialize.headers["mcp-session-id"]!,
             "mcp-protocol-version": "2025-06-18",
           };
-          return Effect.gen(function* () {
-            const response = yield* httpClient.post("/mcp", {
-              headers: sessionHeaders,
-              body: HttpBody.text(
-                `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"coordinator_probe","arguments":{}}}`,
-                "application/json",
-              ),
-            });
-            const body = yield* decodeReading(yield* response.text);
-            return yield* decodeProbeText(body.result.content.map((part) => part.text).join(""));
-          });
+          return (method: string, params: object) =>
+            httpClient
+              .post("/mcp", {
+                headers: sessionHeaders,
+                body: HttpBody.jsonUnsafe({ jsonrpc: "2.0", id: 2, method, params }),
+              })
+              .pipe(Effect.flatMap((response) => response.text));
         });
+      const open = (token: string, extraHeaders: Record<string, string> = {}) =>
+        Effect.map(connect(token, extraHeaders), (rpc) =>
+          Effect.gen(function* () {
+            const body = yield* decodeReading(
+              yield* rpc("tools/call", { name: "coordinator_probe", arguments: {} }),
+            );
+            return yield* decodeProbeText(body.result.content.map((part) => part.text).join(""));
+          }),
+        );
 
       yield* HttpRouter.serve(serverLayer(withService ? withCoordinator : null), {
         disableListenLog: true,
         disableLogger: true,
       }).pipe(Layer.build);
-      return yield* use({ world, open });
+      return yield* use({ world, connect, open });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest));
 
@@ -2076,6 +2156,7 @@ it.effect("gives no role to a linked client that reports a coordinator as its se
         role: "none",
         sender: "thread-coordinator",
         visible: allHidden,
+        reportsStatus: false,
       });
     }),
   ),
@@ -2094,6 +2175,110 @@ it.effect("keeps coordinator tools hidden from a subagent on the scope /mcp deli
 
       expect((yield* yield* open("coordinator")).visible.coordinatorOnly).toBe(true);
       expect((yield* yield* open("overseen")).visible.overseenOnly).toBe(true);
+    }),
+  ),
+);
+
+const decodeToolNames = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+    }),
+  ),
+);
+const decodeToolAnswer = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.Struct({
+        isError: Schema.optional(Schema.Boolean),
+        content: Schema.Array(Schema.Struct({ text: Schema.String })),
+      }),
+    }),
+  ),
+);
+
+const coordinatorToolsListed = (listing: string) =>
+  Effect.map(decodeToolNames(listing), ({ result }) =>
+    result.tools
+      .map((tool) => tool.name)
+      .filter((name) => name.startsWith("coordinator_") && name !== "coordinator_probe"),
+  );
+
+it.effect("lists status reporting before a child's own link is written, and takes it after", () =>
+  withCoordinatorProbe(true, ({ world, connect }) =>
+    Effect.gen(function* () {
+      const rpc = yield* connect("childOfOverseen");
+      const report = rpc("tools/call", {
+        name: "coordinator_report_status",
+        arguments: { update: "Blocked on a choice.", needs: "decision" },
+      }).pipe(Effect.flatMap(decodeToolAnswer));
+
+      expect(yield* coordinatorToolsListed(yield* rpc("tools/list", {}))).toEqual([
+        "coordinator_report_status",
+      ]);
+      expect(world.recordReads).not.toContain("thread-overseen");
+      const early = yield* report;
+      expect(early.result.isError).toBe(true);
+      expect(early.result.content[0]?.text).toContain("grant_refused");
+      expect(world.reported).toEqual([]);
+
+      world.overseen.set("thread-childOfOverseen", "Coordinator");
+      expect((yield* report).result.isError).not.toBe(true);
+      expect(world.reported).toEqual(["thread-childOfOverseen"]);
+    }),
+  ),
+);
+
+it.effect("lists no coordinator tool for a delegated thread nobody oversees", () =>
+  withCoordinatorProbe(true, ({ connect }) =>
+    Effect.gen(function* () {
+      const rpc = yield* connect("childOfStranger");
+      expect(yield* coordinatorToolsListed(yield* rpc("tools/list", {}))).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("offers status reporting from the parent's link, local or remote", () =>
+  withCoordinatorProbe(true, ({ open }) =>
+    Effect.gen(function* () {
+      const offered: Record<string, boolean> = {};
+      for (const token of [
+        "childOfCoordinator",
+        "childOfOverseen",
+        "childOfRemote",
+        "childOfStranger",
+      ]) {
+        offered[token] = (yield* yield* open(token)).reportsStatus;
+      }
+      expect(offered).toEqual({
+        childOfCoordinator: true,
+        childOfOverseen: true,
+        childOfRemote: true,
+        childOfStranger: false,
+      });
+    }),
+  ),
+);
+
+it.effect("offers status reporting to a delegated thread linked itself", () =>
+  withCoordinatorProbe(true, ({ world, open }) =>
+    Effect.gen(function* () {
+      const offered: Record<string, boolean> = {};
+      for (const token of ["subagent", "subagentPlain", "subagentOverseen", "subagentRemote"]) {
+        offered[token] = (yield* yield* open(token)).reportsStatus;
+      }
+      expect(offered).toEqual({
+        subagent: false,
+        subagentPlain: false,
+        subagentOverseen: true,
+        subagentRemote: true,
+      });
+
+      const call = yield* open("subagentPlain");
+      world.overseen.set("thread-subagentPlain", "Coordinator");
+      expect((yield* call).reportsStatus).toBe(true);
+      world.overseen.delete("thread-subagentPlain");
+      expect((yield* call).reportsStatus).toBe(false);
     }),
   ),
 );
