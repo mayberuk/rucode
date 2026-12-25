@@ -43,6 +43,7 @@ const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 
 const WORK = ThreadId.make("thread-work");
+const LAPTOP_ID = EnvironmentId.make("environment-laptop");
 const NOW = new Date(2026, 11, 25, 12);
 const daysAgo = (days: number) => new Date(2026, 11, 25 - days, 9).toISOString();
 
@@ -225,6 +226,59 @@ async function openNotes(
   };
 }
 
+/** `addSecondEnvironment` has no option for a server that takes notes. */
+function laptopTakesNotes() {
+  const { connect } = fakeDriver;
+  const takingNotes = (config: ServerConfig): ServerConfig => ({
+    ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, issues: true },
+    },
+  });
+  return vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
+    connect(entry).pipe(
+      Effect.map(({ session, ...lease }) => ({
+        ...lease,
+        session:
+          entry.target.environmentId !== LAPTOP_ID
+            ? session
+            : {
+                ...session,
+                initialConfig: session.initialConfig.pipe(Effect.map(takingNotes)),
+                subscribeServerConfig: () =>
+                  session
+                    .subscribeServerConfig()
+                    .pipe(
+                      Stream.map((event) =>
+                        event.type === "snapshot"
+                          ? { ...event, config: takingNotes(event.config) }
+                          : event,
+                      ),
+                    ),
+              },
+      })),
+    ),
+  );
+}
+
+const withoutProjects = () =>
+  answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeShell, () =>
+    Stream.make(
+      {
+        kind: "snapshot",
+        snapshot: {
+          schemaVersion: 1,
+          snapshotSequence: 1,
+          projects: [],
+          threads: [],
+          archivedThreads: [],
+        },
+      },
+      { kind: "synchronized" },
+    ).pipe(Stream.concat(Stream.never)),
+  );
+
 const row = (key: string) =>
   document.querySelector<HTMLElement>(
     `[data-note-row="${noteId({ environmentId: ENVIRONMENT_ID, key })}"]`,
@@ -377,40 +431,7 @@ describe("the list", () => {
   });
 
   it("stops waiting for the next page of an environment that is no longer connected", async () => {
-    const laptopId = EnvironmentId.make("environment-laptop");
-    const { connect } = fakeDriver;
-    const takingNotes = (config: ServerConfig): ServerConfig => ({
-      ...config,
-      environment: {
-        ...config.environment,
-        capabilities: { ...config.environment.capabilities, issues: true },
-      },
-    });
-    // `addSecondEnvironment` has no option for a server that takes notes.
-    using _takesNotes = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
-      connect(entry).pipe(
-        Effect.map(({ session, ...lease }) => ({
-          ...lease,
-          session:
-            entry.target.environmentId !== laptopId
-              ? session
-              : {
-                  ...session,
-                  initialConfig: session.initialConfig.pipe(Effect.map(takingNotes)),
-                  subscribeServerConfig: () =>
-                    session
-                      .subscribeServerConfig()
-                      .pipe(
-                        Stream.map((event) =>
-                          event.type === "snapshot"
-                            ? { ...event, config: takingNotes(event.config) }
-                            : event,
-                        ),
-                      ),
-                },
-        })),
-      ),
-    );
+    using _takesNotes = laptopTakesNotes();
     let dropLaptop = () => {};
     await using _notes = await openNotes(
       "/notes",
@@ -418,7 +439,7 @@ describe("the list", () => {
       {
         beforeOpen: async () => {
           const laptop = await addSecondEnvironment([], {
-            environmentId: laptopId,
+            environmentId: LAPTOP_ID,
             label: "laptop",
             answers: {
               [WS_METHODS.notesList]: ({ cursor }: NotesListInput) =>
@@ -537,22 +558,7 @@ describe("adding a line", () => {
 
   it("saves a line while there is no project", async () => {
     await using notes = await openNotes("/notes", [], {
-      beforeOpen: async () =>
-        answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeShell, () =>
-          Stream.make(
-            {
-              kind: "snapshot",
-              snapshot: {
-                schemaVersion: 1,
-                snapshotSequence: 1,
-                projects: [],
-                threads: [],
-                archivedThreads: [],
-              },
-            },
-            { kind: "synchronized" },
-          ).pipe(Stream.concat(Stream.never)),
-        ),
+      beforeOpen: async () => withoutProjects(),
     });
     await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
 
@@ -564,6 +570,46 @@ describe("adding a line", () => {
     expect(rowTexts()).toEqual([["first thought", "Open · Filling in"]]);
     expect(notes.calls.add).toEqual([{ said: "first thought", flag: false }]);
     expect(readProjects()).toEqual([]);
+  });
+
+  it("saves a line on the second of two connected servers when only that one has a project", async () => {
+    using _takesNotes = laptopTakesNotes();
+    const onLaptop = [makeNote("on-laptop")];
+    const addedToLaptop: NoteAddInput[] = [];
+    await using notes = await openNotes("/notes", [makeNote("on-first")], {
+      beforeOpen: async () => {
+        await using stack = new AsyncDisposableStack();
+        stack.use(withoutProjects());
+        stack.use(
+          await addSecondEnvironment([], {
+            environmentId: LAPTOP_ID,
+            label: "laptop",
+            answers: {
+              [WS_METHODS.notesList]: () =>
+                Effect.succeed({ rows: onLaptop.map(rowOf), nextCursor: null, pickedUp: [] }),
+              [WS_METHODS.notesAdd]: (input: NoteAddInput) => {
+                addedToLaptop.push(input);
+                const note = makeNote("added", { title: input.said, said: input.said });
+                onLaptop.push(note);
+                return Effect.succeed(note);
+              },
+            },
+          }),
+        );
+        return stack.move();
+      },
+    });
+    await expect.element(title("on-first")).toBeVisible();
+    await expect.element(title("on-laptop")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(readProjects().map(({ environmentId }) => environmentId)).toEqual([LAPTOP_ID]),
+    );
+
+    await add("the sidebar flickers");
+
+    await expect.element(page.getByText("the sidebar flickers", { exact: true })).toBeVisible();
+    expect(addedToLaptop).toEqual([{ said: "the sidebar flickers", flag: false }]);
+    expect(notes.calls.add).toEqual([]);
   });
 
   it("comes back to Open when it was written on another tab", async () => {
@@ -956,6 +1002,19 @@ describe("Five at a time", () => {
     await expect.element(title("waiting")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Five at a time" })).toHaveFocus();
     expect(notes.router.state.location.pathname).toBe("/notes");
+  });
+
+  it("offers Open Environments when it is opened while no server is connected", async () => {
+    await using _notes = await openNotes("/notes?five=true", [makeNote("waiting")], {
+      beforeOpen: dropConnection,
+    });
+
+    const five = page.getByRole("region", { name: "Five at a time" });
+    await expect.element(five.getByText("Notes unavailable", { exact: true })).toBeVisible();
+    expect(five.getByText("Open Environments").element().closest("a")?.pathname).toBe(
+      "/settings/connections",
+    );
+    await expect.element(page.getByText("Could not load notes")).not.toBeInTheDocument();
   });
 });
 
