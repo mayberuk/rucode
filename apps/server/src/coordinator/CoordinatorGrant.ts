@@ -5,12 +5,14 @@ import {
   CreationId,
   type Creation,
   type CreationTarget,
+  type EnvironmentId,
   type GrantAction,
   type GrantEntry,
   type GrantFacts,
   type GrantRequest,
   type GrantVerdict,
   type IsoDateTime,
+  OrchestratorMcpThreadListResult,
   type ThreadId,
 } from "@t3tools/contracts";
 import { evaluateGrant, normalizePath } from "@t3tools/shared/coordinator";
@@ -26,7 +28,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { candidateOf, lineageReason } from "./autoOversee.ts";
@@ -132,6 +136,9 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const home = yield* HostProcess.HomeDirectory;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
+  // Optional so that a server without links refuses a named environment instead of failing to start.
+  const peers = yield* Effect.serviceOption(PeerMcpClient);
+  const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
   const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
@@ -342,6 +349,39 @@ const make = Effect.gen(function* () {
     return (yield* matchesCreation(target)) && (yield* ownable(target.kind, target.path));
   });
 
+  // Read live on every check: only a complete listing with no live thread counts as idle.
+  const namedEnvironmentOf = Effect.fn("CoordinatorGrant.namedEnvironmentOf")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    if (
+      Option.isSome(environment) &&
+      environmentId === (yield* environment.value.getEnvironmentId)
+    ) {
+      return "self" as const;
+    }
+    if (Option.isNone(peers)) return "not-idle" as const;
+    const listed = yield* peers.value
+      .call({
+        environmentId,
+        tool: "t3_thread_list",
+        arguments: {
+          allProjects: true,
+          includeSubagents: true,
+          statuses: ["queued", "preparing", "starting", "running", "waiting"],
+          limit: 1,
+        },
+        limits: { runtimeMode: "approval-required", interactionMode: "plan" },
+        success: OrchestratorMcpThreadListResult,
+      })
+      .pipe(Effect.timeout("10 seconds"), Effect.option);
+    return Option.isSome(listed) &&
+      listed.value.total === 0 &&
+      listed.value.threads.length === 0 &&
+      listed.value.nextCursor === null
+      ? ("idle" as const)
+      : ("not-idle" as const);
+  });
+
   const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (request: GrantRequest) {
     const facts: GrantFacts = {
       pendingWaits: 0,
@@ -352,6 +392,14 @@ const make = Effect.gen(function* () {
     };
     switch (request.action) {
       case "restart-rucode": {
+        const namedEnvironment =
+          request.environmentId === undefined
+            ? undefined
+            : yield* namedEnvironmentOf(request.environmentId);
+        const named = namedEnvironment === undefined ? {} : { namedEnvironment };
+        if (namedEnvironment !== undefined && namedEnvironment !== "self") {
+          return { ...facts, ...named };
+        }
         const records = yield* registry.records;
         // Restart checks include active subagents outside the coordinator's links.
         const subagentIds = yield* projections
@@ -365,6 +413,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(storeFailed));
         return {
           ...facts,
+          ...named,
           pendingWaits: records.filter((record) => {
             const kind = record.waitingOn.value?.kind;
             return kind === "background-work" || kind === "thread";
@@ -416,6 +465,7 @@ const make = Effect.gen(function* () {
     caller: GrantCaller,
     entryId: GrantEntryId,
     action: GrantAction,
+    environmentId: EnvironmentId | undefined,
   ) {
     const now = yield* nowIso;
     const threadId = caller.kind === "thread" ? caller.threadId : null;
@@ -427,7 +477,13 @@ const make = Effect.gen(function* () {
         threadId,
         createdAt: now,
         updatedAt: now,
-        body: { entryId, action, at: now, threadId },
+        body: {
+          entryId,
+          action,
+          at: now,
+          threadId,
+          ...(environmentId === undefined ? {} : { environmentId }),
+        },
       })
       .pipe(Effect.mapError(storeFailed));
   });
@@ -438,10 +494,15 @@ const make = Effect.gen(function* () {
     record: boolean,
   ) {
     const all = yield* entries;
-    const verdict = evaluateGrant(request, all, yield* gatherFacts(request));
+    const facts = yield* gatherFacts(request);
+    const verdict = evaluateGrant(request, all, facts);
     if (record && verdict.allowed) {
       const entry = all.find((candidate) => candidate.id === verdict.entryId);
-      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action);
+      const restarted =
+        request.action === "restart-rucode" && facts.namedEnvironment !== "self"
+          ? request.environmentId
+          : undefined;
+      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, restarted);
     }
     return verdict;
   });

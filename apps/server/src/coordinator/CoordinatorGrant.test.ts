@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
   CreationId,
+  EnvironmentId,
   GrantEntryId,
   MessageId,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -23,14 +25,17 @@ import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -306,6 +311,132 @@ describe("CoordinatorGrant seed", () => {
       assert.strictEqual(after.length, 15);
       assert.strictEqual(after.filter((entry) => entry.retiredAt === null).length, 1);
       assert.strictEqual(after.find((entry) => entry.id === before[0]!.id)?.words, "edited words");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+const OWN_ENVIRONMENT = EnvironmentId.make("environment-own");
+const OTHER_ENVIRONMENT = EnvironmentId.make("environment-other");
+const restartOf = (environmentId: EnvironmentId): GrantRequest => ({
+  action: "restart-rucode",
+  environmentId,
+});
+
+type Listing = { total: number; nextCursor: number | null } | "unreachable" | "silent";
+
+/** A grant whose one linked environment answers the thread listing with `listing`. */
+const linkedGrant = (listing: () => Listing) =>
+  Effect.gen(function* () {
+    const calls: Array<Record<string, unknown>> = [];
+    const context = yield* Layer.build(Layer.fresh(grantLayer)).pipe(
+      Effect.provideService(ServerEnvironment.ServerEnvironment, {
+        getEnvironmentId: Effect.succeed(OWN_ENVIRONMENT),
+        getDescriptor: Effect.die("unused"),
+      }),
+      Effect.provideService(PeerMcpClient, {
+        diagnose: () => Effect.die("unused"),
+        call: (input) => {
+          calls.push({
+            environmentId: input.environmentId,
+            tool: input.tool,
+            ...input.arguments,
+          });
+          const answer = input.environmentId === OTHER_ENVIRONMENT ? listing() : "unreachable";
+          if (answer === "silent") return Effect.never;
+          if (answer === "unreachable") {
+            return Effect.fail(
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: "no link" }),
+            );
+          }
+          return Effect.succeed({
+            projectId: null,
+            currentThreadId: null,
+            threads: [],
+            ...answer,
+          } as never);
+        },
+      }),
+    );
+    return { grant: Context.get(context, CoordinatorGrant), calls };
+  });
+
+const busyHere = Effect.gen(function* () {
+  yield* setup;
+  const sink = yield* EventSink.EventSinkV2;
+  const subagent = ThreadId.make("thread:subagent-running-here");
+  yield* sink.write({
+    events: [threadCreated(subagent, null, null, launched), subagentRun(subagent, "running")],
+  });
+});
+
+describe("CoordinatorGrant restart of a linked environment", () => {
+  it.effect("allows an idle one while threads run here, and records which it was", () =>
+    Effect.gen(function* () {
+      yield* busyHere;
+      const { grant, calls } = yield* linkedGrant(() => ({ total: 0, nextCursor: null }));
+      const store = yield* CoordinatorStore.CoordinatorStore;
+
+      assert.isFalse((yield* grant.check(person, restart, false)).allowed);
+      assert.isTrue((yield* grant.check(person, restartOf(OTHER_ENVIRONMENT), true)).allowed);
+
+      assert.deepStrictEqual(calls, [
+        {
+          environmentId: OTHER_ENVIRONMENT,
+          tool: "t3_thread_list",
+          allProjects: true,
+          includeSubagents: true,
+          statuses: ["queued", "preparing", "starting", "running", "waiting"],
+          limit: 1,
+        },
+      ]);
+      const uses = yield* store.listRecords({ kind: "grant-use", limit: 10 });
+      assert.deepStrictEqual(
+        uses.map((use) => use.body.environmentId),
+        [OTHER_ENVIRONMENT],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses on anything short of a complete listing with no live thread", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      let listing: Listing = { total: 1, nextCursor: null };
+      const { grant } = yield* linkedGrant(() => listing);
+      const verdict = (environmentId: EnvironmentId) =>
+        grant.check(person, restartOf(environmentId), false);
+      const reason = (environmentId: EnvironmentId) =>
+        Effect.map(verdict(environmentId), (result) => result.allowed === false && result.reason);
+
+      assert.strictEqual(yield* reason(OTHER_ENVIRONMENT), "not-idle");
+      listing = { total: 0, nextCursor: 1 };
+      assert.strictEqual(yield* reason(OTHER_ENVIRONMENT), "not-idle");
+      listing = "unreachable";
+      assert.strictEqual(yield* reason(OTHER_ENVIRONMENT), "not-idle");
+      listing = { total: 0, nextCursor: null };
+      assert.strictEqual(yield* reason(EnvironmentId.make("environment-unlinked")), "not-idle");
+      listing = "silent";
+      const waiting = yield* Effect.forkChild(reason(OTHER_ENVIRONMENT));
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* Fiber.join(waiting), "not-idle");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("treats this environment's own id as naming none", () =>
+    Effect.gen(function* () {
+      yield* busyHere;
+      const { grant, calls } = yield* linkedGrant(() => ({ total: 0, nextCursor: null }));
+      assert.deepStrictEqual(
+        yield* grant.check(person, restartOf(OWN_ENVIRONMENT), false),
+        yield* grant.check(person, restart, false),
+      );
+      assert.deepStrictEqual(calls, []);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses a named environment where no link client is wired", () =>
+    Effect.gen(function* () {
+      const grant = yield* setup;
+      assert.isFalse((yield* grant.check(person, restartOf(OTHER_ENVIRONMENT), false)).allowed);
     }).pipe(Effect.provide(testLayer)),
   );
 });

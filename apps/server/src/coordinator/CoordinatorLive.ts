@@ -37,7 +37,9 @@ const dependents = Layer.mergeAll(
   ordersLayer,
   ingestLayer.pipe(Layer.provide(PluginThreadIndex.layer)),
   evidenceLayer,
-).pipe(Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer))));
+).pipe(
+  Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer), Layer.provide(peerClient))),
+);
 
 const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer, personActivityLayer);
 

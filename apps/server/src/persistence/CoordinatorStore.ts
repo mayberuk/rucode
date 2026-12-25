@@ -11,6 +11,7 @@ import {
   FrictionFlag,
   GrantAction,
   GrantEntry,
+  EnvironmentId,
   GrantEntryId,
   IsoDateTime,
   OverseenLink,
@@ -41,6 +42,8 @@ const GrantUse = Schema.Struct({
   action: GrantAction,
   at: IsoDateTime,
   threadId: Schema.NullOr(ThreadId),
+  /** The other environment an allowed restart was for. */
+  environmentId: Schema.optionalKey(EnvironmentId),
 });
 
 const RuleFire = Schema.Struct({

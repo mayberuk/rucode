@@ -126,6 +126,12 @@ export function evaluateGrant(
         : refuse("limit-exceeded", entry.id, true);
     }
     case "restart-rucode": {
+      if (request.environmentId !== undefined && facts.namedEnvironment !== "self") {
+        // A linked environment lists its live threads, not its open dispatch runs.
+        const idle =
+          facts.namedEnvironment === "idle" && entry.limits.requireIdle !== "no-run-mid-step";
+        return idle ? grantedBy(entry.id) : refuse("not-idle", entry.id, false);
+      }
       const busy =
         entry.limits.requireIdle === "no-pending-wait-or-subagent"
           ? facts.pendingWaits > 0 || facts.pendingSubagents > 0

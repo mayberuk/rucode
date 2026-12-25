@@ -395,7 +395,10 @@ export const GrantRequest = Schema.Union([
     decisionId: Schema.String,
     personOnly: Schema.NullOr(Schema.Literals(["secret", "outside-grant"])),
   }),
-  Schema.Struct({ action: Schema.Literal("restart-rucode") }),
+  Schema.Struct({
+    action: Schema.Literal("restart-rucode"),
+    environmentId: Schema.optionalKey(EnvironmentId),
+  }),
   Schema.Struct({
     action: Schema.Literal("start-driver"),
     briefPath: Schema.String,
@@ -451,6 +454,8 @@ export const GrantFacts = Schema.Struct({
   runsMidStep: NonNegativeInt,
   ownCreation: Schema.Boolean,
   overseenWorktrees: Schema.Array(Schema.String),
+  /** Set when a restart names an environment; `self` is this one, judged like naming none. */
+  namedEnvironment: Schema.optionalKey(Schema.Literals(["self", "idle", "not-idle"])),
 });
 export type GrantFacts = typeof GrantFacts.Type;
 
