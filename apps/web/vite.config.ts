@@ -4,7 +4,11 @@ import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import compression from "compression";
 import { playwright } from "vite-plus/test/browser-playwright";
-import { defineProject, type TestProjectInlineConfiguration } from "vite-plus/test/config";
+import {
+  configDefaults,
+  defineProject,
+  type TestProjectInlineConfiguration,
+} from "vite-plus/test/config";
 import "vite-plus/test/config";
 import { defineConfig, type Connect, type Plugin } from "vite-plus";
 import pkg from "./package.json" with { type: "json" };
@@ -17,6 +21,7 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { stuckBrowserFileReporter } from "./test/stuckBrowserFile";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
@@ -560,6 +565,10 @@ export default defineConfig(({ command, mode }) => {
     },
     worker: { format: "es", plugins: () => [wholeCjkFontsOnlyPlugin()] },
     test: {
+      reporters: [
+        ...configDefaults.reporters,
+        ...(process.env.CI ? [stuckBrowserFileReporter()] : []),
+      ],
       projects: [
         ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),
         ...(namesBrowserTest === false ? [] : [defineProject(browserTestProject)]),

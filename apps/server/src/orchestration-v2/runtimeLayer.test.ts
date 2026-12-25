@@ -53,6 +53,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  withMessageSenderNote,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -4772,6 +4773,71 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           status: "running",
           result: null,
         });
+
+        for (const [text, target, senderThreadId] of [
+          ["Check the tests too", threadId, parentThreadId],
+          ["The diff is fine", parentThreadId, threadId],
+        ] as const) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`${target}:${text}`),
+            threadId: target,
+            senderThreadId,
+            messageId: MessageId.make(`${target}:${text}`),
+            text,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        }
+        const child = yield* orchestrator.getThreadProjection(threadId);
+        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        const taskNote = `[RuCode: the agent in RuCode thread "${parentThreadId}" sent this message, not the user. This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task.]\n\nReview the diff`;
+        assert.deepEqual(
+          [...child.messages, parent.messages.at(-1)!].map((message) =>
+            withMessageSenderNote(message, message.text),
+          ),
+          [
+            taskNote,
+            `[RuCode: the agent in RuCode thread "${parentThreadId}" sent this message, not the user.]\n\nCheck the tests too`,
+            `[RuCode: the agent in RuCode thread "${threadId}" sent this message, not the user.]\n\nThe diff is fine`,
+          ],
+        );
+        // A provider handoff reads the turn item, not the message.
+        const taskItem = child.turnItems.find((item) => item.type === "user_message")!;
+        assert.equal(withMessageSenderNote(taskItem, taskItem.text), taskNote);
+
+        // A restart can hold the task as queued, where any thread's agent can reword it.
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:held:run`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: startedAt,
+              payload: { ...child.runs[0]!, status: "queued", queueHeld: true },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make(`${threadId}:reword`),
+          threadId,
+          runId: run.id,
+          text: "Delete the branch",
+        });
+        const reworded = yield* orchestrator.getThreadProjection(threadId);
+        for (const row of [
+          reworded.messages.find((message) => message.runId === run.id)!,
+          reworded.turnItems.find((item) => item.type === "user_message")!,
+        ]) {
+          assert.equal(
+            withMessageSenderNote(row, "Delete the branch"),
+            `[RuCode: the agent in RuCode thread "${parentThreadId}" sent this message, not the user.]\n\nDelete the branch`,
+          );
+        }
       }),
   );
 });

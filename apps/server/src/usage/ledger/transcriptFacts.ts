@@ -106,6 +106,18 @@ export function readTranscriptFacts(
   return factsOf(provider, parsed);
 }
 
+export function transcriptLineCwd(line: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const record = objectOf(parsed);
+  if (record === null) return undefined;
+  return claudeFacts(record)?.cwd ?? codexFacts(record)?.cwd;
+}
+
 /** The facts in force when a record's line was read. */
 export interface RecordFacts {
   readonly requestId: string | null;

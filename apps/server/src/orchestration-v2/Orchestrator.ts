@@ -8270,6 +8270,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly creationSource: OrchestrationV2ConversationMessage["creationSource"];
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
+    readonly delegatedTaskPrompt?: OrchestrationV2ConversationMessage["delegatedTaskPrompt"];
     readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
@@ -8429,6 +8430,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { scheduledTaskId: input.scheduledTaskId }),
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+          ...(input.delegatedTaskPrompt === undefined
+            ? {}
+            : { delegatedTaskPrompt: input.delegatedTaskPrompt }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
           id: input.messageId,
@@ -8455,6 +8459,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? {}
             : { scheduledTaskId: input.scheduledTaskId }),
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+          ...(input.delegatedTaskPrompt === undefined
+            ? {}
+            : { delegatedTaskPrompt: input.delegatedTaskPrompt }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
           id: idAllocator.derive.userTurnItem({ messageId: input.messageId }),
@@ -10670,6 +10677,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 itemId: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
               })
               .pipe(mapDispatchError(command)));
+      // A send that returns to the queue keeps the mark only with the same words and sender.
+      const delegatedTaskPrompt =
+        existingItem?.type === "user_message" &&
+        existingItem.text === dispatchText &&
+        existingItem.senderThreadId === command.senderThreadId
+          ? existingItem.delegatedTaskPrompt
+          : undefined;
       let steerFollowUpQueuePosition: number | undefined;
       if (command.steerFollowUpAfterRunOrdinal !== undefined) {
         const afterRunOrdinal = command.steerFollowUpAfterRunOrdinal;
@@ -10782,6 +10796,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
+        ...(delegatedTaskPrompt === undefined ? {} : { delegatedTaskPrompt }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         ...(followsThreadSelection ? { followsThreadSelection: true as const } : {}),
@@ -10934,6 +10949,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.senderThreadId === undefined
               ? {}
               : { senderThreadId: command.senderThreadId }),
+            ...(delegatedTaskPrompt === undefined ? {} : { delegatedTaskPrompt }),
             ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
             ...(command.idleCompaction === undefined
               ? {}
@@ -12851,6 +12867,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
       yield* dispatchMessage(childMessageCommand, events, effects);
+      // Marked here, not through the command, which other senders also use.
+      yield* Ref.update(events, (pending) =>
+        pending.map((event): OrchestrationV2DomainEvent => {
+          if (event.type === "message.updated" && event.payload.id === childMessageId) {
+            return { ...event, payload: { ...event.payload, delegatedTaskPrompt: true } };
+          }
+          if (
+            event.type === "turn-item.updated" &&
+            event.payload.type === "user_message" &&
+            event.payload.messageId === childMessageId
+          ) {
+            return { ...event, payload: { ...event.payload, delegatedTaskPrompt: true } };
+          }
+          return event;
+        }),
+      );
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
       const childRun = childProjection.runs[0];
@@ -15631,6 +15663,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.senderThreadId === undefined
         ? {}
         : { senderThreadId: queuedMessage.senderThreadId }),
+      ...(queuedMessage.delegatedTaskPrompt === undefined
+        ? {}
+        : { delegatedTaskPrompt: queuedMessage.delegatedTaskPrompt }),
       ...(queuedMessage.linkedSender === undefined
         ? {}
         : { linkedSender: queuedMessage.linkedSender }),
@@ -15966,6 +16001,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: withoutGuestAttribution({
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
+        // Any thread's agent can edit a queued message, so the new words are not the task.
+        delegatedTaskPrompt: undefined,
         ...editedAttachments,
         ...(command.context ? { context: command.context } : {}),
         updatedAt: now,
@@ -15982,6 +16019,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: withoutGuestAttribution({
           ...queuedTurnItem,
           text: command.text,
+          delegatedTaskPrompt: undefined,
           ...editedAttachments,
           ...(command.context ? { context: command.context } : {}),
           updatedAt: now,
