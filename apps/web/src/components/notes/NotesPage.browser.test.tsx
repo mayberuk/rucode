@@ -40,6 +40,7 @@ const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { readProjects } = await import("~/state/entities");
 const { linkNoteToThread } = await import("~/state/notes");
 const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
+const { openCommandPalette } = await import("~/commandPaletteBus");
 
 const WORK = ThreadId.make("thread-work");
 const NOW = new Date(2026, 11, 25, 12);
@@ -577,6 +578,73 @@ describe("adding a line", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
+  describe.each([
+    ["someday", { someday: true }],
+    ["closed", { status: "closed", closedAt: daysAgo(1) }],
+  ] as const)("on the %s tab, when the server answers late", (tab, fields) => {
+    /** Adds a line the server has received but not answered until `answer`. */
+    async function addUnanswered(notes: Awaited<ReturnType<typeof openNotes>>) {
+      const asked = Promise.withResolvers<void>();
+      const answered = Promise.withResolvers<Note>();
+      const held = answerRpc(WS_METHODS.notesAdd, () => {
+        asked.resolve();
+        return Effect.promise(() => answered.promise);
+      });
+      await add("the sidebar flickers");
+      await asked.promise;
+      return {
+        answer: async () => {
+          const note = makeNote("added", { title: "the sidebar flickers", filling: true });
+          answered.resolve(notes.change("added", note));
+          await pass(0);
+        },
+        [Symbol.dispose]: () => held[Symbol.dispose](),
+      };
+    }
+
+    it("stays on the page he went to", async () => {
+      await using notes = await openNotes(`/notes?tab=${tab}`, [makeNote("kept", fields)]);
+      await expect.element(title("kept")).toBeVisible();
+      using _timers = stillTimers();
+      using late = await addUnanswered(notes);
+      await act(() =>
+        notes.router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: ENVIRONMENT_ID, threadId: WORK },
+        }),
+      );
+      await expect.element(title("kept")).not.toBeInTheDocument();
+      const visited: string[] = [];
+      const stop = notes.router.subscribe("onBeforeNavigate", ({ toLocation }) => {
+        visited.push(toLocation.href);
+      });
+
+      await late.answer();
+      stop();
+
+      expect(visited).toEqual([]);
+      expect(notes.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
+    });
+
+    it("keeps the ticket he opened meanwhile", async () => {
+      await using notes = await openNotes(`/notes?tab=${tab}`, [makeNote("kept", fields)]);
+      await expect.element(title("kept")).toBeVisible();
+      using _timers = stillTimers();
+      using late = await addUnanswered(notes);
+      await clickWithFakeTimers(title("kept"));
+      await expect.element(ticketHeading("Title of kept")).toBeVisible();
+
+      await late.answer();
+
+      await expect
+        .element(page.getByRole("tab", { name: "Open", exact: true }))
+        .toHaveAttribute("aria-selected", "true");
+      await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
+      await expect.element(ticketHeading("Title of kept")).toBeVisible();
+      expect(notes.router.state.location.search).toMatchObject({ key: "kept" });
+    });
+  });
+
   it("gives its place to the older note it repeats", async () => {
     await using notes = await openNotes("/notes", [makeNote("older", { created: daysAgo(9) })]);
     await expect.element(title("older")).toBeVisible();
@@ -853,6 +921,24 @@ describe("a link", () => {
     await expect.element(page.getByText("Note not found", { exact: true })).toBeVisible();
     await expect.element(title("waiting")).toBeVisible();
     await expect.element(ticket()).not.toBeInTheDocument();
+  });
+});
+
+describe("Open notes in the command palette", () => {
+  it("opens /notes with nothing selected and no search", async () => {
+    await using notes = await openNotes(`${noteAddress("one-day")}&tab=someday`, [
+      makeNote("one-day", { someday: true }),
+      makeNote("waiting"),
+    ]);
+    await expect.element(ticketHeading("Title of one-day")).toBeVisible();
+
+    await act(() => openCommandPalette({ query: "open notes" }));
+    await page.getByRole("option", { name: "Open notes", exact: true }).click();
+
+    await expect.element(title("waiting")).toBeVisible();
+    await expect.element(ticket()).not.toBeInTheDocument();
+    expect(notes.router.state.location.pathname).toBe("/notes");
+    expect(notes.router.state.location.search).toEqual({});
   });
 });
 
