@@ -298,6 +298,39 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     ),
   );
 
+  it.effect("compares a report with a fixed note outside the project", () => {
+    const reply = { verdict: "same", reason: "It blinks again.", tryIt: "Run the sidebar test." };
+    return withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: reply }),
+        cwdMustNotBe: process.cwd(),
+        stdinMustContain: "the sidebar flickers again",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const check = yield* textGeneration.checkNoteRepeat!({
+            cwd: process.cwd(),
+            report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+            fixed: {
+              title: "Sidebar flickers",
+              said: "the sidebar flickers",
+              gist: "The list blinks.",
+              want: "It stays still.",
+              where: "The sidebar",
+              done: ["Nothing blinks."],
+              closedAt: "2026-12-20T10:00:00Z",
+            },
+            built: { label: "#12", title: "Keep the list", description: "", files: [] },
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(check).toEqual(reply);
+        }),
+    );
+  });
+
   // A rejection of this request's images says nothing about the model.
   it.effect("still generates text when images are rejected", () =>
     Effect.gen(function* () {

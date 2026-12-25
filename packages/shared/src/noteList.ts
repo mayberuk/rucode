@@ -1,12 +1,14 @@
+import type { NoteComesBack, NoteStatus } from "@t3tools/contracts";
+
 export interface NoteListFields {
   readonly key: string;
-  readonly status: "open" | "picked-up" | "closed";
+  readonly status: NoteStatus;
   readonly someday: boolean;
   readonly blocks: string | null;
   readonly created: string;
   readonly closedAt: string | null;
-  /** `date` is `YYYY-MM-DD`, as is every `today` here. A reminder without one is free text. */
-  readonly comesBack: { readonly date?: string | null | undefined } | null;
+  /** A reminder's `day` is `YYYY-MM-DD`, as is every `today` here. */
+  readonly comesBack: NoteComesBack | null;
   readonly skippedOn: string | null;
   readonly waitingOnOpenNote: boolean;
 }
@@ -16,17 +18,25 @@ export type NoteTab = "open" | "closed" | "someday";
 const PICK_LIMIT = 5;
 const SKIPS_UNTIL_SOMEDAY = 3;
 
-export function noteTab(note: NoteListFields): NoteTab {
+type OrderFields = Pick<
+  NoteListFields,
+  "key" | "status" | "blocks" | "created" | "closedAt" | "comesBack"
+>;
+
+export function noteTab(note: Pick<NoteListFields, "status" | "someday">): NoteTab {
   if (note.status === "closed") return "closed";
   return note.status === "open" && note.someday ? "someday" : "open";
 }
 
-export function isNoteDue(note: NoteListFields, today: string): boolean {
-  const date = note.comesBack?.date;
-  return date != null && date <= today;
+const reminderDay = ({ comesBack }: Pick<NoteListFields, "comesBack">): string | null =>
+  comesBack?.type === "date" ? comesBack.day : null;
+
+export function isNoteDue(note: Pick<NoteListFields, "comesBack">, today: string): boolean {
+  const day = reminderDay(note);
+  return day !== null && day <= today;
 }
 
-function openRank(note: NoteListFields, today: string): number {
+function openRank(note: OrderFields, today: string): number {
   if (note.status === "picked-up") return 0;
   if (isNoteDue(note, today)) return 1;
   return note.blocks === null ? 3 : 2;
@@ -41,7 +51,7 @@ function ascending(a: string, b: string): number {
 export function compareNotes(
   tab: NoteTab,
   today: string,
-): (a: NoteListFields, b: NoteListFields) => number {
+): (a: OrderFields, b: OrderFields) => number {
   return (a, b) => {
     const rank = tab === "open" ? openRank(a, today) - openRank(b, today) : 0;
     const newest =
@@ -52,19 +62,20 @@ export function compareNotes(
   };
 }
 
-export function pickFive<Note extends NoteListFields>(
-  notes: ReadonlyArray<Note>,
-  today: string,
-): ReadonlyArray<Note> {
+export function pickFive<
+  Note extends OrderFields & Pick<NoteListFields, "someday" | "skippedOn" | "waitingOnOpenNote">,
+>(notes: ReadonlyArray<Note>, today: string): ReadonlyArray<Note> {
   return notes
-    .filter(
-      (note) =>
+    .filter((note) => {
+      const day = reminderDay(note);
+      return (
         note.status === "open" &&
         !note.someday &&
         note.skippedOn !== today &&
-        !(note.comesBack?.date != null && note.comesBack.date > today) &&
-        !note.waitingOnOpenNote,
-    )
+        !(day !== null && day > today) &&
+        !note.waitingOnOpenNote
+      );
+    })
     .sort(compareNotes("open", today))
     .slice(0, PICK_LIMIT);
 }

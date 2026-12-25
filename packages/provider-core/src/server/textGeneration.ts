@@ -144,6 +144,28 @@ export interface NoteWriteUpGenerationResult {
   repeatOf: string | null;
 }
 
+export interface NoteRepeatCheckGenerationInput {
+  cwd: string;
+  report: { said: string; at: string };
+  fixed: {
+    title: string;
+    said: string;
+    gist: string;
+    want: string;
+    where: string;
+    done: ReadonlyArray<string>;
+    closedAt: string;
+  };
+  built: { label: string; title: string; description: string; files: ReadonlyArray<string> };
+  modelSelection: ModelSelection;
+}
+
+export interface NoteRepeatCheckGenerationResult {
+  verdict: "same" | "different" | "unsure";
+  reason: string;
+  tryIt: string | null;
+}
+
 export interface HandoffSummaryGenerationInput {
   cwd: string;
   transcript: string;
@@ -245,6 +267,10 @@ export interface ProviderTextGeneration {
   readonly generateNoteWriteUp?: (
     input: NoteWriteUpGenerationInput,
   ) => Effect.Effect<NoteWriteUpGenerationResult, TextGenerationError>;
+
+  readonly checkNoteRepeat?: (
+    input: NoteRepeatCheckGenerationInput,
+  ) => Effect.Effect<NoteRepeatCheckGenerationResult, TextGenerationError>;
 
   readonly generateHandoffSummary?: (
     input: HandoffSummaryGenerationInput,

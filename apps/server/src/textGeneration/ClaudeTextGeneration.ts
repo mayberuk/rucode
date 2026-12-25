@@ -287,6 +287,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       operation === "generateThreadTitle" ||
       operation === "generateThreadRecap" ||
       operation === "generateNoteWriteUp" ||
+      operation === "checkNoteRepeat" ||
       operation === "generateHandoffSummary"
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),

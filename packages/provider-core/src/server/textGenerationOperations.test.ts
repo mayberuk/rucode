@@ -565,3 +565,87 @@ it.effect.each([
     assert.strictEqual(error.operation, "generateNoteWriteUp");
   }),
 );
+
+const repeatInput = {
+  cwd: "/home/user/acme/app",
+  report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+  fixed: {
+    title: "Sidebar flickers",
+    said: "the sidebar flickers",
+    gist: "The list blinks.",
+    want: "It stays still.",
+    where: "The sidebar",
+    done: ["Nothing blinks."],
+    closedAt: "2026-12-20T10:00:00Z",
+  },
+  built: {
+    label: "#12",
+    title: "Keep the list mounted",
+    description: "The list is no longer remounted.",
+    files: ["apps/web/src/Sidebar.tsx"],
+  },
+  modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+};
+
+const repeatReply = {
+  verdict: "same",
+  reason: "The list blinks again where it was fixed.",
+  tryIt: "Run the sidebar test.",
+};
+
+const repeatCheckFrom = (reply: string) =>
+  fromRunner("Stub", (request) => {
+    assert.strictEqual(request.operation, "checkNoteRepeat");
+    assert.strictEqual(request.cwd, repeatInput.cwd);
+    assert.deepEqual(request.modelSelection, repeatInput.modelSelection);
+    assert.include(request.prompt, repeatInput.report.said);
+    assert.include(request.prompt, repeatInput.built.description);
+    return decodeJsonReply(request, "Stub", reply);
+  }).checkNoteRepeat(repeatInput);
+
+it.effect.each([
+  { name: "keeps a way to try the same fault", field: {}, expected: {} },
+  {
+    name: "trims the reason and the way to try it",
+    field: { reason: "  It blinks.  ", tryIt: "  Run it.  " },
+    expected: { reason: "It blinks.", tryIt: "Run it." },
+  },
+  {
+    name: "cuts the reason and the way to try it to 400 characters",
+    field: { reason: "r".repeat(401), tryIt: "t".repeat(401) },
+    expected: { reason: "r".repeat(400), tryIt: "t".repeat(400) },
+  },
+  { name: "has no way to try when it is empty", field: { tryIt: "" }, expected: { tryIt: null } },
+  { name: "has no way to try when it is blank", field: { tryIt: "  " }, expected: { tryIt: null } },
+  { name: "has no way to try when it is null", field: { tryIt: null }, expected: { tryIt: null } },
+  {
+    name: "has no way to try a different fault",
+    field: { verdict: "different" },
+    expected: { verdict: "different", tryIt: null },
+  },
+  {
+    name: "has no way to try an unsettled report",
+    field: { verdict: "unsure" },
+    expected: { verdict: "unsure", tryIt: null },
+  },
+])("a note repeat check $name", ({ field, expected }) =>
+  Effect.gen(function* () {
+    const check = yield* repeatCheckFrom(JSON.stringify({ ...repeatReply, ...field }));
+
+    assert.deepEqual<unknown>(check, { ...repeatReply, ...expected });
+  }),
+);
+
+it.effect.each([
+  { name: "no JSON", reply: "No structured reply" },
+  { name: "another verdict", reply: JSON.stringify({ ...repeatReply, verdict: "maybe" }) },
+  { name: "no reason", reply: JSON.stringify({ ...repeatReply, reason: undefined }) },
+  { name: "a blank reason", reply: JSON.stringify({ ...repeatReply, reason: " " }) },
+])("fails a note repeat check reply with $name", ({ reply }) =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(repeatCheckFrom(reply));
+
+    assert.instanceOf(error, TextGenerationError);
+    assert.strictEqual(error.operation, "checkNoteRepeat");
+  }),
+);

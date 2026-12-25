@@ -11,6 +11,7 @@ import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildNoteRepeatCheckPrompt,
   buildNoteWriteUpPrompt,
   buildPrContentPrompt,
   buildProjectActionsPrompt,
@@ -138,6 +139,7 @@ const singleLine = (text: string) =>
     .join(" ");
 
 const NOTE_TITLE_MAX_CHARS = 80;
+const NOTE_REPEAT_MAX_CHARS = 400;
 
 const filledLines = (lines: ReadonlyArray<string>) => lines.map(singleLine).filter(Boolean);
 
@@ -319,6 +321,30 @@ export function fromRunner(
     };
   });
 
+  const checkNoteRepeat: NonNullable<ProviderTextGeneration["checkNoteRepeat"]> = Effect.fn(
+    `${name}.checkNoteRepeat`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "checkNoteRepeat",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildNoteRepeatCheckPrompt(input),
+    });
+    const cut = (value: string) => value.trim().slice(0, NOTE_REPEAT_MAX_CHARS).trimEnd();
+    const reason = cut(generated.reason);
+    if (!reason) {
+      return yield* new TextGenerationError({
+        operation: "checkNoteRepeat",
+        detail: "The model returned a note comparison without a reason.",
+      });
+    }
+    return {
+      verdict: generated.verdict,
+      reason,
+      tryIt: generated.verdict === "same" ? cut(generated.tryIt ?? "") || null : null,
+    };
+  });
+
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn(`${name}.generateTranscriptionPostProcessing`)(function* (input) {
       return yield* run({
@@ -352,6 +378,7 @@ export function fromRunner(
     generateThreadTitle,
     generateThreadRecap,
     generateNoteWriteUp,
+    checkNoteRepeat,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

@@ -369,6 +369,36 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("compares a report with a fixed note", () => {
+    const reply = { verdict: "same", reason: "It blinks again.", tryIt: "Run the sidebar test." };
+    return withFakeCodexEnv(
+      {
+        output: JSON.stringify(reply),
+        cliVersion: "0.166.0",
+        requireArg: "--thread-source note_repeat_check",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const check = yield* textGeneration.checkNoteRepeat!({
+            cwd: process.cwd(),
+            report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+            fixed: {
+              title: "Sidebar flickers",
+              said: "the sidebar flickers",
+              gist: "The list blinks.",
+              want: "It stays still.",
+              where: "The sidebar",
+              done: ["Nothing blinks."],
+              closedAt: "2026-12-20T10:00:00Z",
+            },
+            built: { label: "#12", title: "Keep the list", description: "", files: [] },
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(check).toEqual(reply);
+        }),
+    );
+  });
+
   it.effect("does not generate when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {

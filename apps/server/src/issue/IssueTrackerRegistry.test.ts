@@ -46,7 +46,7 @@ describe("IssueTrackerRegistry.notes", () => {
     source: null,
     repository: null,
     filling: false,
-    blocks: false,
+    flag: false,
     attachments: [],
   };
 
@@ -96,8 +96,10 @@ describe("IssueTrackerRegistry.notes", () => {
         Effect.flip(notes.get("a")),
         Effect.flip(notes.add(draft)),
         Effect.flip(notes.update("a", () => ({ skips: 1 }))),
+        Effect.flip(notes.join("a", "b")),
       ]);
       expect(refused.map((error) => error.reason)).toEqual([
+        "failed",
         "failed",
         "failed",
         "failed",

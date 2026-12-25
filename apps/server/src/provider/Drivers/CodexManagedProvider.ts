@@ -392,6 +392,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const generateNoteWriteUp: ProviderInstance["textGeneration"]["generateNoteWriteUp"] =
     generateNativeNoteWriteUp &&
     ((value) => protect("generateNoteWriteUp", generateNativeNoteWriteUp(value)));
+  const { checkNoteRepeat: checkNativeNoteRepeat } = nativeGeneration;
+  const checkNoteRepeat: ProviderInstance["textGeneration"]["checkNoteRepeat"] =
+    checkNativeNoteRepeat && ((value) => protect("checkNoteRepeat", checkNativeNoteRepeat(value)));
   const { generateHandoffSummary: generateNativeHandoffSummary } = nativeGeneration;
   const generateHandoffSummary: ProviderInstance["textGeneration"]["generateHandoffSummary"] =
     generateNativeHandoffSummary &&
@@ -406,6 +409,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     ...(generateProjectActions && { generateProjectActions }),
     ...(generateThreadRecap && { generateThreadRecap }),
     ...(generateNoteWriteUp && { generateNoteWriteUp }),
+    ...(checkNoteRepeat && { checkNoteRepeat }),
     ...(generateHandoffSummary && { generateHandoffSummary }),
     generateThreadTitle: (value) =>
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),

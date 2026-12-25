@@ -76,6 +76,7 @@ const CODEX_THREAD_SOURCE = {
   generateThreadTitle: "thread_title",
   generateThreadRecap: "thread_recap",
   generateNoteWriteUp: "note_write_up",
+  checkNoteRepeat: "note_repeat_check",
   generateHandoffSummary: "handoff_summary",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",

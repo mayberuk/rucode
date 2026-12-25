@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { IssueAttachmentFile, IssueCreateInput } from "./issue.ts";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "./threadSearch.ts";
 
 export const NoteStatus = Schema.Literals(["open", "picked-up", "closed"]);
 export type NoteStatus = typeof NoteStatus.Type;
@@ -77,7 +78,7 @@ export type NoteRepeat = typeof NoteRepeat.Type;
 
 export const NoteHistoryEntry = Schema.Struct({
   at: IsoDateTime,
-  event: Schema.Literals(["opened", "picked-up", "closed", "reopened"]),
+  event: Schema.Literals(["opened", "picked-up", "closed", "reopened", "broke-again", "stopped"]),
 });
 export type NoteHistoryEntry = typeof NoteHistoryEntry.Type;
 
@@ -111,8 +112,21 @@ export const Note = Schema.Struct({
   /** How many days the user put this note off, the last of them `skippedOn`. */
   skips: NonNegativeInt,
   skippedOn: Schema.NullOr(NoteDay),
-  /** A job is waiting on this note. */
-  blocks: Schema.Boolean,
+  /** The user reported something broken. */
+  flag: Schema.Boolean,
+  /** The name of the job waiting on this note. */
+  blocks: Schema.NullOr(Schema.String),
+  /** The note that holds this one's words, which leaves this one out of every list. */
+  joined: Schema.NullOr(NoteKey),
+  /**
+   * The Closed note this one seems to report again. `checking` until the check ends; `unclear`
+   * is any answer but the same fault, and is final.
+   */
+  repeatOf: Schema.NullOr(
+    Schema.Struct({ key: NoteKey, state: Schema.Literals(["checking", "same", "unclear"]) }),
+  ),
+  /** Set while this note is worked on again because of the report `key` names. */
+  brokeAgain: Schema.NullOr(Schema.Struct({ key: NoteKey, at: IsoDateTime })),
   /** The thread working on it, kept once closed so the ticket can still link there. */
   picked: Schema.NullOr(Schema.Struct({ threadId: ThreadId })),
   /** What closing it produced, for the user to try. */
@@ -133,6 +147,9 @@ export const NoteRow = Schema.Struct({
   source: Note.fields.source,
   comesBack: Note.fields.comesBack,
   blocks: Note.fields.blocks,
+  built: Note.fields.built,
+  checking: Schema.Boolean,
+  brokeAgain: Schema.Boolean,
   created: Note.fields.created,
   closedAt: Note.fields.closedAt,
 });
@@ -141,7 +158,7 @@ export type NoteRow = typeof NoteRow.Type;
 export const NoteAddInput = Schema.Struct({
   /** Not trimmed: these are the user's words. Blank only makes sense beside an attachment. */
   said: Schema.String.check(Schema.isMaxLength(65_536)),
-  /** Marks the note as one a job is waiting on. */
+  /** The user reported something broken. */
   flag: Schema.Boolean,
   threadId: Schema.optional(ThreadId),
   messageId: Schema.optional(MessageId),
@@ -165,6 +182,7 @@ export const NotesListResult = Schema.Struct({
   rows: Schema.Array(NoteRow),
   /** Sent back as `cursor` for the next page; null on the last one. */
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
+  pickedUp: Schema.Array(Schema.Struct({ key: NoteKey, title: Note.fields.title })),
 });
 export type NotesListResult = typeof NotesListResult.Type;
 
@@ -175,7 +193,11 @@ export const NoteStartInput = Schema.Struct({
 });
 export type NoteStartInput = typeof NoteStartInput.Type;
 
-export const NoteSetStatusInput = Schema.Struct({ key: NoteKey, status: NoteStatus });
+export const NoteSetStatusInput = Schema.Struct({
+  key: NoteKey,
+  status: NoteStatus,
+  threadId: Schema.optional(ThreadId),
+});
 export type NoteSetStatusInput = typeof NoteSetStatusInput.Type;
 
 export const NoteLaterInput = Schema.Struct({ key: NoteKey, today: NoteDay });
@@ -185,6 +207,7 @@ export const NoteComesBackInput = Schema.Struct({
   key: NoteKey,
   /** Null clears it. */
   comesBack: Schema.NullOr(NoteComesBack),
+  someday: Schema.Boolean,
 });
 export type NoteComesBackInput = typeof NoteComesBackInput.Type;
 
@@ -199,6 +222,26 @@ export type NoteAnswerInput = typeof NoteAnswerInput.Type;
 
 export const NotesFiveInput = Schema.Struct({ today: NoteDay });
 export type NotesFiveInput = typeof NotesFiveInput.Type;
+
+export const NotesSearchInput = Schema.Struct({
+  query: TrimmedNonEmptyString.check(Schema.isMaxLength(THREAD_SEARCH_QUERY_MAX_LENGTH)),
+});
+export type NotesSearchInput = typeof NotesSearchInput.Type;
+
+export const NoteMatch = Schema.Struct({
+  key: NoteKey,
+  title: Note.fields.title,
+  status: NoteStatus,
+  someday: Schema.Boolean,
+  snippet: Schema.NullOr(Schema.String),
+  /** On the scale of `OrchestrationThreadSearchMatch.quality`. */
+  quality: Schema.Finite,
+  created: IsoDateTime,
+});
+export type NoteMatch = typeof NoteMatch.Type;
+
+export const NotesSearchResult = Schema.Struct({ matches: Schema.Array(NoteMatch) });
+export type NotesSearchResult = typeof NotesSearchResult.Type;
 
 export class NoteError extends Schema.TaggedError<NoteError>()("NoteError", {
   reason: Schema.Literals(["not_found", "invalid", "failed", "start_failed"]),

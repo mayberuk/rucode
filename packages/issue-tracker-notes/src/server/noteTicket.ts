@@ -11,7 +11,6 @@ import {
   Note,
   NOTE_TITLE_MAX_LENGTH,
   NoteHistoryEntry,
-  NoteKey,
   NoteRepeat,
   NoteTitle,
   type NoteSource,
@@ -39,6 +38,13 @@ export const STATUS_OF_STATE = {
 
 const optional = Schema.optionalKey;
 
+// Which status each cause explains; with any other, the history would record a move never made.
+const STATUS_OF_CAUSE = {
+  "broke-again": "picked-up",
+  stopped: "open",
+  "start-failed": "open",
+} as const;
+
 /** The user's words have no field here, so no caller of `NotesStore.update` can reach them. */
 export const NotePatch = Schema.Struct({
   title: optional(NoteTitle),
@@ -56,9 +62,16 @@ export const NotePatch = Schema.Struct({
   blocks: optional(Note.fields.blocks),
   picked: optional(Note.fields.picked),
   built: optional(Note.fields.built),
-  /** The key of the note this one repeats, which takes this one out of every list. */
-  joined: optional(Schema.NullOr(NoteKey)),
-});
+  joined: optional(Note.fields.joined),
+  repeatOf: optional(Note.fields.repeatOf),
+  brokeAgain: optional(Note.fields.brokeAgain),
+  /** Why the status changes. Shapes the history and is not stored. */
+  cause: optional(Schema.Literals(["broke-again", "stopped", "start-failed"])),
+}).check(
+  Schema.makeFilter(
+    ({ cause, status }) => cause === undefined || status === STATUS_OF_CAUSE[cause],
+  ),
+);
 export type NotePatch = typeof NotePatch.Type;
 
 export interface NoteTicket extends Pick<
@@ -73,14 +86,17 @@ export interface NoteTicket extends Pick<
   | "comesBack"
   | "skips"
   | "skippedOn"
+  | "flag"
   | "blocks"
+  | "joined"
+  | "repeatOf"
+  | "brokeAgain"
   | "picked"
   | "built"
   | "closedAt"
 > {
   /** Null until a write has to keep words the file would otherwise lose. */
   readonly said: string | null;
-  readonly joined: string | null;
 }
 
 /** A note as its file states it, with every date settled. */
@@ -118,7 +134,9 @@ const readComesBack = reader(Note.fields.comesBack);
 const readDay = reader(Note.fields.skippedOn);
 const readPicked = reader(Note.fields.picked);
 const readBuilt = reader(Note.fields.built);
-const readJoined = reader(Schema.NullOr(NoteKey));
+const readJoined = reader(Note.fields.joined);
+const readRepeatOf = reader(Note.fields.repeatOf);
+const readBrokeAgain = reader(Note.fields.brokeAgain);
 const readRepeats = listReader(NoteRepeat);
 const readHistory = listReader(NoteHistoryEntry);
 
@@ -126,6 +144,7 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
   const raw = Predicate.isReadonlyObject(doc.ticket) ? doc.ticket : {};
   const source = readSource(raw["source"], null);
   const closedAt = readText(raw["closedAt"], null);
+  const brokeAgain = readBrokeAgain(raw["brokeAgain"], null);
   return {
     said: readText(raw["said"], null),
     someday: readFlag(raw["someday"], false),
@@ -138,11 +157,14 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     comesBack: readComesBack(raw["comesBack"], null),
     skips: readSkips(raw["skips"], 0),
     skippedOn: readDay(raw["skippedOn"], null),
-    blocks: readFlag(raw["blocks"], false),
+    flag: readFlag(raw["flag"], false),
+    blocks: readText(raw["blocks"], null),
     picked: readPicked(raw["picked"], null),
     built: readBuilt(raw["built"], null),
     closedAt: closedAt !== null && isStamp(closedAt) ? new Date(closedAt).toISOString() : null,
     joined: readJoined(raw["joined"], null),
+    repeatOf: readRepeatOf(raw["repeatOf"], null),
+    brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
   };
 }
 
@@ -171,7 +193,7 @@ export function noteHistory({ ticket, created, closedAt }: StoredNote): Note["hi
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
 export function noteChanges(note: StoredNote, patch: NotePatch, at: string): NoteChanges {
-  const { title, status, repository, also, ...rest } = patch;
+  const { title, status, repository, also, cause, ...rest } = patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
   const set: Record<string, unknown> = { ...rest };
@@ -190,10 +212,21 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     if (rest.picked || ticket.picked !== null) set["picked"] = null;
     if (rest.built || ticket.built !== null) set["built"] = null;
   }
+  if (cause === "broke-again" && (rest.built || ticket.built !== null)) set["built"] = null;
   if (status !== undefined && status !== before) {
-    const entry: NoteHistoryEntry = { at, event: status === "open" ? "reopened" : status };
+    if (status === "open") {
+      if (rest.brokeAgain || ticket.brokeAgain !== null) set["brokeAgain"] = null;
+    } else if (rest.repeatOf || ticket.repeatOf !== null) {
+      set["repeatOf"] = null;
+    }
     set["closedAt"] = status === "closed" ? at : null;
-    append["history"] = ticket.history.length > 0 ? [entry] : [...noteHistory(note), entry];
+    if (cause === "start-failed") {
+      set["history"] = noteHistory(note).slice(0, -1);
+    } else {
+      const moved = status === "open" ? "reopened" : status;
+      const entry: NoteHistoryEntry = { at, event: cause ?? moved };
+      append["history"] = ticket.history.length > 0 ? [entry] : [...noteHistory(note), entry];
+    }
   }
 
   return {
@@ -226,7 +259,7 @@ export interface NoteDraft {
   readonly source: NoteSource | null;
   readonly repository: string | null;
   readonly filling: boolean;
-  readonly blocks: boolean;
+  readonly flag: boolean;
 }
 
 export function newNoteTicket(draft: NoteDraft, at: string): NonNullable<NoteChanges["ticket"]> {
@@ -236,7 +269,7 @@ export function newNoteTicket(draft: NoteDraft, at: string): NonNullable<NoteCha
       said: draft.said,
       ...(draft.source === null ? {} : { source: draft.source }),
       ...(draft.filling ? { filling: true } : {}),
-      ...(draft.blocks ? { blocks: true } : {}),
+      ...(draft.flag ? { flag: true } : {}),
     },
     append: { history: [opened] },
   };

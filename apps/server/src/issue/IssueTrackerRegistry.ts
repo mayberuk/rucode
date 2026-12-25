@@ -45,6 +45,7 @@ export function fromTrackers(
     get: () => noNotes,
     add: () => noNotes,
     update: () => noNotes,
+    join: () => noNotes,
   },
 ): IssueTrackerRegistry["Service"] {
   const byKind = new Map(trackers.map((tracker) => [tracker.kind, tracker]));

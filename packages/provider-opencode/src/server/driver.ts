@@ -250,6 +250,17 @@ function selectOpenCodeRuntimeTextGeneration(
           })
       : undefined;
 
+  const { checkNoteRepeat: checkV1NoteRepeat } = v1;
+  const { checkNoteRepeat: checkV2NoteRepeat } = v2;
+  const checkNoteRepeat: ProviderTextGeneration["checkNoteRepeat"] =
+    checkV1NoteRepeat && checkV2NoteRepeat
+      ? (input) =>
+          byOpenCodeRuntime(resolve, {
+            v1: checkV1NoteRepeat(input),
+            v2: checkV2NoteRepeat(input),
+          })
+      : undefined;
+
   return {
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
@@ -269,6 +280,7 @@ function selectOpenCodeRuntimeTextGeneration(
     ...(generateProjectActions && { generateProjectActions }),
     ...(generateThreadRecap && { generateThreadRecap }),
     ...(generateNoteWriteUp && { generateNoteWriteUp }),
+    ...(checkNoteRepeat && { checkNoteRepeat }),
     generateThreadTitle: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadTitle(input),

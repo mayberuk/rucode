@@ -26,6 +26,10 @@ function note(key: string, fields: Partial<NoteListFields> = {}): NoteListFields
   };
 }
 
+const on = (day: string) => ({ type: "date", day }) as const;
+const EVENT = { type: "event", text: "Sam replies" } as const;
+const OTHER_NOTE = { type: "note", key: "other", title: "Other" } as const;
+
 const keys = (notes: ReadonlyArray<NoteListFields>) => notes.map((entry) => entry.key);
 
 describe("noteTab", () => {
@@ -43,10 +47,11 @@ describe("noteTab", () => {
 
 describe("isNoteDue", () => {
   it.each([
-    { comesBack: { date: "2026-11-30" }, due: true },
-    { comesBack: { date: "2026-12-12" }, due: true },
-    { comesBack: { date: "2026-12-13" }, due: false },
-    { comesBack: { date: null }, due: false },
+    { comesBack: on("2026-11-30"), due: true },
+    { comesBack: on("2026-12-12"), due: true },
+    { comesBack: on("2026-12-13"), due: false },
+    { comesBack: EVENT, due: false },
+    { comesBack: OTHER_NOTE, due: false },
     { comesBack: null, due: false },
   ])("reads $comesBack as due: $due", ({ comesBack, due }) => {
     expect(isNoteDue(note("a", { comesBack }), TODAY)).toBe(due);
@@ -60,10 +65,10 @@ describe("compareNotes", () => {
       note("tie-b", { created: "2026-12-03T09:00:00.000Z" }),
       note("later", {
         created: "2026-12-10T09:00:00.000Z",
-        comesBack: { date: "2026-12-13" },
+        comesBack: on("2026-12-13"),
       }),
       note("blocking", { blocks: "release", created: "2026-11-02T09:00:00.000Z" }),
-      note("due", { comesBack: { date: TODAY }, created: "2026-11-01T09:00:00.000Z" }),
+      note("due", { comesBack: on(TODAY), created: "2026-11-01T09:00:00.000Z" }),
       note("tie-a", { created: "2026-12-03T09:00:00.000Z" }),
       note("picked", { status: "picked-up", created: "2026-10-01T09:00:00.000Z" }),
     ];
@@ -104,7 +109,7 @@ describe("compareNotes", () => {
       note("old-blocking", {
         someday: true,
         blocks: "release",
-        comesBack: { date: TODAY },
+        comesBack: on(TODAY),
         created: "2026-11-01T09:00:00.000Z",
       }),
       note("tie-b", { someday: true }),
@@ -128,17 +133,19 @@ describe("pickFive", () => {
       note("closed", { status: "closed" }),
       note("someday", { someday: true }),
       note("skipped-today", { skippedOn: TODAY }),
-      note("future", { comesBack: { date: "2026-12-13" } }),
+      note("future", { comesBack: on("2026-12-13") }),
       note("waiting", { waitingOnOpenNote: true }),
       note("skipped-yesterday", { skippedOn: "2026-12-11" }),
-      note("due-today", { comesBack: { date: TODAY } }),
-      note("text-reminder", { comesBack: { date: null } }),
+      note("due-today", { comesBack: on(TODAY) }),
+      note("event-reminder", { comesBack: EVENT }),
+      note("note-reminder", { comesBack: OTHER_NOTE }),
     ];
 
     expect(keys(pickFive(notes, TODAY))).toEqual([
       "due-today",
+      "event-reminder",
+      "note-reminder",
       "skipped-yesterday",
-      "text-reminder",
     ]);
   });
 

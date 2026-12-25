@@ -9,6 +9,7 @@ import {
   noteHistory,
   noteSaid,
   readNoteTicket,
+  type NotePatch,
   type NoteTicket,
   type StoredNote,
 } from "./noteTicket.ts";
@@ -29,11 +30,14 @@ const DEFAULTS: NoteTicket = {
   comesBack: null,
   skips: 0,
   skippedOn: null,
-  blocks: false,
+  flag: false,
+  blocks: null,
   picked: null,
   built: null,
   closedAt: null,
   joined: null,
+  repeatOf: null,
+  brokeAgain: null,
 };
 
 const parse = (text: string) =>
@@ -68,7 +72,10 @@ describe("readNoteTicket", () => {
         "  comesBack: { type: date, day: tomorrow }",
         "  skips: -1",
         "  skippedOn: 5 Dec",
-        "  blocks: yes please",
+        "  flag: yes please",
+        "  blocks: true",
+        "  repeatOf: { key: a, state: maybe }",
+        "  brokeAgain: { key: a, at: someday }",
         "  picked: thread-1",
         "  built: { url: https://example.com }",
         "  closedAt: last week",
@@ -107,7 +114,10 @@ describe("readNoteTicket", () => {
         "  comesBack: { type: note, key: other, title: Other note }",
         "  skips: 2",
         "  skippedOn: 2026-12-05",
-        "  blocks: true",
+        "  flag: true",
+        "  blocks: the release",
+        "  repeatOf: { key: fixed, state: checking }",
+        `  brokeAgain: { key: report, at: ${CREATED} }`,
         "  picked: { threadId: thread-2 }",
         "  built: { url: https://example.com/1, label: 'PR 1' }",
         "  closedAt: 2026-12-03T10:00:00+01:00",
@@ -134,7 +144,10 @@ describe("readNoteTicket", () => {
       comesBack: { type: "note", key: "other", title: "Other note" },
       skips: 2,
       skippedOn: "2026-12-05",
-      blocks: true,
+      flag: true,
+      blocks: "the release",
+      repeatOf: { key: "fixed", state: "checking" },
+      brokeAgain: { key: "report", at: CREATED },
       picked: { threadId: "thread-2" },
       built: { url: "https://example.com/1", label: "PR 1" },
       closedAt: CLOSED,
@@ -189,21 +202,48 @@ describe("noteChanges", () => {
   const kept = { picked, built };
   const cleared = { picked: null, built: null };
 
+  const repeatOf = { key: "fixed", state: "same" } as const;
+  const brokeAgain = { key: "report", at: CREATED };
+
   it.each<{
     from: NoteStatus;
     to: NoteStatus;
     event: string | null;
     links: typeof kept | typeof cleared;
+    /** Which of the two marks is still there afterwards. */
+    repeats: boolean;
+    broke: boolean;
   }>([
-    { from: "open", to: "picked-up", event: "picked-up", links: kept },
-    { from: "open", to: "closed", event: "closed", links: kept },
-    { from: "picked-up", to: "closed", event: "closed", links: kept },
-    { from: "picked-up", to: "open", event: "reopened", links: cleared },
-    { from: "closed", to: "open", event: "reopened", links: cleared },
-    { from: "closed", to: "picked-up", event: "picked-up", links: kept },
-    { from: "closed", to: "closed", event: null, links: kept },
-    { from: "picked-up", to: "picked-up", event: null, links: kept },
-  ])("moves $from to $to, adding $event", ({ from, to, event, links }) => {
+    {
+      from: "open",
+      to: "picked-up",
+      event: "picked-up",
+      links: kept,
+      repeats: false,
+      broke: true,
+    },
+    { from: "open", to: "closed", event: "closed", links: kept, repeats: false, broke: true },
+    { from: "picked-up", to: "closed", event: "closed", links: kept, repeats: false, broke: true },
+    {
+      from: "picked-up",
+      to: "open",
+      event: "reopened",
+      links: cleared,
+      repeats: true,
+      broke: false,
+    },
+    { from: "closed", to: "open", event: "reopened", links: cleared, repeats: true, broke: false },
+    {
+      from: "closed",
+      to: "picked-up",
+      event: "picked-up",
+      links: kept,
+      repeats: false,
+      broke: true,
+    },
+    { from: "closed", to: "closed", event: null, links: kept, repeats: true, broke: true },
+    { from: "picked-up", to: "picked-up", event: null, links: kept, repeats: true, broke: true },
+  ])("moves $from to $to, adding $event", ({ from, to, event, links, repeats, broke }) => {
     const closedLine = from === "closed" ? [`  closedAt: ${CLOSED}`] : [];
     const before = stored(
       [
@@ -213,6 +253,8 @@ describe("noteChanges", () => {
         "ticket:",
         "  picked: { threadId: thread-1 }",
         "  built: { url: https://example.com/1, label: PR 1 }",
+        "  repeatOf: { key: fixed, state: same }",
+        `  brokeAgain: { key: report, at: ${CREATED} }`,
         "  history:",
         `    - { at: ${CREATED}, event: opened }`,
         ...closedLine,
@@ -227,9 +269,85 @@ describe("noteChanges", () => {
     expect(readNoteTicket(after)).toEqual({
       ...DEFAULTS,
       ...links,
+      repeatOf: repeats ? repeatOf : null,
+      brokeAgain: broke ? brokeAgain : null,
       history: [{ at: CREATED, event: "opened" }, ...(event === null ? [] : [{ at: NOW, event }])],
       closedAt: to !== "closed" ? null : from === "closed" ? CLOSED : NOW,
     });
+  });
+
+  const moved = (state: string, history: ReadonlyArray<string>) =>
+    stored(
+      [
+        "---",
+        "title: T",
+        `state: ${state}`,
+        "ticket:",
+        "  built: { url: https://example.com/1, label: PR 1 }",
+        "  history:",
+        ...history.map((event) => `    - { at: ${CREATED}, event: ${event} }`),
+        "---",
+        "",
+      ].join("\n"),
+    );
+
+  it.each<{
+    state: string;
+    history: ReadonlyArray<string>;
+    patch: NotePatch;
+    events: ReadonlyArray<string>;
+    builtAfter: typeof built | null;
+  }>([
+    {
+      state: "done",
+      history: ["opened", "closed"],
+      patch: { status: "picked-up", cause: "broke-again" },
+      events: ["opened", "closed", "broke-again"],
+      builtAfter: null,
+    },
+    {
+      state: "in-progress",
+      history: ["opened", "picked-up"],
+      patch: { status: "open", cause: "stopped" },
+      events: ["opened", "picked-up", "stopped"],
+      builtAfter: null,
+    },
+    {
+      state: "in-progress",
+      history: ["opened", "picked-up"],
+      patch: { status: "open", cause: "start-failed" },
+      events: ["opened"],
+      builtAfter: null,
+    },
+    {
+      state: "open",
+      history: ["opened", "reopened"],
+      patch: { status: "open", cause: "start-failed" },
+      events: ["opened", "reopened"],
+      builtAfter: null,
+    },
+  ])(
+    "from $state, $patch.cause leaves the history $events",
+    ({ state, history, patch, events, builtAfter }) => {
+      const before = moved(state, history);
+      const text = rewriteNote(before.doc, noteChanges(before, patch, NOW));
+      const after = readNoteTicket(parse(text));
+      expect(after.history.map((entry) => entry.event)).toEqual(events);
+      expect(after.built).toEqual(builtAfter);
+      expect(text).not.toContain("cause");
+    },
+  );
+
+  it("undoes a start of a note that had no stored history", () => {
+    const fresh = stored("---\ntitle: T\n---\n");
+    const started = stored(
+      rewriteNote(fresh.doc, noteChanges(fresh, { status: "picked-up" }, NOW)),
+    );
+    const undone = rewriteNote(
+      started.doc,
+      noteChanges(started, { status: "open", cause: "start-failed" }, NOW),
+    );
+    expect(readNoteTicket(parse(undone)).history).toEqual([{ at: CREATED, event: "opened" }]);
   });
 
   it("adds a repeat after the entries a person broke or commented, and replaces a shorter list", () => {

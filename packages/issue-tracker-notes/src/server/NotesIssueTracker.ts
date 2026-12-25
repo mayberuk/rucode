@@ -86,6 +86,11 @@ export interface NotesStore {
     key: string,
     change: (note: Note) => NotePatch | null,
   ) => Effect.Effect<Note, NoteError>;
+  /**
+   * Moves the repeat `key`, with the repeats it had collected, to `into` or to whichever note
+   * `into` has joined. Returns that note. Safe to run again after it stopped half way.
+   */
+  readonly join: (key: string, into: string) => Effect.Effect<Note, NoteError>;
 }
 
 const KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
@@ -124,6 +129,8 @@ const NOTE_STATES: ReadonlyArray<{
 
 const ATTACHMENTS_FOLDER = "attachments";
 const MAX_KEY_ATTEMPTS = 8;
+/** How many notes `join` follows from one to the one it joined. */
+const MAX_JOIN_STEPS = 10;
 /** Far above any note a person writes; a bigger `.md` is a log or a dump that would sit in memory. */
 const MAX_NOTE_BYTES = 1024 * 1024;
 /** In UTF-8 bytes: leaves room under the 255-byte file name limit for a de-duplicating suffix. */
@@ -292,6 +299,8 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
   const parsed = new Map<string, CachedNote>();
   const warned = new Map<string, string>();
   const writing = new Map<string, Semaphore.Semaphore>();
+  // Two joins in opposite directions would each pass the circle check and hide both notes.
+  const joining = Semaphore.makeUnsafe(1);
 
   // A relative setting would resolve against the server's working directory, which nobody chose.
   const folderFor = (operation: string) =>
@@ -758,7 +767,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
 
   const toTicketNote = (listed: ListedNote, attachments: ReadonlyArray<NoteAttachment>): Note => {
     const { summary, doc, ticket } = listed;
-    const { said: _said, joined: _joined, ...fields } = ticket;
+    const { said: _said, ...fields } = ticket;
     return {
       ...fields,
       key: summary.key,
@@ -838,6 +847,34 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       ).pipe(Effect.mapError((error) => (error._tag === "NoteError" ? error : toNoteError(error))));
       return yield* withAttachments(folder, listed).pipe(Effect.mapError(toNoteError));
     }),
+
+    join: Effect.fn("NotesStore.join")(function* (key, into) {
+      // Not `get`: an update refuses broken front matter, whose raw text would pass for the words.
+      const repeat = yield* notes.update(key, () => null);
+      const seen = new Set([key]);
+      let target = into;
+      for (let step = 0; ; step += 1) {
+        if (seen.has(target)) {
+          return yield* invalid("A note cannot join itself or a note that joined it.");
+        }
+        seen.add(target);
+        const next = (yield* notes.get(target)).joined;
+        if (next === null) break;
+        if (step === MAX_JOIN_STEPS) {
+          return yield* invalid("That note leads through too many joined notes.");
+        }
+        target = next;
+      }
+      const own = { key, text: repeat.said, source: repeat.source, at: repeat.created };
+      // The words land before `joined` hides the repeat, so a stop in between loses nothing.
+      const kept = yield* notes.update(target, (note) => {
+        const known = new Set([note.key, ...note.also.map((entry) => entry.key)]);
+        const added = [own, ...repeat.also].filter((entry) => !known.has(entry.key));
+        return added.length === 0 ? null : { also: [...note.also, ...added] };
+      });
+      yield* notes.update(key, (note) => (note.joined === target ? null : { joined: target }));
+      return kept;
+    }, Semaphore.withPermit(joining)),
   };
 
   const api: IssueTrackerApi = {

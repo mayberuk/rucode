@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
   type ModelSelection,
   type ServerProvider,
+  TextGenerationError,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
@@ -392,11 +393,10 @@ it.effect.each(["openrouter", "opencode"] as const)(
     }),
 );
 
-it.effect.each([false, true])("server note write-up with provider support %s", (supported) =>
-  Effect.gen(function* () {
-    const instanceId = ProviderInstanceId.make("acme-provider");
-    const modelSelection = { instanceId, model: "acme-model" };
-    const reply = {
+const noteOperations = [
+  {
+    operation: "generateNoteWriteUp",
+    reply: {
       title: "Sidebar flickers",
       kind: "problem",
       gist: "The list blinks.",
@@ -406,9 +406,56 @@ it.effect.each([false, true])("server note write-up with provider support %s", (
       ask: null,
       blocks: null,
       repeatOf: null,
-    };
+    },
+    run: (
+      service: TextGeneration.TextGeneration["Service"],
+      modelSelection: ModelSelection,
+    ): Effect.Effect<object, TextGenerationError> =>
+      service.generateNoteWriteUp!({
+        cwd: process.cwd(),
+        said: "the sidebar flickers",
+        flag: false,
+        today: "2026-12-25",
+        threadTitle: null,
+        threadContext: null,
+        repository: null,
+        candidates: [],
+        modelSelection,
+      }),
+  },
+  {
+    operation: "checkNoteRepeat",
+    reply: { verdict: "different", reason: "It is another fault.", tryIt: null },
+    run: (
+      service: TextGeneration.TextGeneration["Service"],
+      modelSelection: ModelSelection,
+    ): Effect.Effect<object, TextGenerationError> =>
+      service.checkNoteRepeat!({
+        cwd: process.cwd(),
+        report: { said: "the sidebar flickers", at: "2026-12-25T10:00:00Z" },
+        fixed: {
+          title: "Sidebar flickers",
+          said: "it blinks",
+          gist: "The list blinks.",
+          want: "It stays still.",
+          where: "The sidebar",
+          done: ["Nothing blinks."],
+          closedAt: "2026-12-20T10:00:00Z",
+        },
+        built: { label: "#12", title: "Keep the list", description: "", files: [] },
+        modelSelection,
+      }),
+  },
+] as const;
+
+it.effect.each(
+  noteOperations.flatMap((row) => [false, true].map((supported) => ({ ...row, supported }))),
+)("server $operation with provider support $supported", ({ operation, reply, run, supported }) =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("acme-provider");
+    const modelSelection = { instanceId, model: "acme-model" };
     const calls: ModelSelection[] = [];
-    const { generateNoteWriteUp, ...otherOperations } = makeRecordingTextGeneration(
+    const { [operation]: compared, ...otherOperations } = makeRecordingTextGeneration(
       calls,
       JSON.stringify(reply),
     );
@@ -433,7 +480,10 @@ it.effect.each([false, true])("server note write-up with provider support %s", (
         skills: [],
       }),
       orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
-      textGeneration: { ...otherOperations, ...(supported ? { generateNoteWriteUp } : {}) },
+      textGeneration: {
+        ...(otherOperations as ProviderInstance["textGeneration"]),
+        ...(supported ? { [operation]: compared } : {}),
+      },
     };
     const service = yield* TextGeneration.make.pipe(
       Effect.provide(
@@ -454,17 +504,7 @@ it.effect.each([false, true])("server note write-up with provider support %s", (
         ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
       ),
     );
-    const result = service.generateNoteWriteUp!({
-      cwd: process.cwd(),
-      said: "the sidebar flickers",
-      flag: false,
-      today: "2026-12-25",
-      threadTitle: null,
-      threadContext: null,
-      repository: null,
-      candidates: [],
-      modelSelection,
-    });
+    const result = run(service, modelSelection);
 
     if (supported) {
       expect(yield* result).toEqual(reply);
@@ -472,7 +512,7 @@ it.effect.each([false, true])("server note write-up with provider support %s", (
     } else {
       const error = yield* Effect.flip(result);
       expect(error._tag).toBe("TextGenerationError");
-      expect(error.operation).toBe("generateNoteWriteUp");
+      expect(error.operation).toBe(operation);
       expect(error.detail).toContain("'acme-provider'");
       expect(calls).toEqual([]);
     }
