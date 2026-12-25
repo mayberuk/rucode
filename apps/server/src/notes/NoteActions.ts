@@ -471,8 +471,9 @@ const make = Effect.gen(function* () {
 
   /**
    * Starts the thread a note was just moved to Picked up for, and moves the note back to Open if
-   * that fails. The thread's id is already in the note and the command's follows from it, so
-   * running this again after a crash finds the same thread instead of starting a second one.
+   * that fails and left no thread. The thread's id is already in the note and the command's
+   * follows from it, so running this again after a crash finds the same thread instead of starting
+   * a second one.
    */
   const launch = Effect.fn("NoteActions.launch")(function* (input: {
     readonly key: string;
@@ -553,8 +554,14 @@ const make = Effect.gen(function* () {
       const failure = startFailed(launched.cause);
       // The reason alone: a whole cause can carry the message, and with it the note's words.
       yield* Effect.logWarning("Could not start a note", { key, threadId, reason: failure.detail });
-      // A launch can report a failure that came after its thread was stored and is running.
-      const running = yield* liveThread(threadId).pipe(Effect.orElseSucceed(() => null));
+      // A launch can report a failure that came after its thread was stored and is running. While
+      // that is unknown the note keeps the thread's id: reopened, it could start a second thread.
+      const running = yield* liveThread(threadId).pipe(
+        Effect.tapError(() =>
+          Effect.logWarning("Could not look up the thread of a failed start", { key, threadId }),
+        ),
+        Effect.mapError(() => failure),
+      );
       if (running === null) {
         yield* notes
           .update(key, (note) =>
