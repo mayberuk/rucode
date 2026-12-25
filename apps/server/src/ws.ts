@@ -55,6 +55,7 @@ import {
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   type AuthEnvironmentScope,
   ProviderDriverKind,
   type RpcScopeAuthorization,
@@ -3801,20 +3802,23 @@ export const layerWsRpc = (
             noteActions.list(input).pipe(
               // A note saved while no model could write it up gets another try once someone looks.
               Effect.tap(({ rows }) =>
-                Effect.forEach(
-                  rows.filter((row) => row.status === "open" && !row.filling),
-                  (row) => noteIntake.requestFill(row.key),
-                  { discard: true },
-                ),
+                currentSession.scopes.includes(AuthSourceControlWriteScope)
+                  ? Effect.forEach(
+                      rows.filter((row) => row.status === "open" && !row.filling),
+                      (row) => noteIntake.requestFill(row.key),
+                      { discard: true },
+                    )
+                  : Effect.void,
               ),
             ),
           [WS_METHODS.notesGet]: (input) => noteActions.get(input),
           [WS_METHODS.notesFive]: (input) => noteActions.five(input),
           [WS_METHODS.notesSearch]: (input) => noteActions.search(input),
-          [WS_METHODS.notesAdd]: (input) => noteIntake.add({ ...input, by: "user" }),
+          [WS_METHODS.notesAdd]: (input) => noteIntake.add({ ...input, by: "user", trusted: true }),
           [WS_METHODS.notesStart]: (input) => noteActions.start(input),
           [WS_METHODS.notesStop]: (input) => noteActions.stop(input),
-          [WS_METHODS.notesSetStatus]: (input) => noteActions.setStatus(input),
+          [WS_METHODS.notesSetStatus]: (input) =>
+            noteActions.setStatus({ ...input, trusted: true }),
           [WS_METHODS.notesLater]: (input) => noteActions.later(input),
           [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
           [WS_METHODS.notesAnswer]: (input) => noteActions.answer(input),

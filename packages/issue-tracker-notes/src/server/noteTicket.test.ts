@@ -20,6 +20,7 @@ const NOW = "2026-12-10T09:00:00.000Z";
 
 const DEFAULTS: NoteTicket = {
   said: null,
+  saidAbove: null,
   someday: false,
   filling: false,
   source: null,
@@ -98,6 +99,7 @@ describe("readNoteTicket", () => {
       ticketOf(
         "ticket:",
         "  said: my words",
+        "  saidAbove: my",
         "  someday: true",
         "  filling: true",
         `  source: { ${source} }`,
@@ -122,9 +124,12 @@ describe("readNoteTicket", () => {
         "  built: { url: https://example.com/1, label: 'PR 1' }",
         "  closedAt: 2026-12-03T10:00:00+01:00",
         "  joined: parent",
+        "  trustedReport: true",
+        "  trustedClose: yes please",
       ),
     ).toEqual({
       said: "my words",
+      saidAbove: "my",
       someday: true,
       filling: true,
       source: {
@@ -152,6 +157,7 @@ describe("readNoteTicket", () => {
       built: { url: "https://example.com/1", label: "PR 1" },
       closedAt: CLOSED,
       joined: "parent",
+      trustedReport: true,
     });
   });
 });
@@ -171,8 +177,23 @@ describe("noteSaid", () => {
     ],
     ["the body alone when the title is only the key", "Just a thought\n", "Just a thought\n"],
     [
-      "the stored words over a later title",
+      "the stored words and the body when nothing says how they relate",
       "---\ntitle: Tidy\nticket:\n  said: messy words\n---\nBody\n",
+      "messy words\n\nBody\n",
+    ],
+    [
+      "the stored words over a later title when they hold the body",
+      "---\ntitle: Tidy\nticket:\n  said: messy words and Body\n---\nBody\n",
+      "messy words and Body",
+    ],
+    [
+      "the original title over an edited body",
+      '---\ntitle: Tidy\nticket:\n  said: "messy\\n\\nb"\n  saidAbove: messy\n---\nnew words\n',
+      "messy\n\nnew words\n",
+    ],
+    [
+      "the stored words when the body was emptied",
+      '---\ntitle: Tidy\nticket:\n  said: messy words\n  saidAbove: ""\n---\n',
       "messy words",
     ],
   ])("is %s", (_name, text, said) => {
@@ -337,6 +358,21 @@ describe("noteChanges", () => {
       expect(text).not.toContain("cause");
     },
   );
+
+  it("keeps the trusted mark of a closing only until the next change of status or fix", () => {
+    const apply = (note: StoredNote, patch: NotePatch) =>
+      stored(rewriteNote(note.doc, noteChanges(note, patch, NOW)));
+    const open = stored("---\ntitle: T\n---\n");
+    const closed = apply(open, { status: "closed", trustedClose: true });
+    expect(closed.ticket.trustedClose).toBe(true);
+    expect(apply(closed, { title: "Renamed" }).ticket.trustedClose).toBe(true);
+
+    expect(apply(closed, { built }).ticket.trustedClose).toBeUndefined();
+    const reopened = apply(closed, { status: "open" });
+    expect(reopened.ticket.trustedClose).toBeUndefined();
+    expect(apply(reopened, { status: "closed" }).ticket.trustedClose).toBeUndefined();
+    expect(apply(open, { status: "open", trustedClose: true }).ticket.trustedClose).toBeUndefined();
+  });
 
   it("undoes a start of a note that had no stored history", () => {
     const fresh = stored("---\ntitle: T\n---\n");

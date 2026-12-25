@@ -767,7 +767,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
 
   const toTicketNote = (listed: ListedNote, attachments: ReadonlyArray<NoteAttachment>): Note => {
     const { summary, doc, ticket } = listed;
-    const { said: _said, ...fields } = ticket;
+    const { said: _said, saidAbove: _saidAbove, ...fields } = ticket;
     return {
       ...fields,
       key: summary.key,
@@ -823,7 +823,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         return serializeNewNote(
           { ...newFields(key, created), title, repository: draft.repository },
           body,
-          newNoteTicket({ ...draft, source }, created),
+          newNoteTicket({ ...draft, source }, body, created),
         );
       }).pipe(Effect.mapError(toNoteError));
       return yield* folderFor("create").pipe(

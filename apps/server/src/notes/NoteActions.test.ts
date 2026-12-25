@@ -263,6 +263,7 @@ const setup = Effect.fn("setup")(function* (
       readonly repository?: string | null;
       readonly source?: NoteSource;
       readonly image?: string;
+      readonly trusted?: boolean;
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -274,6 +275,7 @@ const setup = Effect.fn("setup")(function* (
         repository: extra.repository === undefined ? "acme/widgets" : extra.repository,
         filling: false,
         flag: false,
+        trusted: extra.trusted ?? true,
         attachments:
           extra.image === undefined
             ? []
@@ -281,8 +283,8 @@ const setup = Effect.fn("setup")(function* (
       });
       return yield* notes.get(key);
     });
-  const close = (note: Note, built: Note["built"] = pullRequest) =>
-    notes.update(note.key, () => ({ status: "closed", built }));
+  const close = (note: Note, built: Note["built"] = pullRequest, trustedClose = true) =>
+    notes.update(note.key, () => ({ status: "closed", built, trustedClose }));
   const report = (
     said: string,
     older: Note,
@@ -636,6 +638,28 @@ it.layer(layer)("NoteActions", (it) => {
     );
   });
 
+  it.effect("starts a note with the words its file holds now", () =>
+    Effect.gen(function* () {
+      const app = yield* setup();
+      const { key } = yield* app.add("The flag is ignored\n\nOn a phone");
+      yield* app.notes.update(key, () => ({ title: "Tidy" }));
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const file = path.join(app.folder, `${key}.md`);
+      const text = yield* fs.readFileString(file);
+      yield* fs.writeFileString(
+        file,
+        text.replace(/The flag is ignored\n\nOn a phone$/u, "The flag is ignored on a tablet"),
+      );
+
+      yield* app.actions.start({ key });
+
+      const message = app.launches[0]!.initialMessage!.text;
+      expect(message).toContain("on a tablet");
+      expect(message).not.toContain("On a phone");
+    }),
+  );
+
   describe("startRepeat", () => {
     it.effect.each([null, "checking", "unclear", "held-twice"] as const)(
       "refuses a report whose stored outcome is %s",
@@ -653,6 +677,28 @@ it.layer(layer)("NoteActions", (it) => {
           expect(yield* app.everyNote).toEqual(before);
           expect(app.launches).toEqual([]);
         }),
+    );
+
+    it.effect.each([
+      { who: "wrote the report", report: false, close: true },
+      { who: "closed the older note", report: true, close: false },
+    ])("leaves it to the user when an agent below full access $who", ({ report, close }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const older = yield* app.close(yield* app.add("Fix the widget"), pullRequest, close);
+        const { key } = yield* app.add("Broken again", { trusted: report });
+        yield* app.notes.update(key, () => ({ repeatOf: { key: older.key, state: "same" } }));
+
+        expect((yield* app.actions.startRepeat(key)).started).toBe(false);
+
+        expect(yield* app.notes.get(key)).toMatchObject({
+          status: "open",
+          joined: null,
+          repeatOf: { key: older.key, state: "unclear" },
+        });
+        expect(yield* app.notes.get(older.key)).toEqual(older);
+        expect(app.launches).toEqual([]);
+      }),
     );
 
     it.effect("starts the older note once, marked as started by itself", () =>

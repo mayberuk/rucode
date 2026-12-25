@@ -36,7 +36,8 @@ file instead.
 If you report a fault that was already fixed, RuCode first runs a short check. If it looks like
 the same fault and the check doesn't find it gone, work starts by itself and the note says
 **Started by itself**. Choose **Stop it** to stop that. A fix that fails twice doesn't start
-again, and the note says so.
+again, and the note says so. A report also waits for you to choose **Start it** if an agent without
+**Full access** made it, or fixed or closed the earlier note.
 
 Choose **Five at a time** to go through open notes one by one: **Start it**, **Later** or
 **Close it**.

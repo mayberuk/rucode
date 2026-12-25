@@ -66,6 +66,8 @@ export const NotePatch = Schema.Struct({
   joined: optional(Note.fields.joined),
   repeatOf: optional(Note.fields.repeatOf),
   brokeAgain: optional(Note.fields.brokeAgain),
+  /** Counts only beside a change to Closed or a new `built`, which otherwise take the mark away. */
+  trustedClose: Note.fields.trustedClose,
   /** Why the status changes. Shapes the history and is not stored. */
   cause: optional(Schema.Literals(["broke-again", "stopped", "start-failed"])),
 }).check(
@@ -95,9 +97,13 @@ export interface NoteTicket extends Pick<
   | "picked"
   | "built"
   | "closedAt"
+  | "trustedReport"
+  | "trustedClose"
 > {
   /** Null until a write has to keep words the file would otherwise lose. */
   readonly said: string | null;
+  /** The part of `said` that was never in the body, so that an edited body can replace the rest. */
+  readonly saidAbove: string | null;
 }
 
 /** A note as its file states it, with every date settled. */
@@ -148,6 +154,7 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
   const brokeAgain = readBrokeAgain(raw["brokeAgain"], null);
   return {
     said: readText(raw["said"], null),
+    saidAbove: readText(raw["saidAbove"], null),
     someday: readFlag(raw["someday"], false),
     filling: readFlag(raw["filling"], false),
     source: source !== null && isStamp(source.at) ? source : null,
@@ -166,18 +173,28 @@ export function readNoteTicket(doc: NoteDocument): NoteTicket {
     joined: readJoined(raw["joined"], null),
     repeatOf: readRepeatOf(raw["repeatOf"], null),
     brokeAgain: brokeAgain !== null && isStamp(brokeAgain.at) ? brokeAgain : null,
+    ...(raw["trustedReport"] === true ? { trustedReport: true } : {}),
+    ...(raw["trustedClose"] === true ? { trustedClose: true } : {}),
   };
 }
 
 export const noteStatus = ({ fields }: NoteDocument): NoteStatus => STATUS_OF_STATE[fields.state];
 
-/** The user's own words: as stored, or the title and body of a note no write-up has touched. */
+/** A title read off the key or the body's own heading is not something the user said besides. */
+const titleAbove = ({ fields: { title, id }, body }: NoteDocument) =>
+  title === id || title === firstHeading(body) ? "" : title;
+
+/** The user's words as they stand: people edit the body in the file, so it wins over `said`. */
 export function noteSaid({ doc, ticket }: Pick<StoredNote, "doc" | "ticket">): string {
-  if (ticket.said !== null) return ticket.said;
-  const { title, id } = doc.fields;
-  if (doc.body.trim() === "") return title === id ? doc.body : title;
-  // A title read off the key or the body's own heading is not something the user said besides.
-  return title === id || title === firstHeading(doc.body) ? doc.body : `${title}\n\n${doc.body}`;
+  const { said, saidAbove } = ticket;
+  const { body } = doc;
+  if (body.trim() === "") return said ?? (titleAbove(doc) || body);
+  if (said !== null && saidAbove === null) {
+    // Nothing tells which of these words the body once held, so none of them is dropped.
+    return said.includes(body.trim()) ? said : `${said}\n\n${body}`;
+  }
+  const above = saidAbove ?? titleAbove(doc);
+  return above === "" ? body : `${above}\n\n${body}`;
 }
 
 /** The stored history, or what the file's own dates say of a note that has none. */
@@ -220,7 +237,7 @@ function historyUndone({ source, body, ticket }: NoteDocument) {
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
 export function noteChanges(note: StoredNote, patch: NotePatch, at: string): NoteChanges {
-  const { title, status, repository, also, cause, ...rest } = patch;
+  const { title, status, repository, also, cause, trustedClose, ...rest } = patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
   // A YAML node among these values is written as it is, with its comments.
@@ -229,6 +246,7 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
 
   if (title !== undefined && title !== doc.fields.title && ticket.said === null) {
     set["said"] = noteSaid(note);
+    set["saidAbove"] = titleAbove(doc);
   }
   if (note.closedAt !== null && ticket.closedAt === null) set["closedAt"] = note.closedAt;
   if (also !== undefined) {
@@ -241,6 +259,11 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     if (rest.built || ticket.built !== null) set["built"] = null;
   }
   if (cause === "broke-again" && (rest.built || ticket.built !== null)) set["built"] = null;
+  if (rest.built || (status !== undefined && status !== before)) {
+    const trusted = trustedClose === true && (status ?? before) === "closed";
+    if (trusted) set["trustedClose"] = true;
+    else if (ticket.trustedClose === true) set["trustedClose"] = null;
+  }
   if (status !== undefined && status !== before) {
     if (status === "open") {
       if (rest.brokeAgain || ticket.brokeAgain !== null) set["brokeAgain"] = null;
@@ -289,16 +312,24 @@ export interface NoteDraft {
   readonly repository: string | null;
   readonly filling: boolean;
   readonly flag: boolean;
+  /** Whether the user, or an agent with full access, wrote this. */
+  readonly trusted?: boolean;
 }
 
-export function newNoteTicket(draft: NoteDraft, at: string): NonNullable<NoteChanges["ticket"]> {
+export function newNoteTicket(
+  draft: NoteDraft,
+  body: string,
+  at: string,
+): NonNullable<NoteChanges["ticket"]> {
   const opened: NoteHistoryEntry = { at, event: "opened" };
   return {
     set: {
       said: draft.said,
+      saidAbove: body === "" ? draft.said : "",
       ...(draft.source === null ? {} : { source: draft.source }),
       ...(draft.filling ? { filling: true } : {}),
       ...(draft.flag ? { flag: true } : {}),
+      ...(draft.trusted ? { trustedReport: true } : {}),
     },
     append: { history: [opened] },
   };

@@ -191,7 +191,7 @@ const setup = Effect.fn("setup")(function* (
 
   const fixed = Effect.fnUntraced(function* (
     said: string,
-    fields: Pick<NotesDriver.NotePatch, "built" | "source" | "repository"> & {
+    fields: Pick<NotesDriver.NotePatch, "built" | "source" | "repository" | "trustedClose"> & {
       readonly picked?: ThreadId | null;
     } = {},
   ) {
@@ -202,6 +202,7 @@ const setup = Effect.fn("setup")(function* (
       repository: "acme/widgets",
       filling: false,
       flag: true,
+      trusted: true,
       attachments: [],
     });
     yield* notes.update(key, () => ({ writeUp: problem }));
@@ -211,13 +212,14 @@ const setup = Effect.fn("setup")(function* (
     const closed = yield* notes.update(key, () => ({
       status: "closed",
       built: pullRequest,
+      trustedClose: true,
       ...patch,
     }));
     yield* TestClock.adjust("1 hour");
     return closed;
   });
   /** A report as the server leaves it on disk while its check is still to come. */
-  const reported = (said: string, older: Note) =>
+  const reported = (said: string, older: Note, trusted = true) =>
     notes
       .add({
         said,
@@ -225,6 +227,7 @@ const setup = Effect.fn("setup")(function* (
         repository: "acme/widgets",
         filling: false,
         flag: true,
+        trusted,
         attachments: [],
       })
       .pipe(
@@ -457,7 +460,7 @@ const setup = Effect.fn("setup")(function* (
       /** Waits until every report saved so far is dealt with, and stops the server. */
       finish: Effect.gen(function* () {
         yield* fixed(MARKER_FIXED);
-        const { key } = yield* intake.add({ said: MARKER, flag: true, by: "user" });
+        const { key } = yield* intake.add({ said: MARKER, flag: true, by: "user", trusted: true });
         yield* until(notes.get(key).pipe(Effect.map((note) => note.repeatOf?.state === "unclear")));
         yield* Scope.close(scope, Exit.void);
       }),
@@ -531,7 +534,12 @@ it.layer(layer)("NoteRepeats", (it) => {
         });
         const older = yield* app.fixed(FIXED);
         const server = yield* app.startServer();
-        const report = yield* server.intake.add({ said: REPORT, flag: true, by: "user" });
+        const report = yield* server.intake.add({
+          said: REPORT,
+          flag: true,
+          by: "user",
+          trusted: true,
+        });
         yield* app.until(app.isJoined(report.key));
         yield* server.finish;
 
@@ -671,7 +679,12 @@ it.layer(layer)("NoteRepeats", (it) => {
         const app = yield* setup(options);
         const fixed = yield* app.fixed(FIXED, older);
         const server = yield* app.startServer();
-        const { key } = yield* server.intake.add({ said: REPORT, flag: true, by: "user" });
+        const { key } = yield* server.intake.add({
+          said: REPORT,
+          flag: true,
+          by: "user",
+          trusted: true,
+        });
         yield* app.until(
           app.notes.get(key).pipe(Effect.map(({ repeatOf }) => repeatOf?.state === "unclear")),
         );
@@ -690,6 +703,36 @@ it.layer(layer)("NoteRepeats", (it) => {
         expect(app.helpers()).toHaveLength(helpers);
         expect(app.logs.join("\n")).toContain(key);
         expect(app.logs.join("\n")).not.toContain(SECRET);
+      }),
+    );
+
+    it.effect.each([
+      { who: "wrote the report", report: false, close: true },
+      { who: "closed the older note", report: true, close: false },
+    ])("waits for the user when an agent below full access $who", ({ report, close }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const fixed = yield* app.fixed(FIXED, { trustedClose: close });
+        // Saved before this server started, so only the files can say who did what.
+        const left = yield* app.reported(REPORT, fixed, report);
+        const server = yield* app.startServer();
+        const live = yield* server.intake.add({
+          said: `${REPORT}, on a phone`,
+          flag: true,
+          by: "user",
+          trusted: report,
+        });
+        for (const { key } of [left, live]) {
+          yield* app.until(
+            app.notes.get(key).pipe(Effect.map(({ repeatOf }) => repeatOf?.state === "unclear")),
+          );
+          expect(yield* app.notes.get(key)).toMatchObject({ status: "open", joined: null });
+        }
+        yield* server.finish;
+
+        expect(app.started()).toEqual([]);
+        expect(app.helpers()).toEqual([]);
+        expect(yield* app.notes.get(fixed.key)).toEqual(fixed);
       }),
     );
 

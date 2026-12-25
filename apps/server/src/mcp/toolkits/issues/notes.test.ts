@@ -5,6 +5,7 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
+  type RuntimeMode,
   ThreadId,
   type OrchestrationProjectShell,
   SourceControlProviderKind,
@@ -195,40 +196,46 @@ const getThreadRecords = ((
       })
     : Effect.die(`read the records of ${id}`)) as never;
 
-const threadLayer = Layer.mergeAll(
-  Layer.mock(Orchestrator.OrchestratorV2)({
-    getThreadRecords,
-    getThreadShell: (id) =>
-      Effect.succeed(
-        id === THREAD_ID
-          ? v2PullRequestThread({
-              id: THREAD_ID,
-              projectId: PROJECT_ID,
-              title: "Thread",
-              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-              runtimeMode: "full-access",
-              interactionMode: "default",
-              branch: null,
-              worktreePath: null,
-              pullRequests: [],
-              createdAt: "2026-08-01T00:00:00.000Z",
-              updatedAt: "2026-08-20T00:00:00.000Z",
-              archivedAt: null,
-              settledOverride: null,
-              settledAt: null,
-              latestUserMessageAt: "2026-08-20T00:00:00.000Z",
-            })
-          : null,
+const threadLayer = (runtimeMode: RuntimeMode) =>
+  Layer.mergeAll(
+    Layer.mock(Orchestrator.OrchestratorV2)({
+      getThreadRecords,
+      getThreadShell: (id) =>
+        Effect.succeed(
+          id === THREAD_ID
+            ? v2PullRequestThread({
+                id: THREAD_ID,
+                projectId: PROJECT_ID,
+                title: "Thread",
+                modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+                pullRequests: [],
+                createdAt: "2026-08-01T00:00:00.000Z",
+                updatedAt: "2026-08-20T00:00:00.000Z",
+                archivedAt: null,
+                settledOverride: null,
+                settledAt: null,
+                latestUserMessageAt: "2026-08-20T00:00:00.000Z",
+              })
+            : null,
+        ),
+    }),
+    Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+    Layer.effect(
+      ThreadManagement.ThreadManagementService,
+      Effect.map(ThreadManagement.ThreadManagementService, (live) =>
+        ThreadManagement.ThreadManagementService.of({
+          ...live,
+          getThreadRecords,
+          getThreadShell: (id) =>
+            Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode })),
+        }),
       ),
-  }),
-  Layer.mock(ThreadIssueService.ThreadIssueService)({}),
-  Layer.effect(
-    ThreadManagement.ThreadManagementService,
-    Effect.map(ThreadManagement.ThreadManagementService, (live) =>
-      ThreadManagement.ThreadManagementService.of({ ...live, getThreadRecords }),
-    ),
-  ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer)),
-);
+    ).pipe(Layer.provide(McpToolAccessTestkit.liveThreadsLayer)),
+  );
 
 /** What the note services need but saving, reading and closing a note never call. */
 const noteServiceDoubles = Layer.mergeAll(
@@ -247,7 +254,9 @@ const noteServiceDoubles = Layer.mergeAll(
 const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
   notesDirectory?: string,
   binding?: IssueTrackerProjectBinding,
+  runtimeMode: RuntimeMode = "full-access",
 ) {
+  const threads = threadLayer(runtimeMode);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const folder = notesDirectory ?? (yield* fs.makeTempDirectoryScoped({ prefix: "t3-notes-" }));
@@ -275,14 +284,14 @@ const makeHarness = Effect.fn("makeNotesToolkitHarness")(function* (
         registry,
         issueLayer,
         projectLayer,
-        threadLayer,
+        threads,
         serverConfigLayer,
         noteServiceDoubles,
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
       ),
     ),
   );
-  const layerDependencies = Layer.mergeAll(issueLayer, projectLayer, threadLayer, noteLayer);
+  const layerDependencies = Layer.mergeAll(issueLayer, projectLayer, threads, noteLayer);
   const toolkit = yield* IssuesToolkit.pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
@@ -615,6 +624,25 @@ describe("note tools", () => {
 
         expect(refusal).toMatchObject(error);
         expect(yield* harness.noteFiles).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { runtimeMode: "full-access", trusted: true },
+    { runtimeMode: "auto-accept-edits", trusted: undefined },
+    { runtimeMode: "approval-required", trusted: undefined },
+  ] as const)("marks what a $runtimeMode agent reported and closed: $trusted", (row) =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(undefined, undefined, row.runtimeMode);
+        const { key } = yield* harness.call("create_note", { said: saidWords });
+        yield* harness.call("set_issue_state", { key, state: "Closed", fixedBy: "4f2a9c1" });
+
+        const note = yield* harness.store.get(key);
+        expect(note.status).toBe("closed");
+        expect(note.trustedReport).toBe(row.trusted);
+        expect(note.trustedClose).toBe(row.trusted);
       }),
     ),
   );

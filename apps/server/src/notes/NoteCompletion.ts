@@ -1,5 +1,6 @@
 /** Closes a Picked up note once the thread working on it is done, so nobody has to. */
 import type {
+  CommandId,
   Note,
   OrchestrationV2AppThread,
   OrchestrationV2StoredEvent,
@@ -17,8 +18,10 @@ import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import { MCP_COMMAND_PREFIX } from "../mcp/threadAccess.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { SETTLE_AFTER_RUN_COMMAND_PREFIX } from "../orchestration-v2/ThreadManagementService.ts";
 import { isAutomaticSettlementCommandId } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -54,6 +57,16 @@ const pickedUpAt = (note: Note) =>
         note.created,
     ),
   );
+
+/**
+ * Whether the user or an agent with full access settled `thread`. An agent cannot settle a thread
+ * that runs above its own access, so a thread with full access was settled by one that has it.
+ */
+const settledWithTrust = (commandId: CommandId | null, thread: OrchestrationV2AppThread) =>
+  thread.runtimeMode === "full-access" ||
+  (commandId !== null &&
+    !commandId.startsWith(MCP_COMMAND_PREFIX) &&
+    !commandId.startsWith(SETTLE_AFTER_RUN_COMMAND_PREFIX));
 
 /** One failure is logged and leaves the rest of the work going. */
 const logged = <A, E, R>(
@@ -136,7 +149,13 @@ export const make = Effect.gen(function* () {
     const latest =
       (merged === null ? undefined : finished.find(({ link }) => isMerge(link, merged))) ??
       finished[0];
-    return latest === undefined ? null : { url: latest.link.url, label: `#${latest.link.number}` };
+    if (latest === undefined) return null;
+    return {
+      url: latest.link.url,
+      label: `#${latest.link.number}`,
+      // The host does not say who merged, so only the access of the thread's own agent counts.
+      trusted: thread.runtimeMode === "full-access",
+    };
   });
 
   /** Both kinds of settling look the same on a thread; only the stored event tells them apart. */
@@ -164,11 +183,18 @@ export const make = Effect.gen(function* () {
       // Without a label the link is written as `<address>`.
       url: formatThreadLink({ environmentId, threadId: thread.id }).slice(1, -1),
       label: thread.title,
+      trusted: settledWithTrust(last.value.commandId, thread),
     };
   });
 
-  const close = (note: PickedNote, built: Note["built"]) =>
-    built === null ? Effect.void : change(note, () => ({ status: "closed", built }));
+  const close = (
+    note: PickedNote,
+    done: (NonNullable<Note["built"]> & { readonly trusted: boolean }) | null,
+  ) => {
+    if (done === null) return Effect.void;
+    const { trusted, ...built } = done;
+    return change(note, () => ({ status: "closed", built, trustedClose: trusted }));
+  };
 
   const forEachNote = <E>(
     picked: ReadonlyArray<PickedNote>,

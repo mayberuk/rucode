@@ -5169,7 +5169,7 @@ it.effect(
 const noteRpcs = pickWsRpcs([WS_METHODS.notesList, WS_METHODS.notesAdd]);
 
 it.effect(
-  "listing notes asks for each missing Open write-up, and a note added over the socket is the user's",
+  "listing notes asks for each missing Open write-up if the caller may write, and a note added over the socket is the user's",
   () =>
     Effect.gen(function* () {
       const row = (key: string, status: "open" | "picked-up", filling: boolean) => ({
@@ -5213,31 +5213,44 @@ it.effect(
           list: () => Effect.succeed(listed),
         } as unknown as NoteActions.NoteActions["Service"]),
       );
-      const scopes = [AuthOrchestrationReadScope, AuthSourceControlWriteScope];
-      const client = yield* RpcTest.makeClient(noteRpcs).pipe(
-        Effect.provide(
-          Ws.layerWsRpc(
-            {
-              sessionId: AuthSessionId.make("notes-test"),
-              subject: "notes-test",
-              method: "browser-session-cookie",
-              scopes,
-            },
-            {},
-            yield* ServerBrowser.ServerBrowser,
-            () => Effect.void,
-            { secretReferences: true },
-          ).pipe(Layer.merge(RpcAuthorization.layer(scopes)), Layer.provide(noteServices)),
-        ),
-      );
+      const connect = Effect.fnUntraced(function* (
+        ...scopes: ReadonlyArray<
+          typeof AuthOrchestrationReadScope | typeof AuthSourceControlWriteScope
+        >
+      ) {
+        return yield* RpcTest.makeClient(noteRpcs).pipe(
+          Effect.provide(
+            Ws.layerWsRpc(
+              {
+                sessionId: AuthSessionId.make("notes-test"),
+                subject: "notes-test",
+                method: "browser-session-cookie",
+                scopes,
+              },
+              {},
+              yield* ServerBrowser.ServerBrowser,
+              () => Effect.void,
+              { secretReferences: true },
+            ).pipe(Layer.merge(RpcAuthorization.layer(scopes)), Layer.provide(noteServices)),
+          ),
+        );
+      });
 
+      const reader = yield* connect(AuthOrchestrationReadScope);
+      assert.deepEqual(
+        yield* reader[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }),
+        listed,
+      );
+      assert.deepEqual(asked, []);
+
+      const client = yield* connect(AuthOrchestrationReadScope, AuthSourceControlWriteScope);
       assert.deepEqual(
         yield* client[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }),
         listed,
       );
       assert.deepEqual(asked, ["waiting"]);
       yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
-      assert.deepEqual(added, [{ said: "a", flag: true, by: "user" }]);
+      assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 

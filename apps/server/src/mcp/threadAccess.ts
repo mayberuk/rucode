@@ -471,7 +471,9 @@ export const launchCommandId = Effect.fn("mcp.launchCommandId")(function* (
   return CommandId.make(`mcp:launch:${Hex.encode(digest)}`);
 });
 
+export const MCP_COMMAND_PREFIX = "mcp:";
+
 export const newCommandId = Effect.fn("mcp.newCommandId")(function* () {
   const random = yield* SecureRandom.SecureRandom;
-  return CommandId.make(`mcp:${yield* random.uuidV4()}`);
+  return CommandId.make(`${MCP_COMMAND_PREFIX}${yield* random.uuidV4()}`);
 });

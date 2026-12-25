@@ -97,7 +97,12 @@ export class NoteActions extends Context.Service<
     readonly start: (input: NoteStartInput) => Effect.Effect<Note, NoteError>;
     /** Stops work a note started by itself. A thread the user started is the user's to stop. */
     readonly stop: (input: NoteKeyInput) => Effect.Effect<Note, NoteError>;
-    readonly setStatus: (input: NoteSetStatusInput) => Effect.Effect<Note, NoteError>;
+    readonly setStatus: (
+      input: NoteSetStatusInput & {
+        /** The user or an agent with full access asks. Absent counts as neither. */
+        readonly trusted?: boolean;
+      },
+    ) => Effect.Effect<Note, NoteError>;
     readonly later: (input: NoteLaterInput) => Effect.Effect<Note, NoteError>;
     readonly setComesBack: (input: NoteComesBackInput) => Effect.Effect<Note, NoteError>;
     readonly answer: (input: NoteAnswerInput) => Effect.Effect<Note, NoteError>;
@@ -176,6 +181,10 @@ function searchSnippet(text: string, offset: number): string {
     ? snippet
     : `${cut(snippet, SNIPPET_MAX_LENGTH - 1).trimEnd()}…`;
 }
+
+/** A note that is not Closed only takes the report in, so nobody's closing of it matters. */
+export const mayRestart = (report: Note, older: Note) =>
+  report.trustedReport === true && (older.status !== "closed" || older.trustedClose === true);
 
 const restartsWithin = (note: Note, hours: number, nowMs: number) =>
   note.history.filter(
@@ -641,6 +650,10 @@ const make = Effect.gen(function* () {
         return null;
       }
       if (note.status !== "closed" || report.joined !== null) return null;
+      if (!mayRestart(report, note)) {
+        claim.outcome = "unclear";
+        return null;
+      }
       if (restartsWithin(note, NOTE_AUTO_RESTART_PER_NOTE_HOURS, nowMs) > 0) {
         claim.outcome = "held-twice";
         return null;
@@ -770,7 +783,7 @@ const make = Effect.gen(function* () {
   }, Effect.uninterruptible);
 
   const setStatus: NoteActions["Service"]["setStatus"] = Effect.fn("NoteActions.setStatus")(
-    function* ({ key, status, threadId, built }) {
+    function* ({ key, status, threadId, built, trusted = false }) {
       if (built !== undefined && status !== "closed") {
         return yield* invalid("Only a note that is being closed can say what fixed it.");
       }
@@ -793,7 +806,7 @@ const make = Effect.gen(function* () {
       return yield* notes.update(key, (note) =>
         note.status === status && built === undefined
           ? null
-          : { status, ...(built === undefined ? {} : { built }) },
+          : { status, trustedClose: trusted, ...(built === undefined ? {} : { built }) },
       );
     },
   );

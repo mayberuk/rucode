@@ -1520,6 +1520,59 @@ describe("NotesIssueTracker", () => {
       }),
     );
 
+    it.effect.each([
+      { name: "a new note", retitle: false, said: "Fix the login\n\nIt spins", now: "It hangs\n" },
+      {
+        name: "a note a write-up gave a title",
+        retitle: true,
+        said: "Fix the login\n\nIt spins",
+        now: "It hangs\n",
+      },
+      {
+        name: "a note that is one line",
+        retitle: true,
+        said: "Fix the login",
+        now: "Fix the login\n\nIt hangs\n",
+      },
+    ])("reads the edited body of $name as its words", ({ retitle, said, now }) =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store, ...api } = yield* tracker;
+        const { key } = yield* store.add({ ...DRAFT, said });
+        if (retitle) yield* store.update(key, () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        const text = readNote(notes, key);
+        writeNote(
+          notes,
+          `${key}.md`,
+          `${text.slice(0, text.length - bodyOf(text).length)}It hangs\n`,
+        );
+        expect(yield* store.get(key)).toMatchObject({ said: now, body: "It hangs\n" });
+
+        yield* store.update(key, () => ({ title: "Tidier" }));
+        expect((yield* store.get(key)).said).toBe(now);
+        yield* api.update({ ...target, key, body: "It hangs on the phone" });
+        expect((yield* store.get(key)).said).toBe(
+          now.replace("It hangs\n", "It hangs on the phone"),
+        );
+      }),
+    );
+
+    it.effect("keeps the original title of an older note above its edited body", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        writeNote(notes, "old.md", ["---", ...standard("messy"), "---", "b\n"].join("\n"));
+        yield* store.update("old", () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        const text = readNote(notes, "old");
+        writeNote(
+          notes,
+          "old.md",
+          `${text.slice(0, text.length - bodyOf(text).length)}new words\n`,
+        );
+        expect((yield* store.get("old")).said).toBe("messy\n\nnew words\n");
+      }),
+    );
+
     it.effect("keeps an older closed note's closing date when something else is written", () =>
       Effect.gen(function* () {
         const { notes, clock, tracker } = setup();

@@ -436,6 +436,66 @@ it.layer(NodeServices.layer)("NoteCompletion", (it) => {
     );
   });
 
+  describe("whose closing may start a repeat by itself", () => {
+    it.effect.each([
+      { name: "a merge for an agent with full access", runtimeMode: "full-access", trusted: true },
+      {
+        name: "a merge for an agent below it",
+        runtimeMode: "approval-required",
+        trusted: undefined,
+      },
+    ] as const)("$name: $trusted", ({ runtimeMode, trusted }) =>
+      Effect.gen(function* () {
+        const app = yield* setup({ host: { 95: "open" } });
+        app.threads.set(work, thread(work, { runtimeMode, pullRequests: [pull(95, "open")] }));
+        const { key } = yield* app.pick("Fix the widget", work);
+        yield* app.start;
+        yield* app.report(merge(95));
+        const note = yield* app.notes.get(key);
+        expect(note.status).toBe("closed");
+        expect(note.trustedClose).toBe(trusted);
+      }),
+    );
+
+    it.effect.each([
+      { by: "the user", commandId: "by-hand", runtimeMode: "approval-required", trusted: true },
+      {
+        by: "an agent with full access",
+        commandId: "mcp:1",
+        runtimeMode: "full-access",
+        trusted: true,
+      },
+      {
+        by: "an agent below it",
+        commandId: "mcp:1",
+        runtimeMode: "approval-required",
+        trusted: undefined,
+      },
+      {
+        by: "an agent below it, on itself",
+        commandId: "server:settle-after-run:run-1:4",
+        runtimeMode: "approval-required",
+        trusted: undefined,
+      },
+    ] as const)("settled by $by: $trusted", ({ commandId, runtimeMode, trusted }) =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        app.threads.set(work, thread(work, { runtimeMode }));
+        const { key } = yield* app.pick("Fix the widget", work);
+        yield* app.start;
+        yield* app.store(
+          "thread.settled",
+          thread(work, { ...settled, runtimeMode }),
+          CommandId.make(commandId),
+        );
+        yield* app.settle;
+        const note = yield* app.notes.get(key);
+        expect(note.status).toBe("closed");
+        expect(note.trustedClose).toBe(trusted);
+      }),
+    );
+  });
+
   describe("when a thread is settled", () => {
     it.effect("closes the note it works on, with a link to the thread", () =>
       Effect.gen(function* () {

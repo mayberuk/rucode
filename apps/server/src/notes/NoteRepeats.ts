@@ -187,6 +187,9 @@ export const make = Effect.gen(function* () {
 
   const judge = Effect.fn("NoteRepeats.judge")(function* (report: ReportNote) {
     const older = yield* notes.get(report.repeatOf.key);
+    if (!NoteActions.mayRestart(report, older)) {
+      return { verdict: "untrusted" as const, tried: null, clear: false };
+    }
     const projectId = yield* projectOf(older, report);
     const compared = yield* compare(report, older, projectId);
     const { verdict, tryIt } = compared;

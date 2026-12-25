@@ -54,7 +54,12 @@ export class NoteIntake extends Context.Service<
   {
     /** Returns once the words are on disk; the write-up follows. */
     readonly add: (
-      input: NoteAddInput & { readonly by: NoteSource["by"]; readonly projectId?: ProjectId },
+      input: NoteAddInput & {
+        readonly by: NoteSource["by"];
+        readonly projectId?: ProjectId;
+        /** The user or an agent with full access asks. Absent counts as neither. */
+        readonly trusted?: boolean;
+      },
     ) => Effect.Effect<Note, NoteError>;
     /** Queues a note that still needs its write-up, at most once an hour. */
     readonly requestFill: (key: string) => Effect.Effect<void>;
@@ -335,6 +340,7 @@ const make = Effect.gen(function* () {
       const created = yield* notes.add({
         said,
         flag,
+        trusted: input.trusted ?? false,
         source,
         repository,
         attachments,

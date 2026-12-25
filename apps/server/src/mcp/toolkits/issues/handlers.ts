@@ -27,6 +27,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { loadCaller } from "../../threadAccess.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -49,6 +50,10 @@ interface ResolvedTarget extends IssueRef {
   /** Present when resolving the URL already read the issue. */
   readonly issue?: IssueDetail;
 }
+
+const callerHasFullAccess = loadCaller().pipe(
+  Effect.map(({ limits }) => limits.runtimeMode === "full-access"),
+);
 
 /** What the tools report from a thread shell; exported so the shape is testable without a layer. */
 function listThreadIssues(
@@ -274,6 +279,7 @@ const make = Effect.gen(function* () {
       said: input.said ?? [input.title, input.body].filter(Boolean).join("\n\n"),
       flag: input.flag ?? false,
       by: input.said === undefined ? "agent" : "user",
+      trusted: yield* callerHasFullAccess,
       projectId: scope.projectId,
       ...(threadId === undefined ? {} : { threadId }),
       ...(messageId === undefined ? {} : { messageId }),
@@ -383,6 +389,7 @@ const make = Effect.gen(function* () {
             detail: "fixedBy is only for closing a note.",
           });
         }
+        const trusted = fixedBy !== undefined && (yield* callerHasFullAccess);
         yield* issues.setState({
           ...refOf(target),
           state: input.state,
@@ -392,6 +399,7 @@ const make = Effect.gen(function* () {
             key: target.key,
             status: "closed",
             built: { url: fixedBy, label: fixedBy },
+            trusted,
           });
         }
         return identityOf(target);

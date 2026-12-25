@@ -144,6 +144,12 @@ export const Note = Schema.Struct({
   picked: Schema.NullOr(Schema.Struct({ threadId: ThreadId })),
   /** What closing it produced, for the user to try. */
   built: Schema.NullOr(NoteBuilt),
+  /**
+   * The user, or an agent with full access, wrote this and closed it. Without both, a repeat waits
+   * for the user: work that starts by itself can have more access than the agent that caused it.
+   */
+  trustedReport: Schema.optionalKey(Schema.Boolean),
+  trustedClose: Schema.optionalKey(Schema.Boolean),
   created: IsoDateTime,
   updated: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
