@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, Note, NoteSource, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { NoteTab } from "@t3tools/shared/noteList";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
@@ -459,6 +460,8 @@ function OpenTicket(props: {
     void run("start", (signal) => actions.start(ref, signal, projectId));
 
   const openBuilt = async (url: string) => {
+    const thread = parseThreadLinkHref(url);
+    if (thread !== null) return openThread(thread.environmentId ?? environmentId, thread.threadId);
     if (!/^https?:\/\//i.test(url)) throw null;
     await openLink(url);
   };

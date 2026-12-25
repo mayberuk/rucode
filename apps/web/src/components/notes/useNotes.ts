@@ -22,12 +22,10 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
-import { resolveNoteCaptureTarget } from "~/components/issue/noteCapture.logic";
 import { NOTE_ACTION_DEADLINE_MS, settleWithin } from "~/components/issue/noteSelection.logic";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
 import { toastManager } from "~/components/ui/toast";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
-import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { refreshIssueLists } from "~/state/issues";
 import { NOTE_JOIN_LIMIT, noteEnvironment } from "~/state/notes";
@@ -255,8 +253,10 @@ export function useNotes(tab: NoteTab, today: string) {
   const refresh = () => refreshListing(registry, target);
   useLiveRefresh(() => (isReading ? false : refresh()), { key: "notes" });
 
-  const withAdded = listing.map((entry) => ({
+  const entries = listing.map((entry) => ({
     ...entry,
+    // The next page of one that is not connected cannot load, so nothing may wait for it.
+    hasMore: entry.hasMore && environments.connected.includes(entry.environmentId),
     rows: [
       ...(tab === "open"
         ? added.flatMap(({ environmentId, row, at }) =>
@@ -274,19 +274,19 @@ export function useNotes(tab: NoteTab, today: string) {
   return {
     environments,
     listKey,
-    rows: mergeNotes(withAdded, tab, today),
+    rows: mergeNotes(entries, tab, today),
     pickedUpIn: (environmentId: EnvironmentId) =>
       listing.find((entry) => entry.environmentId === environmentId)?.pickedUp ?? [],
     error: failure === null ? null : formatEnvironmentQueryError(failure, m),
     isReading,
     isAwaiting:
       environments.connection === "connecting" || answering.some((entry) => entry.isAwaiting),
-    hasMore: listing.some((entry) => entry.hasMore),
+    hasMore: entries.some((entry) => entry.hasMore),
     loadMore: () =>
       setRequested({
         listKey,
         pages: new Map(
-          listing.map((entry) => [entry.environmentId, entry.pages + (entry.hasMore ? 1 : 0) || 1]),
+          entries.map((entry) => [entry.environmentId, entry.pages + (entry.hasMore ? 1 : 0) || 1]),
         ),
       }),
     showAdded: (environmentId: EnvironmentId, note: Note) =>
@@ -412,17 +412,8 @@ export function useAddNote(
 ) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
-  const projects = useProjects();
   const add = useAtomCommand(noteEnvironment.add, { reportFailure: false });
-  const resolution = resolveNoteCaptureTarget({
-    current: null,
-    environments: environments.all.map(({ environmentId }) => ({
-      environmentId,
-      supportsIssues: environments.connected.includes(environmentId),
-    })),
-    projects: projects.map(({ environmentId, id }) => ({ environmentId, projectId: id })),
-  });
-  const environmentId = resolution.status === "ready" ? resolution.target.environmentId : null;
+  const environmentId = environments.connected[0] ?? null;
 
   const save = async (said: string) => {
     if (environmentId === null || said.trim() === "") return;
