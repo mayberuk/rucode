@@ -960,7 +960,7 @@ const COORDINATOR_ONLY_TOOLS = [
   "coordinator_message",
   "coordinator_handover",
 ];
-const ANY_THREAD_TOOLS = ["coordinator_read_standing_orders", "coordinator_report_status"];
+const ANY_THREAD_TOOLS = ["coordinator_report_status"];
 const OVERSEEN_ONLY_TOOLS = ["coordinator_attach_evidence"];
 const COORDINATOR_OR_OVERSEEN_TOOLS = ["coordinator_set_hold", "coordinator_record_creation"];
 

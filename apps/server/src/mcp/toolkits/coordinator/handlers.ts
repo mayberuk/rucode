@@ -133,9 +133,6 @@ const handlers = {
       return { order: { ...order, retiredAt: DateTime.formatIso(yield* DateTime.now) } };
     }),
   ),
-  coordinator_read_standing_orders: handler("overseen", (service, caller) =>
-    Effect.map(service.readStandingOrders(caller), (standingOrders) => ({ standingOrders })),
-  ),
   coordinator_gather_evidence: handler("coordinator", (service, caller, input) =>
     service.gatherEvidence(caller, input),
   ),

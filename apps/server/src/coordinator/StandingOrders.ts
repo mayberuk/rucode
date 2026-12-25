@@ -80,19 +80,21 @@ const overseenHeader = (overseer: { readonly name: string; readonly environmentL
 const OVERSEEN_CONTEXT_MAX_BYTES = COORDINATOR_CONTEXT_MAX_BYTES - RUCODE_FLAG_RESERVE_BYTES;
 
 const leftOutNotice = (count: number) =>
-  `Standing orders left out: ${count}. See coordinator_read_standing_orders.`;
+  `Standing orders left out: ${count}. coordinator_report_status returns them.`;
 
 function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
   const lines = orders.map((order) => coordinatorContextText(`- ${order.text}`));
   const render = (count: number) =>
     count === 0 ? header : [header, "Standing orders:", ...lines.slice(0, count)].join("\n");
   const all = render(orders.length);
-  if (byteLength(all) <= OVERSEEN_CONTEXT_MAX_BYTES) return { included: orders, text: all };
+  if (byteLength(all) <= OVERSEEN_CONTEXT_MAX_BYTES)
+    return { included: orders, leftOut: [], text: all };
   const room = OVERSEEN_CONTEXT_MAX_BYTES - byteLength(leftOutNotice(orders.length)) - 1;
   let count = 0;
   while (count < orders.length && byteLength(render(count + 1)) <= room) count++;
   return {
     included: orders.slice(0, count),
+    leftOut: orders.slice(count),
     text: `${render(count)}\n${leftOutNotice(orders.length - count)}`,
   };
 }
@@ -111,12 +113,13 @@ export function unreachedOrdersWarning(
   const others = orders.filter((order) => order.id !== id);
   const cut = new Set<StandingOrderId>();
   // Thread-scoped orders take room only in their own threads, so each audience fits differently.
-  // Null is a thread overseen later; finished threads an order still names read nothing.
-  for (const threadId of [null, ...overseen]) {
-    const leftOut = (from: ReadonlyArray<StandingOrder>) => {
-      const applicable = applicableOrders(from, threadId);
-      return applicable.slice(fitOrders(header, applicable).included.length);
-    };
+  // Null is a thread overseen later. Named threads count only for `id`'s own scope: finished threads
+  // that older orders still name read nothing.
+  const scope = orders.find((order) => order.id === id)?.scope;
+  const named = scope?.kind === "threads" ? scope.threadIds : [];
+  for (const threadId of new Set([null, ...overseen, ...named])) {
+    const leftOut = (from: ReadonlyArray<StandingOrder>) =>
+      fitOrders(header, applicableOrders(from, threadId)).leftOut;
     const already = new Set(leftOut(others).map((order) => order.id));
     for (const order of leftOut(orders)) {
       if (order.id === id || !already.has(order.id)) cut.add(order.id);
@@ -129,7 +132,7 @@ export function unreachedOrdersWarning(
       const added = order.id === id ? " (the one you just set)" : "";
       return `${order.id}${added} "${order.text.replace(/\s+/g, " ").slice(0, 60)}"`;
     });
-  return `No room left in the turn context. Not shown to every thread it applies to: ${names.join("; ")}. Those threads see only a count of what was left out, so retire or shorten orders to fit.`;
+  return `No room left in the turn context. Not shown to every thread it applies to: ${names.join("; ")}. Those threads are told only how many were left out until they report status, so retire or shorten orders to fit.`;
 }
 
 export function coordinatorTurnContext(
@@ -238,9 +241,10 @@ export class StandingOrders extends Context.Service<
   {
     /** Active orders, newest first. */
     readonly list: Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
-    /** Active orders for one thread, the person's ahead of the coordinator's, each newest first. */
-    readonly applicableTo: (
+    /** The orders an overseen thread's turn context has no room for, the person's first. */
+    readonly leftOutFor: (
       threadId: ThreadId,
+      overseer: { readonly name: string; readonly environmentLabel: string },
     ) => Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
     /** Editing keeps the order's creator and date; an unknown id fails `not_found`. */
     readonly upsert: (
@@ -424,8 +428,13 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailed));
   });
 
-  const applicableTo = (threadId: ThreadId) =>
-    Effect.map(list, (orders) => applicableOrders(orders, threadId));
+  const fitFor = (
+    threadId: ThreadId,
+    overseer: { readonly name: string; readonly environmentLabel: string },
+  ) =>
+    Effect.map(list, (orders) =>
+      fitOrders(overseenHeader(overseer), applicableOrders(orders, threadId)),
+    );
 
   const turnContextFor = Effect.fn("StandingOrders.turnContextFor")(function* (
     threadId: ThreadId,
@@ -446,7 +455,7 @@ const make = Effect.gen(function* () {
       } satisfies TurnContext;
     }
     const title = overseer.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
-    const { included, text } = fitOrders(overseenHeader(overseer), yield* applicableTo(threadId));
+    const { included, text } = yield* fitFor(threadId, overseer);
     return {
       key: "rucode_coordinator" as const,
       text,
@@ -457,7 +466,10 @@ const make = Effect.gen(function* () {
 
   return {
     list,
-    applicableTo,
+    leftOutFor: (
+      threadId: ThreadId,
+      overseer: { readonly name: string; readonly environmentLabel: string },
+    ) => Effect.map(fitFor(threadId, overseer), ({ leftOut }) => leftOut),
     upsert,
     retire,
     watches,

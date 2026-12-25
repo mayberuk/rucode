@@ -67,6 +67,9 @@ export const ReportStatusResult = Schema.Struct({
   stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
   woke: Schema.Boolean,
   message: Schema.optionalKey(Schema.String),
+  standingOrdersLeftOut: Schema.optionalKey(
+    Schema.Struct({ count: Schema.Number, texts: Schema.Array(Schema.String) }),
+  ),
 });
 export type ReportStatusResult = typeof ReportStatusResult.Type;
 
@@ -203,9 +206,6 @@ export type StandingOrderParameters = typeof StandingOrderParameters.Type;
 export const StandingOrderResult = Schema.Struct({
   order: StandingOrder,
   warning: Schema.optionalKey(Schema.String),
-});
-export const ReadStandingOrdersResult = Schema.Struct({
-  standingOrders: Schema.Array(StandingOrder),
 });
 
 export const GatherEvidenceParameters = Schema.Struct({

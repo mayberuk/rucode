@@ -393,10 +393,13 @@ it.effect("delivers every order it reports as sent, and the count of those it co
     const { text } = entries[0]!;
     assert.isAtMost(byteLength(text), 3500);
     for (const order of built!.standingOrders) assert.include(text, order.text);
-    const all = yield* orders.applicableTo(OVERSEEN);
-    assert.isAbove(all.length, built!.standingOrders.length);
-    assert.include(text, `left out: ${all.length - built!.standingOrders.length}.`);
-    assert.include(text, "coordinator_read_standing_orders");
+    // The 40 plus the seeded orders, all of which apply to this thread.
+    const leftOut = (yield* orders.list).length - built!.standingOrders.length;
+    assert.isAbove(leftOut, 0);
+    assert.include(
+      text,
+      `Standing orders left out: ${leftOut}. coordinator_report_status returns them.`,
+    );
     assert.isTrue(text.endsWith(RUCODE_FLAG_INSTRUCTION));
   }).pipe(
     Effect.provide(

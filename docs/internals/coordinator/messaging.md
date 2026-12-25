@@ -57,9 +57,9 @@ accident. The tools live in
   an overseen thread the friction-report line is reserved before the standing-orders text is cut,
   so the cap never drops it. The orders are fitted to what that reserve leaves, so the second cut
   never removes an order or the count of those left out.
-- Orders that do not fit are dropped person's-last, and the thread reads them all with
-  `coordinator_read_standing_orders`. The tool is offered to every thread because a session's tool
-  list is fixed when it starts.
+- Orders that do not fit are dropped person's-last. `coordinator_report_status` returns the ones
+  the calling thread is missing, fitted by the same code as the turn context, so no extra tool is
+  needed.
 
 ## The turn-context hook is late-bound
 

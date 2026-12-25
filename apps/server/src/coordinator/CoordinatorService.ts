@@ -332,10 +332,6 @@ export class CoordinatorService extends Context.Service<
     ) => Effect.Effect<StandingOrder, CoordinatorError>;
     /** What setting order `id` cut from some thread's turn context, or null. */
     readonly standingOrderWarning: (id: StandingOrderId) => Effect.Effect<string | null>;
-    /** Every order that applies to the calling thread, those cut from its turn context too. */
-    readonly readStandingOrders: (
-      caller: CoordinatorCaller,
-    ) => Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
     readonly retireStandingOrder: (
       caller: CoordinatorCaller,
       id: StandingOrderId,
@@ -449,7 +445,6 @@ export const unavailable: CoordinatorService["Service"] = {
   retireGrantEntry: refuseUnconfigured,
   upsertStandingOrder: refuseUnconfigured,
   standingOrderWarning: () => Effect.succeed(null),
-  readStandingOrders: refuseUnconfigured,
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
@@ -1313,16 +1308,44 @@ const make = Effect.gen(function* () {
     if ((yield* registry.coordinatorThreadId) === null) return yield* notConfigured();
     return yield* mutating(rules.peerReport(report));
   });
-  const reportStatus = Effect.fn("CoordinatorService.reportStatus")(function* (
-    caller: CoordinatorCaller,
+  const overseerIdentity = Effect.gen(function* () {
+    const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
+    const environmentLabel = Option.isSome(environment)
+      ? (yield* environment.value.getDescriptor).label
+      : "this server";
+    return { name, environmentLabel };
+  });
+
+  // Never fails: the status is already recorded.
+  const leftOutOrders = Effect.fn("CoordinatorService.leftOutOrders")(function* (
+    threadId: ThreadId,
+  ) {
+    return yield* Effect.flatMap(overseerIdentity, (identity) =>
+      orders.leftOutFor(threadId, identity),
+    ).pipe(
+      Effect.map((leftOut) =>
+        leftOut.length === 0
+          ? {}
+          : {
+              standingOrdersLeftOut: {
+                count: leftOut.length,
+                texts: leftOut.map((order) => order.text),
+              },
+            },
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning("Failed to read the standing orders left out of a thread.", {
+          error,
+        }).pipe(
+          Effect.as({ message: "Recorded, but the left-out standing orders could not be read." }),
+        ),
+      ),
+    );
+  });
+  const recordStatus = Effect.fnUntraced(function* (
     threadId: ThreadId,
     report: ReportStatusParameters,
   ) {
-    if (caller.kind === "thread" && caller.threadId !== threadId) {
-      return yield* refuse("A thread reports only its own status.");
-    }
-    const remote = yield* remoteOversightOf(threadId);
-    if (remote !== null) return yield* forwarding.report(threadId, report, remote);
     const { stageIgnored } = yield* registry.reportStatus(threadId, report);
     const states = yield* rules.states.pipe(Effect.orElseSucceed(() => []));
     const effect = states.find((state) => state.id === "thread-asks-question")?.effect;
@@ -1332,6 +1355,23 @@ const make = Effect.gen(function* () {
       stageIgnored,
       woke: report.needs !== "nothing" && effect === "now",
     } satisfies ReportStatusResult;
+  });
+  const reportStatus = Effect.fn("CoordinatorService.reportStatus")(function* (
+    caller: CoordinatorCaller,
+    threadId: ThreadId,
+    report: ReportStatusParameters,
+  ) {
+    if (caller.kind === "thread" && caller.threadId !== threadId) {
+      return yield* refuse("A thread reports only its own status.");
+    }
+    const remote = yield* remoteOversightOf(threadId);
+    const result: ReportStatusResult =
+      remote !== null
+        ? yield* forwarding.report(threadId, report, remote)
+        : yield* recordStatus(threadId, report);
+    // `turnContextFor` puts orders in this same case: a thread with a local overseer.
+    if (caller.kind !== "thread" || (yield* overseerOf(threadId)) === null) return result;
+    return { ...result, ...(yield* leftOutOrders(threadId)) };
   });
 
   const pendingRemoval = store
@@ -1862,14 +1902,6 @@ const make = Effect.gen(function* () {
     return yield* mutating(orders.upsert(asGrantCaller(caller), input));
   });
 
-  const overseerIdentity = Effect.gen(function* () {
-    const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
-    const environmentLabel = Option.isSome(environment)
-      ? (yield* environment.value.getDescriptor).label
-      : "this server";
-    return { name, environmentLabel };
-  });
-
   // Never fails: the order is already saved, and a failed tool call would invite setting it twice.
   const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
     id: StandingOrderId,
@@ -1886,15 +1918,6 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-  });
-
-  const readStandingOrders = Effect.fn("CoordinatorService.readStandingOrders")(function* (
-    caller: CoordinatorCaller,
-  ) {
-    if (caller.kind !== "thread") {
-      return yield* refuse("A thread reads the standing orders that apply to it.");
-    }
-    return yield* orders.applicableTo(caller.threadId);
   });
 
   const retireStandingOrder = Effect.fn("CoordinatorService.retireStandingOrder")(function* (
@@ -2065,7 +2088,6 @@ const make = Effect.gen(function* () {
     retireGrantEntry,
     upsertStandingOrder,
     standingOrderWarning,
-    readStandingOrders,
     retireStandingOrder,
     recordCreation,
     completeDeletion,

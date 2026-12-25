@@ -474,11 +474,16 @@ describe("the turn context", () => {
         lines.slice(0, -1),
         included.map((order) => `- ${order.text}`),
       );
-      assert.match(lines.at(-1)!, new RegExp(`left out: ${42 - included.length}\\.`));
-      assert.include(lines.at(-1), "coordinator_read_standing_orders");
+      assert.strictEqual(
+        lines.at(-1),
+        `Standing orders left out: ${42 - included.length}. coordinator_report_status returns them.`,
+      );
       const listed = yield* orders.list;
       assert.deepStrictEqual(included, listed.slice(0, included.length));
-      assert.deepStrictEqual(yield* orders.applicableTo(worker), listed);
+      assert.deepStrictEqual(
+        yield* orders.leftOutFor(worker, overseer),
+        listed.slice(included.length),
+      );
       // The next order did not fit, so adding it would have crossed the limit.
       const next = listed[included.length]!;
       assert.isAbove(byteLength(`${context!.text}\n- ${next.text}`), 3500 - reserved);
@@ -589,6 +594,20 @@ describe("when standing orders do not all fit", () => {
       assert.include(warning!, oldest.id);
       const other = yield* orders.turnContextFor(otherWorker, overseer);
       assert.deepStrictEqual(other!.standingOrders, [oldest]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("checks the threads a new order names, overseen or not yet", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(12, person);
+      const added = yield* orders.upsert(asThread, {
+        text: long("For a thread not overseen yet"),
+        scope: { kind: "threads", threadIds: [otherWorker] },
+      });
+
+      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+
+      assert.include(warning ?? "", `${added.id} (the one you just set)`);
     }).pipe(Effect.provide(testLayer)),
   );
 

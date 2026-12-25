@@ -111,7 +111,6 @@ const METHODS = [
   "removeWatch",
   "upsertStandingOrder",
   "standingOrderWarning",
-  "readStandingOrders",
   "retireStandingOrder",
   "gatherEvidence",
   "attachEvidence",
@@ -280,7 +279,6 @@ const minimalArgs = {
   coordinator_watch: { label: "CI", condition: "CI finishes", dueAt },
   coordinator_unwatch: { id: "watch_1" },
   coordinator_standing_order: { text: "Always run tests.", scope: { kind: "all-overseen" } },
-  coordinator_read_standing_orders: {},
   coordinator_gather_evidence: { question: "Is it safe?", workTools: false },
   coordinator_attach_evidence: { items: [], noWorkToolEvidence: true },
   coordinator_machine: {},
@@ -289,18 +287,11 @@ const minimalArgs = {
 
 const toolNames = Object.keys(minimalArgs) as ReadonlyArray<keyof typeof minimalArgs>;
 
-const overseenTools = new Set([
-  "coordinator_report_status",
-  "coordinator_attach_evidence",
-  "coordinator_read_standing_orders",
-]);
+const overseenTools = new Set(["coordinator_report_status", "coordinator_attach_evidence"]);
 const eitherTools = new Set(["coordinator_set_hold", "coordinator_record_creation"]);
 // Offered to every real thread, because a live session's tool list cannot change when the
 // thread is put under a coordinator; the call itself still needs the overseen role.
-const offeredToAnyThread = new Set([
-  "coordinator_report_status",
-  "coordinator_read_standing_orders",
-]);
+const offeredToAnyThread = new Set(["coordinator_report_status"]);
 const allowedCallers = (name: string): ReadonlyArray<keyof typeof callers> =>
   overseenTools.has(name)
     ? ["overseen"]
@@ -315,7 +306,7 @@ const refusalDetail = (name: string) =>
       ? "only the coordinator thread or a thread the coordinator oversees may call this"
       : "only the coordinator thread may call this";
 
-it("registers exactly the 24 coordinator tools", () => {
+it("registers exactly the 23 coordinator tools", () => {
   expect(Object.keys(CoordinatorToolkit.tools).sort()).toEqual(
     [
       "coordinator_directory",
@@ -335,7 +326,6 @@ it("registers exactly the 24 coordinator tools", () => {
       "coordinator_watch",
       "coordinator_unwatch",
       "coordinator_standing_order",
-      "coordinator_read_standing_orders",
       "coordinator_gather_evidence",
       "coordinator_attach_evidence",
       "coordinator_machine",
@@ -713,7 +703,6 @@ it.effect("lists only the tools the caller's role allows", () =>
       .sort();
     expect(yield* visibleTools(callers.overseen)).toEqual([
       "coordinator_attach_evidence",
-      "coordinator_read_standing_orders",
       "coordinator_record_creation",
       "coordinator_report_status",
       "coordinator_set_hold",
@@ -724,10 +713,7 @@ it.effect("lists only the tools the caller's role allows", () =>
     );
     expect(forCoordinator).toContain("coordinator_message");
     expect(forCoordinator).toContain("coordinator_handover");
-    expect(yield* visibleTools(callers.stranger)).toEqual([
-      "coordinator_read_standing_orders",
-      "coordinator_report_status",
-    ]);
+    expect(yield* visibleTools(callers.stranger)).toEqual(["coordinator_report_status"]);
     expect(yield* visibleTools(callers.coordinatorSubagent)).toEqual([]);
     expect(yield* visibleTools(callers.outsideClient)).toEqual([]);
   }),
@@ -792,38 +778,46 @@ it.effect(
     }),
 );
 
-it.effect(
-  "adds the service's warning to a new standing order and reads a thread its orders",
-  () => {
-    const order = {
-      id: "order_1",
-      text: "Always run tests.",
-      scope: { kind: "all-overseen" },
-      createdAt: "2026-01-01T00:00:00.000Z",
-      createdBy: "person",
-      retiredAt: null,
-    } as const;
-    return withHarness(
-      {
-        upsertStandingOrder: () => Effect.succeed(order),
-        standingOrderWarning: () => Effect.succeed("order_1 is not shown"),
-        readStandingOrders: () => Effect.succeed([order]),
-      },
-      ({ calls }) =>
-        Effect.gen(function* () {
-          const set = yield* call(
-            "coordinator_standing_order",
-            { text: order.text, scope: order.scope, forPerson: true },
-            callers.coordinator,
-          );
-          expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
-          expect(calls[0]).toMatchObject(["upsertStandingOrder", {}, { forPerson: true }]);
-          const read = yield* call("coordinator_read_standing_orders", {}, callers.overseen);
-          expect(read.structuredContent).toStrictEqual({ standingOrders: [order] });
-        }),
-    );
-  },
-);
+it.effect("returns the service's standing-order warning and left-out orders to the caller", () => {
+  const order = {
+    id: "order_1",
+    text: "Always run tests.",
+    scope: { kind: "all-overseen" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    createdBy: "person",
+    retiredAt: null,
+  } as const;
+  const report = {
+    recorded: true,
+    overseer: null,
+    stageIgnored: null,
+    woke: false,
+    standingOrdersLeftOut: { count: 1, texts: [order.text] },
+  } as const;
+  return withHarness(
+    {
+      upsertStandingOrder: () => Effect.succeed(order),
+      standingOrderWarning: () => Effect.succeed("order_1 is not shown"),
+      reportStatus: () => Effect.succeed(report),
+    },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const set = yield* call(
+          "coordinator_standing_order",
+          { text: order.text, scope: order.scope, forPerson: true },
+          callers.coordinator,
+        );
+        expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
+        expect(calls[0]).toMatchObject(["upsertStandingOrder", {}, { forPerson: true }]);
+        const read = yield* call(
+          "coordinator_report_status",
+          { update: "Reading orders", needs: "nothing" },
+          callers.overseen,
+        );
+        expect(read.structuredContent).toStrictEqual(report);
+      }),
+  );
+});
 
 it.effect("shapes the plain results the tools wrap around the service's answer", () =>
   withHarness(
