@@ -1327,6 +1327,12 @@ describe("withMessageSenderNote", () => {
       "Hi",
       '[RuCode: the agent in RuCode thread "t" sent this message, not the user.]\n\nHi',
     ],
+    [
+      { ...thread, delegatedTaskPrompt: true },
+      "Hi",
+      "[RuCode: the agent in RuCode thread \"t\" sent this message, not the user. This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task.]\n\nHi",
+    ],
+    [{ ...thread, delegatedTaskPrompt: true }, "$deploy ship it", "$deploy ship it"],
     [thread, " /git/review staged", " /git/review staged"],
     [thread, "$deploy ship it", "$deploy ship it"],
     [
