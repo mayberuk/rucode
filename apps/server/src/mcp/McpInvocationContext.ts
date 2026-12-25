@@ -194,6 +194,11 @@ export interface McpInvocationScope {
   readonly forge?: boolean;
   /** Whether the calling thread is the coordinator or one it oversees; `/mcp` reads it per request. */
   readonly coordinatorRole?: "coordinator" | "overseen";
+  /**
+   * A delegated thread offered status reporting: it is overseen, or its parent coordinates or is
+   * overseen. Listing only; the call still needs the thread's own link.
+   */
+  readonly delegateMayReport?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -334,12 +339,16 @@ export const overseenOnly = (): boolean => hasCoordinatorRole("overseen");
 /**
  * `McpSchema.EnabledWhen` for a tool an overseen thread uses but that every thread must be offered:
  * a session's tool list is fixed when it starts, and a thread can be put under a coordinator later.
- * Discovery only: handlers re-check the role.
+ * A delegated thread is offered it only with `delegateMayReport`. Discovery only: handlers re-check
+ * the role.
  */
 export const visibleToThreads = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread !== undefined && scope.thread.subagent !== true;
+  return (
+    scope?.thread !== undefined &&
+    (scope.thread.subagent !== true || scope.delegateMayReport === true)
+  );
 };
 
 /** `McpSchema.EnabledWhen` for tools both the coordinator and the threads it oversees use. */

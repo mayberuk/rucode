@@ -39,15 +39,15 @@ export const coordinatorService = Effect.serviceOption(CoordinatorService.Coordi
 );
 
 /**
- * Discovery hides a tool from the wrong role; this is the authority. A delegated child shares its
- * parent's thread id but is never offered these tools, so it is refused here too.
+ * Discovery hides a tool from the wrong role; this is the authority. A delegated thread may only
+ * report its own status, under its own oversight link.
  */
 export const requireRole = Effect.fn("CoordinatorToolkit.requireRole")(function* (
   role: CoordinatorToolRole,
 ) {
   const service = yield* coordinatorService;
   const { thread } = yield* McpInvocationContext.McpInvocationContext;
-  if (thread === undefined || thread.subagent === true) {
+  if (thread === undefined || (thread.subagent === true && role !== "reporter")) {
     return yield* refuseGrant(refusals[role]);
   }
   const isCoordinator = yield* service.isCoordinatorThread(thread.threadId);

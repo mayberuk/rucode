@@ -206,7 +206,7 @@ export type RunMark = "needs-you" | "stale" | "paused" | "normal";
 
 export function runMark(record: CoordinatorThreadRecord, feed: SettledFeed, now: Date): RunMark {
   if (record.group === "needs-you") return "needs-you";
-  // A helper never reports a stage, so the server's stale health and a missing stage say nothing about it.
+  // A helper need not report a stage, so the server's stale health and a missing stage say nothing about it.
   const silent =
     record.helper != null
       ? feed.kind === "lost"
