@@ -908,7 +908,9 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       favorite: Schema.optional(Schema.Literal(true)),
     }),
   ),
-  /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
+  /** Set when `models` is empty because that instance lists the same ones. */
+  modelsSameAs: Schema.optionalKey(ProviderInstanceId),
+  /** Models left out of `models`: unlisted visible models, matches past the cap with `search`, or all of a disabled one's. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
   canRunChildTask: Schema.Boolean,

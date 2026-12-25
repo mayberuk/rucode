@@ -440,9 +440,7 @@ export const UsageToolSpendGroup = Schema.Struct({
   label: Schema.NullOr(Schema.String),
   totals: UsageTotals,
   costSource: Schema.Literals(["providerReported", "modelPriced", "unpriced", "mixed"]),
-  /** Thread groups only: the thread's own requests. */
-  own: Schema.NullOr(UsageTotals),
-  /** Thread groups only: requests of threads delegated from it. */
+  /** Thread groups: delegated threads' requests, beside `totals`. Zero if none, null if unknown. */
   children: Schema.NullOr(UsageTotals),
 });
 export type UsageToolSpendGroup = typeof UsageToolSpendGroup.Type;
@@ -453,7 +451,9 @@ export const UsageToolAnswer = Schema.Struct({
   missingMachines: Schema.Array(
     Schema.Struct({ label: Schema.String, lastSeenAt: Schema.NullOr(Schema.DateTimeUtc) }),
   ),
-  pools: Schema.Array(UsageToolPool),
+  /** Null when only spend was asked; `hint` then says how to get them. */
+  pools: Schema.NullOr(Schema.Array(UsageToolPool)),
+  hint: Schema.optionalKey(Schema.String),
   burning: Schema.NullOr(Schema.Array(UsageToolBurning)),
   thread: Schema.NullOr(UsageToolThread),
   spend: Schema.NullOr(

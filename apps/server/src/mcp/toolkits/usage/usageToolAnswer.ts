@@ -363,7 +363,6 @@ const spendFor = Effect.fn("usageToolAnswer.spend")(function* (
           label: group.label,
           totals: group.totals,
           costSource: costSource(group.totals),
-          own: children === undefined ? null : group.totals,
           children:
             children === undefined
               ? null
@@ -430,28 +429,44 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
       ]),
   );
 
+  // Limit windows are long and a spend question does not need them.
+  const spendOnly =
+    input.spend !== undefined &&
+    input.pool === undefined &&
+    percent === undefined &&
+    !input.burning &&
+    input.threadId === undefined;
+
   return {
     asOf: now,
     partial: missing.size > 0 || reads.some((fleetRead) => fleetRead.partial),
     missingMachines: [...missing.values()],
-    pools: pools.map((pool) => {
-      const coverage = forecastSwitchingCoverage(pool, fleet, readings, settings, now);
-      return {
-        poolKey: pool.key,
-        name: pool.name,
-        provider: pool.provider,
-        scope: pool.scope,
-        coveredUntil: coverage.coveredUntil,
-        gap: coverage.gap,
-        headroomAt: percent === undefined ? null : headroomAt(pool, fleet, readings, percent, now),
-        accounts: membersOf(pool, fleet).map((account) =>
-          toolAccount(
-            account,
-            readings.find((reading) => reading.accountKey === account.key),
-          ),
-        ),
-      };
-    }),
+    pools: spendOnly
+      ? null
+      : pools.map((pool) => {
+          const coverage = forecastSwitchingCoverage(pool, fleet, readings, settings, now);
+          return {
+            poolKey: pool.key,
+            name: pool.name,
+            provider: pool.provider,
+            scope: pool.scope,
+            coveredUntil: coverage.coveredUntil,
+            gap: coverage.gap,
+            headroomAt:
+              percent === undefined ? null : headroomAt(pool, fleet, readings, percent, now),
+            accounts: membersOf(pool, fleet).map((account) =>
+              toolAccount(
+                account,
+                readings.find((reading) => reading.accountKey === account.key),
+              ),
+            ),
+          };
+        }),
+    ...(spendOnly
+      ? {
+          hint: "No limit windows on a spend-only call. Omit `spend` for every pool, or pass `pool` beside it for one.",
+        }
+      : {}),
     burning: burning?.burning ?? null,
     thread,
     spend: spend?.spend ?? null,

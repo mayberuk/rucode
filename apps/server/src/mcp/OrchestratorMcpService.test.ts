@@ -123,6 +123,14 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const sharedModelIds = (
+  result: OrchestratorMcpCapabilitiesResult,
+  instanceId: ProviderInstanceId,
+): ReadonlyArray<string> | undefined => {
+  const entry = result.providers.find((provider) => provider.providerInstanceId === instanceId);
+  if (entry?.modelsSameAs !== undefined) return sharedModelIds(result, entry.modelsSameAs);
+  return entry?.models.map((model) => model.id);
+};
 const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2817,10 +2825,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const byId = new Map(
             capabilities.providers.map((provider) => [provider.providerInstanceId, provider]),
           );
+          const listedSlugs = (provider: ServerProvider) =>
+            provider.enabled ? provider.models.map((model) => model.slug) : [];
           for (const provider of providers) {
             assert.deepEqual(
-              byId.get(provider.instanceId)?.models.map((model) => model.id),
-              provider.models.map((model) => model.slug),
+              sharedModelIds(capabilities, provider.instanceId),
+              listedSlugs(provider),
             );
           }
 
@@ -2838,12 +2848,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           }));
           const refreshed = yield* service.capabilities(scope);
           for (const provider of providers) {
-            assert.deepEqual(
-              refreshed.providers
-                .find((entry) => entry.providerInstanceId === provider.instanceId)
-                ?.models.map((model) => model.id),
-              provider.models.map((model) => model.slug),
-            );
+            assert.deepEqual(sharedModelIds(refreshed, provider.instanceId), listedSlugs(provider));
           }
 
           for (const instanceId of [
@@ -3011,6 +3016,62 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         ],
       },
     ];
+
+    it.effect("lists one model list for instances of a driver that offer the same models", () =>
+      Effect.gen(function* () {
+        const claude = {
+          ...providerSnapshot({
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            driver: ProviderDriverKind.make("claudeAgent"),
+          }),
+          models: [model("opus"), model("sonnet")],
+        };
+        const second = { ...claude, instanceId: ProviderInstanceId.make("claude-second") };
+        // Another driver with the same ids keeps its own list.
+        const other = { ...claude, ...catalog[0]!, models: claude.models };
+        const capabilities = yield* capabilitiesWith(undefined, [claude, other, second]);
+        const [first, different, repeat] = capabilities.providers;
+        assert.deepEqual(
+          first!.models.map((entry) => entry.id),
+          ["opus", "sonnet"],
+        );
+        assert.isUndefined(first!.modelsSameAs);
+        assert.isUndefined(different!.modelsSameAs);
+        assert.strictEqual(repeat!.modelsSameAs, claude.instanceId);
+        assert.deepEqual(repeat!.models, []);
+        // A reader that does not know `modelsSameAs` must still see that models were left out.
+        assert.strictEqual(repeat!.omittedModels, 2);
+      }),
+    );
+
+    it.effect("lists a disabled instance with its constraint and no models", () =>
+      Effect.gen(function* () {
+        const [codex, opencode] = catalog;
+        const capabilities = yield* capabilitiesWith(undefined, [
+          codex!,
+          { ...opencode!, enabled: false },
+        ]);
+        const disabled = capabilities.providers[1]!;
+        assert.strictEqual(disabled.providerInstanceId, opencodeInstanceId);
+        assert.deepEqual(disabled.constraints, ["Provider instance is disabled."]);
+        assert.isFalse(disabled.canRunChildTask);
+        assert.deepEqual(disabled.models, []);
+        // All but the one the preferences hide.
+        assert.strictEqual(disabled.omittedModels, opencode!.models.length - 1);
+        assert.isAbove(capabilities.providers[0]!.models.length, 0);
+      }),
+    );
+
+    it.effect("lists the models of an instance that only the caller's project disables", () =>
+      Effect.gen(function* () {
+        const [codex] = catalog;
+        const elsewhere = { ...codex!, instanceId: ProviderInstanceId.make("codex-elsewhere") };
+        const capabilities = yield* capabilitiesWith(undefined, [elsewhere]);
+        const listed = capabilities.providers[0]!;
+        assert.include(listed.constraints, "Provider instance is disabled.");
+        assert.isAbove(listed.models.length, 0);
+      }),
+    );
 
     const capabilitiesWith = (search?: string, providers = catalog) =>
       Effect.gen(function* () {
