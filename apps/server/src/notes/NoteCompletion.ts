@@ -27,7 +27,7 @@ import {
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
 
-export class NoteCompletion extends Context.Service<
+class NoteCompletion extends Context.Service<
   NoteCompletion,
   { readonly start: () => Effect.Effect<void, never, Scope.Scope> }
 >()("t3/notes/NoteCompletion") {}
