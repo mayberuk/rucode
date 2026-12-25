@@ -724,7 +724,7 @@ it.effect("lists only the tools the caller's role allows", () =>
 
 const delegated = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
   ...threadScope(threadId, undefined, true),
-  overseenDelegate: true,
+  delegateMayReport: true,
 });
 
 it.effect("lets an overseen delegated thread report under its own id and nothing else", () =>
@@ -765,7 +765,7 @@ it.effect("lets an overseen delegated thread report under its own id and nothing
   ),
 );
 
-it.effect("refuses a status report from a delegated thread that lost its oversight link", () =>
+it.effect("refuses a status report from a listed delegated thread with no link of its own", () =>
   withHarness({}, ({ calls }) =>
     Effect.gen(function* () {
       const result = yield* call(

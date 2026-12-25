@@ -393,6 +393,24 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.logDebug("remote oversight lookup failed", { cause }).pipe(Effect.as(false)),
           ),
         );
+  // A session's tool list is fixed at start and a child's own link is written later by event
+  // ingest, so the launchers' links, already committed, decide the listing too.
+  const delegateMayReport = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    role: McpInvocationContext.McpInvocationScope["coordinatorRole"],
+  ) {
+    if (role === "overseen" || (yield* remotelyOverseen(threadId))) return true;
+    if (Option.isNone(projections)) return false;
+    const thread = yield* projections.value
+      .findThread(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    for (const launcher of [thread?.lineage.parentThreadId, thread?.delegatedFrom?.threadId]) {
+      if (launcher == null) continue;
+      if ((yield* coordinatorRoleOf(launcher)) !== undefined) return true;
+      if (yield* remotelyOverseen(launcher)) return true;
+    }
+    return false;
+  });
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -521,10 +539,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const coordinatorRole =
       limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
-    const overseenDelegate =
+    const mayReport =
       limited.thread?.subagent === true &&
-      (coordinatorRole === "overseen" ||
-        (coordinatorRole === undefined && (yield* remotelyOverseen(limited.thread.threadId))));
+      (yield* delegateMayReport(limited.thread.threadId, coordinatorRole));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -539,7 +556,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
-      ...(overseenDelegate ? { overseenDelegate } : {}),
+      ...(mayReport ? { delegateMayReport: true } : {}),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });

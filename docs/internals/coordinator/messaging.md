@@ -13,8 +13,9 @@ accident. The tools live in
   coordinator nor overseen. The one exception is `coordinator_report_status`, which every top-level thread
   lists (about 1.1 KB): a live session's tool list is fixed when it starts, so a thread put under a
   coordinator later could never otherwise get it without a restart. A delegated thread lists it
-  only while it is overseen itself, so one put under a coordinator mid-session gets it at its next
-  session.
+  only when it is overseen, or the thread that launched it coordinates or is overseen: its own link
+  is written after it is created, too late for the tool list. With neither at session start, a later
+  link brings the tool at the next session.
 - Hiding is only a convenience. The handler re-checks the role at call time
   ([callerRole.ts](../../../apps/server/src/mcp/toolkits/coordinator/callerRole.ts)), and a
   delegated thread is refused every coordinator tool there except its own status report. A
