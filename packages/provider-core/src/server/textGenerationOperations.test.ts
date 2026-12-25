@@ -615,6 +615,11 @@ it.effect.each([
     field: { reason: "r".repeat(401), tryIt: "t".repeat(401) },
     expected: { reason: "r".repeat(400), tryIt: "t".repeat(400) },
   },
+  {
+    name: "drops an emoji that the 400 character cut would split",
+    field: { reason: `${"r".repeat(399)}😀` },
+    expected: { reason: "r".repeat(399) },
+  },
   { name: "has no way to try when it is empty", field: { tryIt: "" }, expected: { tryIt: null } },
   { name: "has no way to try when it is blank", field: { tryIt: "  " }, expected: { tryIt: null } },
   { name: "has no way to try when it is null", field: { tryIt: null }, expected: { tryIt: null } },

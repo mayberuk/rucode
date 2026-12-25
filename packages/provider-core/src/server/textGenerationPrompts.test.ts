@@ -292,6 +292,7 @@ describe("buildNoteRepeatCheckPrompt", () => {
       /"different" .*another fault in the same screen or feature.*a wish.*how the fix looks/,
     );
     expect(prompt).toMatch(/"unsure" when the user's words do not settle it/);
+    expect(prompt).toMatch(/reason: One plain sentence\./);
     expect(prompt).toMatch(
       /reading the code, running one test that already exists.*one command that changes nothing/,
     );
