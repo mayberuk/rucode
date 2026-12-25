@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
@@ -79,7 +80,6 @@ function withFakeClaudeEnv<A, E, R>(
     imageAttemptLog?: string;
     configDirMustBe?: string;
     cwdMustNotBe?: string;
-    cwdMustBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
     instanceId?: ProviderInstanceId;
@@ -107,7 +107,6 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
-      T3_FAKE_CLAUDE_CWD_MUST_BE: input.cwdMustBe,
       T3_FAKE_CLAUDE_SETTINGS_LOG: input.settingsLog,
       T3_FAKE_CLAUDE_CONFIG_DIR_MUST_BE: input.configDirMustBe,
     };
@@ -454,12 +453,31 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       ),
   );
 
-  it.effect(
-    "writes a handoff summary under the project's settings, like the session it is for",
-    () =>
+  it.effect.each([
+    { file: "project/.claude/settings.json", settings: { model: "opus" }, writes: true },
+    {
+      file: "project/.claude/settings.json",
+      settings: { env: { ANTHROPIC_BASE_URL: "https://gateway.example" } },
+      writes: false,
+    },
+    {
+      file: "project/.claude/settings.local.json",
+      settings: { env: { CLAUDE_CODE_USE_BEDROCK: "1" } },
+      writes: false,
+    },
+    { file: "home/settings.json", settings: { apiKeyHelper: "./key.sh" }, writes: false },
+  ])(
+    "sends a handoff summary only where the session must go too: $file $settings",
+    ({ file, settings, writes }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const project = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-project-" });
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-summary-" });
+        const cwd = path.join(root, "project");
+        yield* fs.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
+        yield* fs.makeDirectory(path.join(root, "home"));
+        yield* fs.writeFileString(path.join(root, file), JSON.stringify(settings));
+        const settingsLog = path.join(root, "called.json");
         const summary = {
           goal: "Ship it",
           standingRules: [],
@@ -474,16 +492,22 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           nextStep: "",
         };
         const written = yield* withFakeClaudeEnv(
-          { output: JSON.stringify({ structured_output: summary }), cwdMustBe: project },
+          {
+            output: JSON.stringify({ structured_output: summary }),
+            argsMustContain: "--setting-sources  --disable-slash-commands",
+            settingsLog,
+            claudeConfig: { homePath: path.join(root, "home") },
+          },
           (textGeneration) =>
             textGeneration.generateHandoffSummary!({
-              cwd: project,
+              cwd,
               transcript: "USER:\nShip it",
               maxWords: 100,
               modelSelection: titleInput.modelSelection,
-            }),
+            }).pipe(Effect.option),
         );
-        expect(written.goal).toBe("Ship it");
+        expect(Option.isSome(written)).toBe(writes);
+        expect(yield* fs.exists(settingsLog)).toBe(writes);
       }),
   );
 

@@ -1264,7 +1264,14 @@ describe("written handoff summary", () => {
       replied(1, "Shall I open a draft pull request?"),
       said(2, "Yes."),
     ]);
-    assert.lengthOf(summary.match(/^- .*message 1, which answers item item:1 /gmu) ?? [], 3);
+    assert.lengthOf(
+      summary.match(/^- .*message 1 \(it answers item item:1; read that too\)/gmu) ?? [],
+      2,
+    );
+    assert.match(
+      rendered({ standingApprovals: ["Yes."] }, [said(2, "Yes.")]),
+      /^- See all of message 1 \(short, so read what came before item item:2 too\)/mu,
+    );
   });
 
   it("names the user's later messages it does not show, which can withdraw an approval", () => {
@@ -1277,6 +1284,13 @@ describe("written handoff summary", () => {
     const approvals = summary.split("## Approvals\n")[1]?.split("\n## ")[0] ?? "";
     assert.match(approvals, /later message from the user can withdraw it/u);
     assert.match(approvals, /does not show: item:3\. Before you act/u);
+
+    const repeated = rendered({ standingApprovals: ["you can push to main"] }, [
+      said(1, "You can push to main."),
+      said(2, `Stop pushing there. ${"x".repeat(6_000)}`),
+      said(3, "Did I say you can push to main?"),
+    ]);
+    assert.match(repeated, /does not show: item:2\. Before you act/u);
   });
 
   it("shows no part of a message over 1,000 bytes and sends the reader to it", () => {

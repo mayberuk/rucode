@@ -209,15 +209,17 @@ function renderWithSources(
             matches.slice(0, -1).map((match) => match.itemId),
             5,
           )})`;
-    if (labels.length === 1) oldestApproval = Math.min(oldestApproval, source.number);
+    if (labels.length === 1) oldestApproval = Math.min(oldestApproval, matches[0]!.number);
     if (Buffer.byteLength(source.text) > sourceBytes) {
       return `From a longer message${others} by ${source.author}. Read item ${source.itemId} with t3_thread_read before you rely on this. ${UNSHOWN_WORDS}${words}`;
     }
     shown.add(source);
     const reply =
-      source.answers !== undefined && Buffer.byteLength(source.text) <= SHORT_REPLY_BYTES
-        ? `, which answers item ${source.answers} (read that too)`
-        : "";
+      labels.length > 1 || Buffer.byteLength(source.text) > SHORT_REPLY_BYTES
+        ? ""
+        : source.answers === undefined
+          ? ` (short, so read what came before item ${source.itemId} too)`
+          : ` (it answers item ${source.answers}; read that too)`;
     return `See all of message ${source.number}${others}${reply} ${WORDS}"${words}"`;
   };
   const approval = cite(["USER"]);

@@ -40,10 +40,15 @@ import {
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
+  claudeLocalSettingsDirectory,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
-import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
+import {
+  readClaudeUserSettings,
+  resolveClaudeConfigDirPath,
+} from "../provider/Drivers/ClaudeSkills.ts";
+import { loginSettingInText } from "../provider/launchSettings.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -277,11 +282,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     S["DecodingServices"] | Scope.Scope
   > {
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    // A handoff summary stays in the project, whose settings can choose another login or endpoint
-    // for the session that gets the conversation next.
     const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
     const workingDirectory =
-      operation === "generateThreadTitle" || operation === "generateThreadRecap"
+      operation === "generateThreadTitle" ||
+      operation === "generateThreadRecap" ||
+      operation === "generateHandoffSummary"
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),
             Effect.mapError((cause) =>
@@ -418,7 +423,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(investigate || operation === "generateHandoffSummary"
+            ? ["--setting-sources", ""]
+            : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -563,6 +570,44 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     return generated;
   });
 
+  /**
+   * Whether a settings file could sign the session in elsewhere. Which files a session loads
+   * depends on its launch arguments and policy, so any of them counts.
+   */
+  const settingsMayChooseLogin = Effect.fn("ClaudeTextGeneration.settingsMayChooseLogin")(
+    function* (cwd: string) {
+      const home = yield* resolveClaudeConfigDirPath(claudeSettings, claudeEnvironment, cwd);
+      const root = yield* claudeLocalSettingsDirectory(cwd);
+      const files = new Set(
+        [home, path.join(cwd, ".claude"), path.join(root, ".claude")].flatMap((directory) => [
+          path.join(directory, "settings.json"),
+          path.join(directory, "settings.local.json"),
+        ]),
+      );
+      const launch = yield* readClaudeLaunchArgSettings({
+        settings: claudeSettings,
+        cwd,
+        fileSystem,
+        path,
+      }).pipe(Effect.flatMap((settings) => encodeJsonString(settings ?? {})));
+      const texts = yield* Effect.forEach(files, (file) =>
+        fileSystem.readFileString(file).pipe(
+          Effect.catchTags({
+            PlatformError: (error) =>
+              error.reason._tag === "NotFound" ? Effect.succeed("") : Effect.fail(error),
+          }),
+        ),
+      );
+      return [launch, ...texts].some((text) => {
+        const setting = loginSettingInText(text);
+        // Claude Code may read a file that strict JSON parsing cannot.
+        return Option.isNone(setting) ? text.trim() !== "" : setting.value !== undefined;
+      });
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+
   const run = <S extends Schema.Top>(
     request: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>,
   ) => Effect.scoped(runClaudeJson(request));
@@ -572,7 +617,20 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     }),
     generateHandoffSummary: TextGenerationOperations.handoffSummaryFromRunner(
       "ClaudeTextGeneration",
-      run,
+      (request) =>
+        settingsMayChooseLogin(request.cwd).pipe(
+          Effect.orElseSucceed(() => true),
+          Effect.flatMap((elsewhere) =>
+            elsewhere
+              ? Effect.fail(
+                  new TextGenerationError({
+                    operation: request.operation,
+                    detail: "A settings file may sign this session in elsewhere.",
+                  }),
+                )
+              : run(request),
+          ),
+        ),
     ),
   };
 });
