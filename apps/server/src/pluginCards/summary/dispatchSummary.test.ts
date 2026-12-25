@@ -92,7 +92,7 @@ describe("dp summary projection", () => {
           account: "biruk",
           initiative: "rollout",
           usdPerHour: 12.5,
-          command: "dp pair pause rollout",
+          command: "dp status rollout",
         },
         {
           machine: "worker",

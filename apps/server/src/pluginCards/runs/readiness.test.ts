@@ -17,19 +17,7 @@ import { makeDispatchReadiness } from "./readiness.ts";
 const services = Layer.provideMerge(ProcessRunner.layer, NodeServices.layer);
 const fakeDp = `${import.meta.dirname}/fixtures/fake-dp.sh`;
 const catalogCall = "catalog\t--json\n";
-const capsCall = "tab\tcaps\t--json\n";
-const bothCalls = catalogCall + capsCall;
 const steeringUnavailable = { available: false, reason: null };
-const caps = {
-  type: "tab-caps",
-  v: 1,
-  available: true,
-  reason: "ok",
-  tmux_version: "3.8",
-  claude_found: true,
-  claude_version: "2.1.332",
-  messaging: { usable: true, reason: "probe_passed" },
-};
 
 const fixture = Effect.fn("ReadinessTest.fixture")(function* (install = true) {
   yield* TestClock.setTime(0);
@@ -92,7 +80,7 @@ const gateCatalog = Effect.fn("ReadinessTest.gateCatalog")(function* (skip = 0) 
 });
 
 it.layer(services)("dispatch readiness", (it) => {
-  it.effect("reports a missing dp and skips both probes", () =>
+  it.effect("reports a missing dp and skips the probe", () =>
     Effect.gen(function* () {
       const f = yield* fixture(false);
       const readiness = yield* f.make();
@@ -127,12 +115,12 @@ it.layer(services)("dispatch readiness", (it) => {
       });
       expect((yield* missingReadiness.current).dp).toMatchObject({ status: "missing", path: null });
       expect((yield* installedReadiness.current).steering).toEqual(steeringUnavailable);
-      expect(yield* installed.calls).toBe(bothCalls);
+      expect(yield* installed.calls).toBe(catalogCall);
       expect(yield* missing.calls).toBe("");
     }),
   );
 
-  it.effect("accepts the minimum catalog version and reports the capabilities from dp", () =>
+  it.effect("accepts the minimum catalog version and runs no other dp command", () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       const readiness = yield* f.make();
@@ -145,12 +133,12 @@ it.layer(services)("dispatch readiness", (it) => {
           minimumVersion: "0.81.0",
           detail: null,
         },
-        tmux: { available: true, version: "3.8", reason: "ok" },
-        claude: { found: true, version: "2.1.332" },
-        messaging: { usable: false, reason: "probe_not_passed" },
+        tmux: { available: false, version: null, reason: null },
+        claude: { found: false, version: null },
+        messaging: { usable: false, reason: null },
         steering: steeringUnavailable,
       });
-      expect(yield* f.calls).toBe(bothCalls);
+      expect(yield* f.calls).toBe(catalogCall);
     }),
   );
 
@@ -159,25 +147,22 @@ it.layer(services)("dispatch readiness", (it) => {
     ["a v1 catalog", '{"type":"catalog","v":1,"version":"0.81.1"}', "0.81.1"],
     ["a new major version", '{"version":"1.0.0"}', "1.0.0"],
     ["a build version", '{"version":"v0.81.1-dev.1+build.2"}', "v0.81.1-dev.1+build.2"],
-  ] as const)(
-    "accepts a newer version from %s and reports usable messaging",
-    ([, output, version]) =>
-      Effect.gen(function* () {
-        const f = yield* fixture();
-        yield* f.script(output, JSON.stringify(caps));
-        const readiness = yield* f.make();
-        const value = yield* readiness.current;
-        expect(value.dp).toEqual({
-          status: "ok",
-          path: f.path,
-          version,
-          minimumVersion: "0.81.0",
-          detail: null,
-        });
-        expect(value.messaging).toEqual({ usable: true, reason: "probe_passed" });
-        expect(value.steering).toEqual(steeringUnavailable);
-        expect(yield* f.calls).toBe(bothCalls);
-      }),
+  ] as const)("accepts a newer version from %s", ([, output, version]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture();
+      yield* f.script(output);
+      const readiness = yield* f.make();
+      const value = yield* readiness.current;
+      expect(value.dp).toEqual({
+        status: "ok",
+        path: f.path,
+        version,
+        minimumVersion: "0.81.0",
+        detail: null,
+      });
+      expect(value.steering).toEqual(steeringUnavailable);
+      expect(yield* f.calls).toBe(catalogCall);
+    }),
   );
 
   it.effect.each([
@@ -199,7 +184,7 @@ it.layer(services)("dispatch readiness", (it) => {
       { stdout: '{"version":"0.81.0"}', stderr: "catalog failed\n", code: 2 },
       null,
     ],
-  ] as const)("rejects %s and skips the caps probe", ([, output, version]) =>
+  ] as const)("rejects %s", ([, output, version]) =>
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* f.script(output);
@@ -217,93 +202,20 @@ it.layer(services)("dispatch readiness", (it) => {
   );
 
   it.effect.each([
-    ["tmux is unavailable with Claude installed", false, true],
-    ["both tmux and Claude are unavailable", false, false],
-    ["Claude is missing with tmux installed", true, false],
-  ] as const)("disables steering when %s", ([, available, found]) =>
-    Effect.gen(function* () {
-      const f = yield* fixture();
-      yield* f.script(
-        '{"version":"0.81.0"}',
-        JSON.stringify({
-          ...caps,
-          available,
-          reason: available ? "ok" : "tmux_missing",
-          tmux_version: available ? "3.8" : "",
-          claude_found: found,
-          claude_version: found ? "2.1.332" : "",
-        }),
-      );
-      const readiness = yield* f.make();
-      const value = yield* readiness.current;
-      expect(value.dp.status).toBe("ok");
-      expect(value.tmux).toEqual({
-        available,
-        version: available ? "3.8" : null,
-        reason: available ? "ok" : "tmux_missing",
-      });
-      expect(value.claude).toEqual({ found, version: found ? "2.1.332" : null });
-      expect(value.steering).toEqual(steeringUnavailable);
-      expect(yield* f.calls).toBe(bothCalls);
-    }),
-  );
-
-  it.effect.each([
-    ["the wrong type", JSON.stringify({ ...caps, type: "catalog" })],
-    ["the wrong envelope version", JSON.stringify({ ...caps, v: 2 })],
-    ["no envelope version", JSON.stringify({ ...caps, v: undefined })],
-    ["malformed JSON", "{"],
-    ["a non-boolean availability", JSON.stringify({ ...caps, available: "false" })],
-    ["a missing Claude flag", JSON.stringify({ ...caps, claude_found: undefined })],
-    ["a malformed messaging section", JSON.stringify({ ...caps, messaging: { usable: "yes" } })],
-  ] as const)("rejects caps with %s", ([, output]) =>
-    Effect.gen(function* () {
-      const f = yield* fixture();
-      yield* f.script('{"version":"0.81.0"}', output);
-      const readiness = yield* f.make();
-      const value = yield* readiness.current;
-      expect(value.dp).toMatchObject({ status: "incompatible", version: "0.81.0" });
-      expect(value.steering).toEqual(steeringUnavailable);
-      expect(yield* f.calls).toBe(bothCalls);
-    }),
-  );
-
-  it.effect("reports a caps process failure without claiming the terminal is ready", () =>
-    Effect.gen(function* () {
-      const f = yield* fixture();
-      yield* f.script('{"version":"0.81.0"}', {
-        stdout: JSON.stringify(caps),
-        stderr: "caps failed\n",
-        code: 2,
-      });
-      const readiness = yield* f.make();
-      const value = yield* readiness.current;
-      expect(value.dp).toMatchObject({
-        status: "failed",
-        version: "0.81.0",
-        detail: "caps failed",
-      });
-      expect(value.tmux).toEqual({ available: false, version: null, reason: null });
-      expect(value.steering).toEqual(steeringUnavailable);
-      expect(yield* f.calls).toBe(bothCalls);
-    }),
-  );
-
-  it.effect.each([
     ["the exact boundary", "1 millis"],
     ["one millisecond past the boundary", "2 millis"],
   ] as const)("caches until just before the TTL and recomputes at %s", ([, advance]) =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      yield* f.script('{"version":"0.81.0"}', JSON.stringify(caps), '{"version":"0.81.1"}');
+      yield* f.script('{"version":"0.81.0"}', '{"version":"0.81.1"}');
       const readiness = yield* f.make();
       expect((yield* readiness.current).dp.version).toBe("0.81.0");
       yield* TestClock.adjust("599999 millis");
       expect((yield* readiness.current).checkedAt).toBe("1970-01-01T00:00:00.000Z");
-      expect(yield* f.calls).toBe(bothCalls);
+      expect(yield* f.calls).toBe(catalogCall);
       yield* TestClock.adjust(advance);
       expect((yield* readiness.current).dp.version).toBe("0.81.1");
-      expect(yield* f.calls).toBe(bothCalls.repeat(2));
+      expect(yield* f.calls).toBe(catalogCall.repeat(2));
     }),
   );
 
@@ -313,14 +225,14 @@ it.layer(services)("dispatch readiness", (it) => {
       const readiness = yield* f.make(ttl);
       yield* readiness.current;
       yield* readiness.current;
-      expect(yield* f.calls).toBe(bothCalls.repeat(2));
+      expect(yield* f.calls).toBe(catalogCall.repeat(2));
     }),
   );
 
   it.effect("refreshes a fresh cache and resets its lifetime", () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      yield* f.script('{"version":"0.80.9"}', '{"version":"0.81.0"}', JSON.stringify(caps));
+      yield* f.script('{"version":"0.80.9"}', '{"version":"0.81.0"}');
       const readiness = yield* f.make();
       expect((yield* readiness.current).dp.status).toBe("incompatible");
       yield* TestClock.adjust("1 minute");
@@ -332,7 +244,7 @@ it.layer(services)("dispatch readiness", (it) => {
       yield* TestClock.adjust("9 minutes");
       expect((yield* readiness.current).checkedAt).toBe("1970-01-01T00:01:00.000Z");
       expect((yield* readiness.current).dp.status).toBe("ok");
-      expect(yield* f.calls).toBe(catalogCall + bothCalls);
+      expect(yield* f.calls).toBe(catalogCall.repeat(2));
     }),
   );
 
@@ -356,14 +268,14 @@ it.layer(services)("dispatch readiness", (it) => {
         expect(value.checkedAt).toBe("1970-01-01T00:10:00.000Z");
       }
       expect((yield* readiness.current).checkedAt).toBe("1970-01-01T00:10:00.000Z");
-      expect(yield* f.calls).toBe(bothCalls);
+      expect(yield* f.calls).toBe(catalogCall);
     }),
   );
 
   it.effect("serves a fresh cache during refresh and joins the refresh after expiry", () =>
     Effect.gen(function* () {
       const f = yield* fixture();
-      yield* f.script('{"version":"0.81.0"}', JSON.stringify(caps), '{"version":"0.81.1"}');
+      yield* f.script('{"version":"0.81.0"}', '{"version":"0.81.1"}');
       const gate = yield* gateCatalog(1);
       const readiness = yield* f
         .make()
@@ -375,7 +287,7 @@ it.layer(services)("dispatch readiness", (it) => {
       const fresh = yield* readiness.current.pipe(Effect.forkChild({ startImmediately: true }));
       expect(fresh.pollUnsafe()?._tag).toBe("Success");
       expect((yield* Fiber.join(fresh)).dp.version).toBe("0.81.0");
-      expect(yield* f.calls).toBe(bothCalls);
+      expect(yield* f.calls).toBe(catalogCall);
 
       yield* TestClock.adjust("10 minutes");
       const expired = yield* readiness.current.pipe(Effect.forkChild({ startImmediately: true }));
@@ -385,7 +297,7 @@ it.layer(services)("dispatch readiness", (it) => {
       for (const fiber of [forced, expired, another]) {
         expect((yield* Fiber.join(fiber)).dp.version).toBe("0.81.1");
       }
-      expect(yield* f.calls).toBe(bothCalls.repeat(2));
+      expect(yield* f.calls).toBe(catalogCall.repeat(2));
     }),
   );
 
@@ -403,20 +315,18 @@ it.layer(services)("dispatch readiness", (it) => {
       expect(Exit.hasInterrupts(yield* Fiber.await(waiter))).toBe(true);
       yield* gate.release;
       expect((yield* readiness.current).steering).toEqual(steeringUnavailable);
-      expect(yield* f.calls).toBe(bothCalls);
+      expect(yield* f.calls).toBe(catalogCall);
     }),
   );
 
-  it.effect("emits when capabilities or the check time change and skips an identical result", () =>
+  it.effect("emits when the version or the check time changes and skips an identical result", () =>
     Effect.gen(function* () {
       const f = yield* fixture();
       yield* f.script(
         '{"version":"0.81.0"}',
-        JSON.stringify(caps),
         '{"version":"0.81.0"}',
-        JSON.stringify(caps),
-        '{"version":"0.81.0"}',
-        JSON.stringify({ ...caps, messaging: { usable: false, reason: "probe_not_passed" } }),
+        '{"version":"0.81.1"}',
+        '{"version":"0.81.1"}',
       );
       const readiness = yield* f.make();
       yield* readiness.current;
@@ -430,7 +340,7 @@ it.layer(services)("dispatch readiness", (it) => {
       yield* TestClock.adjust("1 millis");
       yield* readiness.refresh;
       expect(yield* Fiber.join(second)).toEqual([undefined]);
-      expect(yield* f.calls).toBe(bothCalls.repeat(4));
+      expect(yield* f.calls).toBe(catalogCall.repeat(4));
     }),
   );
 });

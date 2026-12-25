@@ -635,7 +635,6 @@ it.effect("parks automatic pull until activation without delaying command readin
 
 it.effect.each([
   ["a working thread", { workingThreads: 1 }],
-  ["a running part", { runningParts: 1 }],
   ["a queued run", { queuedRuns: 1 }],
   ["an owed wake", { owedWakes: 1 }],
   ["a due scheduled task", { scheduledTasksDue: 1 }],

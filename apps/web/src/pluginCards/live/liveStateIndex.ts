@@ -13,7 +13,6 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
 
-import { spendTone } from "./board/board.logic";
 import { PART_BUCKET_ORDER, partBucket, partBucketLabel } from "./initiativeProgress.logic";
 
 export interface InitiativeMetric {
@@ -100,19 +99,15 @@ function spendMetric(
   resolve: MessageResolver,
 ): InitiativeMetric {
   const approximate = spend.state === "estimated" || spend.state === "incomplete";
-  const { usd, ceilingUsd = null } = spend;
-  const amount = usd === null ? null : `${approximate ? "~" : ""}$${usd.toFixed(2)}`;
-  const value =
-    amount === null
-      ? resolve(msg({ context: "a spend total with no value" })`Unknown`)
-      : ceilingUsd === null
-        ? amount
-        : resolve(msg`${{ spent: amount }} of ${{ ceiling: `$${ceilingUsd.toFixed(2)}` }}`);
+  const { usd } = spend;
   return {
     label: resolve(msg({ context: "noun, money spent on runs" })`Spend`),
-    value,
-    fill: usd !== null && ceilingUsd !== null ? share(usd, ceilingUsd) : null,
-    tone: usd !== null && ceilingUsd !== null ? spendTone(usd, ceilingUsd) : null,
+    value:
+      usd === null
+        ? resolve(msg({ context: "a spend total with no value" })`Unknown`)
+        : `${approximate ? "~" : ""}$${usd.toFixed(2)}`,
+    fill: null,
+    tone: null,
     tooltip: resolve(SPEND_TOOLTIPS[spend.state]),
   };
 }

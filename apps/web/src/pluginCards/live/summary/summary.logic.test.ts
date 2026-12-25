@@ -157,7 +157,7 @@ it("keeps pause rates and exact command text and represents unavailable commands
     {
       ...emptySummary,
       pauseCandidates: [
-        { ...candidate, usdPerHour: 12.5, command: "dp pair pause rollout" },
+        { ...candidate, usdPerHour: 12.5, command: "dp status rollout" },
         { ...candidate, initiative: "reports", usdPerHour: 0, command: null },
         { ...candidate, initiative: "cleanup", usdPerHour: 1, command: " " },
       ],
@@ -171,7 +171,7 @@ it("keeps pause rates and exact command text and represents unavailable commands
       command,
     ]),
   ).toStrictEqual([
-    ["rollout", 12.5, "dp pair pause rollout"],
+    ["rollout", 12.5, "dp status rollout"],
     ["reports", 0, null],
     ["cleanup", 1, null],
   ]);

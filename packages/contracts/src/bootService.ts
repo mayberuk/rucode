@@ -49,8 +49,3 @@ export class BootServiceControlError extends Schema.TaggedError<BootServiceContr
     message: Schema.String,
   },
 ) {}
-
-/** Linux needs lingering even when the service is installed and enabled. */
-export function bootServiceStartsUnattended(status: BootServiceStatus): boolean {
-  return status._tag === "on";
-}

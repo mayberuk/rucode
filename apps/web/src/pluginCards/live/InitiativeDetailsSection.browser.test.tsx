@@ -45,7 +45,7 @@ function initiative(overrides: Partial<PluginLiveInitiative> = {}): PluginLiveIn
     settled: { count: 6, total: 9 },
     running: 7,
     openDecisions: 1,
-    spend: { usd: 84, state: "estimated", ceilingUsd: 600 },
+    spend: { usd: 84, state: "estimated", ceilingUsd: null },
     orchestratorThreadId: null,
     asOf,
     parts: [
@@ -107,7 +107,7 @@ const section = () => (
   <InitiativeDetailsSection environmentId={environmentId} threadId={threadId} />
 );
 
-it("shows the wave of all merged parts, the agents running, open decisions and spend of the ceiling", async () => {
+it("shows the wave of all merged parts, the agents running, open decisions and spend", async () => {
   using _setup = setup(withAgents());
   await using screen = await render(section());
   await expect.element(screen.getByText("Wave 2 of 4", { exact: true })).toBeVisible();
@@ -117,37 +117,21 @@ it("shows the wave of all merged parts, the agents running, open decisions and s
   await expect.element(screen.getByText("Decisions", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("1 open", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Spend", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("~$84.00 of $600.00", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("~$84.00", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Runs settled", { exact: true })).not.toBeInTheDocument();
   await expect.element(screen.getByText("Running", { exact: true })).not.toBeInTheDocument();
 });
 
-it("shows spend over the ceiling in the error tone, with the amounts in text", async () => {
-  using _setup = setup(withAgents({ spend: { usd: 650, state: "exact", ceilingUsd: 600 } }));
-  await using screen = await render(section());
-  const value = screen.getByText("$650.00 of $600.00", { exact: true });
-  await expect.element(value).toBeVisible();
-  expect(value.element()).toHaveClass("text-error-foreground");
-  expect(screen.getByText("1 open", { exact: true }).element()).toHaveClass(
-    "text-warning-foreground",
-  );
-});
-
-it("shows spend at 80% of the ceiling in the warning tone", async () => {
-  using _setup = setup(withAgents({ spend: { usd: 480, state: "exact", ceilingUsd: 600 } }));
-  await using screen = await render(section());
-  const value = screen.getByText("$480.00 of $600.00", { exact: true });
-  await expect.element(value).toBeVisible();
-  expect(value.element()).toHaveClass("text-warning-foreground");
-});
-
-it("keeps spend in the normal tone while it is under the ceiling", async () => {
+it("shows open decisions in the warning tone and spend in the normal tone", async () => {
   using _setup = setup(withAgents());
   await using screen = await render(section());
-  const value = screen.getByText("~$84.00 of $600.00", { exact: true });
+  const value = screen.getByText("~$84.00", { exact: true });
   await expect.element(value).toBeVisible();
   expect(value.element()).not.toHaveClass("text-warning-foreground");
   expect(value.element()).not.toHaveClass("text-error-foreground");
+  expect(screen.getByText("1 open", { exact: true }).element()).toHaveClass(
+    "text-warning-foreground",
+  );
 });
 
 const popupText = () => document.querySelector('[data-slot="tooltip-popup"]')?.textContent ?? "";
@@ -156,13 +140,13 @@ it("lists each running agent by model name, role and part on hover, with no raw 
   using _setup = setup(withAgents());
   await using screen = await render(section());
   await screen.getByText("Agents", { exact: true }).hover();
-  await vi.waitFor(() => expect(popupText()).toContain("Opus 5.5 · driver"));
+  await vi.waitFor(() => expect(popupText()).toContain("Opus 5.5 · other"));
   const lines = Array.from(
     document.querySelectorAll('[data-slot="tooltip-popup"] span > span'),
     (line) => line.textContent,
   );
   expect(lines).toEqual([
-    "Opus 5.5 · driver",
+    "Opus 5.5 · other",
     "Opus 5.5 · executor, Checkout retries",
     "GPT-6.2 Sol · reviewer, Receipt history",
     "GPT-6.2 Sol · fixer, part-untitled",
@@ -177,7 +161,7 @@ it("lists the agents when the Agents row takes keyboard focus", async () => {
   await using screen = await render(section());
   const row = screen.getByLabelText("Agents: 4 running");
   (row.element() as HTMLElement).focus();
-  await vi.waitFor(() => expect(popupText()).toContain("Opus 5.5 · driver"));
+  await vi.waitFor(() => expect(popupText()).toContain("Opus 5.5 · other"));
 });
 
 it("falls back to the running count and a plain tooltip when the server sends no agent list", async () => {

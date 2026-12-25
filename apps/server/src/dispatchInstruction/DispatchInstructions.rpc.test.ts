@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import {
   type DispatchInstructionList,
   type OrchestrationV2ThreadShell,
@@ -24,6 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { layerRuntimeCoreDependenciesBase } from "../server.ts";
 import * as DispatchInstructions from "./DispatchInstructions.ts";
 
 const SLUG = "notes-ux";
@@ -332,6 +333,16 @@ it.layer(NodeServices.layer)("DispatchInstructions RPC handlers", (it) => {
       expect(delivered).toEqual([]);
     }),
   );
+
+  // `ws.ts` looks the service up optionally, so a server composed without it still typechecks.
+  it("is provided by the composed server's runtime layer", () => {
+    expectTypeOf<
+      Extract<
+        Layer.Success<typeof layerRuntimeCoreDependenciesBase>,
+        DispatchInstructions.DispatchInstructions
+      >
+    >().not.toBeNever();
+  });
 
   describe("give", () => {
     it.effect("delivers dp's recorded instruction to its thread after dp recorded it", () =>

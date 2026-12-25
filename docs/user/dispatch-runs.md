@@ -2,8 +2,6 @@
 
 The Board is where you follow, triage and close the initiatives dispatch is working on.
 
-## The Board
-
 On web and desktop, select **Board** in the sidebar (or run **Open board** from the command
 palette). The Board holds the initiatives you choose to keep on it across your connected
 environments. Its columns are **Parked**, **Later**, **Next**, **Now** and **Done**. Use the

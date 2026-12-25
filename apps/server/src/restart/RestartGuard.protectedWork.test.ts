@@ -593,7 +593,6 @@ it("is quiet only when every count is zero and the store was readable", () => {
   expect(RestartGuard.isQuiet({ ...quiet, unreadable: true })).toBe(false);
   for (const key of [
     "workingThreads",
-    "runningParts",
     "queuedRuns",
     "owedWakes",
     "scheduledTasksDue",

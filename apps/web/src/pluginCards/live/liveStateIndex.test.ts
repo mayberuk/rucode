@@ -352,42 +352,14 @@ it("decisions keep their open count and warning tone", () => {
 });
 
 it.each([
-  ["under the ceiling", 84, 600, "estimated", "~$84.00 of $600.00", 0.14, null],
-  ["just under 80% of the ceiling", 79, 100, "exact", "$79.00 of $100.00", 0.79, null],
-  ["at 80% of the ceiling", 80, 100, "exact", "$80.00 of $100.00", 0.8, "warning"],
-  ["just under the ceiling", 99, 100, "exact", "$99.00 of $100.00", 0.99, "warning"],
-  ["at the ceiling", 600, 600, "exact", "$600.00 of $600.00", 1, "error"],
-  ["a cent over the ceiling", 600.01, 600, "exact", "$600.01 of $600.00", 1, "error"],
-  ["far over the ceiling", 750, 600, "estimated", "~$750.00 of $600.00", 1, "error"],
-  ["no spend yet", 0, 600, "exact", "$0.00 of $600.00", 0, null],
-  ["spend with no ceiling to divide by", 5, 0, "exact", "$5.00 of $0.00", null, null],
-] as const)("spend %s reads %s", (_name, usd, ceilingUsd, state, value, fill, tone) => {
-  expect(
-    labelled(initiativeMetrics(initiative({ spend: { usd, state, ceilingUsd } })), "Spend"),
-  ).toMatchObject({ value, fill, tone });
-});
-
-it("spend with a ceiling but no amount reads Unknown without a bar", () => {
-  expect(
-    labelled(
-      initiativeMetrics(initiative({ spend: { usd: null, state: "unknown", ceilingUsd: 600 } })),
-      "Spend",
-    ),
-  ).toMatchObject({ value: "Unknown", fill: null, tone: null, tooltip: "Unknown" });
-});
-
-it("spend without a ceiling keeps the plain amount, and a null ceiling is the same", () => {
-  for (const spend of [
-    { usd: 12.345, state: "estimated" },
-    { usd: 12.345, state: "estimated", ceilingUsd: null },
-  ] as const) {
-    expect(labelled(initiativeMetrics(initiative({ spend })), "Spend")).toMatchObject({
-      value: "~$12.35",
-      fill: null,
-      tone: null,
-      tooltip: "Estimated",
-    });
-  }
+  ["estimated", 12.345, "~$12.35", "Estimated"],
+  ["incomplete", 12.345, "~$12.35", "Incomplete: some runs have no cost yet"],
+  ["exact", 0, "$0.00", "Exact"],
+  ["unknown", null, "Unknown", "Unknown"],
+] as const)("%s spend of %s reads %s without a bar", (state, usd, value, tooltip) => {
+  expect(labelled(initiativeMetrics(initiative({ spend: { usd, state } })), "Spend")).toMatchObject(
+    { value, fill: null, tone: null, tooltip },
+  );
 });
 
 // The initiative block's copy passes through the resolver; counts and money stay as computed.
@@ -402,7 +374,7 @@ it("metrics take their copy from the resolver", () => {
       { ...part("a", [], 1), status: "merged" },
       { ...part("b", [], 2), status: "running" },
     ],
-    spend: { usd: 12.345, state: "estimated", ceilingUsd: 100 },
+    spend: { usd: 12.345, state: "estimated" },
   });
   expect(initiativeMetrics(busy, marked)).toMatchObject([
     {
@@ -412,7 +384,7 @@ it("metrics take their copy from the resolver", () => {
     },
     { label: "⟦Agents⟧", value: "⟦2 running⟧", tooltip: "⟦Agents working right now⟧" },
     { label: "⟦Decisions⟧", value: "⟦3 open⟧", tooltip: "⟦Decisions waiting for an answer⟧" },
-    { label: "⟦Spend⟧", value: "⟦~$12.35 of $100.00⟧", tooltip: "⟦Estimated⟧" },
+    { label: "⟦Spend⟧", value: "~$12.35", tooltip: "⟦Estimated⟧" },
   ]);
 
   const idle = initiative({ wave: { current: 1, total: 1, partsSettled: 0, partsTotal: 1 } });

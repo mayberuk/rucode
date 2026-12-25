@@ -672,7 +672,7 @@ const layerPluginCards = PluginCards.layer.pipe(
 
 const layerInitiativeBoard = InitiativeBoard.layer.pipe(Layer.provide(ProcessRunner.layer));
 const layerRefereeReader = RefereeReader.layer.pipe(Layer.provide(ProcessRunner.layer));
-const layerDispatchInstructions = DispatchInstructions.layer.pipe(
+export const layerDispatchInstructions = DispatchInstructions.layer.pipe(
   Layer.provide(ProcessRunner.layer),
 );
 
@@ -918,7 +918,8 @@ const layerCliSessions = Layer.mergeAll(
   CliSessionHandOff.layer.pipe(Layer.provide(ProcessRunner.layer)),
 ).pipe(Layer.provide(layerClaudeSessionRegistry));
 
-const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
+/** @public for the test that checks what the composed server provides. */
+export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   layerCliSessions,
   CodexSessionSync.layer.pipe(

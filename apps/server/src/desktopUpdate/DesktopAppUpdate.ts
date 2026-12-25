@@ -52,7 +52,6 @@ export const makeEnforcedUpdateCheck = Effect.gen(function* () {
     if (!RestartGuard.isQuiet(work)) {
       const counts = [
         `working threads ${work.workingThreads}`,
-        `running parts ${work.runningParts}`,
         `queued runs ${work.queuedRuns}`,
         `owed wakes ${work.owedWakes}`,
         `due scheduled tasks ${work.scheduledTasksDue}`,

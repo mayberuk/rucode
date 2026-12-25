@@ -51,9 +51,6 @@ case "$1 $2" in
         ;;
     esac
     ;;
-  "tab caps")
-    printf '%s\n' '{"v":1,"type":"tab-caps","available":true,"reason":"ok","tmux_version":"3.8","socket":"/tmp/tmux-1000/default","inside_tmux":true,"caller_pane":"%54","session_id":"$17","session_name":"main","session_group":"main","claude_found":true,"claude_path":"/home/user/.local/bin/claude","claude_version":"2.1.332","messaging":{"usable":false,"reason":"probe_not_passed"}}'
-    ;;
   "initiative show")
     case "${FAKE_DP_INITIATIVE:-open}" in
       missing)
