@@ -88,7 +88,7 @@ const ReportStatusTool = visibleTo(
 const DirectoryTool = visibleTo(
   Tool.make("coordinator_directory", {
     ...shared,
-    description: "Read this server's coordinator profile and thread id.",
+    description: "Coordinator profile and thread id.",
     success: CoordinatorDirectoryResult,
   }),
   McpInvocationContext.linkedOutsideCallersOnly,
@@ -99,7 +99,7 @@ const DirectoryTool = visibleTo(
 const PeerReportTool = visibleTo(
   Tool.make("coordinator_peer_report", {
     ...shared,
-    description: "Report a thread from this link to its coordinator.",
+    description: "Report a linked thread's status.",
     parameters: RemoteThread,
     success: PeerReportResult,
   }),
