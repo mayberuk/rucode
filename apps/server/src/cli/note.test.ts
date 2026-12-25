@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { AuthMcpClientAccess } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -13,8 +14,15 @@ import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as McpOAuth from "../auth/McpOAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -63,18 +71,20 @@ const setup = Effect.fn("test.setup")(function* (options?: { readonly running?: 
       readonly stdin?: string;
       readonly env?: NodeJS.ProcessEnv;
       readonly tools?: McpToolSession["call"];
+      readonly signedIn?: (authorization: string) => Effect.Effect<void>;
     } = {},
   ) =>
     Command.runWith(noteCliCommand, { version: "0.0.0" })([...args, "--base-dir", baseDir]).pipe(
-      Effect.provideService(ThreadToolSessionConnector, () => {
+      Effect.provideService(ThreadToolSessionConnector, ({ authorization }) => {
         sessions += 1;
-        return Effect.succeed({
+        const session: McpToolSession = {
           call: (tool, toolArgs) => {
             if (tool === "t3_project_list") return ok({ projects, nextCursor: null });
             calls.push({ tool, args: toolArgs });
             return input.tools?.(tool, toolArgs) ?? Effect.die(`unexpected ${tool} call`);
           },
-        });
+        };
+        return Effect.as(input.signedIn?.(authorization) ?? Effect.void, session);
       }),
       Effect.provide(
         Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(input.stdin ?? "")) }),
@@ -87,6 +97,27 @@ const setup = Effect.fn("test.setup")(function* (options?: { readonly running?: 
 
 const created: McpToolSession["call"] = (tool) =>
   tool === "create_note" ? ok({ key: KEY }) : Effect.die(`unexpected ${tool} call`);
+
+/** The server's outside-client authenticator, over the same database and secrets as the CLI. */
+const layerAuthenticator = (baseDir: string) =>
+  McpOAuth.layerMcpClientAuthenticator.pipe(
+    Layer.provideMerge(EnvironmentAuth.layerRuntime),
+    Layer.provide(ServerEnvironment.layer),
+    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+    Layer.provide(testLayer),
+  );
+
+const grantsNoteTools = Effect.fn("test.grantsNoteTools")(function* (authorization: string) {
+  const authenticator = yield* McpHttpServer.McpClientAuthenticator;
+  const scope = yield* authenticator.authenticate(
+    HttpServerRequest.fromWeb(
+      new Request("http://127.0.0.1:3773/mcp", { headers: { authorization } }),
+    ),
+  );
+  assert.isDefined(scope);
+  return scope.capabilities.has("issues");
+});
 
 const lastLine = Effect.map(TestConsole.logLines, (lines) => String(lines.at(-1)));
 
@@ -316,5 +347,56 @@ it.effect("close names a hand-named note file by its URL, so no other tracker ca
       calls.slice(made).map((call) => call.tool),
       ["list_notes"],
     );
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("signs in with a session the server grants the note tools", () =>
+  Effect.gen(function* () {
+    const { baseDir, run } = yield* setup();
+    const granted: Array<boolean> = [];
+
+    // Checked while the command runs, because it revokes its session on the way out.
+    yield* run(["add"], {
+      stdin: "words",
+      tools: created,
+      signedIn: (authorization) =>
+        grantsNoteTools(authorization).pipe(
+          Effect.map((grants) => void granted.push(grants)),
+          Effect.provide(layerAuthenticator(baseDir)),
+          Effect.orDie,
+        ),
+    });
+
+    assert.deepStrictEqual(granted, [true]);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("only a full-access outside client is granted the note tools", () =>
+  Effect.gen(function* () {
+    const { baseDir } = yield* setup();
+    const granted = yield* Effect.gen(function* () {
+      const auth = yield* EnvironmentAuth.EnvironmentAuth;
+      return yield* Effect.forEach(AuthMcpClientAccess.literals, (access) =>
+        auth
+          .issueMcpClientSession({
+            label: access,
+            access,
+            peerLink: false,
+            client: { deviceType: "bot" },
+          })
+          .pipe(
+            Effect.flatMap((session) => grantsNoteTools(`Bearer ${session.token}`)),
+            Effect.map((grants) => [access, grants] as const),
+          ),
+      );
+    }).pipe(Effect.provide(layerAuthenticator(baseDir)));
+
+    assert.deepStrictEqual(Object.fromEntries(granted), {
+      "read-only": false,
+      "approval-required": false,
+      "auto-accept-edits": false,
+      auto: false,
+      "full-access": true,
+    });
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
