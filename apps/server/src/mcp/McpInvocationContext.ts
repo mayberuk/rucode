@@ -195,8 +195,8 @@ export interface McpInvocationScope {
   /** Whether the calling thread is the coordinator or one it oversees; `/mcp` reads it per request. */
   readonly coordinatorRole?: "coordinator" | "overseen";
   /**
-   * A delegated thread offered status reporting: it is overseen, or the thread that launched it
-   * coordinates or is overseen. Listing only; the call still needs the thread's own link.
+   * A delegated thread offered status reporting: it is overseen, or its parent coordinates or is
+   * overseen. Listing only; the call still needs the thread's own link.
    */
   readonly delegateMayReport?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */

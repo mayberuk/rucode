@@ -1773,6 +1773,8 @@ const withCoordinatorProbe = <A, E>(
       readonly overseen: Map<string, string>;
       /** Threads whose status report reached the coordinator service. */
       readonly reported: Array<string>;
+      /** Threads whose whole record was asked for. */
+      readonly recordReads: Array<string>;
     };
     readonly connect: (
       token: string,
@@ -1813,7 +1815,6 @@ const withCoordinatorProbe = <A, E>(
           "childOfOverseen",
           "childOfRemote",
           "childOfStranger",
-          "childByDelegation",
           ...outsideTokens,
         ].map((token): [string, McpInvocationContext.McpInvocationScope] => [
           token,
@@ -1855,26 +1856,21 @@ const withCoordinatorProbe = <A, E>(
           ["thread-subagentOverseen", "Coordinator"],
         ]),
         reported: [] as Array<string>,
+        recordReads: [] as Array<string>,
       };
-      const launchers = new Map<string, { parent?: string; delegator?: string }>([
-        ["thread-childOfCoordinator", { parent: "thread-coordinator" }],
-        ["thread-childOfOverseen", { parent: "thread-overseen" }],
-        ["thread-childOfRemote", { parent: "thread-subagentRemote" }],
-        ["thread-childOfStranger", { parent: "thread-plain" }],
-        ["thread-childByDelegation", { delegator: "thread-overseen" }],
+      const parents = new Map([
+        ["thread-childOfCoordinator", "thread-coordinator"],
+        ["thread-childOfOverseen", "thread-overseen"],
+        ["thread-childOfRemote", "thread-subagentRemote"],
+        ["thread-childOfStranger", "thread-plain"],
       ]);
       // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the thread's lineage is read.
       const lineage = Layer.mock(ProjectionStore.ProjectionStoreV2)({
-        findThread: (id) => {
-          const launcher = launchers.get(id);
-          return Effect.succeed({
+        findThread: (id) =>
+          Effect.succeed({
             id,
-            lineage: { parentThreadId: launcher?.parent ?? null },
-            ...(launcher?.delegator === undefined
-              ? {}
-              : { delegatedFrom: { threadId: launcher.delegator } }),
-          } as unknown as OrchestrationV2AppThread);
-        },
+            lineage: { parentThreadId: parents.get(id) ?? null },
+          } as unknown as OrchestrationV2AppThread),
       });
       const coordinatorTools = McpHttpServer.toolkitRegistration(
         CoordinatorToolkit,
@@ -1961,7 +1957,9 @@ const withCoordinatorProbe = <A, E>(
           coordinatorLookupFails.has(id)
             ? Effect.die("lookup failed")
             : Effect.succeed(world.coordinators.has(id)),
+        isOverseen: (id) => Effect.succeed(world.overseen.has(id)),
         overseerOf: (id) => {
+          world.recordReads.push(id);
           if (overseerLookupFails.has(id)) return Effect.die("overseer lookup failed");
           const title = world.overseen.get(id);
           return Effect.succeed(
@@ -2218,6 +2216,7 @@ it.effect("lists status reporting before a child's own link is written, and take
       expect(yield* coordinatorToolsListed(yield* rpc("tools/list", {}))).toEqual([
         "coordinator_report_status",
       ]);
+      expect(world.recordReads).not.toContain("thread-overseen");
       const early = yield* report;
       expect(early.result.isError).toBe(true);
       expect(early.result.content[0]?.text).toContain("grant_refused");
@@ -2239,7 +2238,7 @@ it.effect("lists no coordinator tool for a delegated thread nobody oversees", ()
   ),
 );
 
-it.effect("offers status reporting from the delegating thread's link, local or remote", () =>
+it.effect("offers status reporting from the parent's link, local or remote", () =>
   withCoordinatorProbe(true, ({ open }) =>
     Effect.gen(function* () {
       const offered: Record<string, boolean> = {};
@@ -2247,7 +2246,6 @@ it.effect("offers status reporting from the delegating thread's link, local or r
         "childOfCoordinator",
         "childOfOverseen",
         "childOfRemote",
-        "childByDelegation",
         "childOfStranger",
       ]) {
         offered[token] = (yield* yield* open(token)).reportsStatus;
@@ -2256,7 +2254,6 @@ it.effect("offers status reporting from the delegating thread's link, local or r
         childOfCoordinator: true,
         childOfOverseen: true,
         childOfRemote: true,
-        childByDelegation: true,
         childOfStranger: false,
       });
     }),

@@ -412,6 +412,8 @@ export class CoordinatorService extends Context.Service<
     readonly overseerOf: (
       threadId: ThreadId,
     ) => Effect.Effect<{ readonly threadId: ThreadId; readonly title: string } | null>;
+    /** The local link alone; `overseerOf` builds the thread's whole record. */
+    readonly isOverseen: (threadId: ThreadId) => Effect.Effect<boolean>;
   }
 >()("t3/coordinator/CoordinatorService") {}
 
@@ -472,6 +474,7 @@ export const unavailable: CoordinatorService["Service"] = {
   turnContextFor: refuseUnconfigured,
   isCoordinatorThread: () => Effect.succeed(false),
   overseerOf: () => Effect.succeed(null),
+  isOverseen: () => Effect.succeed(false),
 };
 
 /** False and null when the service is not provided, so turn-start code needs no guard of its own. */
@@ -1256,6 +1259,9 @@ const make = Effect.gen(function* () {
     const info = yield* reads.thread(overseerThreadId);
     return { threadId: overseerThreadId, title: info?.title ?? "" };
   });
+
+  const isOverseen = (threadId: ThreadId) =>
+    Effect.map(registry.overseenReason(threadId), (reason) => reason !== null);
 
   const delegateLine = Effect.gen(function* () {
     const delegated = (yield* reads.delegate).value;
@@ -2128,6 +2134,7 @@ const make = Effect.gen(function* () {
     turnContextFor,
     isCoordinatorThread,
     overseerOf,
+    isOverseen,
   });
 });
 
