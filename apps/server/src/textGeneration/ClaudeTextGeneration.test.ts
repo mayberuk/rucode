@@ -275,6 +275,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         }),
         cwdMustNotBe: process.cwd(),
         stdinMustContain: "the sidebar flickers",
+        argsMustContain: "--setting-sources  --disable-slash-commands",
       },
       (textGeneration) =>
         Effect.gen(function* () {
@@ -305,6 +306,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         output: JSON.stringify({ structured_output: reply }),
         cwdMustNotBe: process.cwd(),
         stdinMustContain: "the sidebar flickers again",
+        argsMustContain: "--setting-sources  --disable-slash-commands",
       },
       (textGeneration) =>
         Effect.gen(function* () {

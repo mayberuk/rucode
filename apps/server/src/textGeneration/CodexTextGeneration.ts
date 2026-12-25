@@ -20,6 +20,7 @@ import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { symlinkOrJunction } from "../provider/Drivers/CodexHomeLayout.ts";
 import {
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
@@ -69,6 +70,8 @@ const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
       ? []
       : ["--config", `mcp_servers.${name}.enabled=false`],
   );
+const CODEX_GLOBAL_INSTRUCTIONS = ["AGENTS.override.md", "AGENTS.md"];
+const CODEX_SQLITE_ENTRY = /\.sqlite(?:-wal|-shm|-journal)?$/i;
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
@@ -212,6 +215,37 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
+  // `codex exec` adds the home's AGENTS.md to every run and no setting turns that off, so a note
+  // call gets a home that links to the rest. Codex writes through a linked auth.json.
+  const homeWithoutInstructions = Effect.fn("homeWithoutInstructions")(function* (home: string) {
+    const entries = yield* fileSystem.readDirectory(home);
+    // Without auth.json the login may be in the keyring, which is filed under the home's path.
+    if (
+      !entries.includes("auth.json") ||
+      !CODEX_GLOBAL_INSTRUCTIONS.some((name) => entries.includes(name))
+    ) {
+      return home;
+    }
+    const directory = serverConfig.providerStatusCacheDir;
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    const isolated = yield* fileSystem.makeTempDirectoryScoped({
+      directory,
+      prefix: "codex-note-home-",
+    });
+    yield* Effect.forEach(
+      // The lock is linked before it exists, so that token refreshes stay serialized.
+      new Set([...entries, "auth.lock"]),
+      (name) =>
+        CODEX_GLOBAL_INSTRUCTIONS.includes(name) ||
+        name === "memories" ||
+        CODEX_SQLITE_ENTRY.test(name)
+          ? Effect.void
+          : symlinkOrJunction(fileSystem, path.join(home, name), path.join(isolated, name)),
+      { discard: true },
+    );
+    return isolated;
+  });
+
   // No override turns every MCP server off, so a run whose servers cannot be listed would leave
   // them able to act on the prompt; it fails instead.
   const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
@@ -332,7 +366,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
-      const env = {
+      const userEnv: NodeJS.ProcessEnv = {
         ...codexAppServerEnvironment(effectiveEnvironment),
         ...(effectiveConfig.homePath
           ? {
@@ -343,6 +377,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
+      let env: NodeJS.ProcessEnv = userEnv;
+      if (operation === "generateNoteWriteUp" || operation === "checkNoteRepeat") {
+        const home = userEnv.CODEX_HOME || path.join(yield* HostProcess.HomeDirectory, ".codex");
+        const isolated = yield* homeWithoutInstructions(home).pipe(
+          Effect.catch(() =>
+            Effect.logWarning("Could not keep AGENTS.md out of a note call").pipe(Effect.as(home)),
+          ),
+        );
+        if (isolated !== home) {
+          env = {
+            ...userEnv,
+            CODEX_HOME: isolated,
+            CODEX_SQLITE_HOME: userEnv.CODEX_SQLITE_HOME ?? home,
+          };
+        }
+      }
       const enabledMcpServers = yield* listEnabledMcpServers({
         operation,
         binary,
