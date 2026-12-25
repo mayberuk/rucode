@@ -159,7 +159,7 @@ function threadTextAround(messages: ReadonlyArray<Message>, linked: string | nul
 
 /** Whether the report describes a fault again that `older` was closed for with something built. */
 const reportsFixedFault = (
-  report: Note,
+  reportedAt: string,
   kind: NoteWriteUpGenerationResult["kind"],
   older: Note,
 ): boolean =>
@@ -168,7 +168,7 @@ const reportsFixedFault = (
   older.built !== null &&
   older.writeUp?.kind === "problem" &&
   older.closedAt !== null &&
-  Date.parse(report.created) > Date.parse(older.closedAt);
+  Date.parse(reportedAt) > Date.parse(older.closedAt);
 
 function writeUpPatch(result: NoteWriteUpGenerationResult): NotePatch {
   const { ask } = result;
@@ -428,11 +428,11 @@ const make = Effect.gen(function* () {
   });
 
   const store = Effect.fn("NoteIntake.store")(function* (
-    key: string,
+    { key, created }: Pick<Note, "key" | "created">,
     result: NoteWriteUpGenerationResult,
     repeatOf: string | null,
   ) {
-    const older =
+    let older =
       repeatOf === null
         ? null
         : yield* holderOf(repeatOf, key).pipe(
@@ -441,11 +441,25 @@ const make = Effect.gen(function* () {
           );
     const note = yield* notes.get(key);
     // One he already started or closed is his decision, and joining would hide it.
-    if (older !== null && older.status !== "closed" && note.filling && note.status === "open") {
-      // Joined while still filling, so that a stop in between is finished after the next start.
-      yield* notes
-        .join(key, older.key)
-        .pipe(Effect.catchCause(logFailure("Could not join a repeat to its note", key)));
+    if (older !== null && note.filling && note.status === "open" && note.joined === null) {
+      const repeat = { key, text: note.said, source: note.source, at: created };
+      // `join` never looks at the status, so the write that adds the words has to check it.
+      older = yield* notes
+        .update(older.key, ({ status, joined, also }) =>
+          status === "closed" || joined !== null || also.some((entry) => entry.key === key)
+            ? null
+            : { also: [...also, repeat] },
+        )
+        .pipe(
+          Effect.tapCause(logFailure("Could not add a repeat to its note", key)),
+          Effect.orElseSucceed(() => null),
+        );
+      if (older?.also.some((entry) => entry.key === key)) {
+        // Joined while still filling, so that a stop in between is finished after the next start.
+        yield* notes
+          .join(key, older.key)
+          .pipe(Effect.catchCause(logFailure("Could not join a repeat to its note", key)));
+      }
     }
     let reported = false;
     yield* notes.update(key, (note) => {
@@ -454,7 +468,7 @@ const make = Effect.gen(function* () {
         older !== null &&
         note.joined === null &&
         note.status === "open" &&
-        reportsFixedFault(note, result.kind, older);
+        reportsFixedFault(created, result.kind, older);
       return {
         ...writeUpPatch(result),
         ...(reported && older !== null ? { repeatOf: { key: older.key, state: "checking" } } : {}),
@@ -469,9 +483,12 @@ const make = Effect.gen(function* () {
   const fill = Effect.fn("NoteIntake.fill")(
     function* (key: string) {
       attemptedAt.set(key, yield* Clock.currentTimeMillis);
-      const note = yield* notes.update(key, (note) =>
-        !note.filling && wantsWriteUp(note) ? { filling: true } : null,
-      );
+      let created = "";
+      const note = yield* notes.update(key, (note) => {
+        // A file that names no creation date is dated by its last write, which this one moves.
+        created = note.created;
+        return !note.filling && wantsWriteUp(note) ? { filling: true } : null;
+      });
       if (!note.filling || note.joined !== null) return;
 
       const answer = yield* Effect.gen(function* () {
@@ -481,7 +498,7 @@ const make = Effect.gen(function* () {
         // Only an earlier note can be repeated; a later one gets its own turn to join this one.
         const candidates = likelyRepeats(
           note.said,
-          others.filter((other) => Date.parse(other.created) <= Date.parse(note.created)),
+          others.filter((other) => Date.parse(other.created) <= Date.parse(created)),
         );
         const result = yield* writeUp(note, candidates);
         return {
@@ -496,7 +513,7 @@ const make = Effect.gen(function* () {
           .join(key, answer.joinedTo)
           .pipe(Effect.andThen(stopFilling(key)), Effect.uninterruptible);
       } else {
-        yield* store(key, answer.result, answer.repeatOf);
+        yield* store({ key, created }, answer.result, answer.repeatOf);
       }
     },
     (effect, key) =>
