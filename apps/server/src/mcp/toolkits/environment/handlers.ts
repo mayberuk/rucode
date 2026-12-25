@@ -452,7 +452,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
               : yield* restarts
                   .request({ waitMinutes })
                   .pipe(Effect.mapError((refused) => invalid(refused.message)));
-        return { ...status, next: restartNext(status, scope) };
+        return {
+          ...status,
+          ...(action === "status" ? { cutOff: yield* restarts.cutOff } : {}),
+          next: restartNext(status, scope),
+        };
       }),
     { linkedCallers: "allowed" },
   ),

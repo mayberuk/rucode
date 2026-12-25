@@ -254,6 +254,10 @@ const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
         unreadable: RestartSources,
       }),
     ),
+    /** With `status`: what a restart would cut off now, which a linked server's grant reads. */
+    cutOff: Schema.optionalKey(
+      Schema.Struct({ blockers: RestartBlockers, unreadable: RestartSources }),
+    ),
     next: Schema.String,
   }),
 }).annotate(Tool.Destructive, true);

@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CoordinatorCallId,
+  EnvironmentId,
   ThreadId,
   type CallDecision,
   type RaiseCallParameters,
@@ -10,14 +11,19 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -25,6 +31,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
+import { noLinkedEnvironments, stubEnvironment } from "./CoordinatorGrant.testkit.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import * as Rules from "./WakeRules.ts";
@@ -57,6 +64,7 @@ const testLayer = callsLayer.pipe(
   Layer.provideMerge(
     grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra)))),
   ),
+  Layer.provide(noLinkedEnvironments),
 );
 
 const unavailable = Effect.succeed({
@@ -157,6 +165,49 @@ const watchActed = (calls: CoordinatorCalls["Service"]) =>
 const approveMerge: CallDecision = { action: "approve", option: "merge" };
 
 describe("raising a call", () => {
+  it.effect("asks a named environment before taking the write lock", () => {
+    const inTransaction: Array<boolean> = [];
+    let blockers: ReadonlyArray<unknown> = [];
+    const peers = Layer.effect(
+      PeerMcpClient,
+      Effect.map(SqlClient.SqlClient, (sql) => ({
+        diagnose: () => Effect.die("unused"),
+        call: <S extends Schema.Decoder<unknown>>(input: { readonly success: S }) =>
+          Effect.serviceOption(sql.transactionService).pipe(
+            Effect.tap((open) => Effect.sync(() => inTransaction.push(Option.isSome(open)))),
+            Effect.andThen(
+              Schema.decodeUnknownEffect(input.success)({ cutOff: { blockers, unreadable: [] } }),
+            ),
+            Effect.orDie,
+          ),
+      })),
+    );
+    const restart = draft({
+      grantRequest: {
+        action: "restart-rucode",
+        environmentId: EnvironmentId.make("environment-other"),
+      },
+    });
+    return Effect.gen(function* () {
+      const { calls } = yield* begin;
+      assert.strictEqual((yield* calls.raise(person, restart)).call.status, "to-review");
+      blockers = [{ kind: "turn", threadId: null, title: null }];
+      const busy = yield* calls.raise(person, { ...restart, question: "Restart it again?" });
+      assert.strictEqual(busy.call.status, "waits-for-you");
+      assert.deepStrictEqual(inTransaction, [false, false]);
+    }).pipe(
+      Effect.provide(
+        callsLayer.pipe(
+          Layer.provideMerge(
+            grantLayer.pipe(Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra)))),
+          ),
+          Layer.provide(peers.pipe(Layer.provide(infra))),
+          Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, stubEnvironment)),
+        ),
+      ),
+    );
+  });
+
   it.effect(
     "acts at once on a reversible direction call inside the grant and queues it to review",
     () =>

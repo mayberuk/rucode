@@ -448,6 +448,16 @@ export const GrantVerdict = Schema.Union([
 ]);
 export type GrantVerdict = typeof GrantVerdict.Type;
 
+/** What the grant reads of a peer's `t3_environment_restart` status; the entries are only counted. */
+export const PeerRestartStatus = Schema.Struct({
+  cutOff: Schema.optionalKey(
+    Schema.Struct({
+      blockers: Schema.Array(Schema.Unknown),
+      unreadable: Schema.Array(Schema.Unknown),
+    }),
+  ),
+});
+
 export const GrantFacts = Schema.Struct({
   pendingWaits: NonNegativeInt,
   pendingSubagents: NonNegativeInt,

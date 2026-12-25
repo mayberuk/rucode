@@ -310,9 +310,12 @@ describe("evaluateGrant: restart of a named environment", () => {
     expect(decide(named, { ...busyHere, namedEnvironment: "self" })).toEqual(notIdle);
   });
 
-  it("cannot show another environment has no dispatch run mid-step", () => {
+  it("judges another environment by its own report under either idle rule", () => {
     const midStep = [entry("restart-rucode", {}, { requireIdle: "no-run-mid-step" })];
-    expect(decide(named, { namedEnvironment: "idle" }, midStep)).toEqual(notIdle);
+    expect(decide(named, { runsMidStep: 1, namedEnvironment: "idle" }, midStep)).toEqual(
+      allowed("restart-rucode"),
+    );
+    expect(decide(named, { namedEnvironment: "not-idle" }, midStep)).toEqual(notIdle);
   });
 
   it("keeps the entry's other conditions", () => {

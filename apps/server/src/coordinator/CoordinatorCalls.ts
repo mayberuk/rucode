@@ -231,14 +231,17 @@ const make = Effect.gen(function* () {
         ),
       });
     }
+    const request = draft.class === "direction" ? draft.grantRequest : null;
+    // Another environment is asked first: the transaction holds the database's write lock.
+    const reading =
+      request == null ? undefined : yield* grant.readNamedEnvironment(caller, request);
     const result = yield* store
       .inTransaction(
         Effect.gen(function* () {
           const now = yield* nowIso;
-          const request = draft.class === "direction" ? draft.grantRequest : null;
           const review = request == null ? null : yield* findOpen(draft, "to-review");
           const verdict =
-            request == null ? null : yield* grant.check(caller, request, review === null);
+            request == null ? null : yield* grant.check(caller, request, review === null, reading);
           const status: CallStatus =
             draft.class === "implementation"
               ? "logged"
