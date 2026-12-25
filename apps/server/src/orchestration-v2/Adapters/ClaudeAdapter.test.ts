@@ -9364,6 +9364,65 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
+    const offered = (session: Effect.Success<ReturnType<typeof resume>>, index: number) =>
+      encodeJsonString(session.h.claude.offers()[index]?.message.content);
+
+    it.effect("tells the resumed session once that the kept shells are still running", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        yield* session.start;
+        const first = offered(session, 0);
+        for (const expected of ["build", "Build", "watch", "Watch", "stopped", "Continue."]) {
+          assert.include(first, expected);
+        }
+        // Claude Code's own notice must not drop a shell that is still running.
+        yield* session.h.claude.emitAndWait(
+          F.taskNotification({ taskId: "build", status: "stopped" }),
+        );
+        assert.deepStrictEqual(yield* session.wait(["build", "watch"]), {
+          matched: ["build", "watch"],
+        });
+        assert.deepStrictEqual(
+          session
+            .rosters()
+            .at(-1)
+            ?.map((task) => task.taskId),
+          ["build", "watch"],
+        );
+        yield* session.h.finishTurn();
+        yield* session.h.startTurn("And now?", { providerThread: session.providerThread });
+        assert.notInclude(offered(session, 1), "stopped");
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      { dead: [41], named: ["Watch"], unnamed: ["Build"] },
+      { dead: [41, 42], named: [], unnamed: ["Build", "Watch", "stopped"] },
+    ])("never names a shell that exited before the first message ($dead)", (input) =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        for (const pid of input.dead) session.dead.add(pid);
+        yield* session.start;
+        for (const expected of input.named) assert.include(offered(session, 0), expected);
+        for (const absent of input.unnamed) assert.notInclude(offered(session, 0), absent);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("keeps a slash command bare and tells the next message instead", () =>
+      Effect.gen(function* () {
+        const session = yield* resume();
+        const turn = yield* session.h.startTurn("/review", {
+          providerThread: session.providerThread,
+        });
+        assert.notInclude(offered(session, 0), "stopped");
+        yield* session.h.steerTurn(turn, "Keep going");
+        assert.include(offered(session, 1), "Build");
+        assert.include(offered(session, 1), "stopped");
+        yield* session.h.steerTurn(turn, "And the tests");
+        assert.notInclude(offered(session, 2), "stopped");
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
     it.effect.each([
       { name: "after adoption", found: jobs },
       { name: "before resume", found: [] },
