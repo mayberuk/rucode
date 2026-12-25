@@ -6,7 +6,9 @@ import {
   type NoteMatch,
   type NotesSearchInput,
   type NotesSearchResult,
+  type OrchestrationThreadSearchMatch,
   type ServerConfig,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -94,6 +96,7 @@ async function openPalette(
     readonly thread?: string;
     readonly laptop?: "takes notes" | "too old";
     readonly openFirst?: boolean;
+    readonly holdMessages?: boolean;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -110,6 +113,7 @@ async function openPalette(
     return Deferred.await(reply);
   };
 
+  const messages = Deferred.makeUnsafe<{ matches: Array<OrchestrationThreadSearchMatch> }>();
   const title = options.thread ?? "Fix question count";
   stack.use(
     installFakeEnvironment([
@@ -118,7 +122,9 @@ async function openPalette(
   );
   stack.use(answerRpc(WS_METHODS.notesSearch, search("local")));
   stack.use(
-    answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThreads, () => Effect.succeed({ matches: [] })),
+    answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThreads, () =>
+      options.holdMessages ? Deferred.await(messages) : Effect.succeed({ matches: [] }),
+    ),
   );
   if (options.laptop === "takes notes") stack.use(laptopTakesNotes());
   const laptop =
@@ -153,6 +159,10 @@ async function openPalette(
     asked,
     router: screen.router,
     dropLaptop: () => laptop!.drop(),
+    answerMessages: (matches: Array<OrchestrationThreadSearchMatch>) =>
+      act(() => {
+        Deferred.doneUnsafe(messages, Effect.succeed({ matches }));
+      }),
     answer: (server: Server, query: string, matches: ReadonlyArray<NoteMatch>) =>
       act(() => {
         Deferred.doneUnsafe(reply(server, query), Effect.succeed({ matches }));
@@ -234,14 +244,24 @@ describe("notes in Search", () => {
   });
 
   it.each([
-    { how: "press", choose: () => option(/^Note c/).click() },
-    { how: "Enter", choose: () => userEvent.keyboard("{Enter}") },
-  ])("opens the note's ticket on the notes page by $how", async ({ choose }) => {
+    { how: "press", choose: () => option(/Laptop copy/).click() },
+    {
+      how: "Enter",
+      choose: async () => {
+        // The first press takes hold of the top row, the second moves below it.
+        await userEvent.keyboard("{ArrowDown}");
+        await userEvent.keyboard("{ArrowDown}");
+        await expect.element(option(/Laptop copy/)).toHaveAttribute("data-active");
+        await userEvent.keyboard("{Enter}");
+      },
+    },
+  ])("opens the ticket of the chosen server's note by $how", async ({ choose }) => {
     await using app = await openPalette({ laptop: "takes notes" });
     await app.search("zebra", ["local", "laptop"]);
-    await app.answer("local", "zebra", []);
-    await app.answer("laptop", "zebra", [match("c", { status: "closed" })]);
-    await expect.element(option(/^Note c/)).toBeVisible();
+    await app.answer("local", "zebra", [match("c", { title: "Desk copy", quality: 2 })]);
+    await app.answer("laptop", "zebra", [match("c", { title: "Laptop copy", status: "closed" })]);
+    await expect.element(option(/Desk copy/)).toBeVisible();
+    await expect.element(option(/Laptop copy/)).toBeVisible();
 
     await choose();
 
@@ -340,6 +360,19 @@ describe("notes in Search", () => {
     expect(new Set(app.asked)).toEqual(new Set(row.asked.map((server) => `${server}:zebra`)));
   });
 
+  it("shows no Try again and no group when one server fails and the other has no notes", async () => {
+    await using app = await openPalette({ laptop: "takes notes" });
+    await app.search("qqzz", ["local", "laptop"]);
+    await app.answer("local", "qqzz", []);
+    await app.fail("laptop", "qqzz");
+
+    await expect
+      .element(palette().getByText("No matching commands, projects, or threads."))
+      .toBeVisible();
+    await expect.element(retry()).not.toBeInTheDocument();
+    await expect.element(heading()).not.toBeInTheDocument();
+  });
+
   it("never shows an answer for words that have since changed", async () => {
     await using app = await openPalette();
     await app.search("zebra");
@@ -351,13 +384,16 @@ describe("notes in Search", () => {
     await expect.element(option(/^Note old/)).not.toBeInTheDocument();
   });
 
-  it("drops the rows of unrelated words at once", async () => {
+  it.each([
+    { change: "unrelated words", words: "walrus" },
+    { change: "one letter, too short to search", words: "z" },
+  ])("drops the answered rows on a change to $change", async ({ words }) => {
     await using app = await openPalette();
     await app.search("zebra");
     await app.answer("local", "zebra", [match("a")]);
     await expect.element(option(/^Note a/)).toBeVisible();
 
-    await userEvent.fill(input(), "walrus");
+    await userEvent.fill(input(), words);
 
     await expect.element(option(/^Note a/)).not.toBeInTheDocument();
   });
@@ -385,6 +421,62 @@ describe("notes in Search", () => {
       }),
     );
   });
+
+  it("keeps the row moved to when message matches arrive after the notes", async () => {
+    await using app = await openPalette({ holdMessages: true });
+    await app.search("zebra");
+    await app.answer(
+      "local",
+      "zebra",
+      Array.from({ length: 8 }, (_, index) => match(`n${index}`)),
+    );
+    await expect.element(option(/^Note n0/)).toBeVisible();
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(option(/^Note n7/)).toHaveAttribute("data-active");
+
+    await app.answerMessages([
+      {
+        threadId: ThreadId.make("thread-work"),
+        projectId: PROJECT_ID,
+        source: "user",
+        snippet: "the zebra crossing",
+        messageCreatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ]);
+
+    await expect.element(option(/Fix question count/)).toBeVisible();
+    await expect.element(option(/^Note n7/)).toHaveAttribute("data-active");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(app.router.state.location.search).toEqual({
+        environmentId: ENVIRONMENT_ID,
+        key: "n7",
+      }),
+    );
+  });
+
+  it.each([
+    { beside: "nothing", thread: "Fix question count", shown: 20 },
+    { beside: "a matching thread", thread: "zebra thread", shown: 5 },
+  ])(
+    "lets a better note from a slower server in among $shown rows beside $beside",
+    async ({ thread, shown }) => {
+      await using app = await openPalette({ thread, laptop: "takes notes" });
+      await app.search("zebra", ["local", "laptop"]);
+      await app.answer(
+        "local",
+        "zebra",
+        Array.from({ length: 20 }, (_, index) => match(`weak${index}`)),
+      );
+      await expect.element(option(/^Note weak0 ?Open/)).toBeVisible();
+
+      await app.answer("laptop", "zebra", [match("best", { quality: 9 })]);
+
+      await expect.element(option(/^Note best/)).toBeVisible();
+      expect(rowNames().slice(0, 2)).toEqual(["Note best", "Note weak0"]);
+      if (shown === 5) expect(rowNames()).toHaveLength(shown);
+    },
+  );
 
   it("stays on a row below the notes each time more notes arrive", async () => {
     await using app = await openPalette({ thread: "theme work", laptop: "takes notes" });
