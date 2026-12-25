@@ -24,8 +24,8 @@ a question under **Not sure**. Choose an answer on the note.
 ## Open, Picked up and Closed
 
 - **Open** is waiting for someone to take it.
-- **Picked up** has a thread working on it. Choose **Start it** to start one, or **Stop it** to put
-  the note back to Open.
+- **Picked up** has a thread working on it. Choose **Start it** to start one. A note that started by
+  itself also offers **Stop it**, which puts it back to Open.
 - **Closed** is finished. A Picked up note closes by itself when its thread's pull request merges
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
