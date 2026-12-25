@@ -442,6 +442,32 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
+  it.effect("writes the head commit, and writes again when only the head moves", () =>
+    Effect.gen(function* () {
+      const head = yield* Ref.make("head-a");
+      const fixture = yield* makeHarness({
+        threads: [makeSyncThread("one", { pullRequests: [makeLink(42)] })],
+        summary: (input) =>
+          Ref.get(head).pipe(
+            Effect.map((headSha) => makeSummary(input, { updatedAt: NOW, headSha })),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        yield* Ref.set(head, "head-b");
+        yield* sweepAgain(fixture, reactor);
+
+        assert.deepStrictEqual(
+          (yield* Ref.get(fixture.syncCommands)).map((command) =>
+            command.type === "thread.pull-request-link.sync" ? command.snapshot.headSha : null,
+          ),
+          ["head-a", "head-b"],
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
   it.effect("asks the host once for a pull request shared by two threads in one project", () =>
     Effect.gen(function* () {
       const fixture = yield* makeHarness({
@@ -972,6 +998,40 @@ describe("PullRequestSyncReactor", () => {
           ]),
           [[7, "merged"]],
         );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("tells the thread of a push when only an ended watch holds a verdict", () =>
+    Effect.gen(function* () {
+      const endedWatch = {
+        startedAt: NOW,
+        headSha: "aaaaaaaaaa",
+        failedChecks: [],
+        passed: true,
+        passedChecks: ["test"],
+        remarksThrough: NOW,
+        remarkIds: [],
+        conflicting: false,
+        wakes: 0,
+      };
+      const fixture = yield* makeHarness({
+        threads: [
+          makeSyncThread("ended", {
+            pullRequests: [makeLink(9, { state: "open", headSha: "aaaaaaaaaa" }, { endedWatch })],
+          }),
+        ],
+        summary: (input) => Effect.succeed(makeSummary(input, { headSha: "aaaaaaaaaa" })),
+      });
+
+      yield* Effect.gen(function* () {
+        yield* startAndSweep(fixture);
+        yield* Queue.offer(
+          fixture.domainEvents,
+          commandRan(ThreadId.make("ended"), "git push", undefined, "push"),
+        );
+        const command = yield* Queue.take(fixture.reopenCommands);
+        assert.isTrue(command.afterPush);
       }).pipe(Effect.provide(fixture.layer));
     }),
   );

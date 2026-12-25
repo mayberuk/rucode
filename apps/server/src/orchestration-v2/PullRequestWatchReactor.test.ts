@@ -1514,6 +1514,47 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
+  it.effect("forgets the synced head an ended watch matched when the agent pushes", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, key } = yield* createWatchedThread("push-ended");
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-link.sync",
+        commandId: CommandId.make(`${threadId}-snapshot`),
+        threadId,
+        ...key,
+        snapshot: {
+          state: "open",
+          title: "Watched pull request",
+          headBranch: "feature",
+          headSha: "aaaaaaaaaa",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: null,
+          syncedAt: "2026-08-02T00:00:00.000Z",
+        },
+        stack: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make(`${threadId}-stop`),
+        threadId,
+        ...key,
+        watching: false,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-watch.checks-reopen",
+        commandId: CommandId.make(`${threadId}-push`),
+        threadId,
+        afterPush: true,
+      });
+
+      const link = (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0];
+      assert.isDefined(link?.endedWatch);
+      assert.isUndefined(link?.snapshot?.headSha);
+    }),
+  );
+
   it.effect("holds a wake queued before a push until the watch reads the new head", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

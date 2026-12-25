@@ -42,6 +42,8 @@ export const ThreadPullRequestSnapshot = Schema.Struct({
   state: PullRequestState,
   title: TrimmedNonEmptyString,
   headBranch: GitRefName,
+  /** The head commit at this sync; absent when the host did not report it or a push outdated it. */
+  headSha: Schema.optional(TrimmedNonEmptyString),
   baseBranch: GitRefName,
   isDraft: Schema.Boolean,
   updatedAt: Schema.NullOr(IsoDateTime),

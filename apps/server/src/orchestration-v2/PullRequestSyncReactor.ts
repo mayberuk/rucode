@@ -364,6 +364,7 @@ function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
     state: summary.state,
     title: summary.title,
     headBranch: summary.headBranch,
+    ...(summary.headSha === undefined ? {} : { headSha: summary.headSha }),
     baseBranch: summary.baseBranch,
     isDraft: summary.isDraft ?? false,
     updatedAt: summary.updatedAt,
@@ -413,6 +414,7 @@ function snapshotFieldsEqual(left: SnapshotFields, right: SnapshotFields): boole
     left.state === right.state &&
     left.title === right.title &&
     left.headBranch === right.headBranch &&
+    left.headSha === right.headSha &&
     left.baseBranch === right.baseBranch &&
     left.isDraft === right.isDraft &&
     left.updatedAt === right.updatedAt &&
@@ -951,10 +953,14 @@ export const make = Effect.gen(function* () {
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status) || !isPushCommand(item.input)) return;
       const threads = yield* projections.getThreadsWithPullRequests(threadId);
-      const watching = threads.some((thread) =>
-        thread.pullRequests?.some((link) => link.watch !== undefined),
+      const outdates = threads.some((thread) =>
+        thread.pullRequests?.some(
+          (link) =>
+            link.watch !== undefined ||
+            (link.endedWatch !== undefined && link.snapshot?.headSha !== undefined),
+        ),
       );
-      if (!watching) return;
+      if (!outdates) return;
       yield* engine.dispatch({
         type: "thread.pull-request-watch.checks-reopen",
         // Stable per command, so a repeated settlement clears an answer read since only once.

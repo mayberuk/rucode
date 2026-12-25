@@ -205,8 +205,13 @@ it.effect.each([
                       host: "github.com",
                       repository: "org/repo",
                       url: merged.url,
-                      snapshot: { title: "Publish", state: "merged", mergedAt: epoch },
-                      endedWatch: { failedChecks: [], passed: true },
+                      snapshot: {
+                        title: "Publish",
+                        state: "merged",
+                        mergedAt: epoch,
+                        headSha: "a1",
+                      },
+                      endedWatch: { headSha: "a1", failedChecks: [], passed: true },
                     },
                     { source: "stack-dismissed" },
                   ],
@@ -293,6 +298,7 @@ it.effect.each([
   "forwards stage $stage for a done thread the person wrote to at $written",
   ({ written, stage }) => {
     const sent: unknown[] = [];
+    const parents: unknown[] = [];
     const layer = Forward.layer.pipe(
       Layer.provideMerge(Registry.layer),
       Layer.provideMerge(
@@ -302,9 +308,12 @@ it.effect.each([
           Layer.mock(EventSinkV2)({}),
           Layer.mock(PeerLinks)({}),
           Layer.mock(PeerClient.PeerMcpClient)({
-            call: ((input: { readonly arguments: { readonly stage: unknown } }) =>
+            call: ((input: {
+              readonly arguments: { readonly stage: unknown; readonly parentThreadId?: unknown };
+            }) =>
               Effect.sync(() => {
                 sent.push(input.arguments.stage);
+                parents.push(input.arguments.parentThreadId);
                 return { woke: true };
               })) as never,
           }),
@@ -324,6 +333,10 @@ it.effect.each([
                   unsettledAt: null,
                   archivedAt: null,
                   deletedAt: null,
+                  lineage: {
+                    parentThreadId: "thread:lead",
+                    relationshipToParent: "subagent",
+                  },
                 },
                 providerTurns: [],
               } as never),
@@ -359,6 +372,7 @@ it.effect.each([
       const service = yield* Forward.PeerStatusForward;
       yield* service.report(threadId, { needs: "nothing", update: "Looking" }, remote);
       assert.deepStrictEqual(sent, [stage]);
+      assert.deepStrictEqual(parents, ["thread:lead"]);
     }).pipe(Effect.provide(layer));
   },
 );

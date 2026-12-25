@@ -50,6 +50,7 @@ import {
   type RemoteOversight,
   type EnvironmentId,
   type PeerReportResult,
+  REMOTE_THREAD_PULL_REQUESTS_MAX,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -509,6 +510,47 @@ const DELEGATE_EVERY = "10 minutes";
 const THREAD_CAP = 100;
 const holdsStage = (stage: CoordinatorStage | null | undefined) =>
   stage === "done" || stage === "blocked" || stage === "paused";
+/**
+ * A linked server reports each delegated helper as its own thread, so fold one into the reported
+ * thread above it. Its wait and pull requests move up, so nothing waiting on a person is lost.
+ */
+const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<RemoteThread> => {
+  const keyOf = (environmentId: string, threadId: string) => `${environmentId}:${threadId}`;
+  const reported = new Map(
+    threads.map((thread) => [keyOf(thread.environmentId, thread.threadId), thread]),
+  );
+  const kept = new Map(reported);
+  for (const helper of threads) {
+    const seen = new Set([helper.threadId]);
+    let target: string | null = null;
+    let parentId = helper.parentThreadId;
+    while (parentId !== undefined && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parentKey = keyOf(helper.environmentId, parentId);
+      const parent = reported.get(parentKey);
+      if (parent === undefined) break;
+      // A finished thread takes no live helper, as with local runs.
+      if (parent.stage !== "done" || helper.stage === "done") target = parentKey;
+      parentId = parent.parentThreadId;
+    }
+    // A cycle leaves no thread above it, so each keeps its own row.
+    const into = parentId === helper.threadId || target === null ? undefined : kept.get(target);
+    if (target === null || into === undefined) continue;
+    kept.delete(keyOf(helper.environmentId, helper.threadId));
+    kept.set(target, {
+      ...into,
+      waitingOn: into.waitingOn ?? helper.waitingOn,
+      question: into.question ?? helper.question,
+      pullRequests: [
+        ...into.pullRequests,
+        ...helper.pullRequests.filter(
+          (added) => !into.pullRequests.some((held) => held.url === added.url),
+        ),
+      ].slice(0, REMOTE_THREAD_PULL_REQUESTS_MAX),
+    });
+  }
+  return [...kept.values()];
+};
 const decodeStage = Schema.decodeUnknownOption(StageValue);
 const closedAtMs = (record: CoordinatorThreadRecord) =>
   Date.parse(record.settledAt ?? record.stage.observedAt);
@@ -1064,17 +1106,19 @@ const make = Effect.gen(function* () {
     const remote = yield* store
       .listRecords({ kind: "remote-thread", status: "active", limit: THREAD_CAP })
       .pipe(Effect.mapError(storeFailed));
-    const remoteThreads = remote.map(({ body }) =>
-      isRemoteReportStale(body.reportedAt, now)
-        ? {
-            ...body,
-            stage: holdsStage(body.stage) ? body.stage : null,
-            waitingOn: null,
-            question: null,
-            pullRequests: body.pullRequests.filter((pr) => pr.state === "merged"),
-            spendUsd: null,
-          }
-        : body,
+    const remoteThreads = foldRemoteHelpers(
+      remote.map(({ body }) =>
+        isRemoteReportStale(body.reportedAt, now)
+          ? {
+              ...body,
+              stage: holdsStage(body.stage) ? body.stage : null,
+              waitingOn: null,
+              question: null,
+              pullRequests: body.pullRequests.filter((pr) => pr.state === "merged"),
+              spendUsd: null,
+            }
+          : body,
+      ),
     );
     const records = yield* registry.records;
     const recovered = yield* expiredStages(records);

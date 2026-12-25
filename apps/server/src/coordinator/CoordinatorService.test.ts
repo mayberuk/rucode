@@ -816,6 +816,36 @@ describe("the snapshot a person sees", () => {
         assert.deepStrictEqual(yield* Ref.get((yield* Rig).reached), []);
       }).pipe(Effect.provide(testLayer)),
   );
+  it.effect("folds a linked server's delegated helper into the thread above it", () =>
+    Effect.gen(function* () {
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const service = yield* CoordinatorService;
+      const parent = {
+        ...mergedReport,
+        stage: "building",
+        waitingOn: null,
+        question: null,
+        reportedAt: at(0),
+      } as const;
+      const helper = {
+        ...parent,
+        threadId: ThreadId.make("thread:helper"),
+        parentThreadId: parent.threadId,
+        waitingOn: "approval",
+        question: "Push?",
+      };
+      yield* store.putRecord({ ...remoteRow, body: parent });
+      yield* store.putRecord({
+        ...remoteRow,
+        id: "box:thread:helper",
+        threadId: helper.threadId,
+        body: helper,
+      });
+      assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [
+        { ...parent, waitingOn: "approval", question: "Push?" },
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
   it.effect.each(["done", "blocked", "paused"] as const)(
     "keeps %s until replaced unless the source fails",
     (stage) =>
