@@ -118,7 +118,6 @@ const summarize = (
     ledger: null,
     checkout: null,
     agents: NO_AGENTS,
-    ceilingUsd: null,
   });
 
 describe("run children", () => {
@@ -403,7 +402,6 @@ describe("initiative summary", () => {
         ledger: null,
         checkout: null,
         agents: NO_AGENTS,
-        ceilingUsd: null,
       },
     );
     expect({
@@ -439,7 +437,6 @@ describe("initiative summary", () => {
         ledger: { title: null, lastEventAt: "2026-11-20T08:00:00.000Z", closure: null },
         checkout: "/work/orchestrator",
         agents: NO_AGENTS,
-        ceilingUsd: null,
       },
     );
     expect({
@@ -475,7 +472,6 @@ describe("initiative summary", () => {
         ledger: { title: "From the ledger", lastEventAt: at(-2 * HOUR), closure: null },
         checkout: "/work/pair",
         agents: NO_AGENTS,
-        ceilingUsd: null,
       },
     );
     expect(summary).toEqual({
@@ -497,10 +493,7 @@ describe("initiative summary", () => {
     });
   });
 
-  it.each([
-    { name: "sets one", ceilingUsd: 600 },
-    { name: "has none", ceilingUsd: null },
-  ])("carries the agents and the spend ceiling when the pair record $name", ({ ceilingUsd }) => {
+  it("carries the agents", () => {
     const agents: PluginInitiativeAgents = {
       running: [{ engine: "codex", model: "gpt-6.2", role: "executor", part: "ui" }],
       soFar: null,
@@ -513,14 +506,13 @@ describe("initiative summary", () => {
       ledger: null,
       checkout: null,
       agents,
-      ceilingUsd,
     });
     expect(summary.agents).toEqual(agents);
-    expect(summary.spend).toEqual({ usd: 20, state: "estimated", ceilingUsd });
+    expect(summary.spend).toEqual({ usd: 20, state: "estimated", ceilingUsd: null });
     expect(summary.running).toBe(3);
   });
 
-  it("carries the ceiling without a live entry, and no agents once the initiative is closed", () => {
+  it("sends agents without a live entry, and none once the initiative is closed", () => {
     const options = {
       now: NOW,
       openDecisions: 0,
@@ -529,10 +521,9 @@ describe("initiative summary", () => {
       ledger: null,
       checkout: null,
       agents: { running: [], soFar: null },
-      ceilingUsd: 84,
     };
     const open = summarizeInitiative("home", null, null, options);
-    expect(open.spend).toEqual({ usd: null, state: "unknown", ceilingUsd: 84 });
+    expect(open.spend).toEqual({ usd: null, state: "unknown", ceilingUsd: null });
     expect(open.agents).toEqual({ running: [], soFar: null });
 
     const closedEntry = summarizeInitiative("home", entry({ closed: true }), null, options);
@@ -555,7 +546,6 @@ describe("initiative summary", () => {
       ledger: { title: "From the ledger", lastEventAt: null, closure: null },
       checkout: null,
       agents: NO_AGENTS,
-      ceilingUsd: null,
     });
     expect([summary.title, summary.asOf, summary.wave]).toEqual([
       "From the ledger",

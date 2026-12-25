@@ -133,18 +133,11 @@ describe.each([
   });
 });
 
-describe("pair seat cycling defaults", () => {
+describe("terminal cycling defaults", () => {
   const rulesFor = (command: string) =>
     DEFAULT_KEYBINDINGS.filter((rule) => rule.command === command);
 
-  it.each([
-    { command: "seat.previous", key: "mod+alt+[" },
-    { command: "seat.next", key: "mod+alt+]" },
-  ])("binds $command to $key outside a terminal only", ({ command, key }) => {
-    expect(rulesFor(command)).toEqual([{ key, command, when: "!terminalFocus" }]);
-  });
-
-  it("leaves Ctrl+Alt+[ / ] to terminal cycling while a terminal has focus", () => {
+  it("binds terminal cycling to the bracket keys while a terminal has focus", () => {
     expect([...rulesFor("terminal.previous"), ...rulesFor("terminal.next")]).toEqual([
       { key: "ctrl+alt+[", command: "terminal.previous", when: "terminalFocus && !isMac" },
       { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },

@@ -10,8 +10,6 @@ import {
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type PluginDispatchReadiness,
-  type PluginRun,
   type PluginThreadCards,
   type ServerSettings,
   ThreadId,
@@ -85,7 +83,6 @@ const makeHarness = Effect.fnUntraced(function* (options?: {
   readonly cliSessions?: CliSessionsLiveValue;
   readonly liveSources?: ReadonlyArray<Effect.Effect<PluginLiveSource>>;
   readonly board?: NonNullable<Parameters<typeof PluginCards.make>[0]>["board"];
-  readonly runsSource?: NonNullable<Parameters<typeof PluginCards.make>[0]>["runsSource"];
   readonly summary?: NonNullable<Parameters<typeof PluginCards.make>[0]>["summary"];
   readonly runner?: Layer.Layer<ProcessRunner.ProcessRunner>;
   readonly fileSystem?: FileSystem.FileSystem;
@@ -124,7 +121,6 @@ const makeHarness = Effect.fnUntraced(function* (options?: {
     decisionSource:
       options?.decisionSource === undefined ? null : Effect.succeed(options.decisionSource),
     board: options?.board ?? null,
-    ...(options?.runsSource === undefined ? {} : { runsSource: options.runsSource }),
     ...(options?.summary === undefined ? {} : { summary: options.summary }),
   }).pipe(
     options?.cliSessions === undefined
@@ -667,7 +663,7 @@ it.live(
       );
       assert.deepStrictEqual(populated.summary?.counts, {
         needsYou: 1,
-        openPairs: 2,
+        openPairs: 0,
         running: 3,
         queued: 4,
       });
@@ -1013,7 +1009,7 @@ it.effect("reports an unreadable placement file and refuses moves while it stays
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("closes and moves nothing when the server runs without runs or a board", () =>
+it.effect("closes and moves nothing when the server runs without dispatch or a board", () =>
   Effect.gen(function* () {
     const { service } = yield* makeHarness();
     assert.strictEqual(
@@ -1056,7 +1052,7 @@ const onBoard = (fields: Record<string, unknown> = {}) => ({
   returnTo: null,
   closedAt: null,
   outcome: null,
-  pairOpen: false,
+  pairOpen: null,
   ...fields,
 });
 
@@ -1065,7 +1061,6 @@ const readBoardFile = (placementPath: string) =>
     const fs = yield* FileSystem.FileSystem;
     return JSON.parse(yield* fs.readFileString(placementPath)) as {
       readonly revision: number;
-      readonly cards: Record<string, { readonly pairOpen: boolean | null }>;
       readonly expect: unknown;
     };
   });
@@ -1157,250 +1152,20 @@ it.effect("leaves placement unchanged while the dispatch read is failing", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-const role = (name: "driver" | "supervisor", sessionId: string | null) => ({
-  role: name,
-  sessionId,
-  threadId: null,
-  incarnation: 0,
-  incarnations: sessionId === null ? 0 : 1,
-  threadIds: [],
-  model: null,
-  name: null,
-  paneId: null,
-  attachCommand: null,
-});
-
-const pairRun = (
-  slug: string,
-  state: PluginRun["state"],
-  stateReason: string | null,
-  driverSession: string | null = null,
-): PluginRun => ({
-  slug,
-  dir: `/work/${slug}`,
-  state,
-  stateReason,
-  stateAt: MOVED_AT,
-  admission: "open",
-  done: false,
-  needsPersonCount: 0,
-  flags: [],
-  flagsAt: null,
-  lastCheckIn: null,
-  spend: { usd: null, ceilingUsd: null, state: "unknown", asOf: null },
-  roles: { driver: role("driver", driverSession), supervisor: role("supervisor", null) },
-  messages: [],
-  updatedAt: MOVED_AT,
-  closedAt: null,
-});
-
-const READY = {
-  checkedAt: MOVED_AT,
-  dp: { status: "ok", path: "/bin/dp", version: "1", minimumVersion: "1", detail: null },
-  tmux: { available: true, version: null, reason: null },
-  claude: { found: true, version: null },
-  messaging: { usable: true, reason: null },
-  steering: { available: true, reason: null },
-} as const;
-
-/** A runs source serving `state.runs`; `signal` waits until the refresh it causes has run. */
-const makeRuns = Effect.fnUntraced(function* (runs: ReadonlyArray<PluginRun>) {
-  const signals = yield* Queue.unbounded<void>();
-  const consumed = yield* Queue.unbounded<void>();
-  const state: { runs: ReadonlyArray<PluginRun>; dispatch: PluginDispatchReadiness } = {
-    runs,
-    dispatch: READY,
-  };
-  const source = {
-    snapshot: Effect.sync(() => ({ runs: state.runs, dispatch: state.dispatch })),
-    changes: Stream.fromQueue(signals).pipe(Stream.tap(() => Queue.offer(consumed, undefined))),
-  };
-  const signal = Effect.gen(function* () {
-    yield* Queue.offer(signals, undefined);
-    yield* Queue.take(consumed);
-    yield* TestClock.adjust(DEBOUNCE);
-  });
-  return { source, state, signal };
-});
-
-it.effect(
-  "keeps a card in Next while its pair is an unlaunched native registration, then moves it to Now",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse(MOVED_AT));
-      const board = yield* makeBoard(
-        7,
-        boardFile({
-          lanes: { parked: [], later: [], next: ["alpha", "beta", "gamma"], now: [], done: [] },
-          cards: {
-            alpha: onBoard({ pairOpen: null }),
-            beta: onBoard(),
-            gamma: onBoard(),
-          },
-          known: {
-            alpha: { firstSeenAt: MOVED_AT, offered: true },
-            beta: { firstSeenAt: MOVED_AT, offered: true },
-            gamma: { firstSeenAt: MOVED_AT, offered: true },
-          },
-        }),
-      );
-      const live = yield* makeDispatchLive({
-        initiatives: [liveInitiative("alpha"), liveInitiative("beta"), liveInitiative("gamma")],
-        children: [],
-        closedInitiatives: [],
-        readAt: MOVED_AT,
-        readFailure: null,
-      });
-      const runs = yield* makeRuns([
-        pairRun("alpha", "maintenance", "start"),
-        pairRun("beta", "maintenance", "start", "driver-session"),
-        pairRun("gamma", "closing", null, "driver-session"),
-      ]);
-      const { service } = yield* makeHarness({
-        board: board.option,
-        liveSources: [Effect.succeed(live.source)],
-        runsSource: Effect.succeed(runs.source),
-      });
-      const states = yield* subscribeStates(service);
-
-      assert.deepStrictEqual(
-        (yield* Queue.take(states)).board?.cards?.map(({ slug, lane, movedItselfFrom }) => [
-          slug,
-          lane,
-          movedItselfFrom,
-        ]),
-        [
-          ["alpha", "next", null],
-          ["gamma", "next", null],
-          ["beta", "now", "next"],
-        ],
-      );
-      const recorded = yield* readBoardFile(board.option.placementPath);
-      assert.strictEqual(recorded.cards.alpha?.pairOpen, false);
-      assert.strictEqual(recorded.cards.gamma?.pairOpen, false);
-
-      runs.state.runs = [
-        pairRun("alpha", "running", null, "driver-session"),
-        ...runs.state.runs.slice(1),
-      ];
-      yield* runs.signal;
-      assert.deepStrictEqual(
-        (yield* Queue.take(states)).board?.cards?.map(({ slug, lane, movedItselfFrom }) => [
-          slug,
-          lane,
-          movedItselfFrom,
-        ]),
-        [
-          ["gamma", "next", null],
-          ["alpha", "now", "next"],
-          ["beta", "now", "next"],
-        ],
-      );
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("does not call a pair newly started when one read left it out", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(MOVED_AT));
-    const board = yield* makeBoard(
-      7,
-      boardFile({
-        lanes: { parked: ["alpha"], later: [], next: [], now: [], done: [] },
-        cards: { alpha: onBoard({ pairOpen: true }) },
-        known: { alpha: { firstSeenAt: MOVED_AT, offered: true } },
-      }),
-    );
-    const live = yield* makeDispatchLive({
-      initiatives: [liveInitiative("alpha")],
-      children: [],
-      closedInitiatives: [],
-      readAt: MOVED_AT,
-      readFailure: null,
-    });
-    const running = pairRun("alpha", "running", null, "driver-session");
-    const runs = yield* makeRuns([running]);
-    const { service } = yield* makeHarness({
-      board: board.option,
-      liveSources: [Effect.succeed(live.source)],
-      runsSource: Effect.succeed(runs.source),
-    });
-    const states = yield* subscribeStates(service);
-    yield* Queue.take(states);
-
-    for (const listed of [[], [running]]) {
-      runs.state.runs = listed;
-      yield* runs.signal;
-      assert.deepStrictEqual((yield* Queue.take(states)).board?.cards, [
-        boardCard("alpha", "parked", 0),
-      ]);
-    }
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect("moves a closed initiative to Done while pair status cannot be decoded", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(MOVED_AT));
-    const board = yield* makeBoard(
-      7,
-      boardFile({
-        lanes: { parked: [], later: ["beta", "gamma"], next: ["alpha"], now: [], done: [] },
-        cards: {
-          alpha: onBoard(),
-          beta: onBoard({ pairOpen: true }),
-          gamma: onBoard({ pairOpen: null }),
-        },
-        known: {
-          alpha: { firstSeenAt: MOVED_AT, offered: true },
-          beta: { firstSeenAt: MOVED_AT, offered: true },
-          gamma: { firstSeenAt: MOVED_AT, offered: true },
-        },
-      }),
-    );
-    const live = yield* makeDispatchLive({
-      initiatives: [liveInitiative("beta"), liveInitiative("gamma")],
-      children: [],
-      closedInitiatives: [{ ...closedInitiative("alpha"), closedAt: CLOSED_AT }],
-      readAt: MOVED_AT,
-      readFailure: null,
-    });
-    const runs = yield* makeRuns([]);
-    runs.state.dispatch = { ...READY, dp: { ...READY.dp, status: "incompatible" } };
-    const { service } = yield* makeHarness({
-      board: board.option,
-      liveSources: [Effect.succeed(live.source)],
-      runsSource: Effect.succeed(runs.source),
-    });
-    const states = yield* subscribeStates(service);
-
-    assert.deepStrictEqual(
-      (yield* Queue.take(states)).board?.cards?.map(({ slug, lane }) => [slug, lane]),
-      [
-        ["beta", "later"],
-        ["gamma", "later"],
-        ["alpha", "done"],
-      ],
-    );
-    const recorded = yield* readBoardFile(board.option.placementPath);
-    assert.strictEqual(recorded.cards.beta?.pairOpen, true);
-    assert.strictEqual(recorded.cards.gamma?.pairOpen, null);
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
 /**
  * The default runner uses the fake dp script for close tests. Reopen tests supply scripted output
  * so they can inspect the board before dp returns.
  */
-const makeBoardServiceWithRuns = Effect.fnUntraced(function* (
+const makeBoardServiceWithDispatch = Effect.fnUntraced(function* (
   placementPath: string,
   live: Effect.Success<ReturnType<typeof makeDispatchLive>>,
-  runsSource: Effect.Success<ReturnType<typeof makeRuns>>,
   runner: typeof ProcessRunner.layer = ProcessRunner.layer,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-board-close-" }));
   const bin = `${dir}/bin`;
   const root = `${dir}/initiatives`;
-  for (const made of [bin, root, `${dir}/home`, `${dir}/state`]) yield* fs.makeDirectory(made);
+  for (const made of [bin, root, `${dir}/home`]) yield* fs.makeDirectory(made);
   yield* fs.copyFile(`${import.meta.dirname}/../runs/fixtures/fake-dp.sh`, `${bin}/dp`);
   yield* fs.chmod(`${bin}/dp`, 0o755);
   const settings = (yield* makeBoard(7)).option.settings;
@@ -1408,15 +1173,13 @@ const makeBoardServiceWithRuns = Effect.fnUntraced(function* (
     cardSources: [],
     liveSources: [Effect.succeed(live.source)],
     decisionSource: null,
-    runs: { stateDir: `${dir}/state`, initiativesRoot: root },
-    runsSource: Effect.succeed(runsSource.source),
+    dispatch: { initiativesRoot: root },
     board: { placementPath, settings },
   }).pipe(
     Effect.provideService(HostProcess.HomeDirectory, `${dir}/home`),
     Effect.provideService(HostProcess.Environment, {
       PATH: `${bin}:/usr/bin:/bin`,
       DISPATCH_INITIATIVES_ROOT: root,
-      FAKE_DP_PAIR: "none",
       FAKE_DP_CLOSE: "success",
     }),
     Effect.provide(
@@ -1473,8 +1236,7 @@ it.effect("moves a close the Board started to Done without a mark, and marks one
       readAt: MOVED_AT,
       readFailure: null,
     });
-    const runs = yield* makeRuns([]);
-    const service = yield* makeBoardServiceWithRuns(placementPath, live, runs);
+    const service = yield* makeBoardServiceWithDispatch(placementPath, live);
     const states = yield* subscribeStates(service);
     yield* Queue.take(states);
 
@@ -1544,7 +1306,7 @@ it.effect("drops the Board's expectation when its close is refused", () =>
       readAt: MOVED_AT,
       readFailure: null,
     });
-    const service = yield* makeBoardServiceWithRuns(placementPath, live, yield* makeRuns([]));
+    const service = yield* makeBoardServiceWithDispatch(placementPath, live);
 
     assert.strictEqual(
       yield* failureReason(
@@ -1586,8 +1348,21 @@ const makeReopenService = Effect.fnUntraced(function* (code: number | null) {
   const started = yield* Deferred.make<void>();
   const finish = yield* Deferred.make<void>();
   const runner = Layer.succeed(ProcessRunner.ProcessRunner, {
-    run: () =>
+    run: (input) =>
       Effect.gen(function* () {
+        // Readiness probes answer at once; only the reopen waits for the test.
+        if (!input.args.includes("reopen")) {
+          return {
+            stdout: "",
+            stderr: "",
+            code: ExitCode(1),
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          };
+        }
         yield* Deferred.succeed(started, undefined);
         yield* Deferred.await(finish);
         if (code === 0) {
@@ -1610,7 +1385,7 @@ const makeReopenService = Effect.fnUntraced(function* (code: number | null) {
       }),
   });
   const { placementPath } = board.option;
-  const service = yield* makeBoardServiceWithRuns(placementPath, live, yield* makeRuns([]), runner);
+  const service = yield* makeBoardServiceWithDispatch(placementPath, live, runner);
   const current = service.subscribeLive.pipe(Stream.runHead, Effect.map(Option.getOrThrow));
   const initial = yield* current;
   assert.strictEqual(initial.board?.cards?.find(({ slug }) => slug === "alpha")?.lane, "done");

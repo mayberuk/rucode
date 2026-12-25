@@ -2,7 +2,6 @@ import {
   PluginCardError,
   type PluginInitiativeDropInput,
   type PluginInitiativeDropResult,
-  PluginRunPairState,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -15,7 +14,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
-import { decodeVersionedDpJson, type DpJsonRead, locateDp, runDpJson } from "./dpCommand.ts";
+import { type DpJsonRead, locateDp, runDpJson } from "./dpCommand.ts";
 
 // The catalog version gate covers this reply because dp omits its JSON envelope.
 const decodeInitiativeShow = Schema.decodeUnknownOption(
@@ -26,12 +25,6 @@ const decodeInitiativeShow = Schema.decodeUnknownOption(
     }),
   ),
 );
-
-const PairStatus = Schema.Struct({
-  pairs: Schema.NullOr(
-    Schema.Array(Schema.Struct({ initiative: Schema.String, state: PluginRunPairState })),
-  ),
-});
 
 function dpReadError(read: Exclude<DpJsonRead<unknown>, { kind: "ok" }>): PluginCardError {
   switch (read.kind) {
@@ -103,18 +96,7 @@ export const makeInitiativeDrop = Effect.gen(function* () {
           if (close.kind !== "ok") return yield* dpReadError(close);
           const droppedAt = DateTime.formatIso(yield* DateTime.now);
 
-          const status = yield* runDpJson(dp, ["pair", "status", slug, "--json"], (stdout) =>
-            decodeVersionedDpJson(stdout, "pair-status", PairStatus),
-          );
-          let pairOpen = true;
-          if (status.kind === "ok") {
-            const pairs = status.value.pairs ?? [];
-            // A nonempty reply about another slug leaves this pair's state unknown.
-            pairOpen =
-              pairs.length > 0 &&
-              pairs.find((pair) => pair.initiative === slug)?.state !== "closed";
-          }
-          return { slug, droppedAt, pairOpen } satisfies PluginInitiativeDropResult;
+          return { slug, droppedAt, pairOpen: false } satisfies PluginInitiativeDropResult;
         }),
       () => Effect.sync(() => void claims.delete(slug)),
     );

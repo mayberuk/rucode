@@ -4213,25 +4213,9 @@ export const layerWsRpc = (
           [WS_METHODS.pluginCardsRunAction]: (input) => pluginCards.runAction(input),
           [WS_METHODS.pluginCardsReadAsset]: (input) => pluginCards.readAsset(input),
           [WS_METHODS.pluginCardsReadBranchPlan]: (input) => pluginCards.readBranchPlan(input),
-          [WS_METHODS.pluginCardsSendRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.sendRunMessage(input)),
-            ),
-          [WS_METHODS.pluginCardsCancelRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.cancelRunMessage(input)),
-            ),
-          [WS_METHODS.pluginCardsRetryRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.retryRunMessage(input)),
-            ),
           [WS_METHODS.pluginCardsDropInitiative]: (input) =>
             Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
               Effect.andThen(pluginCards.dropInitiative(input)),
-            ),
-          [WS_METHODS.pluginCardsClosePair]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.closePair(input)),
             ),
           [WS_METHODS.pluginCardsCloseInitiative]: (input) =>
             Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
@@ -4247,10 +4231,6 @@ export const layerWsRpc = (
             }).pipe(Effect.andThen(pluginCards.moveBoardInitiative(input))),
           [WS_METHODS.pluginCardsRefreshDispatchReadiness]: (_input) =>
             pluginCards.refreshDispatchReadiness,
-          [WS_METHODS.pluginCardsListRunSessions]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.listRunSessions(input)),
-            ),
           [WS_METHODS.iter8SubscribeReview]: () => iter8Review.subscribe,
           [WS_METHODS.iter8CreateNote]: (input) => iter8Review.createNote(input),
           [WS_METHODS.iter8UpdateNote]: (input) => iter8Review.updateNote(input),

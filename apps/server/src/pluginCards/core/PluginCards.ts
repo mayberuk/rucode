@@ -18,16 +18,7 @@ import {
   type PluginInitiativeDropResult,
   type PluginInitiativeReopenInput,
   type PluginInitiativeReopenResult,
-  type PluginPairCloseInput,
-  type PluginPairCloseResult,
   type PluginLiveState,
-  type PluginRun,
-  type PluginRunAttention,
-  type PluginRunMessageRef,
-  type PluginRunSendInput,
-  type PluginRunSendResult,
-  type PluginRunSessionsInput,
-  type PluginRunSessionsPage,
   type PluginThreadCards,
   type ThreadId,
   type TurnItemId,
@@ -72,11 +63,7 @@ import { isInitiativeSlug } from "../live/dispatchLiveSummary.ts";
 import { pluginLiveSources } from "../live/index.ts";
 import { makeInitiativeClose } from "../runs/initiativeClose.ts";
 import { makeInitiativeDrop } from "../runs/initiativeDrop.ts";
-import { makePairClose } from "../runs/pairClose.ts";
 import { makeDispatchReadiness } from "../runs/readiness.ts";
-import { makeRunsSource, type RunsSource } from "../runs/runsSource.ts";
-import { runAttentionTransitions } from "../runs/runState.ts";
-import { makeSteeringQueue } from "../runs/steeringQueue.ts";
 import { pluginCardSources } from "../sources/index.ts";
 import { makeDispatchSummary } from "../summary/dispatchSummary.ts";
 import type {
@@ -117,46 +104,18 @@ const noDecisions: DispatchDecisionLive = {
 };
 const emptyFragment: LiveFragment = { initiatives: [], children: [] };
 
-const OPEN_PAIR_STATES: ReadonlySet<PluginRun["state"]> = new Set([
-  "running",
-  "degraded",
-  "maintenance",
-]);
-
-/**
- * A native registration no seat has launched for is recorded as maintenance with reason `start`
- * and reported as proposed; `PluginRun` carries no stage, so no seat session is how it shows here.
- */
-const pairIsOpen = (run: PluginRun) =>
-  OPEN_PAIR_STATES.has(run.state) &&
-  !(
-    run.state === "maintenance" &&
-    run.stateReason === "start" &&
-    run.roles.driver.sessionId === null &&
-    run.roles.supervisor.sessionId === null
-  );
-
-/** `runs` is null when there is no trustworthy runs read. */
-const boardObservation = (
-  now: string,
-  dispatch: LiveFragment,
-  runs: ReadonlyArray<PluginRun> | null,
-): BoardObservation => {
-  const pairs = runs && new Map(runs.map((run) => [run.slug, pairIsOpen(run)]));
-  return {
-    now,
-    open: dispatch.initiatives
-      .filter((initiative) => !initiative.closed)
-      .map((initiative) => ({
-        slug: initiative.slug,
-        startedFromChat: initiative.orchestratorThreadId !== null,
-        pairOpen: pairs === null ? "unread" : (pairs.get(initiative.slug) ?? "unlisted"),
-      })),
-    closed: (dispatch.closedInitiatives ?? []).flatMap(({ slug, outcome, closedAt }) =>
-      closedAt === null ? [] : [{ slug, outcome, closedAt }],
-    ),
-  };
-};
+const boardObservation = (now: string, dispatch: LiveFragment): BoardObservation => ({
+  now,
+  open: dispatch.initiatives
+    .filter((initiative) => !initiative.closed)
+    .map((initiative) => ({
+      slug: initiative.slug,
+      startedFromChat: initiative.orchestratorThreadId !== null,
+    })),
+  closed: (dispatch.closedInitiatives ?? []).flatMap(({ slug, outcome, closedAt }) =>
+    closedAt === null ? [] : [{ slug, outcome, closedAt }],
+  ),
+});
 
 export class PluginCards extends Context.Service<
   PluginCards,
@@ -175,19 +134,9 @@ export class PluginCards extends Context.Service<
     readonly readBranchPlan: (
       input: PluginBranchPlanInput,
     ) => Effect.Effect<PluginBranchPlan, PluginCardError>;
-    readonly sendRunMessage: (
-      input: PluginRunSendInput,
-    ) => Effect.Effect<PluginRunSendResult, PluginCardError>;
-    readonly cancelRunMessage: (input: PluginRunMessageRef) => Effect.Effect<void, PluginCardError>;
-    readonly retryRunMessage: (
-      input: PluginRunMessageRef,
-    ) => Effect.Effect<PluginRunSendResult, PluginCardError>;
     readonly dropInitiative: (
       input: PluginInitiativeDropInput,
     ) => Effect.Effect<PluginInitiativeDropResult, PluginCardError>;
-    readonly closePair: (
-      input: PluginPairCloseInput,
-    ) => Effect.Effect<PluginPairCloseResult, PluginCardError>;
     readonly closeInitiative: (
       input: PluginInitiativeCloseInput,
     ) => Effect.Effect<PluginInitiativeCloseResult, PluginCardError>;
@@ -198,14 +147,6 @@ export class PluginCards extends Context.Service<
       input: PluginBoardMoveInput,
     ) => Effect.Effect<PluginBoardMoveResult, PluginCardError>;
     readonly refreshDispatchReadiness: Effect.Effect<PluginDispatchReadiness, PluginCardError>;
-    readonly listRunSessions: (
-      input: PluginRunSessionsInput,
-    ) => Effect.Effect<PluginRunSessionsPage, PluginCardError>;
-    /**
-     * One event per transition into needs-you, degraded or done, for notification delivery. A new
-     * subscriber starts from no attention, so it first hears about conditions already present.
-     */
-    readonly runAttention: Stream.Stream<PluginRunAttention>;
   }
 >()("t3/pluginCards/core/PluginCards") {}
 
@@ -224,17 +165,11 @@ export const unavailable: PluginCards["Service"] = {
   runAction: () => Effect.fail(unavailableError),
   readAsset: () => Effect.fail(unavailableError),
   readBranchPlan: () => Effect.fail(unavailableError),
-  sendRunMessage: () => Effect.fail(unavailableError),
-  cancelRunMessage: () => Effect.fail(unavailableError),
-  retryRunMessage: () => Effect.fail(unavailableError),
   dropInitiative: () => Effect.fail(unavailableError),
-  closePair: () => Effect.fail(unavailableError),
   closeInitiative: () => Effect.fail(unavailableError),
   reopenInitiative: () => Effect.fail(unavailableError),
   moveBoardInitiative: () => Effect.fail(unavailableError),
   refreshDispatchReadiness: Effect.fail(unavailableError),
-  listRunSessions: () => Effect.fail(unavailableError),
-  runAttention: Stream.empty,
 };
 
 interface Anchor {
@@ -291,10 +226,8 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     never,
     PluginCardSourceServices | Scope.Scope
   > | null;
-  /** Where the steering queue persists and which dispatch root it reads; omitted leaves runs out. */
-  readonly runs?: { readonly stateDir: string; readonly initiativesRoot: string } | null;
-  /** Serves the live state's runs in place of the source `runs` builds. */
-  readonly runsSource?: Effect.Effect<Pick<RunsSource, "snapshot" | "changes">>;
+  /** The dispatch root; omitted leaves initiative commands and readiness out. */
+  readonly dispatch?: { readonly initiativesRoot: string } | null;
   readonly summary?: Parameters<typeof makeDispatchSummary>[0] | null;
   /** Where the board's placements persist, and the settings its quiet window follows. */
   readonly board?: {
@@ -543,7 +476,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     return asset;
   });
 
-  const runsOptions = options?.runs ?? null;
+  const dispatchOptions = options?.dispatch ?? null;
   const readBranchPlan = Effect.fn("PluginCards.readBranchPlan")(function* ({
     slug,
     part: partId,
@@ -573,7 +506,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     }
 
     const fs = yield* FileSystem.FileSystem;
-    const root = runsOptions?.initiativesRoot ?? (yield* dispatchInitiativesRoot);
+    const root = dispatchOptions?.initiativesRoot ?? (yield* dispatchInitiativesRoot);
     const ledger = yield* fs
       .readFileString(path.join(root, slug, "ledger.jsonl"))
       .pipe(Effect.orElseSucceed(() => ""));
@@ -600,36 +533,15 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
       : ({ state: "missing", path: plan.path, cause: plan.cause } as const);
   }, Effect.provideContext(services));
 
-  const runs = yield* runsOptions === null
+  const commands = yield* dispatchOptions === null
     ? Effect.succeed(null)
     : Effect.gen(function* () {
         const readiness = yield* makeDispatchReadiness({ ttl: READINESS_TTL });
-        const queue = yield* makeSteeringQueue({
-          statePath: path.join(runsOptions.stateDir, "dispatch-runs", "steering.json"),
-          initiativesRoot: runsOptions.initiativesRoot,
-        });
         const { drop } = yield* makeInitiativeDrop;
-        const pairClose = yield* makePairClose({ readiness });
-        const { close: closeInitiative } = yield* makeInitiativeClose({ pairClose });
+        const { close: closeInitiative } = yield* makeInitiativeClose();
         const { reopen: reopenInitiative } = yield* makeInitiativeReopen();
-        const source = yield* makeRunsSource({
-          initiativesRoot: runsOptions.initiativesRoot,
-          queue,
-          readiness,
-        });
-        return {
-          readiness,
-          queue,
-          drop,
-          close: pairClose.close,
-          closeInitiative,
-          reopenInitiative,
-          source,
-        };
+        return { readiness, drop, closeInitiative, reopenInitiative };
       });
-
-  const liveRuns =
-    options?.runsSource === undefined ? (runs?.source ?? null) : yield* options.runsSource;
 
   const summaryOptions = options?.summary ?? null;
   const summary = summaryOptions === null ? null : yield* makeDispatchSummary(summaryOptions);
@@ -674,7 +586,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
   const refreshLive = liveRefreshPermit
     .withPermits(1)(
       Effect.gen(function* () {
-        const [fragments, decisionFragment, runsFragment, summaryFragment] = yield* Effect.all(
+        const [fragments, decisionFragment, readiness, summaryFragment] = yield* Effect.all(
           [
             Effect.forEach(
               liveSources,
@@ -684,41 +596,26 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
             decisionSource === null
               ? Effect.succeed(noDecisions)
               : guard(decisionSource.live, noDecisions, decisionSource.id),
-            liveRuns === null
+            commands === null
               ? Effect.succeed(null)
-              : guard<Effect.Success<RunsSource["snapshot"]> | null>(
-                  liveRuns.snapshot,
+              : guard<PluginDispatchReadiness | null>(
+                  commands.readiness.current,
                   null,
-                  "runs",
+                  "readiness",
                 ),
             summary?.current ?? Effect.succeed(null),
           ],
           { concurrency: "unbounded" },
         );
-        // Reconcile only on evidence: a failed dispatch read serves stale lists, and runs that
-        // could not be read must leave each card's recorded pair state alone.
+        // Reconcile only on evidence: a failed dispatch read serves stale lists.
         const dispatchRead = fragments.find((fragment) => fragment.readFailure === null);
-        const runsTrusted =
-          liveRuns === null || (runsFragment !== null && runsFragment.dispatch.dp.status === "ok");
         const observed =
           dispatchRead === undefined
             ? null
-            : boardObservation(
-                DateTime.formatIso(yield* DateTime.now),
-                dispatchRead,
-                runsTrusted ? (runsFragment?.runs ?? []) : null,
-              );
+            : boardObservation(DateTime.formatIso(yield* DateTime.now), dispatchRead);
         const boardState =
           board === null ? null : yield* guard(readBoard(board, observed), null, "board");
         const cliSessions = fragments.flatMap((fragment) => fragment.cliSessions ?? []);
-        const sortedRuns = runsFragment?.runs.toSorted(byId((run) => run.slug)) ?? [];
-        const runWaiting = sortedRuns.flatMap((run) =>
-          run.needsPersonCount > 0 &&
-          run.state !== "closed" &&
-          run.roles.supervisor.threadId !== null
-            ? [run.roles.supervisor.threadId]
-            : [],
-        );
         const closedFragments = fragments.flatMap((fragment) =>
           fragment.closedInitiatives === undefined ? [] : [fragment.closedInitiatives],
         );
@@ -739,13 +636,11 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
             .flatMap((fragment) => fragment.children)
             .toSorted(byId((child) => child.id)),
           decisions: decisionFragment.decisions.toSorted(byId((decision) => decision.cardId)),
-          waitingThreadIds: [
-            ...new Set([...decisionFragment.waitingThreadIds, ...runWaiting]),
-          ].toSorted(),
+          waitingThreadIds: [...new Set(decisionFragment.waitingThreadIds)].toSorted(),
           ...(cliSessions.length === 0
             ? {}
             : { cliSessions: cliSessions.toSorted(byId((session) => session.threadId)) }),
-          ...(runsFragment === null ? {} : { runs: sortedRuns, dispatch: runsFragment.dispatch }),
+          ...(readiness === null ? {} : { dispatch: readiness }),
           ...(summaryFragment === null ? {} : { summary: summaryFragment }),
           ...(closedFragments.length === 0
             ? {}
@@ -778,7 +673,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     [
       ...liveSources.map((source) => source.changes),
       ...(decisionSource === null ? [] : [decisionSource.changes]),
-      ...(liveRuns === null ? [] : [liveRuns.changes]),
+      ...(commands === null ? [] : [commands.readiness.changes]),
       ...(summary === null ? [] : [summary.changes]),
       ...(board === null ? [] : [board.settingsChanges]),
     ],
@@ -799,31 +694,6 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     live,
   ).pipe(Stream.filter((state): state is PluginLiveState => state !== null));
 
-  const runAttention: Stream.Stream<PluginRunAttention> = SubscriptionRef.changes(live).pipe(
-    Stream.filter((state): state is PluginLiveState => state !== null),
-    Stream.mapAccum(
-      (): ReadonlyArray<PluginRun> => [],
-      (previous, state) => {
-        const next = state.runs ?? [];
-        return [next, runAttentionTransitions(previous, next, state.asOf)] as const;
-      },
-    ),
-  );
-
-  const sendRunMessage = Effect.fn("PluginCards.sendRunMessage")(function* (
-    input: PluginRunSendInput,
-  ) {
-    if (runs === null) return yield* unavailableError;
-    const { steering } = yield* runs.readiness.current;
-    if (!steering.available) {
-      return yield* new PluginCardError({
-        reason: "steering-unavailable",
-        ...(steering.reason === null ? {} : { detail: steering.reason }),
-      });
-    }
-    return yield* runs.queue.send(input);
-  });
-
   const ownsDecision = Effect.fn("PluginCards.ownsDecision")(function* (
     threadId: ThreadId,
     cardId: string,
@@ -842,20 +712,16 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     runAction,
     readAsset,
     readBranchPlan,
-    sendRunMessage,
-    cancelRunMessage: runs === null ? unavailable.cancelRunMessage : runs.queue.cancel,
-    retryRunMessage: runs === null ? unavailable.retryRunMessage : runs.queue.retry,
-    dropInitiative: runs === null ? unavailable.dropInitiative : runs.drop,
-    closePair: runs === null ? unavailable.closePair : runs.close,
+    dropInitiative: commands === null ? unavailable.dropInitiative : commands.drop,
     closeInitiative:
-      runs === null
+      commands === null
         ? unavailable.closeInitiative
         : (input) =>
             refreshAfter(
               board === null || input.origin !== "board"
-                ? runs.closeInitiative(input)
+                ? commands.closeInitiative(input)
                 : board.store.expect(input.slug, "close").pipe(
-                    Effect.andThen(runs.closeInitiative(input)),
+                    Effect.andThen(commands.closeInitiative(input)),
                     Effect.tapError((error) =>
                       closeMayHaveLanded(error)
                         ? Effect.void
@@ -864,11 +730,11 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
                   ),
             ),
     reopenInitiative:
-      runs === null
+      commands === null
         ? unavailable.reopenInitiative
         : (input) =>
             refreshAfter(
-              runs.reopenInitiative(
+              commands.reopenInitiative(
                 input,
                 board === null || input.origin !== "board"
                   ? undefined
@@ -884,9 +750,7 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
         ? unavailable.moveBoardInitiative
         : (input) => refreshAfter(board.store.edit(input)),
     refreshDispatchReadiness:
-      runs === null ? unavailable.refreshDispatchReadiness : runs.readiness.refresh,
-    listRunSessions: runs === null ? unavailable.listRunSessions : runs.source.sessions,
-    runAttention,
+      commands === null ? unavailable.refreshDispatchReadiness : commands.readiness.refresh,
   });
 });
 
@@ -895,7 +759,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const { stateDir } = yield* ServerConfig.ServerConfig;
     return yield* make({
-      runs: { stateDir, initiativesRoot: yield* dispatchInitiativesRoot },
+      dispatch: { initiativesRoot: yield* dispatchInitiativesRoot },
       summary: {},
       board: {
         placementPath: boardPlacementPath(stateDir),

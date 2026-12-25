@@ -6,13 +6,7 @@ import {
   type DispatchLiveChild,
   type DispatchLivePart,
 } from "../sources/dispatchWaveSnapshot.ts";
-import {
-  agentRole,
-  agentRunsSoFar,
-  childRunKey,
-  runningAgents,
-  type AgentSeat,
-} from "./initiativeAgents.ts";
+import { agentRole, agentRunsSoFar, childRunKey, runningAgents } from "./initiativeAgents.ts";
 
 const decodeSnapshot = Schema.decodeUnknownSync(DispatchLiveSnapshot);
 
@@ -58,26 +52,16 @@ const part = (
   ...overrides,
 });
 
-const seat = (overrides: Partial<AgentSeat> = {}): AgentSeat => ({
-  role: "driver",
-  model: "opus",
-  incarnations: 1,
-  open: true,
-  ...overrides,
-});
-
 const NO_COST = new Map<string, ReadonlyArray<string>>();
 
 const soFar = (input: {
   parts?: ReadonlyArray<DispatchLivePart>;
   costKeys?: ReadonlyMap<string, ReadonlyArray<string>>;
-  seats?: ReadonlyArray<AgentSeat>;
   complete?: boolean;
 }) =>
   agentRunsSoFar({
     parts: input.parts ?? [],
     costKeys: input.costKeys ?? NO_COST,
-    seats: input.seats ?? [],
     complete: input.complete ?? false,
   });
 
@@ -181,7 +165,7 @@ describe("decoding dp wave live children", () => {
 });
 
 describe("runningAgents", () => {
-  it("lists running children and open seats with engine, model, role and part; seats first, then by part and id", () => {
+  it("lists running children with engine, model, role and part, by part and then id", () => {
     const running = runningAgents({
       parts: [
         part([
@@ -194,27 +178,12 @@ describe("runningAgents", () => {
           part: "api",
         }),
       ],
-      seats: [
-        seat({ role: "supervisor", model: "sonnet" }),
-        seat({ role: "driver", model: "opus" }),
-      ],
     });
     expect(running).toEqual([
-      { engine: "claude", model: "opus", role: "driver", part: null },
-      { engine: "claude", model: "sonnet", role: "supervisor", part: null },
       { engine: null, model: null, role: "reviewer", part: "api" },
       { engine: "claude", model: "sonnet", role: "executor", part: "ui" },
       { engine: "codex", model: "gpt-6.2", role: "executor", part: "ui" },
     ]);
-  });
-
-  it("leaves out a seat that is not open and lists a seat with no model as model null", () => {
-    expect(
-      runningAgents({
-        parts: [],
-        seats: [seat({ role: "driver", open: false }), seat({ role: "supervisor", model: "" })],
-      }),
-    ).toEqual([{ engine: "claude", model: null, role: "supervisor", part: null }]);
   });
 
   it.each([
@@ -222,11 +191,11 @@ describe("runningAgents", () => {
     ["failed", { state: "failed" }],
     ["marked dead", { alive: false }],
   ] as const)("leaves out a child that is %s", (_name, overrides) => {
-    expect(runningAgents({ parts: [part([child(overrides)])], seats: [] })).toEqual([]);
+    expect(runningAgents({ parts: [part([child(overrides)])] })).toEqual([]);
   });
 
-  it("lists nothing for no parts and no seats", () => {
-    expect(runningAgents({ parts: [], seats: [] })).toEqual([]);
+  it("lists nothing for no parts", () => {
+    expect(runningAgents({ parts: [] })).toEqual([]);
   });
 });
 
@@ -297,38 +266,6 @@ describe("agentRunsSoFar", () => {
     expect(otherAttempt.runs).toBe(2);
   });
 
-  it("gives a seat on incarnation 3 with a model one run under it and two not recorded", () => {
-    expect(soFar({ seats: [seat({ model: "opus", incarnations: 3 })] })).toEqual({
-      runs: 3,
-      complete: false,
-      byModel: [
-        { engine: "claude", model: "opus", runs: 1, roles: [{ role: "driver", runs: 1 }] },
-        { engine: null, model: null, runs: 2, roles: [{ role: "driver", runs: 2 }] },
-      ],
-    });
-  });
-
-  it("gives a seat with an empty model every incarnation as not recorded", () => {
-    expect(soFar({ seats: [seat({ role: "supervisor", model: "", incarnations: 3 })] })).toEqual({
-      runs: 3,
-      complete: false,
-      byModel: [{ engine: null, model: null, runs: 3, roles: [{ role: "supervisor", runs: 3 }] }],
-    });
-  });
-
-  it("gives a seat on its first incarnation no not-recorded run, and a seat on none no run at all", () => {
-    expect(soFar({ seats: [seat({ incarnations: 1 })] }).byModel).toEqual([
-      { engine: "claude", model: "opus", runs: 1, roles: [{ role: "driver", runs: 1 }] },
-    ]);
-    expect(
-      soFar({ seats: [seat({ incarnations: 0 }), seat({ model: null, incarnations: 0 })] }),
-    ).toEqual({ runs: 0, byModel: [], complete: false });
-  });
-
-  it("counts seats whether or not they are open", () => {
-    expect(soFar({ seats: [seat({ open: false, incarnations: 2 })] }).runs).toBe(2);
-  });
-
   it("sorts by runs then model id, puts not recorded last however large, and totals the tallies", () => {
     const result = soFar({
       parts: [
@@ -342,21 +279,18 @@ describe("agentRunsSoFar", () => {
       costKeys: new Map([
         ["ui", ["fixer:7|1|1", "fixer:8|1|2", "review-thread:9|1|3", "fixer:10|1|4"]],
       ]),
-      seats: [seat({ model: "opus", incarnations: 2, role: "supervisor" })],
     });
     expect(result.byModel.map((tally) => [tally.engine, tally.model, tally.runs])).toEqual([
       ["claude", "sonnet", 2],
       ["claude", "a-model", 1],
       ["codex", "b-model", 1],
-      ["claude", "opus", 1],
-      [null, null, 5],
+      [null, null, 4],
     ]);
     expect(result.byModel.at(-1)?.roles).toEqual([
       { role: "fixer", runs: 3 },
-      { role: "supervisor", runs: 1 },
       { role: "reviewer", runs: 1 },
     ]);
-    expect(result.runs).toBe(10);
+    expect(result.runs).toBe(8);
   });
 
   it("sorts a tally's roles by runs, then in role order", () => {

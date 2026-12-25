@@ -32,7 +32,7 @@ export const BoardFileV2 = Schema.Struct({
       returnTo: Schema.NullOr(PluginBoardColumn),
       closedAt: Schema.NullOr(IsoDateTime),
       outcome: Schema.NullOr(PluginInitiativeOutcome),
-      /** Null until a reconcile has observed it, and a null never moves the card. */
+      /** Unused; still written so an older server can read the file after a rollback. */
       pairOpen: Schema.NullOr(Schema.Boolean),
     }),
   ),
@@ -56,8 +56,6 @@ export interface BoardObservation {
   readonly open: ReadonlyArray<{
     readonly slug: string;
     readonly startedFromChat: boolean;
-    /** "unlisted": the runs read named no pair. "unread": there was no trustworthy runs read. */
-    readonly pairOpen: boolean | "unlisted" | "unread";
   }>;
   readonly closed: ReadonlyArray<{
     readonly slug: string;
@@ -70,7 +68,6 @@ const EXPECTATION_TTL_MS = 15 * 60 * 1000;
 // A chat's thread can be mapped to its initiative well after the slug first appears.
 const CHAT_START_WINDOW_MS = 24 * 60 * 60 * 1000;
 const DONE_TTL_MS = PLUGIN_BOARD_DONE_DAYS * 24 * 60 * 60 * 1000;
-const PAIR_START_LANES = ["parked", "later", "next"] as const;
 
 export const emptyBoardFile: BoardFileV2 = {
   version: 2,
@@ -109,12 +106,6 @@ const putOnTop = (lanes: Lanes, lane: PluginBoardLane, slug: string) => {
 export const bySlug = <A>(record: { readonly [slug: string]: A }, slug: string): A | undefined =>
   Object.hasOwn(record, slug) ? record[slug] : undefined;
 
-// A pair left out of one read is no evidence that it stopped.
-const nextPairOpen = (
-  stored: boolean | null,
-  seen: BoardObservation["open"][number]["pairOpen"],
-): boolean | null => (seen === "unread" ? stored : seen === "unlisted" ? (stored ?? false) : seen);
-
 const ageMs = (at: string, nowMs: number) => nowMs - Date.parse(at);
 
 /** Applies what the live read proves; a slug absent from both lists keeps its card as it is. */
@@ -129,14 +120,6 @@ export function reconcileBoard(file: BoardFileV2, observed: BoardObservation): B
   const closed = new Map(observed.closed.map((entry) => [entry.slug, entry]));
   const markOffered = (slug: string) => {
     known[slug] = { firstSeenAt: bySlug(known, slug)?.firstSeenAt ?? now, offered: true };
-  };
-  const syncPairOpen = () => {
-    for (const [slug, card] of Object.entries(cards)) {
-      const seen = open.get(slug);
-      if (seen === undefined) continue;
-      const pairOpen = nextPairOpen(card.pairOpen, seen.pairOpen);
-      if (card.pairOpen !== pairOpen) cards[slug] = { ...card, pairOpen };
-    }
   };
   const result = (seeded: boolean): BoardFileV2 | null => {
     const next: BoardFileV2 = { ...file, seeded, lanes, cards, known, expect };
@@ -153,7 +136,6 @@ export function reconcileBoard(file: BoardFileV2, observed: BoardObservation): B
         delete cards[slug];
       }
     }
-    syncPairOpen();
     return result(true);
   }
 
@@ -181,7 +163,7 @@ export function reconcileBoard(file: BoardFileV2, observed: BoardObservation): B
       returnTo: null,
       closedAt: null,
       outcome: null,
-      pairOpen: nextPairOpen(null, entry.pairOpen),
+      pairOpen: null,
     };
   }
 
@@ -213,16 +195,6 @@ export function reconcileBoard(file: BoardFileV2, observed: BoardObservation): B
       outcome: null,
     };
   }
-
-  for (const lane of PAIR_START_LANES) {
-    for (const slug of lanes[lane]) {
-      const card = cards[slug];
-      if (card?.pairOpen !== false || open.get(slug)?.pairOpen !== true) continue;
-      putOnTop(lanes, "now", slug);
-      cards[slug] = { ...card, movedAt: now, movedItselfFrom: lane };
-    }
-  }
-  syncPairOpen();
 
   for (const slug of lanes.done) {
     const closedAt = cards[slug]?.closedAt ?? null;

@@ -20,11 +20,6 @@ import {
   PluginInitiativeDropResult,
   PluginInitiativeReopenInput,
   PluginInitiativeReopenResult,
-  PluginRunMessageRef,
-  PluginRunSendInput,
-  PluginRunSendResult,
-  PluginRunSessionsInput,
-  PluginRunSessionsPage,
 } from "./pluginCards.ts";
 import {
   ReviewAskRecord,
@@ -200,15 +195,11 @@ describe("WebSocket RPC contracts", () => {
   });
 
   it.each([
-    ["pluginCards.sendRunMessage", PluginRunSendInput, PluginRunSendResult],
-    ["pluginCards.cancelRunMessage", PluginRunMessageRef, Schema.Void],
-    ["pluginCards.retryRunMessage", PluginRunMessageRef, PluginRunSendResult],
     ["pluginCards.dropInitiative", PluginInitiativeDropInput, PluginInitiativeDropResult],
     ["pluginCards.closeInitiative", PluginInitiativeCloseInput, PluginInitiativeCloseResult],
     ["pluginCards.reopenInitiative", PluginInitiativeReopenInput, PluginInitiativeReopenResult],
     ["pluginCards.moveBoardInitiative", PluginBoardMoveInput, PluginBoardMoveResult],
     ["pluginCards.refreshDispatchReadiness", null, PluginDispatchReadiness],
-    ["pluginCards.listRunSessions", PluginRunSessionsInput, PluginRunSessionsPage],
   ] as const)("binds the unary wire schemas for %s", (method, payload, success) => {
     const rpc = WsRpcGroup.requests.get(method);
     if (rpc === undefined) throw new Error(`${method} is not registered`);

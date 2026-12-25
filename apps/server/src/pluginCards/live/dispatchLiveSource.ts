@@ -32,7 +32,6 @@ import {
   dispatchInitiativesRoot,
   listLiveInitiatives,
 } from "../dispatch/liveRegistry.ts";
-import { type PairSummary, readPairSummary } from "../dispatch/partRecords.ts";
 import { type RunFeedCursor, readRunFeed, runFeedPath } from "../dispatch/runFeed.ts";
 import { initiativeThread, mapRunToThread } from "../dispatch/threadMapping.ts";
 import { runningAgents } from "./initiativeAgents.ts";
@@ -67,7 +66,6 @@ export interface DispatchLiveSourceOptions {
 }
 
 const LEDGER_FILE = "ledger.jsonl";
-const PAIR_RECORD_FILE = "record.json";
 const CHANGE_QUIET_PERIOD = Duration.millis(250);
 // Liveness expires with time or a process exit, neither of which touches a watched file.
 const RECHECK_INTERVAL = Duration.seconds(30);
@@ -227,10 +225,9 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
   const initiativeAgents = Effect.fn("DispatchLive.initiativeAgents")(function* (
     slug: string,
     entry: DispatchLiveInitiative | null,
-    pair: PairSummary | null,
     now: number,
   ) {
-    // An idle initiative costs no dp call: its seats come from the pair record alone.
+    // An idle initiative costs no dp call.
     const worktrees =
       liveRunningCount(entry, now) > 0
         ? (entry?.repos ?? []).flatMap((repo) => repo.worktrees)
@@ -239,10 +236,6 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
     return {
       running: runningAgents({
         parts: read.flat().filter((part) => part.initiative === slug),
-        seats: (pair?.seats ?? []).map((seat) => ({
-          ...seat,
-          open: seat.open && seat.sessionId !== null,
-        })),
       }),
       soFar: null,
     } satisfies PluginInitiativeAgents;
@@ -324,7 +317,6 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
         cache.set(slug, cached);
         if (cached.state?.closed === true) continue;
         const checkout = yield* resolveInitiativeCheckout(options.initiativesRoot, slug, entry);
-        const pair = yield* readPairSummary(options.initiativesRoot, slug);
         initiatives.push(
           summarizeInitiative(slug, entry, cached.state, {
             now,
@@ -333,8 +325,7 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
             children,
             ledger: ledger?.activity ?? null,
             checkout,
-            agents: yield* initiativeAgents(slug, entry, pair, now),
-            ceilingUsd: pair?.ceilingUsd ?? null,
+            agents: yield* initiativeAgents(slug, entry, now),
           }),
         );
       }
@@ -403,14 +394,6 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
   const ledgerWatches = watchOpenSlugs((slug) =>
     watchDirectory(path.join(options.initiativesRoot, slug), (name) => name === LEDGER_FILE),
   );
-  // Seats and the spend ceiling come from the pair record, which no ledger write accompanies.
-  const pairRecordWatches = watchOpenSlugs((slug) =>
-    watchDirectory(
-      path.join(options.initiativesRoot, ".pairs", slug),
-      (name) => name === PAIR_RECORD_FILE,
-    ),
-  );
-
   // Card-core republishes only when the derived state differs, so a quiet tick costs one snapshot.
   // Stream.tick fires at once; the snapshot that armed this timer is already fresh, so skip it.
   const rechecks = SubscriptionRef.changes(needsRecheck).pipe(
@@ -429,7 +412,6 @@ export const makeDispatchLiveSource = Effect.fn("DispatchLive.makeSource")(funct
         isRunFeedFileName(name, feedName),
       ),
       ledgerWatches,
-      pairRecordWatches,
     ],
     { concurrency: "unbounded" },
   ).pipe(Stream.as(undefined), Stream.merge(rechecks), Stream.debounce(CHANGE_QUIET_PERIOD));

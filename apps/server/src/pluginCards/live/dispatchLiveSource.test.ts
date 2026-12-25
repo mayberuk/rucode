@@ -303,19 +303,8 @@ const makeWorktree = (fixture: Fixture, name: string, withWaveFile = true) =>
     return worktree;
   });
 
-const seatRecord = (state: string, roles: Record<string, unknown>, ceiling?: number) => ({
-  state,
-  roles,
-  ...(ceiling === undefined ? {} : { spend_ceiling_usd: ceiling }),
-});
-
 const liveEntry = (slug: string, worktrees: ReadonlyArray<string>, overrides = {}) =>
   registryEntry(slug, { repos: [{ root: "/repo", worktrees }], ...overrides });
-
-const DRIVER_AND_SUPERVISOR = {
-  driver: { session_id: "driver-session", model: "opus", incarnation: 2 },
-  supervisor: { session_id: "supervisor-session", model: "sonnet", incarnation: 1 },
-};
 
 it.layer(NodeServices.layer)("dispatch live source", (it) => {
   it.effect("reports open initiatives only, skipping an unreadable registry file", () =>
@@ -1029,34 +1018,12 @@ it.layer(NodeServices.layer)("dispatch live source", (it) => {
       }),
     ),
   );
-  it.effect("signals a change when an open initiative's pair record is rewritten", () =>
-    withSource((fixture, source) =>
-      Effect.gen(function* () {
-        yield* writeRegistry(fixture, "alpha.json", liveEntry("alpha", []));
-        yield* writePairRecord(fixture, "alpha", seatRecord("running", DRIVER_AND_SUPERVISOR, 600));
-        fixture.shows.set("alpha", initiativeShow("alpha"));
-        yield* source.snapshot;
-        const signal = yield* Effect.forkChild(Stream.runHead(source.changes));
-        const realTime = (ms: number) => TestClock.withLive(Effect.sleep(ms));
-        yield* realTime(100);
-
-        yield* writePairRecord(fixture, "alpha", seatRecord("running", DRIVER_AND_SUPERVISOR, 900));
-        for (let attempt = 0; attempt < 50 && signal.pollUnsafe() === undefined; attempt += 1) {
-          yield* realTime(20);
-          yield* TestClock.adjust("250 millis");
-        }
-        yield* Fiber.join(signal);
-      }),
-    ),
-  );
-
   it.effect("lists the running agents of a running initiative and keeps its running count", () =>
     withSource((fixture, source) =>
       Effect.gen(function* () {
         const live = yield* makeWorktree(fixture, "ui");
         const quiet = yield* makeWorktree(fixture, "docs", false);
         yield* writeRegistry(fixture, "alpha.json", liveEntry("alpha", [live, quiet]));
-        yield* writePairRecord(fixture, "alpha", seatRecord("running", DRIVER_AND_SUPERVISOR, 600));
         fixture.shows.set("alpha", initiativeShow("alpha"));
         fixture.waveLives.set(
           live,
@@ -1074,8 +1041,6 @@ it.layer(NodeServices.layer)("dispatch live source", (it) => {
         const [initiative] = (yield* source.snapshot).initiatives;
         assert.deepStrictEqual(initiative?.agents, {
           running: [
-            { engine: "claude", model: "opus", role: "driver", part: null },
-            { engine: "claude", model: "sonnet", role: "supervisor", part: null },
             { engine: "claude", model: "opus", role: "reviewer", part: "ui" },
             { engine: "codex", model: "gpt-6.2", role: "executor", part: "ui" },
           ],
@@ -1084,7 +1049,7 @@ it.layer(NodeServices.layer)("dispatch live source", (it) => {
         assert.deepStrictEqual(fixture.waveCalls, [live]);
         assert.strictEqual(initiative?.running, 2);
         assert.strictEqual(initiative?.settled.total, 7);
-        assert.deepStrictEqual(initiative?.spend, { usd: 6, state: "estimated", ceilingUsd: 600 });
+        assert.deepStrictEqual(initiative?.spend, { usd: 6, state: "estimated", ceilingUsd: null });
       }),
     ),
   );
@@ -1102,55 +1067,15 @@ it.layer(NodeServices.layer)("dispatch live source", (it) => {
         } else {
           yield* writeRegistry(fixture, "alpha.json", liveEntry("alpha", [live], overrides));
         }
-        yield* writePairRecord(
-          fixture,
-          "alpha",
-          seatRecord("running", {
-            driver: { session_id: "driver-session", model: "opus", incarnation: 3 },
-            supervisor: { session_id: "", model: "sonnet", incarnation: 1 },
-          }),
-        );
         fixture.shows.set("alpha", initiativeShow("alpha"));
         fixture.waveLives.set(live, waveLiveOutput(waveLivePart("ui", "alpha", [waveChild("1")])));
 
         const [initiative] = (yield* source.snapshot).initiatives;
         assert.deepStrictEqual(initiative?.agents, {
-          running: [{ engine: "claude", model: "opus", role: "driver", part: null }],
+          running: [],
           soFar: null,
         });
         assert.deepStrictEqual(fixture.waveCalls, []);
-      }),
-    ),
-  );
-
-  it.effect.each([
-    { name: "a closed pair", record: seatRecord("closed", DRIVER_AND_SUPERVISOR) },
-    { name: "no pair record", record: null },
-  ])("lists no seat for $name", ({ record }) =>
-    withSource((fixture, source) =>
-      Effect.gen(function* () {
-        yield* writeRegistry(fixture, "alpha.json", registryEntry("alpha", { totalRunning: 0 }));
-        if (record !== null) yield* writePairRecord(fixture, "alpha", record);
-        fixture.shows.set("alpha", initiativeShow("alpha"));
-        const [initiative] = (yield* source.snapshot).initiatives;
-        assert.deepStrictEqual(initiative?.agents, { running: [], soFar: null });
-      }),
-    ),
-  );
-
-  it.effect.each([
-    { name: "sets one", record: seatRecord("running", {}, 600), ceilingUsd: 600 },
-    { name: "omits one", record: seatRecord("running", {}), ceilingUsd: null },
-    { name: "sets zero", record: seatRecord("running", {}, 0), ceilingUsd: null },
-    { name: "is missing", record: null, ceilingUsd: null },
-  ])("sends the spend ceiling when the pair record $name", ({ record, ceilingUsd }) =>
-    withSource((fixture, source) =>
-      Effect.gen(function* () {
-        yield* writeRegistry(fixture, "alpha.json", registryEntry("alpha"));
-        if (record !== null) yield* writePairRecord(fixture, "alpha", record);
-        fixture.shows.set("alpha", initiativeShow("alpha"));
-        const [initiative] = (yield* source.snapshot).initiatives;
-        assert.deepStrictEqual(initiative?.spend, { usd: 6, state: "estimated", ceilingUsd });
       }),
     ),
   );

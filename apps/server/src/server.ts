@@ -915,7 +915,7 @@ const layerCliSessions = Layer.mergeAll(
 ).pipe(Layer.provide(layerClaudeSessionRegistry));
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  AgentAwarenessRelay.layer.pipe(Layer.provide(layerPluginCards)),
+  AgentAwarenessRelay.layer,
   layerCliSessions,
   CodexSessionSync.layer.pipe(
     Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer)),

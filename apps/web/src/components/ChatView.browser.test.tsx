@@ -1792,7 +1792,6 @@ function liveState(input: Partial<Pick<PluginLiveState, "cliSessions">>): Plugin
     children: [],
     decisions: [],
     waitingThreadIds: [],
-    runs: [],
     dispatch: {
       checkedAt: RUN_AT,
       dp: {

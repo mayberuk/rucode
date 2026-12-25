@@ -35,7 +35,7 @@ You don't have to start fresh to keep a long conversation cheap. RuCode moves th
 
 ## Which threads it watches
 
-A thread joins by itself when the coordinator starts it or [dispatch](./dispatch-pairs.md), the tool that runs work for you, runs it. The scopes decide which coordinator gets it.
+A thread joins by itself when the coordinator starts it or dispatch, the tool that runs work for you, runs it. The scopes decide which coordinator gets it.
 
 You can also choose **Coordinate this** in a thread's menu to give it to that server's coordinator, whatever the scope says. **Stop coordinating** releases it.
 

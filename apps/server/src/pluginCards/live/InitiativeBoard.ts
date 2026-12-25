@@ -20,7 +20,6 @@ import { DispatchLiveInitiative, dispatchInitiativesRoot } from "../dispatch/liv
 import {
   partWorktree,
   planPathCandidates,
-  readPairSummary,
   readSpecPhases,
   readWorktreeBranch,
   repoRootFor,
@@ -54,7 +53,6 @@ export interface InitiativeBoardOptions {
 }
 
 const LEDGER_FILE = "ledger.jsonl";
-const PAIR_RECORD_FILE = "record.json";
 const CHANGE_QUIET_PERIOD = Duration.millis(250);
 // A run's process exiting touches no watched file, so liveness is re-read on a timer.
 const RECHECK_INTERVAL = Duration.seconds(30);
@@ -217,7 +215,6 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
       const snapshot = yield* readLedger;
       if (snapshot === null) return null;
       const { state, specs } = snapshot;
-      const pair = yield* readPairSummary(root, slug);
 
       const located = yield* Effect.forEach(state.parts, (part) =>
         partWorktree({
@@ -280,15 +277,11 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
         slug,
         state,
         registry,
-        ceilingUsd: pair?.ceilingUsd ?? null,
         records,
         openDecisions,
         parts: [...records.values()]
           .flatMap((record) => record.waveLive)
           .filter((entry) => !entry.initiative || entry.initiative === slug),
-        seats:
-          pair?.seats.map((seat) => ({ ...seat, open: seat.open && seat.sessionId !== null })) ??
-          [],
         costKeys: new Map(
           registryParts.map(([part, record]) => [part, Object.keys(record.costByChild ?? {})]),
         ),
@@ -366,7 +359,6 @@ export const makeInitiativeBoard = Effect.fn("InitiativeBoard.make")(function* (
       [
         watchDirectory(initiativeDir, (name) => name === LEDGER_FILE),
         watchDirectory(path.join(root, ".live"), (name) => name === `${slug}.json`),
-        watchDirectory(path.join(root, ".pairs", slug), (name) => name === PAIR_RECORD_FILE),
         checkoutWatches,
       ],
       { concurrency: "unbounded" },

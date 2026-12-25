@@ -48,11 +48,10 @@ const offered = { firstSeenAt: EARLIER, offered: true };
 
 const open = (
   slug: string,
-  fields: { startedFromChat?: boolean; pairOpen?: boolean } = {},
+  fields: { startedFromChat?: boolean } = {},
 ): BoardObservation["open"][number] => ({
   slug,
   startedFromChat: fields.startedFromChat ?? false,
-  pairOpen: fields.pairOpen ?? false,
 });
 
 const observe = (fields: Partial<Omit<BoardObservation, "now">> = {}): BoardObservation => ({
@@ -89,7 +88,7 @@ describe("reconcileBoard", () => {
       ).toStrictEqual(
         board({
           lanes: lanes({ next: ["alpha", "beta"] }),
-          cards: { alpha: card({ movedAt: NOW }), beta: card() },
+          cards: { alpha: card({ movedAt: NOW, pairOpen: null }), beta: card() },
           known: { beta: offered, alpha: { firstSeenAt: NOW, offered: true } },
         }),
       );
@@ -109,7 +108,7 @@ describe("reconcileBoard", () => {
       ).toStrictEqual(
         board({
           lanes: lanes({ next: ["alpha"] }),
-          cards: { alpha: card({ movedAt: NOW }) },
+          cards: { alpha: card({ movedAt: NOW, pairOpen: null }) },
           known: { alpha: { firstSeenAt, offered: true } },
         }),
       );
@@ -130,126 +129,6 @@ describe("reconcileBoard", () => {
       expect(
         reconcileBoard(file, observe({ open: [open("alpha", { startedFromChat: true })] })),
       ).toBeNull();
-    });
-
-    it("records the observed pair on a card it adds rather than moving it on to Now", () => {
-      const result = reconcileBoard(
-        board(),
-        observe({ open: [open("alpha", { startedFromChat: true, pairOpen: true })] }),
-      );
-      expect(result?.lanes).toStrictEqual(lanes({ next: ["alpha"] }));
-      expect(result?.cards.alpha).toStrictEqual(card({ movedAt: NOW, pairOpen: true }));
-    });
-  });
-
-  describe("a pair starting", () => {
-    it.each(["parked", "later", "next"] as const)(
-      "moves a %s card to the top of Now, marked as moved itself from it",
-      (lane) => {
-        const file = board({
-          lanes: lanes({ [lane]: ["alpha"], now: ["beta"] }),
-          cards: { alpha: card({ pairOpen: false }), beta: card({ pairOpen: true }) },
-          known: { alpha: offered, beta: offered },
-        });
-        expect(
-          reconcileBoard(
-            file,
-            observe({
-              open: [open("alpha", { pairOpen: true }), open("beta", { pairOpen: true })],
-            }),
-          ),
-        ).toStrictEqual(
-          board({
-            lanes: lanes({ now: ["alpha", "beta"] }),
-            cards: {
-              alpha: card({ movedAt: NOW, movedItselfFrom: lane, pairOpen: true }),
-              beta: card({ pairOpen: true }),
-            },
-            known: { alpha: offered, beta: offered },
-          }),
-        );
-      },
-    );
-
-    it("never moves a card whose pair was not yet observed", () => {
-      const file = board({
-        lanes: lanes({ later: ["alpha"] }),
-        cards: { alpha: card({ pairOpen: null }) },
-        known: { alpha: offered },
-      });
-      expect(
-        reconcileBoard(file, observe({ open: [open("alpha", { pairOpen: true })] })),
-      ).toStrictEqual(
-        board({
-          lanes: lanes({ later: ["alpha"] }),
-          cards: { alpha: card({ pairOpen: true }) },
-          known: { alpha: offered },
-        }),
-      );
-    });
-
-    it("records a pair that is not open as false and leaves the card where it is", () => {
-      const file = board({
-        lanes: lanes({ next: ["alpha"] }),
-        cards: { alpha: card({ pairOpen: null }) },
-        known: { alpha: offered },
-      });
-      expect(reconcileBoard(file, observe({ open: [open("alpha")] }))).toStrictEqual(
-        board({
-          lanes: lanes({ next: ["alpha"] }),
-          cards: { alpha: card({ pairOpen: false }) },
-          known: { alpha: offered },
-        }),
-      );
-    });
-
-    it.each([
-      ["left out of the runs read", "unlisted", true, true],
-      ["never listed", "unlisted", null, false],
-      ["not read at all", "unread", null, null],
-      ["unreadable after being open", "unread", true, true],
-    ] as const)("records a pair %s without inventing a stop", (_name, seen, stored, kept) => {
-      const file = board({
-        lanes: lanes({ later: ["alpha"] }),
-        cards: { alpha: card({ pairOpen: stored }) },
-        known: { alpha: offered },
-      });
-      const result = reconcileBoard(
-        file,
-        observe({ open: [{ slug: "alpha", startedFromChat: false, pairOpen: seen }] }),
-      );
-      expect((result ?? file).cards.alpha?.pairOpen).toBe(kept);
-    });
-
-    it("moves nothing for a pair that was already open, or one that closed", () => {
-      const file = board({
-        lanes: lanes({ next: ["alpha", "beta"] }),
-        cards: { alpha: card({ pairOpen: true }), beta: card({ pairOpen: true }) },
-        known: { alpha: offered, beta: offered },
-      });
-      expect(
-        reconcileBoard(
-          file,
-          observe({ open: [open("alpha", { pairOpen: true }), open("beta", { pairOpen: false })] }),
-        ),
-      ).toStrictEqual(
-        board({
-          lanes: lanes({ next: ["alpha", "beta"] }),
-          cards: { alpha: card({ pairOpen: true }), beta: card({ pairOpen: false }) },
-          known: { alpha: offered, beta: offered },
-        }),
-      );
-    });
-
-    it("does not mark a card already in Now", () => {
-      const file = board({
-        lanes: lanes({ now: ["alpha"] }),
-        cards: { alpha: card({ pairOpen: false }) },
-        known: { alpha: offered },
-      });
-      const result = reconcileBoard(file, observe({ open: [open("alpha", { pairOpen: true })] }));
-      expect(result?.lanes).toStrictEqual(lanes({ now: ["alpha"] }));
-      expect(result?.cards.alpha).toStrictEqual(card({ pairOpen: true }));
     });
   });
 
@@ -473,11 +352,7 @@ describe("reconcileBoard", () => {
         reconcileBoard(
           file,
           observe({
-            open: [
-              open("alpha", { pairOpen: true }),
-              open("beta", { pairOpen: true }),
-              open("delta", { startedFromChat: true }),
-            ],
+            open: [open("alpha"), open("beta"), open("delta", { startedFromChat: true })],
             closed: [{ slug: "gamma", outcome: "verified", closedAt: before(HOUR) }],
           }),
         ),
@@ -486,8 +361,8 @@ describe("reconcileBoard", () => {
           seeded: true,
           lanes: lanes({ now: ["alpha"], next: ["beta"], later: ["lost"] }),
           cards: {
-            alpha: card({ pairOpen: true }),
-            beta: card({ pairOpen: true }),
+            alpha: card({ pairOpen: null }),
+            beta: card({ pairOpen: null }),
             lost: card({ pairOpen: null }),
           },
           known: {

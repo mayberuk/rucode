@@ -41,8 +41,6 @@ interface Fixture {
   readonly specs: Map<string, { stdout: string | undefined; cwd: string }>;
   readonly calls: Array<string>;
   readonly callQueue: Queue.Queue<string>;
-  readonly pairWatchReady: Queue.Queue<void>;
-  readonly pairChanges: Queue.Queue<void>;
   readonly ledgerWatchReady: Queue.Queue<void>;
   readonly ledgerChanges: Queue.Queue<void>;
   readonly warnings: Array<string>;
@@ -250,8 +248,6 @@ const withBoard = <A, E, R>(
       specs: new Map(),
       calls: [],
       callQueue: yield* Queue.unbounded<string>(),
-      pairWatchReady: yield* Queue.unbounded<void>(),
-      pairChanges: yield* Queue.unbounded<void>(),
       ledgerWatchReady: yield* Queue.unbounded<void>(),
       ledgerChanges: yield* Queue.unbounded<void>(),
       warnings: [],
@@ -265,10 +261,6 @@ const withBoard = <A, E, R>(
     yield* fs.makeDirectory(path.join(procRoot, String(ALIVE_PID)), { recursive: true });
     const initiativeDir = path.join(fixture.initiativesRoot, "alpha");
     yield* write(path.join(initiativeDir, "ledger.jsonl"), "{}\n");
-    const pairDir = path.join(fixture.initiativesRoot, ".pairs", "alpha");
-    yield* write(path.join(pairDir, "record.json"), {
-      spend_ceiling_usd: 20,
-    });
     yield* write(path.join(fixture.initiativesRoot, ".live", "alpha.json"), registryEntry(fixture));
     yield* write(path.join(partA, ".git", "HEAD"), "ref: refs/heads/feature/part-a\n");
     yield* write(path.join(partA, ".claude", "work", "wave-run-1.json"), "{}");
@@ -355,15 +347,13 @@ const withBoard = <A, E, R>(
         ...fs,
         watch: (dir, options) => {
           const watch =
-            dir === pairDir
-              ? { file: "record.json", ready: fixture.pairWatchReady, changes: fixture.pairChanges }
-              : dir === initiativeDir
-                ? {
-                    file: "ledger.jsonl",
-                    ready: fixture.ledgerWatchReady,
-                    changes: fixture.ledgerChanges,
-                  }
-                : null;
+            dir === initiativeDir
+              ? {
+                  file: "ledger.jsonl",
+                  ready: fixture.ledgerWatchReady,
+                  changes: fixture.ledgerChanges,
+                }
+              : null;
           if (watch === null) return fs.watch(dir, options);
           return fs
             .watch(dir, {
@@ -684,90 +674,88 @@ it.layer(NodeServices.layer)("initiative board", (it) => {
     ),
   );
 
-  it.effect(
-    "builds the first board from the ledger, registry, pair record, worktrees and decisions",
-    () =>
-      withBoard((fixture, board) =>
-        Effect.gen(function* () {
-          const partA = fixture.worktree("part-a");
-          const [first] = yield* Stream.runCollect(Stream.take(board.subscribe("alpha"), 1));
-          assert.isDefined(first);
-          assert.strictEqual(first.slug, "alpha");
-          assert.strictEqual(first.title, "Alpha rollout");
-          assert.strictEqual(first.asOf, "2026-11-21T12:00:00.000Z");
-          assert.strictEqual(first.currentWave, 1);
-          assert.strictEqual(first.spend.ceilingUsd, 20);
-          assert.deepStrictEqual(first.agents, {
-            running: [{ engine: "codex", model: "gpt-6.2-sol", role: "executor", part: "part-a" }],
-            soFar: {
-              runs: 4,
-              byModel: [
-                {
-                  engine: "codex",
-                  model: "gpt-6.2-sol",
-                  runs: 1,
-                  roles: [{ role: "executor", runs: 1 }],
-                },
-                {
-                  engine: "claude",
-                  model: "opus",
-                  runs: 1,
-                  roles: [{ role: "reviewer", runs: 1 }],
-                },
-                {
-                  engine: null,
-                  model: null,
-                  runs: 2,
-                  roles: [
-                    { role: "executor", runs: 1 },
-                    { role: "fixer", runs: 1 },
-                  ],
-                },
-              ],
-              complete: false,
-            },
-          });
-          assert.deepStrictEqual(
-            first.waves.map((wave) => wave.number),
-            [1, 2],
-          );
-          assert.deepStrictEqual(partsOf(first), [
-            {
-              id: "part-a",
-              wave: 1,
-              status: "running",
-              phases: [
-                { id: "1", name: "Contract", state: "done", attempt: null },
-                { id: "2", name: "Server", state: "running", attempt: null },
-              ],
-              branch: "feature/part-a",
-            },
-            { id: "part-b", wave: 1, status: "queued", phases: [], branch: null },
-            { id: "part-c", wave: 2, status: "gate-fail", phases: [], branch: null },
-            {
-              id: "part-d",
-              wave: 2,
-              status: "specced",
-              phases: [{ id: "1", name: "Reader", state: "pending", attempt: null, step: 1 }],
-              branch: null,
-            },
-          ]);
-          assert.deepStrictEqual(
-            first.needsYou.map((item) => item.decisionId),
-            ["d-open", "d-root"],
-          );
-          assert.deepStrictEqual(first.headline, {
-            kind: "needs-you",
-            decisions: 2,
-            part: "part-a",
-          });
-          assert.deepStrictEqual(fixture.calls.toSorted(), [
-            "show alpha",
-            `spec ${fixture.worktree("part-d")}/.claude/plans/part-d.md`,
-            `wave ${partA}`,
-          ]);
-        }),
-      ),
+  it.effect("builds the first board from the ledger, registry, worktrees and decisions", () =>
+    withBoard((fixture, board) =>
+      Effect.gen(function* () {
+        const partA = fixture.worktree("part-a");
+        const [first] = yield* Stream.runCollect(Stream.take(board.subscribe("alpha"), 1));
+        assert.isDefined(first);
+        assert.strictEqual(first.slug, "alpha");
+        assert.strictEqual(first.title, "Alpha rollout");
+        assert.strictEqual(first.asOf, "2026-11-21T12:00:00.000Z");
+        assert.strictEqual(first.currentWave, 1);
+        assert.strictEqual(first.spend.ceilingUsd, null);
+        assert.deepStrictEqual(first.agents, {
+          running: [{ engine: "codex", model: "gpt-6.2-sol", role: "executor", part: "part-a" }],
+          soFar: {
+            runs: 4,
+            byModel: [
+              {
+                engine: "codex",
+                model: "gpt-6.2-sol",
+                runs: 1,
+                roles: [{ role: "executor", runs: 1 }],
+              },
+              {
+                engine: "claude",
+                model: "opus",
+                runs: 1,
+                roles: [{ role: "reviewer", runs: 1 }],
+              },
+              {
+                engine: null,
+                model: null,
+                runs: 2,
+                roles: [
+                  { role: "executor", runs: 1 },
+                  { role: "fixer", runs: 1 },
+                ],
+              },
+            ],
+            complete: false,
+          },
+        });
+        assert.deepStrictEqual(
+          first.waves.map((wave) => wave.number),
+          [1, 2],
+        );
+        assert.deepStrictEqual(partsOf(first), [
+          {
+            id: "part-a",
+            wave: 1,
+            status: "running",
+            phases: [
+              { id: "1", name: "Contract", state: "done", attempt: null },
+              { id: "2", name: "Server", state: "running", attempt: null },
+            ],
+            branch: "feature/part-a",
+          },
+          { id: "part-b", wave: 1, status: "queued", phases: [], branch: null },
+          { id: "part-c", wave: 2, status: "gate-fail", phases: [], branch: null },
+          {
+            id: "part-d",
+            wave: 2,
+            status: "specced",
+            phases: [{ id: "1", name: "Reader", state: "pending", attempt: null, step: 1 }],
+            branch: null,
+          },
+        ]);
+        assert.deepStrictEqual(
+          first.needsYou.map((item) => item.decisionId),
+          ["d-open", "d-root"],
+        );
+        assert.deepStrictEqual(first.headline, {
+          kind: "needs-you",
+          decisions: 2,
+          part: "part-a",
+        });
+        assert.deepStrictEqual(fixture.calls.toSorted(), [
+          "show alpha",
+          `spec ${fixture.worktree("part-d")}/.claude/plans/part-d.md`,
+          `wave ${partA}`,
+        ]);
+      }),
+    ),
   );
 
   it.effect.each([
@@ -894,121 +882,6 @@ it.layer(NodeServices.layer)("initiative board", (it) => {
           soFar: { runs: 0, byModel: [], complete: false },
         });
         assert.deepStrictEqual(waveCalls(fixture), []);
-      }),
-    ),
-  );
-
-  it.effect.each([
-    {
-      name: "a model change",
-      state: "running",
-      model: "opus",
-      sessionId: "driver-session",
-      driverModel: "opus",
-      hasSupervisor: true,
-    },
-    {
-      name: "a closed pair",
-      state: "closed",
-      model: "sonnet",
-      sessionId: "driver-session",
-      driverModel: null,
-      hasSupervisor: false,
-    },
-    {
-      name: "an empty session id",
-      state: "running",
-      model: "sonnet",
-      sessionId: "",
-      driverModel: null,
-      hasSupervisor: true,
-    },
-    {
-      name: "a missing session id",
-      state: "running",
-      model: "sonnet",
-      sessionId: undefined,
-      driverModel: null,
-      hasSupervisor: true,
-    },
-  ])(
-    "re-emits the running seats after $name without rereading wave data",
-    ({ state, model, sessionId, driverModel, hasSupervisor }) =>
-      withBoard((fixture, board) =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const pairRecord = `${fixture.initiativesRoot}/.pairs/alpha/record.json`;
-          const child = {
-            engine: "codex",
-            model: "gpt-6.2-sol",
-            role: "executor",
-            part: "part-a",
-          } as const;
-          const driver = { engine: "claude", model: "sonnet", role: "driver", part: null } as const;
-          const supervisor = {
-            engine: "claude",
-            model: null,
-            role: "supervisor",
-            part: null,
-          } as const;
-          const supervisorRecord = { session_id: "supervisor-session", model: "", incarnation: 1 };
-          yield* write(pairRecord, {
-            spend_ceiling_usd: 20,
-            state: "running",
-            roles: {
-              driver: { session_id: "driver-session", model: "sonnet", incarnation: 2 },
-              supervisor: supervisorRecord,
-            },
-          });
-
-          const boards = yield* collectBoards(board);
-          const first = yield* Queue.take(boards);
-          assert.deepStrictEqual(first.agents?.running, [driver, supervisor, child]);
-          assert.strictEqual(first.agents?.soFar?.runs, 7);
-          yield* Queue.take(fixture.pairWatchReady);
-
-          const nextRecord = `${fixture.root}/next-pair-record.json`;
-          yield* write(nextRecord, {
-            spend_ceiling_usd: 20,
-            state,
-            roles: {
-              driver: { session_id: sessionId, model, incarnation: 2 },
-              supervisor: supervisorRecord,
-            },
-          });
-          yield* fs.rename(nextRecord, pairRecord);
-          yield* Queue.take(fixture.pairChanges);
-          yield* TestClock.adjust("250 millis");
-          const next = yield* Queue.take(boards);
-
-          assert.deepStrictEqual(next.agents?.running, [
-            ...(driverModel === null ? [] : [{ ...driver, model: driverModel }]),
-            ...(hasSupervisor ? [supervisor] : []),
-            child,
-          ]);
-          assert.strictEqual(next.agents?.soFar?.runs, 7);
-          assert.deepStrictEqual(waveCalls(fixture), [`wave ${fixture.worktree("part-a")}`]);
-        }),
-      ),
-  );
-
-  it.effect.each([
-    { record: null, name: "missing" },
-    { record: "{", name: "malformed" },
-  ])("keeps child runs and no seats when the pair record is $name", ({ record }) =>
-    withBoard((fixture, board) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const file = `${fixture.initiativesRoot}/.pairs/alpha/record.json`;
-        if (record === null) yield* fs.remove(file);
-        else yield* write(file, record);
-
-        const [first] = yield* Stream.runCollect(Stream.take(board.subscribe("alpha"), 1));
-        assert.deepStrictEqual(first?.agents?.running, [
-          { engine: "codex", model: "gpt-6.2-sol", role: "executor", part: "part-a" },
-        ]);
-        assert.strictEqual(first?.agents?.soFar?.runs, 4);
-        assert.strictEqual(first?.spend.ceilingUsd, null);
       }),
     ),
   );
