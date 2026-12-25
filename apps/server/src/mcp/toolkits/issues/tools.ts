@@ -358,7 +358,9 @@ const CreateNoteTool = Tool.make("create_note", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  // Claude Code defers MCP tools behind ToolSearch; told "note that", agents never load this one.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
 const ListNotesTool = Tool.make("list_notes", {
   description: "List all RuCode Notes, newest updated first.",
