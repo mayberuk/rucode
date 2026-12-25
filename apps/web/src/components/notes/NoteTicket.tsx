@@ -89,8 +89,13 @@ export function NoteTicket(props: {
     note.picked === null ? null : scopeThreadRef(environmentId, note.picked.threadId),
   );
 
-  const busyButton = props.pending !== null && pressed?.key === note.key ? pressed.button : null;
-  const press = (button: string) => setPressed({ key: note.key, button });
+  // A remounted ticket has no record of the press, so the action's own name stands in.
+  const busyButton =
+    props.pending === null ? null : pressed?.key === note.key ? pressed.button : props.pending;
+  // Only the first press is the action `pending` belongs to.
+  const press = (button: string) => {
+    if (props.pending === null) setPressed({ key: note.key, button });
+  };
 
   const { writeUp, ask, built } = note;
   const changedLine =
@@ -301,7 +306,8 @@ export function NoteTicket(props: {
                     className={index === 0 ? "flex-[1.4]" : "flex-1"}
                     disabled={busyButton === button}
                     onClick={() => {
-                      press(button);
+                      // Opening something never sets `pending`.
+                      if (button !== "openThread" && button !== "openBuilt") press(button);
                       actions[button]();
                     }}
                   >
@@ -349,7 +355,9 @@ function Repeat(props: { repeat: Note["also"][number]; actions: NoteTicketAction
           <Button
             variant="ghost-muted"
             size="icon-xs"
-            aria-label={gt`Open ${{ thread: source.threadTitle }}`}
+            aria-label={
+              source.threadTitle ? gt`Open ${{ thread: source.threadTitle }}` : gt`Open the thread`
+            }
             onClick={() => props.actions.openSource(source, text)}
           >
             <MessageSquareIcon />

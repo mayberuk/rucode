@@ -3,10 +3,12 @@ import type { EnvironmentId, Note, ProjectId } from "@t3tools/contracts";
 export type NoteButton = "start" | "close" | "openThread" | "stop" | "openBuilt" | "reopen";
 
 export function noteButtons(
-  note: Pick<Note, "status" | "filling" | "built" | "brokeAgain">,
+  note: Pick<Note, "status" | "filling" | "built" | "brokeAgain"> & Partial<Pick<Note, "picked">>,
 ): ReadonlyArray<NoteButton> {
   if (note.status === "picked-up") {
-    return note.brokeAgain === null ? ["openThread"] : ["openThread", "stop"];
+    // A hand-edited file can be in progress with no thread to open.
+    const first = note.picked === null ? "close" : "openThread";
+    return note.brokeAgain === null ? [first] : [first, "stop"];
   }
   if (note.status === "closed") {
     return note.built === null ? ["reopen"] : ["openBuilt", "reopen"];
