@@ -125,6 +125,8 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as NoteActions from "./notes/NoteActions.ts";
+import * as NoteIntake from "./notes/NoteIntake.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -565,6 +567,9 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
+
+// One instance for the WebSocket and the agent tools, so both feed one write-up queue.
+const layerNotes = Layer.merge(NoteIntake.layer, NoteActions.layer);
 
 const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
@@ -1265,6 +1270,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Writes up notes saved just before a restart, and those saved from now on.
+  Layer.effectDiscard(NoteIntake.NoteIntake.pipe(Effect.flatMap((intake) => intake.start()))),
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1289,7 +1296,8 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
-  Layer.provide(layerThreadIssueService),
+  // Merged into one step because `.pipe` is only typed up to 20.
+  Layer.provide(layerNotes.pipe(Layer.provideMerge(layerThreadIssueService))),
   Layer.provide(layerIssueService),
   Layer.provide(SlackLayer.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.

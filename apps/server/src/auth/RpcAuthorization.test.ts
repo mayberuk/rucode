@@ -6,6 +6,7 @@ import {
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentAuthorizationError,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -24,6 +25,7 @@ import {
   CommandId,
   mcpClientScopes,
   MessageId,
+  NoteError,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
   RuntimeRequestId,
@@ -405,6 +407,98 @@ it.effect("allows issue reads but requires a source-control grant before comment
     );
     yield* writer[WS_METHODS.issuesComment](comment);
     expect(comments).toEqual(["Repro attached."]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("allows note reads but requires a source-control grant to change a note", () =>
+  Effect.gen(function* () {
+    const reads = [
+      WS_METHODS.notesList,
+      WS_METHODS.notesGet,
+      WS_METHODS.notesFive,
+      WS_METHODS.notesSearch,
+    ] as const;
+    const writes = [
+      WS_METHODS.notesAdd,
+      WS_METHODS.notesStart,
+      WS_METHODS.notesStop,
+      WS_METHODS.notesSetStatus,
+      WS_METHODS.notesLater,
+      WS_METHODS.notesSetComesBack,
+      WS_METHODS.notesAnswer,
+    ] as const;
+    const tested = [...reads, ...writes] as const;
+    // Nothing else starts work from a note, so a new call must be listed here with its scope.
+    expect([...WsRpcGroup.requests.keys()].filter((tag) => tag.startsWith("notes."))).toEqual(
+      tested,
+    );
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: string[] = [];
+    const reached = (tag: string) => () =>
+      Effect.suspend(() => {
+        handled.push(tag);
+        return Effect.fail(new NoteError({ reason: "failed", detail: tag }));
+      });
+    const handlers = group.toLayer({
+      [WS_METHODS.notesList]: reached(WS_METHODS.notesList),
+      [WS_METHODS.notesGet]: reached(WS_METHODS.notesGet),
+      [WS_METHODS.notesFive]: reached(WS_METHODS.notesFive),
+      [WS_METHODS.notesSearch]: reached(WS_METHODS.notesSearch),
+      [WS_METHODS.notesAdd]: reached(WS_METHODS.notesAdd),
+      [WS_METHODS.notesStart]: reached(WS_METHODS.notesStart),
+      [WS_METHODS.notesStop]: reached(WS_METHODS.notesStop),
+      [WS_METHODS.notesSetStatus]: reached(WS_METHODS.notesSetStatus),
+      [WS_METHODS.notesLater]: reached(WS_METHODS.notesLater),
+      [WS_METHODS.notesSetComesBack]: reached(WS_METHODS.notesSetComesBack),
+      [WS_METHODS.notesAnswer]: reached(WS_METHODS.notesAnswer),
+    });
+    const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    const reader = yield* clientWith([AuthOrchestrationReadScope]);
+    const writer = yield* clientWith([AuthOrchestrationReadScope, AuthSourceControlWriteScope]);
+
+    type Call = Effect.Effect<object, NoteError | EnvironmentAuthorizationError>;
+    const key = "a";
+    const today = "2026-08-01";
+    const readCalls = (client: typeof reader): ReadonlyArray<Call> => [
+      client[WS_METHODS.notesList]({ tab: "open", today }),
+      client[WS_METHODS.notesGet]({ key }),
+      client[WS_METHODS.notesFive]({ today }),
+      client[WS_METHODS.notesSearch]({ query: "a" }),
+    ];
+    const writeCalls = (client: typeof reader): ReadonlyArray<Call> => [
+      client[WS_METHODS.notesAdd]({ said: "a", flag: false }),
+      client[WS_METHODS.notesStart]({ key }),
+      client[WS_METHODS.notesStop]({ key }),
+      client[WS_METHODS.notesSetStatus]({ key, status: "closed" }),
+      client[WS_METHODS.notesLater]({ key, today }),
+      client[WS_METHODS.notesSetComesBack]({ key, comesBack: null, someday: true }),
+      client[WS_METHODS.notesAnswer]({ key, question: "Which?", answer: "This one" }),
+    ];
+    const errorsOf = (calls: ReadonlyArray<Call>) => Effect.forEach(calls, Effect.flip);
+
+    expect(yield* errorsOf(readCalls(reader))).toMatchObject(
+      reads.map((tag) => ({ _tag: "NoteError", detail: tag })),
+    );
+    expect(yield* errorsOf(writeCalls(reader))).toMatchObject(
+      writes.map(() => ({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthSourceControlWriteScope,
+      })),
+    );
+    expect(handled).toEqual(reads);
+
+    expect(yield* errorsOf(writeCalls(writer))).toMatchObject(
+      writes.map((tag) => ({ _tag: "NoteError", detail: tag })),
+    );
+    expect(handled).toEqual(tested);
   }).pipe(Effect.scoped),
 );
 

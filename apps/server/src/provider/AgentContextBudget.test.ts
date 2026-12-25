@@ -41,6 +41,8 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as NoteActions from "../notes/NoteActions.ts";
+import * as NoteIntake from "../notes/NoteIntake.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -313,6 +315,8 @@ const layerPeersAndHandoff = Layer.mergeAll(
 // Registration only stores tool definitions, so these handler services are never called.
 const layerUncalledToolServices = Layer.mergeAll(
   Layer.mock(AccountRegistry.AccountRegistry)({}),
+  Layer.mock(NoteActions.NoteActions)({}),
+  Layer.mock(NoteIntake.NoteIntake)({}),
   Layer.mock(PluginCards.PluginCards)({}),
   Layer.mock(SafeRestart.SafeRestart)({}),
   Layer.mock(SlackService.SlackService)({}),

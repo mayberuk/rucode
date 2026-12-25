@@ -17,6 +17,8 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+import * as NoteActions from "./notes/NoteActions.ts";
+import * as NoteIntake from "./notes/NoteIntake.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -3545,6 +3547,8 @@ export const layerWsRpc = (
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const projectActionSuggestions = yield* ProjectActionSuggestions.ProjectActionSuggestions;
         const threadRecap = yield* ThreadRecapService.ThreadRecapService;
+        const noteIntake = yield* NoteIntake.NoteIntake;
+        const noteActions = yield* NoteActions.NoteActions;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3793,6 +3797,27 @@ export const layerWsRpc = (
           [WS_METHODS.issuesComment]: (input) => issues.comment(input),
           [WS_METHODS.issuesUpdate]: (input) => issues.update(input),
           [WS_METHODS.issuesSetState]: (input) => issues.setState(input),
+          [WS_METHODS.notesList]: (input) =>
+            noteActions.list(input).pipe(
+              // A note saved while no model could write it up gets another try once someone looks.
+              Effect.tap(({ rows }) =>
+                Effect.forEach(
+                  rows.filter((row) => row.status === "open" && !row.filling),
+                  (row) => noteIntake.requestFill(row.key),
+                  { discard: true },
+                ),
+              ),
+            ),
+          [WS_METHODS.notesGet]: (input) => noteActions.get(input),
+          [WS_METHODS.notesFive]: (input) => noteActions.five(input),
+          [WS_METHODS.notesSearch]: (input) => noteActions.search(input),
+          [WS_METHODS.notesAdd]: (input) => noteIntake.add({ ...input, by: "user" }),
+          [WS_METHODS.notesStart]: (input) => noteActions.start(input),
+          [WS_METHODS.notesStop]: (input) => noteActions.stop(input),
+          [WS_METHODS.notesSetStatus]: (input) => noteActions.setStatus(input),
+          [WS_METHODS.notesLater]: (input) => noteActions.later(input),
+          [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
+          [WS_METHODS.notesAnswer]: (input) => noteActions.answer(input),
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
           [WS_METHODS.accountsSubscribe]: () => accounts.subscribe(),
           [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
@@ -5447,6 +5472,8 @@ export const layer = Layer.unwrap(
       () => ReviewAskService.unavailable,
     );
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+    const noteIntake = yield* NoteIntake.NoteIntake;
+    const noteActions = yield* NoteActions.NoteActions;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5494,7 +5521,13 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(SlackService.SlackService, slack)),
               Layer.provide(Layer.succeed(ReviewAskService.ReviewAskService, reviewAsk)),
-              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues),
+                  Layer.succeed(NoteIntake.NoteIntake, noteIntake),
+                  Layer.succeed(NoteActions.NoteActions, noteActions),
+                ),
+              ),
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
