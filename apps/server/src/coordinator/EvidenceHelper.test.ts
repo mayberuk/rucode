@@ -36,6 +36,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as directoryLayer } from "./CoordinatorDirectory.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
+import { noLinkedEnvironments } from "./CoordinatorGrant.testkit.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { EvidenceHelper, layer as helperLayer } from "./EvidenceHelper.ts";
 
@@ -81,6 +82,7 @@ const registryTestLayer = registryLayer.pipe(
 );
 const testLayer = callsLayer.pipe(
   Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryTestLayer))),
+  Layer.provide(noLinkedEnvironments),
 );
 
 const threadCreated = (

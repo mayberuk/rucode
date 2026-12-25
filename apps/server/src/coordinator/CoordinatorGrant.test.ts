@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
   CreationId,
+  EnvironmentId,
   GrantEntryId,
   MessageId,
+  OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -23,14 +25,17 @@ import * as NodePath from "node:path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
+
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -38,6 +43,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
+import { decodeAnswer, noLinkedEnvironments, OWN_ENVIRONMENT } from "./CoordinatorGrant.testkit.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
 const MAIN_CHECKOUT = NodePath.join(NodeOS.tmpdir(), "coordinator-test-main-checkout");
@@ -71,6 +77,7 @@ const infra = Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestL
 );
 const testLayer = grantLayer.pipe(
   Layer.provideMerge(registryLayer.pipe(Layer.provideMerge(infra))),
+  Layer.provideMerge(noLinkedEnvironments),
 );
 
 interface CreationOptions {
@@ -306,6 +313,137 @@ describe("CoordinatorGrant seed", () => {
       assert.strictEqual(after.length, 15);
       assert.strictEqual(after.filter((entry) => entry.retiredAt === null).length, 1);
       assert.strictEqual(after.find((entry) => entry.id === before[0]!.id)?.words, "edited words");
+    }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+const OTHER_ENVIRONMENT = EnvironmentId.make("environment-other");
+const restartOf = (environmentId: EnvironmentId): GrantRequest => ({
+  action: "restart-rucode",
+  environmentId,
+});
+
+const quiet = { cutOff: { blockers: [], unreadable: [] } };
+type Answer = object | "unreachable" | "silent";
+
+/** A grant whose one linked environment answers the restart status with `answer`. */
+const linkedGrant = (answer: () => Answer) =>
+  Effect.gen(function* () {
+    const calls: Array<Record<string, unknown>> = [];
+    const context = yield* Layer.build(Layer.fresh(grantLayer)).pipe(
+      Effect.provideService(PeerMcpClient, {
+        diagnose: () => Effect.die("unused"),
+        call: (input) => {
+          calls.push({
+            environmentId: input.environmentId,
+            tool: input.tool,
+            arguments: input.arguments,
+            limits: input.limits,
+          });
+          const given = input.environmentId === OTHER_ENVIRONMENT ? answer() : "unreachable";
+          if (given === "silent") return Effect.never;
+          if (given === "unreachable") {
+            return Effect.fail(
+              new OrchestratorMcpFailure({ code: "orchestration_error", message: "no link" }),
+            );
+          }
+          return decodeAnswer(input.success, given);
+        },
+      }),
+    );
+    return { grant: Context.get(context, CoordinatorGrant), calls };
+  });
+
+const busyHere = Effect.gen(function* () {
+  yield* setup;
+  const sink = yield* EventSink.EventSinkV2;
+  const subagent = ThreadId.make("thread:subagent-running-here");
+  yield* sink.write({
+    events: [threadCreated(subagent, null, null, launched), subagentRun(subagent, "running")],
+  });
+});
+
+describe("CoordinatorGrant restart of a linked environment", () => {
+  it.effect("allows one with nothing to cut off while threads run here, and records it", () =>
+    Effect.gen(function* () {
+      yield* busyHere;
+      const { grant, calls } = yield* linkedGrant(() => quiet);
+      const store = yield* CoordinatorStore.CoordinatorStore;
+
+      assert.isFalse((yield* grant.check(person, restart, false)).allowed);
+      assert.isTrue((yield* grant.check(person, restartOf(OTHER_ENVIRONMENT), true)).allowed);
+
+      assert.deepStrictEqual(calls, [
+        {
+          environmentId: OTHER_ENVIRONMENT,
+          tool: "t3_environment_restart",
+          arguments: { action: "status" },
+          limits: { runtimeMode: "full-access", interactionMode: "default" },
+        },
+      ]);
+      const uses = yield* store.listRecords({ kind: "grant-use", limit: 10 });
+      assert.deepStrictEqual(
+        uses.map((use) => use.body.environmentId),
+        [OTHER_ENVIRONMENT],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("refuses on anything short of an answer with both lists empty", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      let answer: Answer = {
+        cutOff: { blockers: [{ kind: "turn", threadId: null, title: null }], unreadable: [] },
+      };
+      const { grant } = yield* linkedGrant(() => answer);
+      const reason = (environmentId: EnvironmentId) =>
+        Effect.map(
+          grant.check(person, restartOf(environmentId), false),
+          (result) => result.allowed === false && result.reason,
+        );
+      const refused = () =>
+        Effect.map(reason(OTHER_ENVIRONMENT), (given) => assert.strictEqual(given, "not-idle"));
+
+      yield* refused();
+      answer = { cutOff: { blockers: [], unreadable: ["dispatch_parts"] } };
+      yield* refused();
+      // A server too old to report this, whatever else it says.
+      answer = { state: "idle", waitingFor: [], unreadable: [] };
+      yield* refused();
+      answer = "unreachable";
+      yield* refused();
+      answer = quiet;
+      assert.strictEqual(yield* reason(EnvironmentId.make("environment-unlinked")), "not-idle");
+      answer = "silent";
+      const waiting = yield* Effect.forkChild(reason(OTHER_ENVIRONMENT));
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* Fiber.join(waiting), "not-idle");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("asks with the calling thread's own modes, never wider", () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const { grant, calls } = yield* linkedGrant(() => quiet);
+      yield* grant.check(asCoordinator, restartOf(OTHER_ENVIRONMENT), false);
+      yield* grant.check(asStranger, restartOf(OTHER_ENVIRONMENT), false);
+      // The stranger thread does not exist, so it has no modes and nothing is asked for it.
+      assert.deepStrictEqual(
+        calls.map((call) => call.limits),
+        [{ runtimeMode: "full-access", interactionMode: "default" }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("treats this environment's own id as naming none", () =>
+    Effect.gen(function* () {
+      yield* busyHere;
+      const { grant, calls } = yield* linkedGrant(() => quiet);
+      assert.deepStrictEqual(
+        yield* grant.check(person, restartOf(OWN_ENVIRONMENT), false),
+        yield* grant.check(person, restart, false),
+      );
+      assert.deepStrictEqual(calls, []);
     }).pipe(Effect.provide(testLayer)),
   );
 });

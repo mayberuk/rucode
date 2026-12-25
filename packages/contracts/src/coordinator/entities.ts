@@ -395,7 +395,10 @@ export const GrantRequest = Schema.Union([
     decisionId: Schema.String,
     personOnly: Schema.NullOr(Schema.Literals(["secret", "outside-grant"])),
   }),
-  Schema.Struct({ action: Schema.Literal("restart-rucode") }),
+  Schema.Struct({
+    action: Schema.Literal("restart-rucode"),
+    environmentId: Schema.optionalKey(EnvironmentId),
+  }),
   Schema.Struct({
     action: Schema.Literal("start-driver"),
     briefPath: Schema.String,
@@ -445,12 +448,24 @@ export const GrantVerdict = Schema.Union([
 ]);
 export type GrantVerdict = typeof GrantVerdict.Type;
 
+/** What the grant reads of a peer's `t3_environment_restart` status; the entries are only counted. */
+export const PeerRestartStatus = Schema.Struct({
+  cutOff: Schema.optionalKey(
+    Schema.Struct({
+      blockers: Schema.Array(Schema.Unknown),
+      unreadable: Schema.Array(Schema.Unknown),
+    }),
+  ),
+});
+
 export const GrantFacts = Schema.Struct({
   pendingWaits: NonNegativeInt,
   pendingSubagents: NonNegativeInt,
   runsMidStep: NonNegativeInt,
   ownCreation: Schema.Boolean,
   overseenWorktrees: Schema.Array(Schema.String),
+  /** Set when a restart names an environment; `self` is this one, judged like naming none. */
+  namedEnvironment: Schema.optionalKey(Schema.Literals(["self", "idle", "not-idle"])),
 });
 export type GrantFacts = typeof GrantFacts.Type;
 
@@ -501,6 +516,8 @@ const callFields = {
     }),
   ),
   dispatchDecision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
+  /** The other environment a restart card is about; absent when it is about this one. */
+  environmentId: Schema.optionalKey(EnvironmentId),
   helperThreadId: Schema.NullOr(ThreadId),
   repeats: Schema.optionalKey(PositiveInt),
   answeredIn: Schema.optionalKey(Schema.Literals(["desk", "chat"])),

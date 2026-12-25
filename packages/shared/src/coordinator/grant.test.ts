@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   type GrantAction,
   type GrantEntry,
   GrantEntryId,
@@ -274,6 +275,59 @@ describe("evaluateGrant: restart", () => {
     expect(decide(restart, { pendingWaits: 3, runsMidStep: 2 }, relaxed)).toEqual(
       allowed("restart-rucode"),
     );
+  });
+});
+
+describe("evaluateGrant: restart of a named environment", () => {
+  const named: GrantRequest = {
+    action: "restart-rucode",
+    environmentId: EnvironmentId.make("environment-other"),
+  };
+  const busyHere = { pendingWaits: 2, pendingSubagents: 1 };
+  const notIdle = {
+    allowed: false,
+    reason: "not-idle",
+    entryId: id("restart-rucode"),
+    needsCallCard: false,
+  };
+
+  it("judges an idle other environment, whatever runs here", () => {
+    expect(decide(named, { ...busyHere, namedEnvironment: "idle" })).toEqual(
+      allowed("restart-rucode"),
+    );
+  });
+
+  it.each([
+    ["not known idle", { namedEnvironment: "not-idle" as const }],
+    ["without any fact about it", {}],
+  ])("refuses a named environment %s, though nothing runs here", (_label, facts) => {
+    expect(decide(named, facts)).toEqual(notIdle);
+    expect(decide(named, facts, [entry("restart-rucode")])).toEqual(notIdle);
+  });
+
+  it("treats the coordinator's own environment as naming none", () => {
+    expect(decide(named, { namedEnvironment: "self" })).toEqual(allowed("restart-rucode"));
+    expect(decide(named, { ...busyHere, namedEnvironment: "self" })).toEqual(notIdle);
+  });
+
+  it("judges another environment by its own report under either idle rule", () => {
+    const midStep = [entry("restart-rucode", {}, { requireIdle: "no-run-mid-step" })];
+    expect(decide(named, { runsMidStep: 1, namedEnvironment: "idle" }, midStep)).toEqual(
+      allowed("restart-rucode"),
+    );
+    expect(decide(named, { namedEnvironment: "not-idle" }, midStep)).toEqual(notIdle);
+  });
+
+  it("keeps the entry's other conditions", () => {
+    const off = [entry("restart-rucode", { enabled: false })];
+    expect(decide(named, { namedEnvironment: "idle" }, off)).toMatchObject({
+      allowed: false,
+      reason: "disabled",
+    });
+    expect(decide(named, { namedEnvironment: "idle" }, [])).toMatchObject({
+      allowed: false,
+      reason: "outside-grant",
+    });
   });
 });
 

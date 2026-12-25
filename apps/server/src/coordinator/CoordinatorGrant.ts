@@ -5,12 +5,14 @@ import {
   CreationId,
   type Creation,
   type CreationTarget,
+  type EnvironmentId,
   type GrantAction,
   type GrantEntry,
   type GrantFacts,
   type GrantRequest,
   type GrantVerdict,
   type IsoDateTime,
+  PeerRestartStatus,
   type ThreadId,
 } from "@t3tools/contracts";
 import { evaluateGrant, normalizePath } from "@t3tools/shared/coordinator";
@@ -26,7 +28,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { candidateOf, lineageReason } from "./autoOversee.ts";
@@ -36,6 +41,14 @@ import { GRANT_SEED } from "./grantSeed.ts";
 export type GrantCaller =
   | { readonly kind: "person" }
   | { readonly kind: "thread"; readonly threadId: ThreadId };
+
+/** What one environment answered, for the request that named it. */
+export interface EnvironmentReading {
+  readonly environmentId: EnvironmentId;
+  readonly state: "self" | "idle" | "not-idle";
+  /** What the link calls it; absent when nothing is linked under that id. */
+  readonly label?: string;
+}
 
 type GrantEntryInput = Omit<GrantEntry, "id" | "updatedAt" | "retiredAt" | "usedToday"> & {
   readonly id?: GrantEntryId;
@@ -51,7 +64,16 @@ export class CoordinatorGrant extends Context.Service<
       caller: GrantCaller,
       request: GrantRequest,
       record: boolean,
+      reading?: EnvironmentReading,
     ) => Effect.Effect<GrantVerdict, CoordinatorError>;
+    /**
+     * Asks the environment a restart names, over the network. A caller that checks inside a
+     * transaction reads this first and passes it to `check`.
+     */
+    readonly readNamedEnvironment: (
+      caller: GrantCaller,
+      request: GrantRequest,
+    ) => Effect.Effect<EnvironmentReading | undefined, CoordinatorError>;
     /** Person only. Editing a retired entry brings it back. */
     readonly upsert: (
       caller: GrantCaller,
@@ -132,6 +154,9 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const home = yield* HostProcess.HomeDirectory;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const peers = yield* PeerMcpClient;
+  const links = yield* PeerLinks;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
 
   const unreadable = (cause: ProjectionStore.ProjectionStoreV2Error) =>
@@ -342,7 +367,46 @@ const make = Effect.gen(function* () {
     return (yield* matchesCreation(target)) && (yield* ownable(target.kind, target.path));
   });
 
-  const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (request: GrantRequest) {
+  // The other server reports what its restart would cut off; anything short of that is not idle.
+  const readNamedEnvironment = Effect.fn("CoordinatorGrant.readNamedEnvironment")(function* (
+    caller: GrantCaller,
+    request: GrantRequest,
+  ) {
+    if (request.action !== "restart-rucode" || request.environmentId === undefined) return;
+    const { environmentId } = request;
+    const reading = (state: EnvironmentReading["state"]) => ({ environmentId, state });
+    if (environmentId === (yield* environment.getEnvironmentId)) return reading("self");
+    const link = Option.flatten(yield* links.get(environmentId).pipe(Effect.option));
+    const named = (state: EnvironmentReading["state"]) => ({
+      ...reading(state),
+      ...(Option.isSome(link) ? { label: link.value.label } : {}),
+    });
+    const modes =
+      caller.kind === "person"
+        ? ({ runtimeMode: "full-access", interactionMode: "default" } as const)
+        : yield* projections.getThreadShell(caller.threadId).pipe(Effect.mapError(unreadable));
+    if (modes === null) return named("not-idle");
+    const status = yield* peers
+      .call({
+        environmentId,
+        tool: "t3_environment_restart",
+        arguments: { action: "status" },
+        limits: { runtimeMode: modes.runtimeMode, interactionMode: modes.interactionMode },
+        success: PeerRestartStatus,
+      })
+      .pipe(Effect.timeout("30 seconds"), Effect.option);
+    const cutOff = Option.getOrUndefined(status)?.cutOff;
+    return named(
+      cutOff !== undefined && cutOff.blockers.length === 0 && cutOff.unreadable.length === 0
+        ? "idle"
+        : "not-idle",
+    );
+  });
+
+  const gatherFacts = Effect.fn("CoordinatorGrant.gatherFacts")(function* (
+    request: GrantRequest,
+    reading: EnvironmentReading | undefined,
+  ) {
     const facts: GrantFacts = {
       pendingWaits: 0,
       pendingSubagents: 0,
@@ -352,6 +416,16 @@ const make = Effect.gen(function* () {
     };
     switch (request.action) {
       case "restart-rucode": {
+        const namedEnvironment =
+          request.environmentId === undefined
+            ? undefined
+            : reading?.environmentId === request.environmentId
+              ? reading.state
+              : "not-idle";
+        const named = namedEnvironment === undefined ? {} : { namedEnvironment };
+        if (namedEnvironment !== undefined && namedEnvironment !== "self") {
+          return { ...facts, ...named };
+        }
         const records = yield* registry.records;
         // Restart checks include active subagents outside the coordinator's links.
         const subagentIds = yield* projections
@@ -365,6 +439,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(storeFailed));
         return {
           ...facts,
+          ...named,
           pendingWaits: records.filter((record) => {
             const kind = record.waitingOn.value?.kind;
             return kind === "background-work" || kind === "thread";
@@ -416,6 +491,7 @@ const make = Effect.gen(function* () {
     caller: GrantCaller,
     entryId: GrantEntryId,
     action: GrantAction,
+    environmentId: EnvironmentId | undefined,
   ) {
     const now = yield* nowIso;
     const threadId = caller.kind === "thread" ? caller.threadId : null;
@@ -427,7 +503,13 @@ const make = Effect.gen(function* () {
         threadId,
         createdAt: now,
         updatedAt: now,
-        body: { entryId, action, at: now, threadId },
+        body: {
+          entryId,
+          action,
+          at: now,
+          threadId,
+          ...(environmentId === undefined ? {} : { environmentId }),
+        },
       })
       .pipe(Effect.mapError(storeFailed));
   });
@@ -436,12 +518,21 @@ const make = Effect.gen(function* () {
     caller: GrantCaller,
     request: GrantRequest,
     record: boolean,
+    reading?: EnvironmentReading,
   ) {
     const all = yield* entries;
-    const verdict = evaluateGrant(request, all, yield* gatherFacts(request));
+    const facts = yield* gatherFacts(
+      request,
+      reading ?? (yield* readNamedEnvironment(caller, request)),
+    );
+    const verdict = evaluateGrant(request, all, facts);
     if (record && verdict.allowed) {
       const entry = all.find((candidate) => candidate.id === verdict.entryId);
-      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action);
+      const restarted =
+        request.action === "restart-rucode" && facts.namedEnvironment !== "self"
+          ? request.environmentId
+          : undefined;
+      if (entry !== undefined) yield* recordUse(caller, entry.id, entry.action, restarted);
     }
     return verdict;
   });
@@ -579,7 +670,16 @@ const make = Effect.gen(function* () {
     yield* markCreationDeleted(target, yield* nowIso);
   });
 
-  return { entries, check, upsert, retire, recordCreation, completeDeletion, isOwnCreation };
+  return {
+    entries,
+    check,
+    readNamedEnvironment,
+    upsert,
+    retire,
+    recordCreation,
+    completeDeletion,
+    isOwnCreation,
+  };
 });
 
 export const layer = Layer.effect(CoordinatorGrant, make);

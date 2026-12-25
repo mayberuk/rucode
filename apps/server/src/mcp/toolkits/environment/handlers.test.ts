@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  PeerRestartStatus,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -22,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { McpSchema } from "effect/ai";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -52,6 +54,7 @@ const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 const runId = RunId.make("run:preferences");
+const decodeRestartStatus = Schema.decodeUnknownEffect(PeerRestartStatus);
 
 const seedState = (runtimeMode: RuntimeMode) =>
   Layer.effectDiscard(
@@ -820,6 +823,10 @@ const restartIdle = {
   serverStartedAt: "1970-01-01T00:00:00.000Z",
   lastOutcome: null,
 };
+const cutOff = {
+  blockers: [{ kind: "turn", threadId, title: "Preferences" }],
+  unreadable: [],
+};
 const restartWaiting = (deadline: string) => ({
   ...restartIdle,
   state: "waiting",
@@ -840,10 +847,13 @@ it.effect("t3_environment_restart starts a wait, reports it and cancels it", () 
 
     expect(yield* callTool("t3_environment_restart", { action: "status" })).toEqual({
       isFailure: false,
-      result: { ...restartIdle, next: idle },
+      result: { ...restartIdle, cutOff, next: idle },
     });
     expect(yield* callTool("t3_environment_restart")).toEqual(waiting);
-    expect(yield* callTool("t3_environment_restart", { action: "status" })).toEqual(waiting);
+    expect(yield* callTool("t3_environment_restart", { action: "status" })).toEqual({
+      ...waiting,
+      result: { ...waiting.result, cutOff },
+    });
     expect(yield* callTool("t3_environment_restart", { action: "cancel" })).toEqual({
       isFailure: false,
       result: {
@@ -859,6 +869,15 @@ it.effect("t3_environment_restart starts a wait, reports it and cancels it", () 
       },
     });
   }).pipe(Effect.provide(layerEnvironment())),
+);
+
+it.effect("t3_environment_restart status tells a linked server's grant what it would cut off", () =>
+  Effect.gen(function* () {
+    const { result } = yield* callTool("t3_environment_restart", { action: "status" });
+    const read = yield* decodeRestartStatus(result);
+    expect(read.cutOff?.blockers).toEqual([busyThread]);
+    expect(read.cutOff?.unreadable).toEqual(["dispatch_parts"]);
+  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["dispatch_parts"] }))),
 );
 
 it.effect("t3_environment_restart names what it cannot read, in the status and the next step", () =>

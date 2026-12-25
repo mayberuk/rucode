@@ -39,6 +39,7 @@ import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer } from "./CoordinatorCalls.ts";
 import { layer as grantLayer } from "./CoordinatorGrant.ts";
+import { noLinkedEnvironments } from "./CoordinatorGrant.testkit.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { CoordinatorInputs, inputsLayer } from "./CoordinatorService.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
@@ -51,7 +52,7 @@ const driver = ThreadId.make("thread:driver");
 const provider = ProviderInstanceId.make("claudeAgent");
 
 const testLayer = callsLayer.pipe(
-  Layer.provideMerge(grantLayer),
+  Layer.provideMerge(grantLayer.pipe(Layer.provide(noLinkedEnvironments))),
   Layer.provideMerge(registryLayer),
   Layer.provideMerge(Layer.mergeAll(EventSink.layer, CoordinatorStore.layer, usageTestLayer)),
   Layer.provideMerge(

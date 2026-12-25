@@ -105,6 +105,8 @@ export class SafeRestart extends Context.Service<
       readonly waitMinutes: number;
     }) => Effect.Effect<SafeRestartStatus, SafeRestartRefused>;
     readonly status: Effect.Effect<SafeRestartStatus>;
+    /** What a restart would cut off now, read fresh whether or not one is waited for. */
+    readonly cutOff: RestartGuard.RestartGuard["Service"]["restartBlockers"];
     /** Ends a wait. A restart already handed to the service manager goes ahead. */
     readonly cancel: Effect.Effect<SafeRestartStatus>;
   }
@@ -334,7 +336,15 @@ const make = Effect.gen(function* () {
     Effect.withSpan("SafeRestart.cancel"),
   );
 
-  return SafeRestart.of({ request, status, cancel });
+  // A status read takes no hold, unlike the wait.
+  const cutOff = fence.read.pipe(
+    Effect.flatMap((hold) =>
+      restartGuard.restartBlockers.pipe(
+        Effect.provideService(RestartGuard.DeferPendingStarts, hold !== null),
+      ),
+    ),
+  );
+  return SafeRestart.of({ request, status, cutOff, cancel });
 });
 
 export const layer = Layer.effect(SafeRestart, make);

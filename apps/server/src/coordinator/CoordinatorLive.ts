@@ -32,12 +32,17 @@ const readings = CoordinatorService.readsLayer.pipe(
   Layer.provideMerge(CoordinatorService.inputsLayer),
 );
 
+export const grantLive = grantLayer.pipe(
+  Layer.provideMerge(registryLayer),
+  Layer.provide(peerClient),
+);
+
 const dependents = Layer.mergeAll(
   callsLayer,
   ordersLayer,
   ingestLayer.pipe(Layer.provide(PluginThreadIndex.layer)),
   evidenceLayer,
-).pipe(Layer.provideMerge(grantLayer.pipe(Layer.provideMerge(registryLayer))));
+).pipe(Layer.provideMerge(grantLive));
 
 const foundation = Layer.mergeAll(dependents, deliveryLayer, cacheWindowLayer, personActivityLayer);
 
