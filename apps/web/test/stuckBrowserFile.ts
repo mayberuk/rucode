@@ -1,4 +1,4 @@
-import type { CDPSession, Page } from "playwright";
+import type { Page } from "playwright";
 import type { Reporter, TestModule } from "vite-plus/test/node";
 
 /** Longer than any healthy silence: a test and each of its hooks stop at 15 s. */
@@ -11,89 +11,53 @@ const within = <T>(work: Promise<T>) =>
     new Promise<undefined>((resolve) => setTimeout(resolve, REPLY_LIMIT_MS, undefined)),
   ]);
 
-interface PageDebugger {
-  readonly session: CDPSession;
-  readonly scripts: Map<string, string>;
+/** Vitest loads each test file in an iframe whose address carries the file's path. */
+function pageRunning(module: TestModule) {
+  const provider = module.project.browser?.provider as { pages?: Map<string, Page> } | undefined;
+  return [...(provider?.pages?.values() ?? [])].find(
+    (page) =>
+      !page.isClosed() &&
+      page
+        .frames()
+        .some((frame) => URL.parse(frame.url())?.searchParams.get("iframeId") === module.moduleId),
+  );
 }
 
-/** Attached before a file runs: a page already in an endless loop cannot turn its debugger on. */
-async function attachDebugger(page: Page): Promise<PageDebugger> {
-  const session = await page.context().newCDPSession(page);
-  const scripts = new Map<string, string>();
-  session.on("Debugger.scriptParsed", ({ scriptId, url }) => {
-    scripts.set(scriptId, url.replace(/^https?:\/\/[^/]+|\?.*$/g, ""));
-  });
-  await session.send("Debugger.enable");
-  return { session, scripts };
-}
-
-function callStack({ session, scripts }: PageDebugger) {
-  return new Promise<string>((resolve, reject) => {
-    session.once("Debugger.paused", ({ callFrames }) =>
-      resolve(
-        callFrames
-          .slice(0, 30)
-          .map(
-            ({ functionName, location }) =>
-              `    at ${functionName || "(anonymous)"} (${scripts.get(location.scriptId)}:${location.lineNumber + 1})`,
-          )
-          .join("\n"),
-      ),
-    );
-    session.send("Debugger.pause").catch(reject);
-  });
+async function endStuckFile(module: TestModule, lastSeen: string) {
+  const page = pageRunning(module);
+  const answers = page && (await within(page.evaluate(() => true)));
+  const state =
+    page === undefined
+      ? "No open page is running it."
+      : answers
+        ? "Its page still answers, so it is waiting for something."
+        : "Its page does not answer, so its code is probably looping.";
+  console.error(
+    `Stuck: ${module.relativeModuleId} has reported nothing for ${SILENCE_LIMIT_MS / 1000} s. Last seen ${lastSeen}. ${state}`,
+  );
+  if (page) await within(page.close());
 }
 
 /**
- * Names a browser test file that stops reporting, prints what its page is running and ends the
- * run. Test timeouts cannot: they run inside the page, so an endless loop stops them too, and
- * none covers a file that is still importing.
+ * Names a browser test file that stops reporting and ends the run. Test timeouts cannot: they run
+ * inside the page, so an endless loop stops them too, and none covers a file still importing.
+ *
+ * Do not attach a debugger for a call stack: a page keeps every finished file's scripts while one
+ * is on, which ran CI out of time.
  */
 export function stuckBrowserFileReporter(): Reporter {
   const timers = new Map<string, NodeJS.Timeout>();
-  const debuggers = new Map<Page, Promise<PageDebugger>>();
-
-  const pagesOf = (module: TestModule) => {
-    const provider = module.project.browser?.provider as { pages?: Map<string, Page> } | undefined;
-    return [...(provider?.pages?.values() ?? [])];
-  };
-  const report = async (module: TestModule, lastSeen: string) => {
-    const pages = pagesOf(module);
-    const answers = await Promise.all(pages.map((page) => within(page.evaluate(() => true))));
-    const frozen = pages.filter((_, index) => answers[index] !== true);
-    const stacks = await Promise.all(
-      frozen.map((page) =>
-        within(Promise.resolve(debuggers.get(page)).then((it) => callStack(it!))),
-      ),
-    );
-    console.error(
-      [
-        `Stuck: ${module.relativeModuleId} has reported nothing for ${SILENCE_LIMIT_MS / 1000} s. Last seen ${lastSeen}.`,
-        `${frozen.length} of ${pages.length} test pages do not answer.`,
-        ...stacks.map((stack) => stack ?? "    (no call stack)"),
-      ].join("\n"),
-    );
-    await Promise.all((frozen.length > 0 ? frozen : pages).map((page) => within(page.close())));
-  };
   const progress = (module: TestModule, lastSeen: string) => {
     if (!module.project.config.browser.enabled) return;
     clearTimeout(timers.get(module.id));
     timers.set(
       module.id,
-      setTimeout(() => void report(module, lastSeen), SILENCE_LIMIT_MS),
+      setTimeout(() => void endStuckFile(module, lastSeen), SILENCE_LIMIT_MS).unref(),
     );
   };
 
   return {
-    onTestModuleQueued: (module) => {
-      progress(module, "importing");
-      for (const page of pagesOf(module)) {
-        if (debuggers.has(page)) continue;
-        const attached = attachDebugger(page);
-        attached.catch(() => {});
-        debuggers.set(page, attached);
-      }
-    },
+    onTestModuleQueued: (module) => progress(module, "importing"),
     onTestModuleCollected: (module) => progress(module, "before its first test"),
     onTestCaseReady: (test) => progress(test.module, `starting "${test.fullName}"`),
     onTestCaseResult: (test) => progress(test.module, `finishing "${test.fullName}"`),
