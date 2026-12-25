@@ -10,7 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 import { createContext } from "react";
 
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { BoardLaneCard } from "./boardList.logic";
@@ -31,7 +31,9 @@ const isPluginCardError = Schema.is(PluginCardError);
 export function useReopenInitiative(
   environmentId: EnvironmentId,
 ): (input: PluginInitiativeReopenInput) => Promise<ReopenSubmitOutcome> {
-  const reopenInitiative = useAtomCommand(runsAtoms.reopenInitiative, { reportFailure: false });
+  const reopenInitiative = useAtomCommand(pluginCardsAtoms.reopenInitiative, {
+    reportFailure: false,
+  });
   return async (input) => {
     const result = await reopenInitiative({ environmentId, input });
     if (result._tag === "Success") return { type: "reopened" };

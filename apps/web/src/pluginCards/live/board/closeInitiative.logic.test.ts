@@ -2,7 +2,6 @@ import {
   initiativeCloseArgs,
   PluginCardError,
   type PluginInitiativeCloseInput,
-  type PluginLiveInitiative,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -13,7 +12,6 @@ import {
   closeNotice,
   closeReducer,
   initialCloseState,
-  initiativeReadyToClose,
   noteFieldLabel,
   quoteShellArg,
   type CloseDialogAction,
@@ -28,7 +26,6 @@ const target = (overrides: Partial<CloseDialogTarget> = {}): CloseDialogTarget =
   kind: "done",
   suggested: null,
   checkout: "/repo/checkout",
-  pairOpen: false,
   interactive: true,
   ...overrides,
 });
@@ -81,45 +78,26 @@ describe("quoteShellArg", () => {
 });
 
 describe("closeCommandLines", () => {
-  it("shows the pair close before the initiative close when the pair is open", () => {
-    expect(closeCommandLines(baseInput, true)).toEqual([
-      "dp pair close checkout-retries --abandon '--reason=tests green' --operator=rucode '--confirm=pair close --abandon checkout-retries' --json",
-      "dp initiative close checkout-retries '--verified=tests green' --dir=/repo/checkout",
-    ]);
-  });
-
-  it("leaves --reason off the pair close while the note is blank and adds it once typed", () => {
-    const pairLine = (note: string) => closeCommandLines({ ...baseInput, note }, true)[0];
-    const bare =
-      "dp pair close checkout-retries --abandon --operator=rucode '--confirm=pair close --abandon checkout-retries' --json";
-    expect(pairLine("")).toBe(bare);
-    expect(pairLine("   ")).toBe(bare);
-    expect(pairLine("tests green")).toContain("'--reason=tests green'");
-  });
-
-  it("shows only the initiative close when no pair is open", () => {
-    expect(closeCommandLines(baseInput, false)).toEqual([
+  it("shows the initiative close", () => {
+    expect(closeCommandLines(baseInput)).toEqual([
       "dp initiative close checkout-retries '--verified=tests green' --dir=/repo/checkout",
     ]);
   });
 
   it("omits --dir when there is no checkout", () => {
-    expect(closeCommandLines({ ...baseInput, dir: null }, false)).toEqual([
+    expect(closeCommandLines({ ...baseInput, dir: null })).toEqual([
       "dp initiative close checkout-retries '--verified=tests green'",
     ]);
   });
 
   it("quotes a note that begins with a dash or holds a single quote", () => {
     expect(
-      closeCommandLines(
-        { ...baseInput, outcome: "dropped", note: "-x it's moot", dir: null },
-        false,
-      ),
+      closeCommandLines({ ...baseInput, outcome: "dropped", note: "-x it's moot", dir: null }),
     ).toEqual([`dp initiative close checkout-retries '--dropped=-x it'\\''s moot'`]);
   });
 
   it("shows an evidence placeholder after --verified= while the note is blank and drops it once typed", () => {
-    const line = (note: string) => closeCommandLines({ ...baseInput, note }, false)[0];
+    const line = (note: string) => closeCommandLines({ ...baseInput, note })[0];
     expect(line("")).toBe(
       "dp initiative close checkout-retries --verified=<evidence> --dir=/repo/checkout",
     );
@@ -129,8 +107,7 @@ describe("closeCommandLines", () => {
   });
 
   it("shows a reason placeholder after --dropped= while the note is blank and drops it once typed", () => {
-    const line = (note: string) =>
-      closeCommandLines({ ...baseInput, outcome: "dropped", note }, false)[0];
+    const line = (note: string) => closeCommandLines({ ...baseInput, outcome: "dropped", note })[0];
     expect(line("")).toBe(
       "dp initiative close checkout-retries --dropped=<reason> --dir=/repo/checkout",
     );
@@ -142,7 +119,7 @@ describe("closeCommandLines", () => {
   it("treats a whitespace-only note in the dialog as blank", () => {
     const t = target({ kind: "dropped" });
     const state = run(initialCloseState(t), { type: "note", value: "   " });
-    expect(closeCommandLines(closeInput(t, state), false)).toEqual([
+    expect(closeCommandLines(closeInput(t, state))).toEqual([
       "dp initiative close checkout-retries --dropped=<reason> --dir=/repo/checkout",
     ]);
   });
@@ -161,9 +138,7 @@ describe("closeCommandLines", () => {
   });
 
   it("appends the review-skip reason after --dir", () => {
-    expect(
-      closeCommandLines({ ...baseInput, consultSkipReason: "reviewed by hand" }, false),
-    ).toEqual([
+    expect(closeCommandLines({ ...baseInput, consultSkipReason: "reviewed by hand" })).toEqual([
       "dp initiative close checkout-retries '--verified=tests green' --dir=/repo/checkout '--consult-skip=reviewed by hand'",
     ]);
   });
@@ -173,15 +148,15 @@ describe("closeInput", () => {
   it("follows the note and the selected outcome as the user edits", () => {
     const t = target();
     const start = initialCloseState(t);
-    expect(closeCommandLines(closeInput(t, start), false)).toEqual([
+    expect(closeCommandLines(closeInput(t, start))).toEqual([
       "dp initiative close checkout-retries --verified=<evidence> --dir=/repo/checkout",
     ]);
     const typed = run(start, { type: "note", value: "  all green  " });
-    expect(closeCommandLines(closeInput(t, typed), false)).toEqual([
+    expect(closeCommandLines(closeInput(t, typed))).toEqual([
       "dp initiative close checkout-retries '--verified=all green' --dir=/repo/checkout",
     ]);
     const switched = run(typed, { type: "outcome", outcome: "unverified" });
-    expect(closeCommandLines(closeInput(t, switched), false)).toEqual([
+    expect(closeCommandLines(closeInput(t, switched))).toEqual([
       "dp initiative close checkout-retries '--unverified=all green' --dir=/repo/checkout",
     ]);
   });
@@ -476,58 +451,5 @@ describe("closeReducer", () => {
     const t = target();
     expect(closeNotice(initialCloseState(t))).toBeNull();
     expect(closeNotice(submitted(t))).toBeNull();
-  });
-});
-
-describe("initiativeReadyToClose", () => {
-  const part = (id: string, status: string) => ({
-    id,
-    title: id,
-    wave: 0,
-    status,
-    threadIds: [],
-  });
-  const initiative = (overrides: Partial<PluginLiveInitiative> = {}): PluginLiveInitiative => ({
-    slug: "checkout-retries",
-    title: "Checkout retries",
-    closed: false,
-    wave: { current: 1, total: 1, partsSettled: 0, partsTotal: 0 },
-    settled: { count: 0, total: 0 },
-    running: 0,
-    openDecisions: 0,
-    spend: { usd: null, state: "unknown" },
-    orchestratorThreadId: null,
-    asOf: "2026-11-30T10:00:00.000Z",
-    parts: [],
-    ...overrides,
-  });
-
-  it("is false without an initiative", () => {
-    expect(initiativeReadyToClose(null)).toBe(false);
-  });
-
-  it("is false when the initiative has no parts", () => {
-    expect(initiativeReadyToClose(initiative({ parts: [] }))).toBe(false);
-  });
-
-  it("is false when one part is not merged", () => {
-    expect(
-      initiativeReadyToClose(
-        initiative({ parts: [part("a", "merged"), part("b", "mr-open"), part("c", "merged")] }),
-      ),
-    ).toBe(false);
-  });
-
-  it("is true when every part is merged", () => {
-    expect(
-      initiativeReadyToClose(initiative({ parts: [part("a", "merged"), part("b", "merged")] })),
-    ).toBe(true);
-    expect(initiativeReadyToClose(initiative({ parts: [part("a", "merged")] }))).toBe(true);
-  });
-
-  it("is false when the initiative is already closed", () => {
-    expect(initiativeReadyToClose(initiative({ closed: true, parts: [part("a", "merged")] }))).toBe(
-      false,
-    );
   });
 });

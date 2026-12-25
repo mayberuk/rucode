@@ -22,7 +22,7 @@ import {
   TableRow,
 } from "~/components/ui/table";
 import { usePrimarySettings } from "~/hooks/useSettings";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { boardCardActions, reviewCards, reviewCloseKind } from "./board.logic";
@@ -45,7 +45,7 @@ function ReviewRow({
   const messages = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const canClose =
-    useAtomValue(runsAtoms.closeInitiative.permissionAtom(card.environmentId)) === true;
+    useAtomValue(pluginCardsAtoms.closeInitiative.permissionAtom(card.environmentId)) === true;
   const { close } = boardCardActions({ card, board, canMove: false, canClose });
   const suggestion = suggestedOutcome(card);
   const kind = reviewCloseKind(card);

@@ -1,12 +1,9 @@
 import type { ContextMenuItem, KeybindingCommand, ThreadGroup, ThreadId } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { mSource, msg, plural, type Msg } from "gt-react";
+import { mSource, msg, plural } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
-import type { PairAction, PairActionItem } from "./chat/pair/pairView.logic";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
-
-export type PairMenuId = `pair-${PairAction}`;
 
 export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
 
@@ -45,9 +42,7 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete"
-  | "send-instruction"
-  | CoordinatorMenuId
-  | PairMenuId;
+  | CoordinatorMenuId;
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
@@ -115,11 +110,6 @@ export function buildDraftActionMenuItems(
 
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
-  /** The pair this thread plans or sits in, with the actions its state offers. Items need operate. */
-  readonly pair: {
-    readonly slug: string;
-    readonly actions: ReadonlyArray<PairActionItem>;
-  } | null;
   /** Where the thread stands with its server's coordinator. Null or unavailable offers no coordinator items. */
   readonly coordinator?: {
     readonly isCoordinated: boolean;
@@ -292,68 +282,13 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
-// Same source strings as the pair card's menu, so both share one translation.
-const PAIR_ACTION_LABELS: Record<PairAction, string | Msg> = {
-  "pause-supervision": msg({ context: "dispatch pair action" })`Pause supervision`,
-  "resume-supervision": msg({ context: "dispatch pair action" })`Resume supervision`,
-  "check-in": msg({ context: "dispatch pair action" })`Check in now`,
-  stop: msg({ context: "dispatch pair action" })`Stop pair`,
-  settle: msg({ context: "dispatch pair action" })`Settle pair`,
-};
-
-/** The pair action a menu id stands for, or null for any other id. */
-export function pairActionOfMenuId(id: string): PairAction | null {
-  const action = id.startsWith("pair-") ? id.slice("pair-".length) : null;
-  return action !== null && Object.hasOwn(PAIR_ACTION_LABELS, action)
-    ? (action as PairAction)
-    : null;
-}
-
-const PAIR_ACTION_ICONS: Record<PairAction, string> = {
-  "pause-supervision": "pause",
-  "resume-supervision": "play",
-  "check-in": "calendar-clock",
-  stop: "circle-stop",
-  settle: "archive",
-};
-
-function buildPairMenuItems(
-  pair: NonNullable<ThreadActionMenuState["pair"]>,
-  resolve: MessageResolver,
-): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  return pair.actions.map((action) => ({
-    id: `pair-${action.id}` as const,
-    label: resolve(PAIR_ACTION_LABELS[action.id]),
-    icon: PAIR_ACTION_ICONS[action.id],
-    disabled: action.disabledReason !== null,
-    ...(action.disabledReason === "after-it-stops"
-      ? {
-          detail: resolve(
-            msg({
-              context: "dispatch pair, why Settle pair is unavailable while the pair still runs",
-            })`After it stops`,
-          ),
-        }
-      : {}),
-  }));
-}
-
 /** What a person who can operate gets above the thread's own actions, on every surface. */
 function buildOperatorMenuItems(
-  state: Pick<ThreadActionMenuState, "canOperate" | "pair" | "coordinator">,
+  state: Pick<ThreadActionMenuState, "canOperate" | "coordinator">,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (!state.canOperate) return [];
-  return [
-    ...(state.pair !== null ? buildPairMenuItems(state.pair, resolve) : []),
-    {
-      id: "send-instruction",
-      label: resolve(
-        msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
-      ),
-    },
-    ...(state.coordinator ? buildCoordinatorMenuItems(state.coordinator, resolve) : []),
-  ];
+  if (!state.canOperate || !state.coordinator) return [];
+  return buildCoordinatorMenuItems(state.coordinator, resolve);
 }
 
 /** The server refuses some actions on a coordinator's thread; only Remove in Settings puts it away. */

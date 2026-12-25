@@ -14,10 +14,6 @@ import {
   type OrchestrationV2ThreadLaunchInput,
   PluginCardError,
   type PluginLiveState,
-  type PluginRun,
-  type PluginRunMessage,
-  type PluginRunRole,
-  type PluginRunSendInput,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -84,12 +80,12 @@ import {
   PROJECT_ID,
   answerRpc,
   dispatchedCommands,
+  dropConnection,
+  fakeDriver,
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
-  dropConnection,
-  fakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { act, render, stubGlobal } from "../../test/render";
@@ -1753,14 +1749,6 @@ vi.mock(import("~/components/chat/ThreadHandoffBanner"), async (original) => {
 
 const RUN_AT = "2026-01-01T00:00:00.000Z";
 
-/** Opens the thread wide, with the inline details card closed: it takes the status card's slot. */
-async function showRunStatusCard(threadId: ThreadId) {
-  await page.viewport(1280, 900);
-  useRightPanelStore
-    .getState()
-    .setThreadPanelOpen(scopeThreadRef(ENVIRONMENT_ID, threadId), "inline", false);
-}
-
 /** Serves the environment's live plugin state from what the test pushes, until disposed. */
 function serveLiveState() {
   let queue: Queue.Queue<PluginLiveState, PluginCardError> | null = null;
@@ -1796,88 +1784,7 @@ function serveLiveState() {
   };
 }
 
-function pairRun(
-  slug: string,
-  threads: Readonly<Record<PluginRunRole, ReadonlyArray<ThreadId>>>,
-  messages: ReadonlyArray<PluginRunMessage> = [],
-): PluginRun {
-  const roleState = (role: PluginRunRole) => ({
-    role,
-    sessionId: `${slug}-${role}`,
-    threadId: threads[role].at(-1) ?? null,
-    incarnation: threads[role].length,
-    incarnations: threads[role].length,
-    threadIds: threads[role],
-    model: null,
-    name: null,
-    paneId: null,
-    attachCommand: `dp attach ${slug} ${role}`,
-  });
-  return {
-    slug,
-    dir: `/workspace/.dispatch/${slug}`,
-    state: "running",
-    stateReason: null,
-    stateAt: RUN_AT,
-    admission: "open",
-    done: false,
-    needsPersonCount: 0,
-    flags: [],
-    flagsAt: null,
-    lastCheckIn: null,
-    spend: { usd: 1.5, ceilingUsd: 20, state: "exact", asOf: RUN_AT },
-    roles: { driver: roleState("driver"), supervisor: roleState("supervisor") },
-    messages,
-    updatedAt: RUN_AT,
-    closedAt: null,
-  };
-}
-
-function runMessage(
-  slug: string,
-  id: string,
-  to: PluginRunRole,
-  text: string,
-  status: PluginRunMessage["status"],
-): PluginRunMessage {
-  return {
-    id,
-    slug,
-    to,
-    text,
-    sentText: null,
-    filePath: null,
-    attachmentCount: 0,
-    status,
-    reason: null,
-    detail: null,
-    targetSessionId: null,
-    attempts: status === "queued" ? 0 : 1,
-    createdAt: RUN_AT,
-    updatedAt: RUN_AT,
-    deliveredAt: status === "delivered" ? RUN_AT : null,
-  };
-}
-
-function supervisorQuestion(slug: string, question: string): PluginLiveState["decisions"][number] {
-  return {
-    cardId: `${slug}-decision`,
-    decisionId: `${slug}-decision`,
-    dir: `/workspace/.dispatch/${slug}`,
-    kind: "question",
-    question,
-    initiative: slug,
-    part: "part-1",
-    threadId: null,
-    needsPerson: true,
-    raisedAt: RUN_AT,
-    applyAfter: null,
-  };
-}
-
-function liveState(
-  input: Partial<Pick<PluginLiveState, "runs" | "decisions" | "cliSessions">>,
-): PluginLiveState {
+function liveState(input: Partial<Pick<PluginLiveState, "cliSessions">>): PluginLiveState {
   return {
     asOf: RUN_AT,
     initiatives: [],
@@ -1902,72 +1809,6 @@ function liveState(
     ...input,
   };
 }
-
-const runHeader = () => document.querySelector("[data-run-header-bar]");
-
-const recipientToggle = (role: "Driver" | "Supervisor") =>
-  page.getByRole("group", { name: "Send to" }).getByRole("button", { name: role, exact: true });
-
-it("a pair's thread keeps the terminal guard until its run resolves, then stays greyed when live state fails", async () => {
-  const driver = threadWithHistory("run-resolve-driver", 1);
-  using _environment = installFakeEnvironment([driver]);
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  await showRunStatusCard(driver.id);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await expect.element(page.getByText(`Answer 0 for ${driver.id}.`)).toBeVisible();
-  expect(runHeader()).toBeNull();
-
-  const terminalSession = {
-    threadId: driver.id,
-    sessionId: "run-resolve-session",
-    owner: "terminal" as const,
-    status: "idle" as const,
-    name: null,
-    inTmux: true,
-    backgroundWorkKept: false,
-  };
-  await live.push(liveState({ cliSessions: [terminalSession] }));
-  await expect.element(page.getByText(/^Open in a terminal/)).toBeVisible();
-  expect(runHeader()).toBeNull();
-
-  const question = "Which base branch should wave two use?";
-  const editorBeforeRun = page.getByTestId("composer-editor").element();
-  const answerBeforeRun = page.getByText(`Answer 0 for ${driver.id}.`).element();
-  await live.push(
-    liveState({
-      cliSessions: [terminalSession],
-      runs: [pairRun("run-resolve", { driver: [driver.id], supervisor: [] })],
-      decisions: [supervisorQuestion("run-resolve", question)],
-    }),
-  );
-  await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  // The same elements, not remounted copies: the composer keeps its focus and the timeline its scroll.
-  expect(page.getByTestId("composer-editor").element()).toBe(editorBeforeRun);
-  expect(page.getByText(`Answer 0 for ${driver.id}.`).element()).toBe(answerBeforeRun);
-  // Take over moves to the pair menu, and sending goes through dispatch instead.
-  await expect.element(page.getByText(/^Open in a terminal/)).not.toBeInTheDocument();
-  await expect.element(recipientToggle("Supervisor")).toHaveAttribute("aria-pressed", "true");
-  const reply = page.getByRole("region", { name: "Pair status" }).getByRole("button", {
-    name: "Reply",
-  });
-  await expect.element(reply).toBeEnabled();
-
-  await live.fail();
-  await expect.element(reply).toBeDisabled();
-  expect(runHeader()).not.toBeNull();
-  await expect.element(page.getByText(question)).toBeVisible();
-});
 
 it("a thread's terminal session holds Send only once its status settles, sits below a handoff notice, and a dropped take-over keeps the last known state", async () => {
   const thread = threadWithHistory("cli-session-thread", 1);
@@ -2068,240 +1909,6 @@ it("a terminal-session status that fails to load holds nothing", async () => {
   expect(page.getByText(/^Open in a terminal/).query()).toBeNull();
 });
 
-it("an earlier driver session shows the run's chrome and sent messages, and other threads stay plain", async () => {
-  const earlier = threadWithHistory("run-chrome-driver-1", 1);
-  const quiet = threadWithHistory("run-chrome-quiet", 1);
-  const unrelated = threadWithHistory("run-chrome-unrelated", 1);
-  const current = ThreadId.make("run-chrome-driver-2");
-  using _environment = installFakeEnvironment([earlier, quiet, unrelated]);
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  await showRunStatusCard(earlier.id);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${earlier.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await live.push(
-    liveState({
-      runs: [
-        pairRun(
-          "run-chrome",
-          { driver: [earlier.id, current], supervisor: [ThreadId.make("run-chrome-supervisor")] },
-          [
-            runMessage("run-chrome", "m-1", "supervisor", "Keep the API stable.", "delivered"),
-            runMessage("run-chrome", "m-2", "driver", "Rebase before the gate.", "queued"),
-          ],
-        ),
-        pairRun("run-quiet", { driver: [], supervisor: [quiet.id] }),
-      ],
-    }),
-  );
-
-  await expect.element(page.getByText("Earlier session")).toBeVisible();
-  expect(
-    page.getByRole("link", { name: "Open the current driver" }).element().getAttribute("href"),
-  ).toContain(current);
-  await expect.element(page.getByRole("region", { name: "Pair status" })).toBeVisible();
-  await expect.element(page.getByText("Keep the API stable.")).toBeVisible();
-  await expect.element(page.getByText("Delivered", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("Rebase before the gate.")).toBeVisible();
-  await expect.element(page.getByText("Queued · sends when the session is idle")).toBeVisible();
-  await expect.element(recipientToggle("Supervisor")).toBeVisible();
-
-  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${quiet.id}` }));
-  await expect.element(page.getByText(`Answer 0 for ${quiet.id}.`)).toBeVisible();
-  await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  expect(document.querySelector("[data-run-message-status]")).toBeNull();
-
-  await act(() => router.navigate({ to: `/${ENVIRONMENT_ID}/${unrelated.id}` }));
-  await expect.element(page.getByText(`Answer 0 for ${unrelated.id}.`)).toBeVisible();
-  expect(runHeader()).toBeNull();
-  expect(page.getByRole("region", { name: "Pair status" }).query()).toBeNull();
-  expect(page.getByRole("group", { name: "Send to" }).query()).toBeNull();
-});
-
-it("a run send queues through dispatch, and an unconfirmed one keeps the draft and resends with the same request", async () => {
-  const supervisor = threadWithHistory("run-send-supervisor", 1);
-  using _environment = installFakeEnvironment([supervisor]);
-  using live = serveLiveState();
-  const sends: PluginRunSendInput[] = [];
-  using _sends = answerRpc(WS_METHODS.pluginCardsSendRunMessage, (input: PluginRunSendInput) => {
-    sends.push(input);
-    // The first reply is lost with the connection, so the server may or may not have queued it.
-    return sends.length === 1
-      ? Effect.interrupt
-      : Effect.succeed({
-          message: runMessage(input.slug, "m-sent", input.to, input.text, "queued"),
-        });
-  });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${supervisor.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-send", {
-          driver: [ThreadId.make("run-send-driver")],
-          supervisor: [supervisor.id],
-        }),
-      ],
-    }),
-  );
-  await expect.element(recipientToggle("Supervisor")).toHaveAttribute("aria-pressed", "true");
-  const draft = () =>
-    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, supervisor.id))
-      ?.prompt ?? "";
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Ship wave two{Enter}");
-  await vi.waitFor(() => expect(sends).toHaveLength(1));
-  await expect
-    .element(
-      page.getByText("Couldn't confirm the message was queued. Sending again won't duplicate it."),
-    )
-    .toBeVisible();
-  expect(draft()).toBe("Ship wave two");
-  expect(runHeader()).not.toBeNull();
-
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(sends).toHaveLength(2));
-  expect(sends[0]).toMatchObject({ slug: "run-send", to: "supervisor", text: "Ship wave two" });
-  expect(sends[1]!.clientRequestId).toBe(sends[0]!.clientRequestId);
-  await vi.waitFor(() => expect(draft()).toBe(""));
-  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
-});
-
-it("Message supervisor and Reply address the supervisor and focus the composer", async () => {
-  const driver = threadWithHistory("run-reply-driver", 1);
-  using _environment = installFakeEnvironment([driver]);
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  await showRunStatusCard(driver.id);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  const question = "Should the migration run before the deploy?";
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-reply", {
-          driver: [driver.id],
-          supervisor: [ThreadId.make("run-reply-supervisor")],
-        }),
-      ],
-      decisions: [supervisorQuestion("run-reply", question)],
-    }),
-  );
-  const editor = page.getByTestId("composer-editor");
-
-  await recipientToggle("Driver").click();
-  await expect.element(recipientToggle("Driver")).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Message supervisor" }).click();
-  await expect.element(recipientToggle("Supervisor")).toHaveAttribute("aria-pressed", "true");
-  await expect.element(editor).toHaveFocus();
-
-  await recipientToggle("Driver").click();
-  await page
-    .getByRole("region", { name: "Pair status" })
-    .getByRole("button", { name: "Reply" })
-    .click();
-  await expect.element(recipientToggle("Supervisor")).toHaveAttribute("aria-pressed", "true");
-  await expect.element(editor).toHaveFocus();
-  expect(
-    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, driver.id))
-      ?.prompt,
-  ).toBe(`> ${question}\n\n`);
-});
-
-/** Resubscribes the shared connection's server config, which an earlier test in this file loaded. */
-function reloadServerConfig() {
-  const label = `environment-data:server:config-projection:${ENVIRONMENT_ID}`;
-  for (const atom of appAtomRegistry.getNodes().keys()) {
-    if (typeof atom !== "string" && atom.label?.[0] === label) appAtomRegistry.refresh(atom);
-  }
-}
-
-it("a rate-limited run shows its banner in the composer", async () => {
-  const driver = threadWithHistory("run-limited-driver", 1);
-  using _environment = installFakeEnvironment([driver], {
-    providers: [
-      CODEX_PROVIDER,
-      {
-        ...CLAUDE_PROVIDER,
-        usageLimits: {
-          checkedAt: RUN_AT,
-          windows: [
-            {
-              id: "five-hour",
-              kind: "session",
-              label: "5-hour",
-              usedPercent: 100,
-              resetsAt: "2099-01-01T00:00:00.000Z",
-            },
-          ],
-        },
-      },
-    ],
-  });
-  reloadServerConfig();
-  using _restoreConfig = { [Symbol.dispose]: reloadServerConfig };
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await expect.element(page.getByText(`Answer 0 for ${driver.id}.`)).toBeVisible();
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-limited", {
-          driver: [driver.id],
-          supervisor: [ThreadId.make("run-limited-supervisor")],
-        }),
-      ],
-    }),
-  );
-
-  await expect
-    .element(page.getByText(/the run can't act on them until the window resets\.$/))
-    .toBeVisible();
-  expect(runHeader()).not.toBeNull();
-});
-
 /** Offline, the thread view stays only for a thread the shell lists. */
 async function shellLists(threadId: ThreadId) {
   await vi.waitFor(() =>
@@ -2313,124 +1920,26 @@ async function shellLists(threadId: ThreadId) {
   );
 }
 
-it("an offline run's banner replaces the environment banner, and its Retry now reconnects", async () => {
-  const driver = threadWithHistory("run-offline-driver", 1);
-  using _environment = installFakeEnvironment([driver]);
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await expect.element(page.getByText(`Answer 0 for ${driver.id}.`)).toBeVisible();
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-offline", {
-          driver: [driver.id],
-          supervisor: [ThreadId.make("run-offline-supervisor")],
-        }),
-      ],
-    }),
-  );
-  await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  await shellLists(driver.id);
-
-  using connection = await dropConnection();
-  const runBanner = page.getByText(
-    "It was running when last seen. Sending resumes when it's back.",
-  );
-  await expect.element(runBanner).toBeVisible();
-  // The environment banner shows at once for an offline machine, so its absence is the filter.
-  expect(readEnvironment(ENVIRONMENT_ID)?.connection.phase).toBe("error");
-  expect(page.getByText(/ is offline$/).query()).toBeNull();
-  expect(page.getByRole("button", { name: "Reconnect", exact: true }).query()).toBeNull();
-  expect(runHeader()).not.toBeNull();
-
-  connection.restore();
-  await page.getByRole("button", { name: "Retry now" }).click();
-  await expect.element(runBanner).not.toBeInTheDocument();
-  expect(readEnvironment(ENVIRONMENT_ID)?.connection.phase).toBe("connected");
-  expect(runHeader()).not.toBeNull();
-});
-
-it("the status card stays reachable beside the open inline details card", async () => {
-  using _styles = applyAppStylesheet();
-  const driver = threadWithHistory("run-card-driver", 1);
-  using _environment = installFakeEnvironment([driver]);
-  using live = serveLiveState();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  await page.viewport(1280, 900);
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, {
-    // AppRoot brings its own router.
-    router: false,
-  });
-  await expect.element(page.getByText(`Answer 0 for ${driver.id}.`)).toBeVisible();
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-card", {
-          driver: [driver.id],
-          supervisor: [ThreadId.make("run-card-supervisor")],
-        }),
-      ],
-    }),
-  );
-
-  const statusCard = page.getByRole("region", { name: "Pair status" });
-  await expect.element(statusCard).toBeVisible();
-  expect(document.querySelector('[data-thread-details-panel="inline"]')).not.toBeNull();
-});
-
-it("a device awaiting approval keeps its environment banner in the run view", async () => {
+it("a device awaiting approval says so in the composer", async () => {
   const { ConnectionTransientError } = await import("@t3tools/client-runtime/connection");
-  const driver = threadWithHistory("run-approval-driver", 1);
-  using _environment = installFakeEnvironment([driver]);
-  using live = serveLiveState();
+  const thread = threadWithHistory("approval-pending", 1);
+  using _environment = installFakeEnvironment([thread]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${driver.id}`] }),
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, {
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${driver.id}.`)).toBeVisible();
-  await live.push(
-    liveState({
-      runs: [
-        pairRun("run-approval", {
-          driver: [driver.id],
-          supervisor: [ThreadId.make("run-approval-supervisor")],
-        }),
-      ],
-    }),
-  );
-  await vi.waitFor(() => expect(runHeader()).not.toBeNull());
-  await shellLists(driver.id);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await shellLists(thread.id);
 
   using _connection = await dropConnection();
-  await expect
-    .element(page.getByText("It was running when last seen. Sending resumes when it's back."))
-    .toBeVisible();
   // The next attempt is turned away until the host approves this device.
   using _pending = vi.spyOn(fakeDriver, "connect").mockImplementation(() =>
     Effect.fail(
@@ -2440,10 +1949,9 @@ it("a device awaiting approval keeps its environment banner in the run view", as
       }),
     ),
   );
-  await page.getByRole("button", { name: "Retry now" }).click();
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
   await expect.element(page.getByText(/is waiting to approve this device$/)).toBeVisible();
   expect(readEnvironment(ENVIRONMENT_ID)?.connection.awaitingApproval).toBe(true);
-  expect(runHeader()).not.toBeNull();
 });
 
 it.each([

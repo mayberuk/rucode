@@ -5,17 +5,9 @@ import type {
   PluginLiveCliSession,
   PluginLiveInitiative,
   PluginLiveState,
-  PluginRun,
-  PluginRunRole,
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  deriveDispatchAttention,
-  findRunForThread,
-  type DispatchAttention,
-  type ThreadDispatchDecision,
-} from "@t3tools/client-runtime/runs/presentation";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -25,12 +17,16 @@ import { pluginInitiativeBoardAtomFamily, pluginLiveStateAtomFamily } from "~/rp
 import { environmentThreadShells } from "~/state/threads";
 
 import {
+  deriveDispatchAttention,
+  type DispatchAttention,
+  type ThreadDispatchDecision,
+} from "./dispatchAttention";
+import {
   cliSessionForThread,
   hasOpenDecision,
   initiativeForThread,
   initiativeMemberActivity,
   initiativeNeedsYou,
-  liveInitiative,
   type InitiativeNeedsYouItem,
 } from "./liveStateIndex";
 
@@ -80,17 +76,6 @@ const liveSelectorAtom = <Key extends string, A>(
 const threadHasOpenDecisionAtom = liveSelectorAtom(hasOpenDecision);
 const threadInitiativeAtom = liveSelectorAtom(initiativeForThread);
 const threadCliSessionAtom = liveSelectorAtom(cliSessionForThread);
-const liveInitiativeAtom = liveSelectorAtom(liveInitiative);
-
-const noThreadRunAtom = Atom.make(null);
-const threadRunAtom = liveSelectorAtom(
-  (state, threadId: ThreadId) => {
-    if (state === null) return null;
-    const match = findRunForThread(state.runs ?? [], threadId);
-    return match === null ? null : { ...match, live: state };
-  },
-  (previous, next) => previous?.role === next?.role && Equal.equals(previous?.run, next?.run),
-);
 
 function sameThreadDecision(
   previous: ThreadDispatchDecision | null,
@@ -335,22 +320,6 @@ export function readDispatchDecisionThreadKeys(
   return appAtomRegistry.get(dispatchDecisionThreadKeysAtom(environmentIdsKey(environmentIds)));
 }
 
-/** @public */
-export function useThreadRun(
-  environmentId: EnvironmentId | null,
-  threadId: ThreadId | null,
-): {
-  readonly run: PluginRun;
-  readonly role: PluginRunRole;
-  readonly live: PluginLiveState;
-} | null {
-  return useAtomValue(
-    environmentId === null || threadId === null
-      ? noThreadRunAtom
-      : threadRunAtom(environmentId)(threadId),
-  );
-}
-
 /** Each environment's last live snapshot (kept while it is offline) with its member activity. */
 export function useBoardEnvironments(
   environmentIds: ReadonlyArray<EnvironmentId>,
@@ -363,13 +332,6 @@ export function useInitiativeBoard(
   slug: string,
 ): InitiativeBoardView {
   return useAtomValue(initiativeBoardAtom(environmentId)(slug));
-}
-
-export function useLiveInitiative(
-  environmentId: EnvironmentId,
-  slug: string,
-): PluginLiveInitiative | null {
-  return useAtomValue(liveInitiativeAtom(environmentId)(slug));
 }
 
 export function readThreadHasOpenDecision(

@@ -1,12 +1,4 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type PluginAgentRun,
-  type PluginBoardCard,
-  type PluginLiveInitiative,
-  type PluginRun,
-  type PluginRunRoleState,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProviderDriverKind, type PluginAgentRun } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AgentModelCatalog } from "../agentModels.logic";
@@ -25,43 +17,6 @@ const cutoff = 1795435200000;
 const stateAt = "2026-11-29T12:00:00.000Z";
 const environmentId = EnvironmentId.make("workstation");
 
-function role(role: PluginRunRoleState["role"]): PluginRunRoleState {
-  return {
-    role,
-    sessionId: null,
-    threadId: null,
-    incarnation: 0,
-    incarnations: 0,
-    threadIds: [],
-    model: null,
-    name: null,
-    paneId: null,
-    attachCommand: null,
-  };
-}
-
-function pair(overrides: Partial<PluginRun> = {}): PluginRun {
-  return {
-    slug: "checkout",
-    dir: "/work/checkout",
-    state: "running",
-    stateReason: null,
-    stateAt,
-    admission: "open",
-    done: false,
-    needsPersonCount: 0,
-    flags: [],
-    flagsAt: null,
-    lastCheckIn: null,
-    spend: { usd: 61, ceilingUsd: 150, state: "exact", asOf: null },
-    roles: { driver: role("driver"), supervisor: role("supervisor") },
-    messages: [],
-    updatedAt: "2026-11-30T12:00:00.000Z",
-    closedAt: null,
-    ...overrides,
-  };
-}
-
 function card(overrides: Partial<BoardLaneCard> = {}): BoardLaneCard {
   return {
     environmentId,
@@ -78,7 +33,6 @@ function card(overrides: Partial<BoardLaneCard> = {}): BoardLaneCard {
     movedItselfFrom: null,
     closedAt: null,
     outcome: null,
-    run: null,
     waitingDecisions: 0,
     initiativeSpendUsd: null,
     agentsRunning: [],
@@ -88,19 +42,11 @@ function card(overrides: Partial<BoardLaneCard> = {}): BoardLaneCard {
   };
 }
 
-const stale = { kind: "status-stale", raw: "status-stale-20m" } as const;
-const stopped = pair({
-  state: "degraded",
-  needsPersonCount: 1,
-  flags: [stale],
-  spend: { usd: 150, ceilingUsd: 150, state: "exact", asOf: null },
-});
 const done = {
   lane: "done",
   outcome: "dropped",
   closedAt: 1795953600000,
   waitingDecisions: 1,
-  run: stopped,
 } as const;
 
 describe("boardCardStatus", () => {
@@ -125,129 +71,11 @@ describe("boardCardStatus", () => {
     ],
     [
       "missing Done metadata leaves age without inventing a closure",
-      { lane: "done", run: stopped, waitingDecisions: 1 },
+      { lane: "done", waitingDecisions: 1 },
       { kind: "age", sinceMs: null },
       false,
     ],
-    ["decision needs no matching pair", { waitingDecisions: 1 }, { kind: "decision" }, true],
-    [
-      "decision wins over input and ceiling",
-      { waitingDecisions: 1, run: stopped },
-      { kind: "decision" },
-      true,
-    ],
-    [
-      "input needs no spending data",
-      {
-        run: pair({
-          needsPersonCount: 1,
-          spend: { usd: null, ceilingUsd: null, state: "unknown", asOf: null },
-        }),
-      },
-      { kind: "input" },
-      true,
-    ],
-    [
-      "input wins over ceiling at zero waiting decisions",
-      { waitingDecisions: 0, run: stopped },
-      { kind: "input" },
-      true,
-    ],
-    [
-      "ceiling at equality wins over degraded with no positive input count",
-      { waitingDecisions: -1, run: { ...stopped, needsPersonCount: -1 } },
-      { kind: "ceiling" },
-      true,
-    ],
-    [
-      "ceiling above the limit",
-      { run: pair({ spend: { usd: 151, ceilingUsd: 150, state: "estimated", asOf: null } }) },
-      { kind: "ceiling" },
-      true,
-    ],
-    [
-      "ceiling with zero as both amount and limit",
-      { run: pair({ spend: { usd: 0, ceilingUsd: 0, state: "exact", asOf: null } }) },
-      { kind: "ceiling" },
-      true,
-    ],
-    [
-      "a degraded run alone is Failed even without a gate failure",
-      { run: pair({ state: "degraded" }) },
-      { kind: "failed" },
-      false,
-    ],
-    [
-      "a degraded run wins over failed gates and stale status",
-      { run: pair({ state: "degraded", flags: [stale] }), partsFailing: 1 },
-      { kind: "failed" },
-      false,
-    ],
-    [
-      "a gate failure wins over working",
-      { run: pair(), partsFailing: 1 },
-      { kind: "stuck" },
-      false,
-    ],
-    ["a stale flag wins over working", { run: pair({ flags: [stale] }) }, { kind: "stuck" }, false],
-    [
-      "a closed pair contributes no input, ceiling or stale signal",
-      { run: { ...stopped, state: "closed" }, partsFailing: 1 },
-      { kind: "age", sinceMs: null },
-      false,
-    ],
-    [
-      "a closing but still open pair can wait for input",
-      { run: { ...stopped, state: "closing", admission: "closed" } },
-      { kind: "input" },
-      true,
-    ],
-    [
-      "a gate without an open pair does not replace age",
-      { partsFailing: 1, activityAt: cutoff },
-      { kind: "age", sinceMs: 1795435200000 },
-      false,
-    ],
-    [
-      "unrelated flags and spend just below the ceiling still permit working",
-      {
-        activityAt: 0,
-        run: pair({
-          flags: [{ kind: "heartbeat-late", raw: "heartbeat-late-20m" }],
-          spend: { usd: 149.99, ceilingUsd: 150, state: "exact", asOf: null },
-        }),
-      },
-      { kind: "working", sinceMs: 1795953600000 },
-      false,
-    ],
-    [
-      "maintenance is working with its state timestamp",
-      { run: pair({ state: "maintenance" }) },
-      { kind: "working", sinceMs: 1795953600000 },
-      false,
-    ],
-    [
-      "unknown spend and missing state time",
-      {
-        run: pair({
-          spend: { usd: null, ceilingUsd: 0, state: "unknown", asOf: null },
-          stateAt: null,
-        }),
-      },
-      { kind: "working", sinceMs: null },
-      false,
-    ],
-    [
-      "malformed state time and absent ceiling",
-      {
-        run: pair({
-          stateAt: "malformed",
-          spend: { usd: 150, ceilingUsd: null, state: "exact", asOf: null },
-        }),
-      },
-      { kind: "working", sinceMs: null },
-      false,
-    ],
+    ["a waiting decision waits on you", { waitingDecisions: 1 }, { kind: "decision" }, true],
   ] satisfies Array<[string, Partial<BoardLaneCard>, BoardCardStatus, boolean]>)(
     "%s",
     (_name, fields, status, waits) => {
@@ -318,61 +146,6 @@ describe("boardCardStatus", () => {
       expect([placed.lane, placed.index]).toStrictEqual([lane, 2]);
     },
   );
-
-  it("treats a gate failure in the live initiative as Stuck for its matching open pair", () => {
-    const initiative: PluginLiveInitiative = {
-      slug: "checkout",
-      title: null,
-      closed: false,
-      wave: { current: 1, total: 1, partsSettled: 0, partsTotal: 2 },
-      settled: { count: 0, total: 2 },
-      running: 0,
-      openDecisions: 0,
-      spend: { usd: 108, state: "exact" },
-      orchestratorThreadId: null,
-      asOf: stateAt,
-      parts: [
-        { id: "first", title: null, wave: 1, status: "gating", threadIds: [] },
-        { id: "second", title: null, wave: 1, status: "gate-fail", threadIds: [] },
-      ],
-    };
-    const placement: PluginBoardCard = {
-      slug: "checkout",
-      lane: "next",
-      index: 0,
-      movedAt: stateAt,
-      movedItselfFrom: null,
-      returnTo: null,
-      closedAt: null,
-      outcome: null,
-    };
-    const matchingRun = pair({
-      spend: { usd: null, ceilingUsd: null, state: "unknown", asOf: null },
-    });
-    const lanes = buildBoardLanes(
-      [
-        {
-          environmentId,
-          label: "Workstation",
-          online: true,
-          memberActivity: new Map(),
-          state: {
-            asOf: stateAt,
-            initiatives: [initiative],
-            children: [],
-            decisions: [],
-            waitingThreadIds: [],
-            runs: [pair({ slug: "other", state: "degraded" }), matchingRun],
-            board: { revision: 0, placements: [], quietAfterDays: null, cards: [placement] },
-          },
-        },
-      ],
-      { environmentId: null, projectRoot: null },
-    );
-    const placed = lanes.next[0]!;
-    expect(boardCardStatus(placed, nowMs, 7)).toStrictEqual({ kind: "stuck" });
-    expect(boardCardSpend(placed)).toStrictEqual({ kind: "total", usd: 108, estimated: false });
-  });
 });
 
 describe("boardCardSpend", () => {
@@ -434,72 +207,10 @@ describe("boardCardSpend", () => {
     expect(boardCardSpend(lanes.next[0]!)).toStrictEqual({ kind: "total", usd: 108, estimated });
   });
 
-  const spend = (
-    usd: number | null,
-    ceilingUsd: number | null,
-    state: PluginRun["spend"]["state"] = "exact",
-  ) => pair({ spend: { usd, ceilingUsd, state, asOf: null } });
-
   it.each([
     ["unknown spend", {}, { kind: "none" }],
     [
-      "unknown run and initiative amounts with a ceiling",
-      { run: spend(null, 150) },
-      { kind: "none" },
-    ],
-    [
-      "61 of 150",
-      { run: spend(61, 150) },
-      { kind: "of", usd: 61, ceilingUsd: 150, near: false, estimated: false },
-    ],
-    [
-      "just short of 90 percent",
-      { run: spend(134.99, 150) },
-      { kind: "of", usd: 134.99, ceilingUsd: 150, near: false, estimated: false },
-    ],
-    [
-      "135 of 150 is near",
-      { run: spend(135, 150, "estimated") },
-      { kind: "of", usd: 135, ceilingUsd: 150, near: true, estimated: true },
-    ],
-    [
-      "just short of the ceiling",
-      { run: spend(149.99, 150, "incomplete") },
-      { kind: "of", usd: 149.99, ceilingUsd: 150, near: true, estimated: true },
-    ],
-    [
-      "exactly at the ceiling",
-      { run: spend(150, 150) },
-      { kind: "ceiling-reached", ceilingUsd: 150 },
-    ],
-    ["past the ceiling", { run: spend(151, 150) }, { kind: "ceiling-reached", ceilingUsd: 150 }],
-    [
-      "zero spend on a zero ceiling",
-      { run: spend(0, 0) },
-      { kind: "ceiling-reached", ceilingUsd: 0 },
-    ],
-    [
-      "Done uses 108 total even with a ceiling",
-      { lane: "done", run: spend(108, 100, "estimated"), initiativeSpendUsd: 99 },
-      { kind: "total", usd: 108, estimated: true },
-    ],
-    [
-      "a closed pair shows its total in an open lane",
-      { run: { ...spend(150, 150), state: "closed" } },
-      { kind: "total", usd: 150, estimated: false },
-    ],
-    [
-      "a missing ceiling shows the exact run total",
-      { run: spend(0, null), initiativeSpendUsd: 35 },
-      { kind: "total", usd: 0, estimated: false },
-    ],
-    [
-      "an unknown run amount falls back to the initiative total",
-      { run: spend(null, 150), initiativeSpendUsd: 35, initiativeSpendState: "incomplete" },
-      { kind: "total", usd: 35, estimated: true },
-    ],
-    [
-      "an initiative total without a pair retains its estimate",
+      "an initiative total retains its estimate",
       { initiativeSpendUsd: 108, initiativeSpendState: "estimated" },
       { kind: "total", usd: 108, estimated: true },
     ],

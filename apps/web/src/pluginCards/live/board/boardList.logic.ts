@@ -11,8 +11,6 @@ import {
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type PluginRun,
-  type PluginRunPairState,
   type PluginSpendState,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -44,13 +42,11 @@ export interface BoardLaneCard {
   readonly movedItselfFrom: PluginBoardLane | null;
   readonly closedAt: number | null;
   readonly outcome: PluginInitiativeOutcome | null;
-  readonly run: PluginRun | null;
   readonly waitingDecisions: number;
   readonly initiativeSpendUsd: number | null;
   readonly agentsRunning: ReadonlyArray<PluginAgentRun>;
   readonly checkout: string | null;
   readonly repoRoots: ReadonlyArray<string>;
-  readonly partsFailing?: number;
   readonly initiativeSpendState?: PluginSpendState;
 }
 
@@ -64,11 +60,8 @@ export interface BoardCard {
   readonly activityAt: string | null;
   readonly partsMerged: number;
   readonly partsTotal: number;
-  readonly partsFailing: number;
   readonly waitingDecisions: number;
   readonly running: number;
-  readonly pairState: PluginRunPairState | null;
-  readonly pairFlags: ReadonlyArray<string>;
   readonly checkout: string | null;
   readonly repoRoots: ReadonlyArray<string>;
   readonly closed: PluginClosedInitiative | null;
@@ -150,10 +143,7 @@ function liveCardDetails(state: PluginLiveState) {
     if (decision.initiative === null || !decisionWaits(decision)) continue;
     waiting.set(decision.initiative, (waiting.get(decision.initiative) ?? 0) + 1);
   }
-  return {
-    waiting,
-    runs: new Map(state.runs?.map((run) => [run.slug, run])),
-  };
+  return { waiting };
 }
 
 // One shared empty list keeps cards without agents equal from one snapshot to the next.
@@ -184,14 +174,12 @@ function laneCard(
     orchestratorThreadId: initiative?.orchestratorThreadId ?? null,
     merged: initiative?.parts.filter(({ status }) => status === "merged").length ?? 0,
     total: initiative?.parts.length ?? 0,
-    partsFailing: initiative?.parts.filter(({ status }) => status === "gate-fail").length ?? 0,
     activityAt:
       initiative === undefined
         ? closedAt
         : parseMs(initiativeActivityAt(initiative, environment.memberActivity)),
     closedAt,
     outcome: placement.outcome,
-    run: details.runs.get(slug) ?? null,
     waitingDecisions: details.waiting.get(slug) ?? 0,
     initiativeSpendUsd: initiative?.spend.usd ?? null,
     agentsRunning:
@@ -313,11 +301,8 @@ function asBoardCards(
       activityAt: card.activityAt === null ? null : new Date(card.activityAt).toISOString(),
       partsMerged: card.merged,
       partsTotal: card.total,
-      partsFailing: card.partsFailing ?? 0,
       waitingDecisions: card.waitingDecisions,
       running: live?.initiatives.get(card.slug)?.running ?? 0,
-      pairState: card.run?.state ?? null,
-      pairFlags: card.run?.flags.map(({ raw }) => raw) ?? [],
       checkout: card.checkout,
       repoRoots: card.repoRoots,
       closed,

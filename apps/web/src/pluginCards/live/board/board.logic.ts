@@ -15,7 +15,6 @@ import {
   type PluginInitiativePhase,
   type PluginInitiativeWave,
   type PluginLiveState,
-  type PluginRunPairState,
 } from "@t3tools/contracts";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import * as Schema from "effect/Schema";
@@ -330,28 +329,6 @@ export function boardDropAction(
   return { kind: "move", edit: { kind: "move", slug: card.slug, lane: target.lane, index } };
 }
 
-export type PairHealth = "healthy" | "late" | "degraded" | "maintenance" | "closing";
-
-export function pairHealth(
-  state: PluginRunPairState | null,
-  flags: ReadonlyArray<string>,
-): PairHealth | null {
-  if (state === null || state === "closed") return null;
-  if (state === "closing") return "closing";
-  if (state === "degraded" || flags.some((flag) => flag.startsWith("pair-degraded"))) {
-    return "degraded";
-  }
-  if (state === "maintenance") return "maintenance";
-  if (flags.some((flag) => flag.startsWith("heartbeat-late"))) return "late";
-  return "healthy";
-}
-
-const OPEN_PAIR_STATES: ReadonlySet<PluginRunPairState> = new Set([
-  "running",
-  "degraded",
-  "maintenance",
-]);
-
 export interface BoardCardActions {
   readonly move: boolean;
   readonly close: boolean;
@@ -386,7 +363,6 @@ export function closeDialogTarget(
     kind,
     suggested: suggestedOutcome(card),
     checkout: card.checkout,
-    pairOpen: card.pairState !== null && OPEN_PAIR_STATES.has(card.pairState),
     interactive,
   };
 }

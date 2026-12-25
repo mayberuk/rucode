@@ -17,7 +17,6 @@ export const pluginThreadCardsAtomFamily = createEnvironmentRpcSubscriptionAtomF
 
 export const pluginCardsAtoms = createPluginCardsEnvironmentAtoms(connectionAtomRuntime);
 
-// The Run UI reads runs from this same family, so each environment keeps one live subscription.
 export const pluginLiveStateAtomFamily = pluginCardsAtoms.liveStateAtomFamily;
 
 export const pluginInitiativeBoardAtomFamily = createEnvironmentRpcSubscriptionAtomFamily(

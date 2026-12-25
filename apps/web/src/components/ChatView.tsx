@@ -88,17 +88,6 @@ import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { useCliSessionComposer } from "./chat/CliSessionBanner";
-import { runsAvailability } from "@t3tools/client-runtime/runs/presentation";
-import { useThreadRun } from "../pluginCards/live/liveAtoms";
-import { pluginLiveStateAtomFamily } from "../rpc/pluginCards";
-import { RunHeaderBar } from "./chat/runs/RunHeaderBar";
-import { RunStatusCard } from "./chat/runs/RunStatusCard";
-import { RunSentMessages } from "./chat/runs/RunSentMessages";
-import { visibleRunMessages } from "./chat/runs/runMessages.logic";
-import { useRunActions } from "./chat/runs/useRunActions";
-import { useRunStatus } from "./chat/runs/useRunStatus";
-import { type RunComposerSteering, useRunComposer } from "./chat/runs/useRunComposer";
-import { useRunComposerBanner } from "./chat/runs/useRunComposerBanner";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
@@ -129,8 +118,6 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
-  type PluginLiveState,
-  type PluginRunRole,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
   type ServerProvider,
@@ -195,7 +182,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode,
   type SetStateAction,
   use,
   useEffect,
@@ -222,8 +208,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
 import { formatAssistantCitationForComposer } from "../composer-logic";
@@ -246,7 +231,7 @@ import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
-import { Popover, PopoverCreateHandle, PopoverPopup } from "./ui/popover";
+import { PopoverCreateHandle } from "./ui/popover";
 import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
@@ -261,7 +246,6 @@ import {
   resolveChatCanvasModel,
   selectCanvasMeasurements,
 } from "./chat/canvasStore";
-import { THREAD_DETAILS_CARD_GAP } from "./chat/threadDetailsCardLayout";
 import { usePreviewSession } from "./preview/usePreviewSession";
 
 import {
@@ -330,7 +314,6 @@ import {
   composerDraftHasNonPromptContent,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
-  type ComposerThreadTarget,
   type DraftThreadEnvMode,
   composerTargetKey,
   useComposerDraftStore,
@@ -384,7 +367,7 @@ import {
   useThreadCheckpointSummaries,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
-import { ChatComposer, type ChatComposerHandle, type ChatComposerProps } from "./chat/ChatComposer";
+import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -415,7 +398,6 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
-import { usePairForThread } from "./chat/pair/pairState";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -508,8 +490,6 @@ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-reque
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
-import { PairTimelineSlot } from "./chat/pair/PairTimelineSlot";
-import { usePairNowItem } from "./chat/pair/usePairNowItem";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -1188,12 +1168,6 @@ export default function ChatView(props: ChatViewProps) {
       ? originRef.environmentId
       : null);
   const originEnvironmentLabel = useEnvironmentLabel(originEnvironmentId);
-  const pairSeat = usePairForThread(environmentId, threadId);
-  const seatPlannerRef =
-    pairSeat === null || pairSeat.role === "planner" || pairSeat.pair.parentThreadId === null
-      ? null
-      : scopeThreadRef(environmentId, pairSeat.pair.parentThreadId);
-  const seatPlanner = useQuietThreadShell(seatPlannerRef);
   const { threadError, sessionDismissal: threadErrorSessionDismissal } = resolveThreadErrorBanner({
     isServerThread,
     localServerError,
@@ -1228,11 +1202,6 @@ export default function ChatView(props: ChatViewProps) {
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
   const canCheckoutPullRequestIntoThread = canWriteSourceControl && isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
-  // A side chat is never a run role, and its parent already shows the run chrome.
-  const threadRun = useThreadRun(
-    embedded ? null : (activeThread?.environmentId ?? null),
-    activeThreadId,
-  );
   // Turn items can lag projection hydration; keep the environment locked through that gap.
   const activeMessageCount = isServerThread
     ? Math.max(committedServerMessageIds.size, serverProjection?.messages.length ?? 0)
@@ -3064,23 +3033,11 @@ export default function ChatView(props: ChatViewProps) {
     };
   })();
   const openOriginStable = useStableCallback(() => originLink?.open?.());
-  const openSeatPlannerStable = useStableCallback(() => {
-    if (seatPlannerRef !== null) onOpenRelatedThreadStable(seatPlannerRef.threadId);
-  });
-  const seatPlannerTitle = seatPlanner?.title ?? gt`Parent thread`;
-  // A pair seat's breadcrumb leads to its planner, unless the seat is itself a subagent.
-  const headerOrigin =
-    seatPlannerRef !== null && activeThread?.lineage.relationshipToParent !== "subagent"
-      ? {
-          title: seatPlannerTitle,
-          description: gt`Open parent thread: ${{ title: seatPlannerTitle }}`,
-          open: openSeatPlannerStable,
-        }
-      : {
-          title: originLink?.title ?? null,
-          description: originLink?.description ?? null,
-          open: openOriginStable,
-        };
+  const headerOrigin = {
+    title: originLink?.title ?? null,
+    description: originLink?.description ?? null,
+    open: openOriginStable,
+  };
   // A fork names its source where it branched off, and a launch in its first message.
   const timelineOriginLink =
     originLink === null || originLink.kind === "fork" || originLink.kind === "launched"
@@ -3342,18 +3299,8 @@ export default function ChatView(props: ChatViewProps) {
             ),
           ]
         : [];
-    // A run's sessions are steered through dispatch and taken over from the pair menu.
     const cliSessionItems =
-      threadRun !== null || cliSessionComposer.bannerItem === null
-        ? []
-        : [cliSessionComposer.bannerItem];
-    // The run banner says the same with Retry now, except for a device the host has not approved.
-    const systemItems =
-      threadRun === null || activeEnvironment?.connection.awaitingApproval === true
-        ? systemComposerBannerItems
-        : systemComposerBannerItems.filter(
-            (item) => !item.id.startsWith("environment-unavailable:"),
-          );
+      cliSessionComposer.bannerItem === null ? [] : [cliSessionComposer.bannerItem];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -3374,7 +3321,7 @@ export default function ChatView(props: ChatViewProps) {
         ...planModeItems,
         ...freshSessionItems,
         ...heldSendItems,
-        ...systemItems,
+        ...systemComposerBannerItems,
         ...handoffItems,
         ...cliSessionItems,
       ];
@@ -3390,7 +3337,7 @@ export default function ChatView(props: ChatViewProps) {
       ...planModeItems,
       ...freshSessionItems,
       ...heldSendItems,
-      ...systemItems,
+      ...systemComposerBannerItems,
       ...handoffItems,
       ...cliSessionItems,
       branchMismatchBannerItem(
@@ -4083,10 +4030,7 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
-  const pairNow = usePairNowItem(environmentId, threadId);
-  const hasPairCard = usePairForThread(environmentId, threadId)?.role === "planner";
-  const hasThreadNow =
-    attentionNow !== null || pairNow !== null || workNow !== null || goalNow !== null;
+  const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
@@ -4116,7 +4060,6 @@ export default function ChatView(props: ChatViewProps) {
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const timelineFooter =
     !mergeBackPending &&
-    !hasPairCard &&
     !hasThreadNow &&
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
@@ -4131,14 +4074,7 @@ export default function ChatView(props: ChatViewProps) {
             <PendingMergeBackRow />
           </div>
         ) : null}
-        <PairTimelineSlot environmentId={environmentId} threadId={threadId} />
-        <ThreadNow
-          key={routeThreadKey}
-          attention={attentionNow}
-          pair={pairNow}
-          work={workNow}
-          goal={goalNow}
-        />
+        <ThreadNow key={routeThreadKey} attention={attentionNow} work={workNow} goal={goalNow} />
         {threadStatusLine}
         {pendingGuestMessageCount > 0 && isServerThread && activeThread ? (
           <GuestPendingMessages
@@ -4332,9 +4268,8 @@ export default function ChatView(props: ChatViewProps) {
     worktreePath: detailsWorktreePath,
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
-  const renderChatBody = (runView: RunViewBinding | null) => (
+  const chatBody = (
     <>
-      {runView?.header}
       <HeldCommentHighlights threadKey={routeThreadKey} />
       {commentSelection?.threadKey === routeThreadKey ? (
         <CommentBox
@@ -4343,7 +4278,7 @@ export default function ChatView(props: ChatViewProps) {
           sourceAnchor={commentSelection.sourceAnchor}
           heldId={commentSelection.heldId}
           onClose={closeCommentBoxStable}
-          onSend={runView?.onSend ?? onComposerSendStable}
+          onSend={onComposerSendStable}
         />
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -4461,16 +4396,7 @@ export default function ChatView(props: ChatViewProps) {
                   : {})}
                 {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                 isPreparingWorktree={isPreparingWorktree}
-                footer={
-                  runView?.sentMessages ? (
-                    <>
-                      {runView.sentMessages}
-                      {timelineFooter}
-                    </>
-                  ) : (
-                    timelineFooter
-                  )
-                }
+                footer={timelineFooter}
                 footerStatus={
                   shownThreadSyncPhase === null ? null : (
                     <ThreadSyncStatus phase={shownThreadSyncPhase} />
@@ -4668,38 +4594,34 @@ export default function ChatView(props: ChatViewProps) {
                                 queuedRunEdit.isSaving ||
                                 isResuming
                               }
-                              canResume={runView === null && canResume && missingWorkspace === null}
+                              canResume={canResume && missingWorkspace === null}
                               isRevertingCheckpoint={isRevertingCheckpoint}
                               sendDisabledReason={
                                 !canOperateThread
                                   ? gt`This connection cannot change threads.`
-                                  : runView !== null
-                                    ? null
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
-                                        ? gt`Workspace folder missing`
-                                        : null) ??
-                                      threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      cliSessionComposer.sendDisabledReason ??
-                                      (isEnvironmentChanging
-                                        ? gt`Preparing machine`
-                                        : isRevertingCheckpoint
-                                          ? gt`Rewinding conversation`
-                                          : feedbackUploading
-                                            ? gt`Sending feedback`
-                                            : threadDetailLoading
-                                              ? gt`Messages loading`
-                                              : worktreeSetupBlocksSend
-                                                ? gt`Preparing worktree`
-                                                : projectCloneSendBlockReason))
+                                  : ((missingWorkspace && !queuedRunEdit.isEditing
+                                      ? gt`Workspace folder missing`
+                                      : null) ??
+                                    threadHandoffSendBlockReason(activeThreadShell, messages) ??
+                                    cliSessionComposer.sendDisabledReason ??
+                                    (isEnvironmentChanging
+                                      ? gt`Preparing machine`
+                                      : isRevertingCheckpoint
+                                        ? gt`Rewinding conversation`
+                                        : feedbackUploading
+                                          ? gt`Sending feedback`
+                                          : threadDetailLoading
+                                            ? gt`Messages loading`
+                                            : worktreeSetupBlocksSend
+                                              ? gt`Preparing worktree`
+                                              : projectCloneSendBlockReason))
                               }
                               isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                               scrollToEndShown={showScrollToBottom && !isThreadFindActive}
                               bannerItems={
-                                runView?.bannerItem
-                                  ? [...composerBannerItems, runView.bannerItem]
-                                  : isDraftHeroState || composerBannerItems.length === 0
-                                    ? EMPTY_COMPOSER_BANNER_ITEMS
-                                    : composerBannerItems
+                                isDraftHeroState || composerBannerItems.length === 0
+                                  ? EMPTY_COMPOSER_BANNER_ITEMS
+                                  : composerBannerItems
                               }
                               resumeCompactionTokens={resumeCompactionTokens}
                               keepFullHistory={keepFullHistory}
@@ -4767,8 +4689,7 @@ export default function ChatView(props: ChatViewProps) {
                               onPageScrollKeyUp={onComposerPageScrollKeyUpStable}
                               onPageScrollRelease={onComposerPageScrollReleaseStable}
                               onCompactContext={onComposerCompactContextStable}
-                              runSteering={runView?.steering ?? null}
-                              onSend={runView?.onSend ?? onComposerSendStable}
+                              onSend={onComposerSendStable}
                               onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                               captureDetachedSend={captureDetachedSend}
                               onResume={onComposerResumeStable}
@@ -5007,7 +4928,6 @@ export default function ChatView(props: ChatViewProps) {
             </>
           )}
         </ThreadFindCanvas>
-        {runView?.statusCard}
       </div>
     </>
   );
@@ -5075,7 +4995,6 @@ export default function ChatView(props: ChatViewProps) {
               originTitle={headerOrigin.title}
               originDescription={headerOrigin.description}
               onOpenOrigin={headerOrigin.open}
-              onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
@@ -5087,27 +5006,7 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        <RunViewScope
-          environmentId={activeThread.environmentId}
-          threadId={activeThread.id}
-          threadRun={threadRun}
-          claudeProvider={
-            providersByEnvironment
-              .get(activeThread.environmentId)
-              ?.find((provider) => provider.driver === "claudeAgent") ?? null
-          }
-          environmentLabel={activeEnvironment?.label ?? activeThread.environmentId}
-          draftTarget={composerDraftTarget}
-          statusCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
-          statusCardRightInset={
-            inlineDetailsCardWidth !== null && threadPanelOpen
-              ? inlineDetailsCardWidth + THREAD_DETAILS_CARD_GAP
-              : 0
-          }
-          focusComposer={scheduleComposerFocusStable}
-        >
-          {renderChatBody}
-        </RunViewScope>
+        {chatBody}
 
         {embedded ? null : (
           <ChatTerminalDrawers
@@ -5297,195 +5196,4 @@ function preventMiddleClickPasteOutsideEditable(event: ReactMouseEvent) {
 function PreviewSessionSync(props: { readonly threadRef: ScopedThreadRef }) {
   usePreviewSession(props.threadRef);
   return null;
-}
-
-interface RunViewBinding {
-  readonly header: ReactNode;
-  readonly statusCard: ReactNode;
-  readonly sentMessages: ReactNode;
-  readonly steering: RunComposerSteering;
-  readonly onSend: ChatComposerProps["onSend"];
-  readonly bannerItem: ComposerBannerStackItem | null;
-}
-
-// A failed stream keeps its last snapshot, so the run stays on screen but may have moved on.
-const liveStateFailedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    AsyncResult.isFailure(get(pluginLiveStateAtomFamily({ environmentId, input: {} }))),
-  ),
-);
-
-// The thread's run match keeps its snapshot while the run record is unchanged, so decisions and
-// dispatch readiness come from here; like the sidebar's run rows, a new as-of alone is not a change.
-const runViewLiveAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): PluginLiveState | null => {
-    const previous = Option.getOrNull(get.self<PluginLiveState | null>());
-    const next = Option.getOrNull(
-      AsyncResult.value(get(pluginLiveStateAtomFamily({ environmentId, input: {} }))),
-    );
-    if (next === null) return previous;
-    return previous !== null && Equal.equals(previous, { ...next, asOf: previous.asOf })
-      ? previous
-      : next;
-  }),
-);
-
-const NO_RUN_LIVE = Atom.make<PluginLiveState | null>(null);
-const NO_RUN_LIVE_FAILURE = Atom.make(false);
-const NO_RUN_AVAILABILITY = { kind: "unsupported" } as const;
-
-// Wraps only the chat body, which keeps the terminal drawers mounted. It is rendered for every
-// thread and passes the body through when there is no run, so the body keeps its state when a
-// run resolves; every run hook is inert for a null run.
-function RunViewScope(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly threadRun: ReturnType<typeof useThreadRun>;
-  readonly claudeProvider: ServerProvider | null;
-  readonly environmentLabel: string;
-  readonly draftTarget: ComposerThreadTarget;
-  readonly statusCardTopInset: number;
-  readonly statusCardRightInset: number;
-  readonly focusComposer: () => void;
-  readonly children: (binding: RunViewBinding | null) => ReactNode;
-}) {
-  const {
-    environmentId,
-    threadId,
-    threadRun,
-    claudeProvider,
-    environmentLabel,
-    draftTarget,
-    statusCardTopInset,
-    statusCardRightInset,
-    focusComposer,
-    children,
-  } = props;
-  const run = threadRun?.run ?? null;
-  const live =
-    useAtomValue(threadRun === null ? NO_RUN_LIVE : runViewLiveAtom(environmentId)) ??
-    threadRun?.live ??
-    null;
-  const liveFailed = useAtomValue(
-    threadRun === null ? NO_RUN_LIVE_FAILURE : liveStateFailedAtom(environmentId),
-  );
-  const reportedStatus = useRunStatus({ environmentId, run, live });
-  const status =
-    liveFailed && reportedStatus !== null && !reportedStatus.stale
-      ? { ...reportedStatus, stale: true }
-      : reportedStatus;
-  const availability = live === null ? NO_RUN_AVAILABILITY : runsAvailability(live, claudeProvider);
-  const actions = useRunActions({ environmentId, run, status });
-  const composer = useRunComposer({
-    environmentId,
-    run,
-    status,
-    availability,
-    environmentLabel,
-    draftTarget,
-  });
-  const bannerItem = useRunComposerBanner({ run, status, environmentId, environmentLabel });
-  const wideViewport = useMediaQuery("lg");
-  const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
-  const headerRef = useRef<HTMLDivElement>(null);
-  // Closing the popover returns focus to the badge, which would steal it back from the composer.
-  const replyClosedPopoverRef = useRef(false);
-
-  if (threadRun === null || run === null || live === null || status === null || composer === null) {
-    return (
-      <>
-        {children(null)}
-        {actions.dialogs}
-      </>
-    );
-  }
-  const { role } = threadRun;
-
-  const messageSupervisor = () => {
-    composer.setRecipient("supervisor");
-    focusComposer();
-  };
-  const reply = (question: string) => {
-    if (statusPopoverOpen) {
-      replyClosedPopoverRef.current = true;
-      setStatusPopoverOpen(false);
-    }
-    composer.prefillReply(question);
-    focusComposer();
-  };
-  const openInTerminal = (target: PluginRunRole) =>
-    actions.perform(target === "driver" ? "open-driver-terminal" : "open-supervisor-terminal");
-
-  const statusCard = (
-    <RunStatusCard
-      environmentId={environmentId}
-      run={run}
-      live={live}
-      status={status}
-      environmentLabel={environmentLabel}
-      onReply={reply}
-    />
-  );
-
-  return (
-    <>
-      {children({
-        header: (
-          <div ref={headerRef} className="shrink-0">
-            <RunHeaderBar
-              environmentId={environmentId}
-              run={run}
-              role={role}
-              threadId={threadId}
-              live={live}
-              status={status}
-              environmentLabel={environmentLabel}
-              actions={actions}
-              onMessageSupervisor={messageSupervisor}
-              onOpenStatus={() => setStatusPopoverOpen(true)}
-            />
-            <Popover open={statusPopoverOpen && !wideViewport} onOpenChange={setStatusPopoverOpen}>
-              <PopoverPopup
-                anchor={headerRef}
-                side="bottom"
-                align="end"
-                variant="panel"
-                padding="none"
-                finalFocus={() => {
-                  const returnFocus = !replyClosedPopoverRef.current;
-                  replyClosedPopoverRef.current = false;
-                  return returnFocus;
-                }}
-              >
-                {statusCard}
-              </PopoverPopup>
-            </Popover>
-          </div>
-        ),
-        statusCard: wideViewport ? (
-          <div
-            className="absolute top-3 right-3 z-20"
-            style={{ marginTop: statusCardTopInset, marginRight: statusCardRightInset }}
-          >
-            {statusCard}
-          </div>
-        ) : null,
-        sentMessages:
-          visibleRunMessages(run.messages, role).length === 0 ? null : (
-            <div className="chat-content-lane">
-              <RunSentMessages
-                environmentId={environmentId}
-                run={run}
-                openRole={role}
-                onOpenInTerminal={openInTerminal}
-              />
-            </div>
-          ),
-        steering: composer.steering,
-        onSend: composer.onSend,
-        bannerItem,
-      })}
-      {actions.dialogs}
-    </>
-  );
 }

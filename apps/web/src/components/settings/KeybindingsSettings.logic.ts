@@ -700,8 +700,6 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.attachNote": msg("Composer: Attach note"),
   "board.open": msg("Board: Open"),
   "thread.nextWaiting": msg("Thread: Next Waiting"),
-  "seat.previous": msg("Pair: Previous seat"),
-  "seat.next": msg("Pair: Next seat"),
   "prefix.start": msg("Prefix: Start"),
 };
 

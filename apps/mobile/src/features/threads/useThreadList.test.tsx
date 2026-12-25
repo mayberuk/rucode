@@ -11,7 +11,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { createThreadListEnvironmentsAtom } from "../../state/thread-list-environments";
 import { olderSettledThreads } from "../../state/threads";
 import { makeRawThreadShell } from "../../test-fixtures";
-import { useRunsByEnvironment } from "../runs/useEnvironmentRuns";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import {
   buildThreadListRowItems,
@@ -25,10 +24,6 @@ vi.mock("../../state/threads", () => ({
   threadFamilies: { mountRows: () => () => {} },
 }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
-vi.mock("../runs/useEnvironmentRuns", () => {
-  const noRuns = new Map();
-  return { useRunsByEnvironment: vi.fn(() => noRuns) };
-});
 
 it("reuses a large thread list across tab renders and updates when its inputs change", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -605,7 +600,6 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       </RegistryContext>,
     ),
   );
-  expect(useRunsByEnvironment).toHaveBeenLastCalledWith([onlineEnvId, offlineEnvId]);
   expect(reorderFlags()).toEqual({
     "single-pinned": true,
     "online-active": false,

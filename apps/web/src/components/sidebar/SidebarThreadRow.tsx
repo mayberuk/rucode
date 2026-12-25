@@ -84,7 +84,6 @@ import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount"
 import { AsOfStamp } from "./profiles/AsOfStamp";
 
 import type { MessageResolver } from "../../i18n/messages";
-import type { PairWaitingKind } from "../chat/pair/pairState";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
@@ -746,14 +745,13 @@ export function resolveSidebarThreadStatus(
   lastVisitedAt: string | undefined,
   wokeAt: string | null,
   gt: ReturnType<typeof useGT>,
-  waiting?: Pick<SidebarThreadRowProps, "hasDispatchDecision" | "pairWaiting">,
+  waiting?: Pick<SidebarThreadRowProps, "hasDispatchDecision">,
 ) {
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveSidebarRowStatus({
     ...thread,
     lastVisitedAt,
     hasDispatchDecision: waiting?.hasDispatchDecision === true,
-    pairWaiting: waiting?.pairWaiting ?? null,
   });
   const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
@@ -844,7 +842,6 @@ type SidebarThreadRowProps = {
   wokeAt: string | null;
   // Also true when the decision waits on a child the list does not show.
   hasDispatchDecision?: boolean | undefined;
-  pairWaiting?: PairWaitingKind | null | undefined;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
@@ -1106,7 +1103,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     lastVisitedAt,
     props.wokeAt,
     gt,
-    { hasDispatchDecision: props.hasDispatchDecision, pairWaiting: props.pairWaiting },
+    { hasDispatchDecision: props.hasDispatchDecision },
   );
   const cliSession = useThreadCliSession(thread.environmentId, thread.id);
   const shouldRecede = shouldRecedeSidebarThread({

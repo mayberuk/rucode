@@ -1,20 +1,17 @@
 import { ThreadId, type ContextMenuItem, type CoordinatorSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PairActionItem } from "./chat/pair/pairView.logic";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
 import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
   coordinatorMenuState,
-  pairActionOfMenuId,
   threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
-  pair: null,
   branch: null,
   isPinned: false,
   isSettled: false,
@@ -78,24 +75,18 @@ describe("buildThreadActionMenuItems", () => {
   );
 
   it("keeps the pop-out action available alongside fork actions", () => {
-    const actions = [
-      {
-        id: "stop",
-        disabledReason: null,
-      },
-    ] satisfies PairActionItem[];
-    const state = { ...baseState, pair: { slug: "initiative", actions } };
-    const items = buildThreadActionMenuItems({ ...state, canPopout: true });
-    expect(items[0]).toMatchObject({ id: "pair-stop", label: "Stop pair" });
+    const items = buildThreadActionMenuItems({ ...baseState, canPopout: true });
     expect(items.find((item) => item.id === "popout")).toMatchObject({
       label: "Pop out into window",
     });
     expect(
-      buildThreadActionMenuItems({ ...state, canPopout: true, isPoppedOut: true }).find(
+      buildThreadActionMenuItems({ ...baseState, canPopout: true, isPoppedOut: true }).find(
         (item) => item.id === "popout",
       ),
     ).toMatchObject({ label: "Return to main window" });
-    expect(buildThreadActionMenuItems(state).find((item) => item.id === "popout")).toBeUndefined();
+    expect(
+      buildThreadActionMenuItems(baseState).find((item) => item.id === "popout"),
+    ).toBeUndefined();
   });
 
   it("offers Continue in terminal only for a Claude thread, and needs permission", () => {
@@ -138,145 +129,6 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
-});
-
-describe("send instruction in the thread menu", () => {
-  const ids = (state: Partial<ThreadActionMenuState>) =>
-    buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
-
-  it("offers an enabled Send instruction… to a person who can operate, whatever the thread", () => {
-    const items = buildThreadActionMenuItems(baseState);
-    expect(items[0]).toMatchObject({ id: "send-instruction", label: "Send instruction…" });
-    expect(items[0]?.disabled).toBeFalsy();
-    expect(items.filter((item) => item.id === "send-instruction")).toHaveLength(1);
-  });
-
-  it("comes right after the pair items, once", () => {
-    const actions: ReadonlyArray<PairActionItem> = [
-      { id: "check-in", disabledReason: null },
-      { id: "stop", disabledReason: null },
-    ];
-    const order = ids({ pair: { slug: "checkout", actions } });
-    expect(order.slice(0, 3)).toEqual(["pair-check-in", "pair-stop", "send-instruction"]);
-    expect(order.filter((id) => id === "send-instruction")).toHaveLength(1);
-  });
-
-  it("is not offered, not even disabled, without operate permission", () => {
-    expect(ids({ canOperate: false })).not.toContain("send-instruction");
-    expect(
-      ids({
-        canOperate: false,
-        canTriage: true,
-        pair: { slug: "checkout", actions: [{ id: "stop", disabledReason: null }] },
-      }),
-    ).not.toContain("send-instruction");
-  });
-
-  it("needs operate to run", () => {
-    expect(threadActionRequiresOperate("send-instruction")).toBe(true);
-  });
-});
-
-describe("pair items in the thread menu", () => {
-  const running: ReadonlyArray<PairActionItem> = [
-    { id: "pause-supervision", disabledReason: null },
-    { id: "check-in", disabledReason: null },
-    { id: "stop", disabledReason: null },
-    { id: "settle", disabledReason: "after-it-stops" },
-  ];
-  const withPair = (
-    actions: ReadonlyArray<PairActionItem>,
-    state: Partial<ThreadActionMenuState> = {},
-  ) => buildThreadActionMenuItems({ ...baseState, ...state, pair: { slug: "checkout", actions } });
-  const without = buildThreadActionMenuItems(baseState);
-  const ownMenu = without.slice(1);
-
-  it("lists a running pair's actions first, in order, Settle disabled with its reason", () => {
-    const items = withPair(running);
-    expect(items.slice(0, 4).map((item) => [item.id, item.label])).toEqual([
-      ["pair-pause-supervision", "Pause supervision"],
-      ["pair-check-in", "Check in now"],
-      ["pair-stop", "Stop pair"],
-      ["pair-settle", "Settle pair"],
-    ]);
-    expect(items.slice(0, 3).map((item) => item.disabled)).toEqual([false, false, false]);
-    expect(items[3]).toMatchObject({ disabled: true, detail: "After it stops" });
-    expect(items.slice(0, 3).some((item) => item.detail !== undefined)).toBe(false);
-  });
-
-  it("separates the pair items from the existing menu and leaves that menu otherwise as before", () => {
-    const items = withPair(running);
-    const [instruction, firstOwn, ...restOwn] = items.slice(4);
-    expect(instruction?.id).toBe("send-instruction");
-    expect(firstOwn).toEqual({ ...ownMenu[0], separatorBefore: true });
-    expect(restOwn).toEqual(ownMenu.slice(1));
-    expect(items.slice(0, 4).some((item) => item.separatorBefore === true)).toBe(false);
-  });
-
-  it("offers only an enabled Settle for a stopped pair", () => {
-    const items = withPair([{ id: "settle", disabledReason: null }]);
-    expect(items[0]).toMatchObject({ id: "pair-settle", label: "Settle pair", disabled: false });
-    expect(items[0]?.detail).toBeUndefined();
-    expect(items).toHaveLength(without.length + 1);
-  });
-
-  it("offers Resume in place of Pause, and a Check in that is disabled with no reason text", () => {
-    const items = withPair([
-      { id: "resume-supervision", disabledReason: null },
-      { id: "check-in", disabledReason: "supervision-paused" },
-      { id: "stop", disabledReason: null },
-      { id: "settle", disabledReason: "after-it-stops" },
-    ]);
-    expect(items.map((item) => item.id).slice(0, 4)).toEqual([
-      "pair-resume-supervision",
-      "pair-check-in",
-      "pair-stop",
-      "pair-settle",
-    ]);
-    expect(items[0]?.label).toBe("Resume supervision");
-    expect(items[1]).toMatchObject({ disabled: true });
-    expect(items[1]?.detail).toBeUndefined();
-  });
-
-  it("keeps the order it is given", () => {
-    const items = withPair([
-      { id: "stop", disabledReason: null },
-      { id: "check-in", disabledReason: null },
-    ]);
-    expect(items.slice(0, 2).map((item) => item.id)).toEqual(["pair-stop", "pair-check-in"]);
-  });
-
-  it("shows the menu exactly as before without a pair, with no actions, or without operate", () => {
-    expect(buildThreadActionMenuItems({ ...baseState, pair: null })).toEqual(without);
-    expect(withPair([])).toEqual(without);
-    const readOnly = { canOperate: false } as const;
-    expect(withPair(running, readOnly)).toEqual(
-      buildThreadActionMenuItems({ ...baseState, ...readOnly }),
-    );
-  });
-
-  it("separates the existing menu from the operator items whether or not a pair leads it", () => {
-    expect(ownMenu[0]?.separatorBefore).toBe(true);
-    expect(without[0]?.separatorBefore).toBeUndefined();
-  });
-
-  it.each([
-    ["pair-pause-supervision", "pause-supervision"],
-    ["pair-resume-supervision", "resume-supervision"],
-    ["pair-check-in", "check-in"],
-    ["pair-stop", "stop"],
-    ["pair-settle", "settle"],
-  ] as const)("%s runs the pair action %s and needs operate", (id, action) => {
-    expect(pairActionOfMenuId(id)).toBe(action);
-    expect(threadActionRequiresOperate(id)).toBe(true);
-  });
-
-  it.each(["settle", "archive", "pair-", "pair-bogus", "pair-toString", "stop"])(
-    "%s is not a pair action",
-    (id) => {
-      expect(pairActionOfMenuId(id)).toBeNull();
-    },
-  );
 });
 
 describe("coordinator items in the thread menu", () => {
@@ -348,15 +200,15 @@ describe("coordinator items in the thread menu", () => {
     expect(labelled({ ...unmarked, isCoordinator: true })).toEqual([]);
   });
 
-  it("sits right after Send instruction and leaves the rest of the menu as it was", () => {
+  it("leads the menu and leaves the rest of it as it was, after a separator", () => {
     const without = buildThreadActionMenuItems(baseState);
-    const items = buildThreadActionMenuItems({ ...baseState, coordinator: unmarked });
-    expect(items.slice(0, 2).map((item) => item.id)).toEqual([
-      "send-instruction",
-      "coordinate-thread",
-    ]);
-    expect(items.slice(0, 2).map((item) => item.disabled)).toEqual([undefined, undefined]);
-    expect(items.filter((item) => !COORDINATOR_IDS.includes(item.id))).toEqual(without);
+    const [coordinate, ...rest] = buildThreadActionMenuItems({
+      ...baseState,
+      coordinator: unmarked,
+    });
+    expect(coordinate).toMatchObject({ id: "coordinate-thread" });
+    expect(coordinate?.disabled).toBeUndefined();
+    expect(rest).toEqual([{ ...without[0], separatorBefore: true }, ...without.slice(1)]);
   });
 
   it("is not offered, not even disabled, without operate permission", () => {
@@ -463,7 +315,6 @@ describe("buildSidebarThreadMenuItems", () => {
   it("leads with the operator items and leaves out what the server refuses on a coordinator's thread", () => {
     const sidebarState = {
       ...baseState,
-      pair: { slug: "checkout", actions: [{ id: "stop", disabledReason: null }] },
       canContinueElsewhere: true,
       canShareWithGuest: true,
       canMoveWorkspace: true,
@@ -475,9 +326,7 @@ describe("buildSidebarThreadMenuItems", () => {
       list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
 
     const items = buildSidebarThreadMenuItems({ ...sidebarState, coordinator });
-    expect(items.slice(0, 4).map((item) => [item.id, item.separatorBefore === true])).toEqual([
-      ["pair-stop", false],
-      ["send-instruction", false],
+    expect(items.slice(0, 2).map((item) => [item.id, item.separatorBefore === true])).toEqual([
       ["coordinate-thread", false],
       ["pin", true],
     ]);

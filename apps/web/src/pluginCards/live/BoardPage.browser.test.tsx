@@ -20,7 +20,6 @@ import {
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type PluginRun,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
@@ -42,7 +41,7 @@ import { Badge } from "~/components/ui/badge";
 import { ToastProvider } from "~/components/ui/toast";
 import * as editorPreferences from "~/editorPreferences";
 import * as pluginCardsRpc from "~/rpc/pluginCards";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import * as environments from "~/state/environments";
 
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
@@ -309,7 +308,6 @@ it("adds the summary above the lanes when the first connected live-state snapsho
   const live = readyEnvironment(devbox, [liveInitiative("rollout", "Rollout")], {
     summary: {
       ...dispatchSummary,
-      counts: { ...dispatchSummary.counts, openPairs: 1 },
       allowance: [
         {
           accountUuid: "team",
@@ -339,9 +337,7 @@ it("adds the summary above the lanes when the first connected live-state snapsho
   expect(section.getByText("Team · 76% used", { exact: true }).element()).toBeVisible();
   expect(section.getByText("dp pair pause rollout", { exact: true }).element()).toBeVisible();
   expect(
-    section
-      .getByText("1 waiting on you · 1 open pair · 3 running · 4 queued", { exact: true })
-      .element(),
+    section.getByText("1 waiting on you · 3 running · 4 queued", { exact: true }).element(),
   ).toBeVisible();
   const lane = screen.getByRole("region", { name: "Now" }).element();
   expect(section.element().compareDocumentPosition(lane) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
@@ -1342,7 +1338,6 @@ const closeTarget = (overrides: Partial<CloseDialogTarget> = {}): CloseDialogTar
   kind: "done",
   suggested: null,
   checkout: "/repo/alpha",
-  pairOpen: true,
   interactive: true,
   ...overrides,
 });
@@ -1402,23 +1397,6 @@ it("explains a drop in the drop dialog, which offers no outcome choice", async (
     .toBeVisible();
   await expect.element(dialog.getByRole("radio")).not.toBeInTheDocument();
 });
-
-it.each(["done", "dropped"] as const)(
-  "leaves --reason out of the %s dialog's command preview until a note is typed",
-  async (kind) => {
-    await using _screen = await renderCloseDialog(closeTarget({ kind }));
-    const dialog = page.getByRole("dialog", {
-      name: kind === "done" ? "Close Alpha?" : "Drop Alpha?",
-    });
-    const preview = dialog.getByText(/dp pair close alpha --abandon/);
-    await expect.element(preview).toBeVisible();
-    await expect.element(dialog.getByText(/--reason/)).not.toBeInTheDocument();
-    await dialog.getByRole("textbox").fill("superseded by beta");
-    await expect.element(dialog.getByText(/--reason=superseded by beta/)).toBeVisible();
-    await dialog.getByRole("textbox").fill("   ");
-    await expect.element(dialog.getByText(/--reason/)).not.toBeInTheDocument();
-  },
-);
 
 it.each(["done", "dropped"] as const)(
   "wraps the %s dialog's command block and shows the whole checkout path",
@@ -2852,12 +2830,11 @@ it("offers the review view while an open initiative exists", async () => {
 const mergedParts: PluginLiveInitiative["parts"] = [
   { id: "part-a", title: "part-a", wave: 1, status: "merged", threadIds: [] },
 ];
-const openPair = { slug: "alpha", state: "running", flags: [] } as unknown as PluginRun;
 
 it("explains each outcome in the close dialog", async () => {
   using _connected = connectOnly(environmentId);
   using _canClose = vi
-    .spyOn(runsAtoms.closeInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.closeInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   using _list = vi
     .spyOn(liveAtoms, "useBoardEnvironments")
@@ -2881,29 +2858,6 @@ it("explains each outcome in the close dialog", async () => {
   }
 });
 
-it("leaves --reason out of the previewed commands until a reason is typed", async () => {
-  using _connected = connectOnly(environmentId);
-  using _canClose = vi
-    .spyOn(runsAtoms.closeInitiative, "permissionAtom")
-    .mockReturnValue(Atom.make(true));
-  using _list = vi.spyOn(liveAtoms, "useBoardEnvironments").mockReturnValue([
-    readyEnvironment(environmentId, [{ ...liveInitiative("alpha", "Alpha"), parts: mergedParts }], {
-      runs: [openPair],
-    }),
-  ]);
-  const router = boardRouter("/board?view=review");
-  // This fixture supplies the board route.
-  await using screen = await render(<RouterProvider router={router} />, { router: false });
-  await screen.getByRole("button", { name: "Close Alpha…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Close Alpha?" });
-  await expect.element(dialog).toBeVisible();
-  const preview = () => dialog.element().querySelector("pre")?.textContent ?? "";
-  expect(preview()).toContain("dp pair close alpha");
-  expect(preview()).not.toContain("--reason=");
-  await dialog.getByRole("textbox").fill("shipped");
-  await expect.element(dialog.getByText(/--reason=shipped/)).toBeVisible();
-});
-
 const unmerged = (slug: string, overrides: Partial<PluginLiveInitiative> = {}) => ({
   ...liveInitiative(slug, "Alpha"),
   parts: [
@@ -2924,7 +2878,7 @@ it.each([
     using _clock = pinClock();
     using _connected = connectOnly(environmentId);
     using _canClose = vi
-      .spyOn(runsAtoms.closeInitiative, "permissionAtom")
+      .spyOn(pluginCardsAtoms.closeInitiative, "permissionAtom")
       .mockReturnValue(Atom.make(true));
     using _list = vi
       .spyOn(liveAtoms, "useBoardEnvironments")
@@ -2945,7 +2899,7 @@ it.each([
 it("shows a success toast naming the initiative when a close succeeds", async () => {
   using _connected = connectOnly(environmentId);
   using _canClose = vi
-    .spyOn(runsAtoms.closeInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.closeInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   using _close = vi.spyOn(closeHook, "useCloseInitiative").mockReturnValue(() =>
     Promise.resolve({
@@ -2991,10 +2945,10 @@ async function wideViewport(): Promise<AsyncDisposable> {
 
 function allowBoardActions(): Disposable {
   const move = vi
-    .spyOn(runsAtoms.moveBoardInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.moveBoardInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   const close = vi
-    .spyOn(runsAtoms.closeInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.closeInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   return {
     [Symbol.dispose]: () => {
@@ -3004,7 +2958,7 @@ function allowBoardActions(): Disposable {
   };
 }
 
-type MoveResult = ReturnType<typeof runsAtoms.moveBoardInitiative.run>;
+type MoveResult = ReturnType<typeof pluginCardsAtoms.moveBoardInitiative.run>;
 
 interface SentEdit {
   readonly environmentId: EnvironmentId;
@@ -3013,10 +2967,12 @@ interface SentEdit {
 
 function captureEdits() {
   const sent: SentEdit[] = [];
-  const spy = vi.spyOn(runsAtoms.moveBoardInitiative, "run").mockImplementation((_, value) => {
-    sent.push({ environmentId: value.environmentId, input: value.input });
-    return Effect.succeed({ revision: 3 + sent.length }) as MoveResult;
-  });
+  const spy = vi
+    .spyOn(pluginCardsAtoms.moveBoardInitiative, "run")
+    .mockImplementation((_, value) => {
+      sent.push({ environmentId: value.environmentId, input: value.input });
+      return Effect.succeed({ revision: 3 + sent.length }) as MoveResult;
+    });
   return { sent, [Symbol.dispose]: () => spy.mockRestore() };
 }
 
@@ -3032,28 +2988,6 @@ function labelEnvironments() {
     { environmentId, label: "devbox" },
     { environmentId: secondEnvironmentId, label: "MacBook Pro" },
   ]);
-}
-
-function pairRun(slug: string, overrides: Partial<PluginRun> = {}): PluginRun {
-  return {
-    slug,
-    dir: "/work/checkout",
-    state: "running",
-    stateReason: null,
-    stateAt: asOf,
-    admission: "open",
-    done: false,
-    needsPersonCount: 0,
-    flags: [],
-    flagsAt: null,
-    lastCheckIn: null,
-    spend: { usd: null, ceilingUsd: null, state: "exact", asOf: null },
-    roles: {} as PluginRun["roles"],
-    messages: [],
-    updatedAt: asOf,
-    closedAt: null,
-    ...overrides,
-  };
 }
 
 const daysAgo = (days: number) => minutesAgo(days * 24 * 60);
@@ -3195,30 +3129,8 @@ const notMerged: PluginLiveInitiative["parts"] = [
 ];
 
 it.each([
-  ["Working 40m", false, { runs: [pairRun("alpha", { stateAt: minutesAgo(40) })] }, {}],
   ["Decision", true, { decisions: [waitingDecision("d1", "alpha")] }, {}],
-  ["Input", true, { runs: [pairRun("alpha", { needsPersonCount: 1 })] }, {}],
-  [
-    "Paused",
-    true,
-    {
-      runs: [
-        pairRun("alpha", { spend: { usd: 150, ceilingUsd: 150, state: "exact", asOf: null } }),
-      ],
-    },
-    {},
-  ],
-  ["Failed", false, { runs: [pairRun("alpha", { state: "degraded" })] }, {}],
-  [
-    "Stuck",
-    false,
-    { runs: [pairRun("alpha")] },
-    {
-      parts: [
-        { id: "part-a", title: null, wave: 1, status: "gate-fail", threadIds: [] },
-      ] satisfies PluginLiveInitiative["parts"],
-    },
-  ],
+  ["Idle 8d", false, {}, { lastLedgerEventAt: daysAgo(8) }],
 ] as const)(
   "reads %s on a Now card, drawing its title at full weight only when it waits on a person (%s)",
   async (label, waits, state, initiativeOverrides) => {
@@ -3248,40 +3160,6 @@ it.each([
     expect(getComputedStyle(title).fontWeight).toBe(waits ? "500" : "400");
   },
 );
-
-it("shows spend against the ceiling, warns near it and says when it is reached", async () => {
-  using _connected = connectOnly(environmentId);
-  const spend = (usd: number) => ({ usd, ceilingUsd: 150, state: "exact" as const, asOf: null });
-  using _list = vi.spyOn(liveAtoms, "useBoardEnvironments").mockReturnValue([
-    readyEnvironment(
-      environmentId,
-      [
-        liveInitiative("alpha", "Alpha"),
-        liveInitiative("bravo", "Bravo"),
-        liveInitiative("charlie", "Charlie"),
-      ],
-      {
-        runs: [
-          pairRun("alpha", { spend: spend(61) }),
-          pairRun("bravo", { spend: spend(150) }),
-          pairRun("charlie", { spend: spend(140) }),
-        ],
-      },
-    ),
-  ]);
-  const router = boardRouter("/board");
-  // This fixture supplies the board route.
-  await using screen = await render(<RouterProvider router={router} />, { router: false });
-  const of61 = screen.getByText("$61 of $150", { exact: true });
-  await expect.element(of61).toBeVisible();
-  expect(of61.element().querySelector("svg")).toBeNull();
-  const reached = screen.getByText("$150 ceiling reached", { exact: true });
-  await expect.element(reached).toBeVisible();
-  expect(reached.element().querySelector("svg")).not.toBeNull();
-  const near = screen.getByText("$140 of $150", { exact: true });
-  await expect.element(near).toBeVisible();
-  expect(near.element().querySelector("svg")).not.toBeNull();
-});
 
 it("reads Idle 22d on a Next card quiet for longer than the environment's idle days", async () => {
   using _clock = pinClock();
@@ -3333,7 +3211,7 @@ it("shows closed and dropped cards in Done with their age, the Done footer and a
   using _connected = connectOnly(environmentId);
   using _permissions = allowBoardActions();
   using _reopen = vi
-    .spyOn(runsAtoms.reopenInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.reopenInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   using _list = vi.spyOn(liveAtoms, "useBoardEnvironments").mockReturnValue([
     readyEnvironment(environmentId, [], {
@@ -3418,7 +3296,7 @@ function reopenBoardFixture({
   const denied = Atom.make(false);
   stack.use(
     vi
-      .spyOn(runsAtoms.reopenInitiative, "permissionAtom")
+      .spyOn(pluginCardsAtoms.reopenInitiative, "permissionAtom")
       .mockImplementation((id) => (id === machine ? permission : denied)),
   );
   const router = boardRouter("/board", true);
@@ -3488,7 +3366,7 @@ it.each([
     using fixture = reopenBoardFixture(scenario);
     const reply = Promise.withResolvers<{ slug: string }>();
     using run = vi
-      .spyOn(runsAtoms.reopenInitiative, "run")
+      .spyOn(pluginCardsAtoms.reopenInitiative, "run")
       .mockImplementation(() => Effect.promise(() => reply.promise));
     await using screen = await render(fixture.ui(), reopenRenderOptions);
     const dialog = await openReopenDialog(screen);
@@ -3550,7 +3428,7 @@ it.each([
 it("requires a reason and clears it when a canceled reopen is opened again", async () => {
   using fixture = reopenBoardFixture();
   using run = vi
-    .spyOn(runsAtoms.reopenInitiative, "run")
+    .spyOn(pluginCardsAtoms.reopenInitiative, "run")
     .mockReturnValue(Effect.succeed({ slug: "alpha" }));
   await using screen = await render(fixture.ui(), reopenRenderOptions);
   const dialog = await openReopenDialog(screen);
@@ -3580,7 +3458,7 @@ it.each([
   async (detail, message) => {
     using fixture = reopenBoardFixture();
     using run = vi
-      .spyOn(runsAtoms.reopenInitiative, "run")
+      .spyOn(pluginCardsAtoms.reopenInitiative, "run")
       .mockReturnValueOnce(
         Effect.fail(
           new PluginCardError({
@@ -3618,7 +3496,9 @@ it.each([
   "tells the user to check the Board when %s cannot confirm the reopen",
   async (_, error) => {
     using fixture = reopenBoardFixture();
-    using _run = vi.spyOn(runsAtoms.reopenInitiative, "run").mockReturnValue(Effect.fail(error));
+    using _run = vi
+      .spyOn(pluginCardsAtoms.reopenInitiative, "run")
+      .mockReturnValue(Effect.fail(error));
     await using screen = await render(fixture.ui(), reopenRenderOptions);
     const dialog = await openReopenDialog(screen);
     await dialog.getByRole("textbox", { name: "Reason" }).fill("More work");
@@ -3639,7 +3519,7 @@ it.each([
 it("disables Reopen… offline and disables confirmation if the connection drops in the dialog", async () => {
   using fixture = reopenBoardFixture({ multiple: true });
   using run = vi
-    .spyOn(runsAtoms.reopenInitiative, "run")
+    .spyOn(pluginCardsAtoms.reopenInitiative, "run")
     .mockReturnValue(Effect.succeed({ slug: "alpha" }));
   await using screen = await render(fixture.ui({ online: false }), reopenRenderOptions);
   await screen.getByRole("button", { name: "Actions for Alpha" }).click();
@@ -4088,12 +3968,14 @@ it("sends two quick moves on one environment one after the other, the second at 
     readonly reply: PromiseWithResolvers<{ revision: number }>;
   }> = [];
   const arrivals = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  using _run = vi.spyOn(runsAtoms.moveBoardInitiative, "run").mockImplementation((_, value) => {
-    const reply = Promise.withResolvers<{ revision: number }>();
-    sent.push({ input: value.input, reply });
-    arrivals[sent.length - 1]?.resolve();
-    return Effect.promise(() => reply.promise) as MoveResult;
-  });
+  using _run = vi
+    .spyOn(pluginCardsAtoms.moveBoardInitiative, "run")
+    .mockImplementation((_, value) => {
+      const reply = Promise.withResolvers<{ revision: number }>();
+      sent.push({ input: value.input, reply });
+      arrivals[sent.length - 1]?.resolve();
+      return Effect.promise(() => reply.promise) as MoveResult;
+    });
   using _list = vi
     .spyOn(liveAtoms, "useBoardEnvironments")
     .mockReturnValue([
@@ -4343,7 +4225,7 @@ it.each([
     using _connected = connectOnly(environmentId);
     using _permissions = allowBoardActions();
     using _run = vi
-      .spyOn(runsAtoms.moveBoardInitiative, "run")
+      .spyOn(pluginCardsAtoms.moveBoardInitiative, "run")
       .mockReturnValue(
         Effect.fail(new EnvironmentRpcUnavailableError({ environmentId, message: "offline" })),
       );

@@ -435,10 +435,6 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import type { ComposerAccount } from "./ComposerAccountChip";
-import { runMessageDraft } from "@t3tools/client-runtime/runs/presentation";
-import { RunComposerControls, useRunComposerHintText } from "./runs/RunComposerControls";
-import { runComposerHint, runComposerHintBlocksSend } from "./runs/runComposer.logic";
-import type { RunComposerSteering } from "./runs/useRunComposer";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -587,8 +583,6 @@ export interface ChatComposerProps {
   onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
-  /** Set in a run's thread: the composer steers the run instead of starting a turn. */
-  runSteering?: RunComposerSteering | null;
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
@@ -802,11 +796,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectSelectionRequired,
     phase,
     canInterrupt,
-    isSendBusy: externalIsSendBusy,
+    isSendBusy,
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
-    runSteering = null,
     isPreparingWorktree,
     canSteer,
     environmentUnavailable,
@@ -872,7 +865,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
   } = props;
-  const isSendBusy = externalIsSendBusy || runSteering?.sending === true;
   const {
     activePendingProgress: incomingPendingProgress,
     activePendingResolvedAnswers,
@@ -1364,9 +1356,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lockedInstanceId:
       activeThreadModelSelection?.instanceId ?? activeThread?.runtime?.providerInstanceId,
   });
-  // A run message goes to the run's terminal session, not through a provider on this thread.
   const noProviderAvailable =
-    runSteering === null && selectedProviderEntry === undefined && multipleModelSelections === null;
+    selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
   const providerSetupInstanceId = noProviderAvailable
@@ -1375,21 +1366,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? providerInstanceEntries.find((entry) => hasProviderSetup(entry.snapshot))?.instanceId
         : undefined))
     : undefined;
-  const runHint =
-    runSteering === null
-      ? null
-      : runComposerHint({
-          draft: runMessageDraft({
-            text: prompt,
-            to: runSteering.recipient,
-            attachmentSizes: [...composerImages, ...composerFiles].map(
-              (attachment) => attachment.sizeBytes,
-            ),
-          }),
-          blockedReason: runSteering.blockedReason,
-          stuckRecipient: runSteering.stuckRecipient,
-        });
-  const runHintText = useRunComposerHintText(runHint, runSteering?.blockedReason ?? null);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   // One object per open, so a late close from an earlier wizard cannot clear a newer one.
   const [addProviderRequest, setAddProviderRequest] = useState<{
@@ -1438,15 +1414,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     m,
   );
   const sendDisabledReason =
-    runSteering !== null
-      ? (externalSendDisabledReason ?? (runComposerHintBlocksSend(runHint) ? runHintText : null))
-      : (externalSendDisabledReason ??
-        (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
-        (activePendingProgress
-          ? attachmentBlockReason
-          : (attachmentBlockReason ??
-            runtimeModeCeilingDenial ??
-            (multipleModelSelections === null ? providerSendBlockReason : null))));
+    externalSendDisabledReason ??
+    (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
+    (activePendingProgress
+      ? attachmentBlockReason
+      : (attachmentBlockReason ??
+        runtimeModeCeilingDenial ??
+        (multipleModelSelections === null ? providerSendBlockReason : null)));
   const isSendDisabled = sendDisabledReason !== null;
   const selectedProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const selectedProviderSkills = selectedProviderStatus
@@ -1523,14 +1497,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           anchor: null,
         }),
   );
-  // A run session refuses a leading "/", and its skills are not this thread's provider's.
-  const composerTrigger =
-    notePickerOpen ||
-    (runSteering !== null &&
-      (detectedComposerTrigger?.kind === "slash-command" ||
-        detectedComposerTrigger?.kind === "skill"))
-      ? null
-      : detectedComposerTrigger;
+  const composerTrigger = notePickerOpen ? null : detectedComposerTrigger;
   const [composerHighlightedItemId, setComposerHighlightedItemId] = useState<string | null>(null);
   const composerSuggestionId = useId();
   const composerSuggestionListId = `${composerSuggestionId}-${encodeURIComponent(draftId ?? activeThreadId ?? "new")}-suggestions`;
@@ -1672,7 +1639,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeKind === "server" && activeThread ? routeThreadRef : null,
   )?.projection;
   const handoffAvailable =
-    runSteering === null &&
     activePendingApproval === null &&
     pendingUserInputs.length === 0 &&
     !isEditingQueuedMessage &&
@@ -1802,7 +1768,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !activePendingProgress &&
     !isComposerApprovalState &&
     !isEditingQueuedMessage &&
-    runSteering === null &&
     (routeKind === "server" || multipleModelSelections === null);
   const composerAnswers = useComposerAnswers(
     routeThreadRef,
@@ -3462,7 +3427,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
     !answers &&
-    runSteering === null &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -3695,9 +3659,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = runSteering ? (
-    <RunComposerControls steering={runSteering} hint={runHint} hintText={runHintText} />
-  ) : (
+  const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
@@ -5677,15 +5639,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             : activePendingProgress.activeQuestion?.options.length === 0
                               ? gt`Type your answer`
                               : gt`Type your own answer, or leave this blank to use the selected option`
-                          : runSteering
-                            ? runSteering.placeholder
-                            : projectSelectionRequired
-                              ? gt`Choose a project above to start a thread`
-                              : showProviderUnavailable
-                                ? gt`Enable a provider in Settings to send a message`
-                                : (answersPlaceholder ??
-                                  offeredPromptSuggestion ??
-                                  m(DEFAULT_COMPOSER_PLACEHOLDER))
+                          : projectSelectionRequired
+                            ? gt`Choose a project above to start a thread`
+                            : showProviderUnavailable
+                              ? gt`Enable a provider in Settings to send a message`
+                              : (answersPlaceholder ??
+                                offeredPromptSuggestion ??
+                                m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
