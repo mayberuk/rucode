@@ -29,11 +29,14 @@ function NoteSnippet({ snippet, query }: { snippet: string; query: string }) {
 }
 
 /** The notes matching `query` as palette rows, or one row to ask again when no server answered. */
-export function useCommandPaletteNoteItems(query: string): {
+export function useCommandPaletteNoteItems(
+  query: string,
+  hasInteractedWithResults: boolean,
+): {
   noteItems: ReadonlyArray<CommandPaletteActionItem>;
   isPending: boolean;
 } {
-  const search = useNoteSearch(query);
+  const search = useNoteSearch(query, hasInteractedWithResults);
   const navigate = useNavigate();
   const statusLabel = useNoteStatusLabel();
   const gt = useGT();

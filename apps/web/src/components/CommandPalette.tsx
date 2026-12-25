@@ -1220,6 +1220,8 @@ function OpenCommandPaletteDialog(props: {
     (item) => projectJumpItems.get(item.value) ?? item,
   );
 
+  const hasInteractedWithResults =
+    threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery;
   const {
     threadItems,
     threadMessageItems: messageItems,
@@ -1230,8 +1232,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
-    hasInteractedWithResults:
-      threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
+    hasInteractedWithResults,
   });
   const showThreadItem = (item: CommandPaletteActionItem) =>
     item.threadRef == null ||
@@ -2385,7 +2386,9 @@ function OpenCommandPaletteDialog(props: {
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
   const { noteItems, isPending: isNoteSearchPending } = useCommandPaletteNoteItems(
     isLinkedThreadSearch ? "" : threadSearchQuery,
+    hasInteractedWithResults,
   );
+  const [shownNotes, setShownNotes] = useState({ query: "", count: 0 });
   const searchedGroups = filterCommandPaletteGroups(
     {
       activeGroups,
@@ -2432,10 +2435,17 @@ function OpenCommandPaletteDialog(props: {
       threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
       leadingMessageValue,
       noteItems,
+      heldNoteCount:
+        hasInteractedWithResults && shownNotes.query === threadSearchQuery ? shownNotes.count : 0,
       now: searchNow,
     },
     messages,
   );
+  const noteCount =
+    searchedGroups.find((group) => group.value === "notes-search")?.items.length ?? 0;
+  if (shownNotes.query !== threadSearchQuery || shownNotes.count !== noteCount) {
+    setShownNotes({ query: threadSearchQuery, count: noteCount });
+  }
   // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
   const filteredGroups = searchedGroups.map((group) => {
     if (group.value !== NEW_THREAD_IN_GROUP) return group;

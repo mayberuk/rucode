@@ -1,13 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   nextShownOrder,
+  THREAD_SEARCH_SETTLE_MS,
   visibleThreadSearch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentId, NoteMatch } from "@t3tools/contracts";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { useEnvironments } from "./environments";
 import { noteEnvironment } from "./notes";
@@ -18,7 +19,7 @@ const MULTI_ENV_DEBOUNCE_MS = 180;
 /** As many as one server returns, so more servers do not make a longer list. */
 const MATCH_LIMIT = 20;
 
-export interface EnvironmentNoteMatch extends NoteMatch {
+interface EnvironmentNoteMatch extends NoteMatch {
   readonly environmentId: EnvironmentId;
   /** Unique across servers, unlike the note's key. */
   readonly id: string;
@@ -58,8 +59,11 @@ const resultsAtom = Atom.family((target: string) =>
 const NO_RESULT: NoteSearchResult = { matches: [], isLoading: false, failed: false };
 const noResultAtom = Atom.make(NO_RESULT).pipe(Atom.withLabel("web:note-search:empty"));
 
-/** Note matches from every connected server, in an order that only grows at the end. */
-export function useNoteSearch(query: string) {
+/**
+ * Note matches from every connected server. They re-rank until the servers settle or
+ * `hasInteracted`; after that, rows on screen keep their places.
+ */
+export function useNoteSearch(query: string, hasInteracted: boolean) {
   const registry = useContext(RegistryContext);
   const { environments } = useEnvironments();
   const environmentIds = environments
@@ -96,20 +100,37 @@ export function useNoteSearch(query: string) {
   const shown = ready ?? (previousApplies ? previous : null);
 
   const matches = shown?.result.matches ?? NO_RESULT.matches;
+  const shownQuery = shown?.query ?? "";
+  const [settledQueryShown, setSettledQueryShown] = useState<string | null>(null);
+  if (settledQueryShown !== null && settledQueryShown !== shownQuery) setSettledQueryShown(null);
+  // One macrotask after loading ends, so the last server's answer still ranks freely.
+  const settleDelayMs =
+    shownQuery === "" || shownQuery !== settledQuery || settledQueryShown === shownQuery
+      ? null
+      : result.isLoading
+        ? THREAD_SEARCH_SETTLE_MS
+        : 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- locks multi-server result order after the final answer renders or the settle window expires
+  useEffect(() => {
+    if (settleDelayMs === null) return;
+    const timer = window.setTimeout(() => setSettledQueryShown(shownQuery), settleDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [settleDelayMs, shownQuery]);
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
   const order = nextShownOrder(
     shownOrder,
-    shown?.query ?? "",
+    shownQuery,
     matches.map((match) => match.id),
     MATCH_LIMIT,
+    { locked: hasInteracted || settledQueryShown === shownQuery },
   );
   if (order !== shownOrder) setShownOrder(order);
   const matchById = new Map(matches.map((match) => [match.id, match]));
 
   return {
-    matches: order.keys.slice(0, MATCH_LIMIT).flatMap((id) => matchById.get(id) ?? []),
+    matches: order.keys.slice(0, order.shown).flatMap((id) => matchById.get(id) ?? []),
     /** The words `matches` answers, which can lag the box. */
-    query: shown?.query ?? "",
+    query: shownQuery,
     failed: shown !== null && !shown.result.isLoading && shown.result.failed,
     isPending: canSearch && (settledQuery === null || result.isLoading),
     retry: () => {

@@ -630,6 +630,8 @@ export function filterCommandPaletteGroups(
     leadingMessageValue?: string | null;
     /** Already matched by the server, so they are listed unranked. */
     noteItems?: ReadonlyArray<CommandPaletteActionItem>;
+    /** Note rows the person has moved among; matching threads never cut below this. */
+    heldNoteCount?: number;
     now?: number;
   },
   resolve: MessageResolver = mSource,
@@ -765,7 +767,9 @@ export function filterCommandPaletteGroups(
     groups.splice(afterThreads ?? groups.length, 0, {
       value: "notes-search",
       label: resolve(msg("Notes")),
-      items: besideThreads ? noteItems.slice(0, NOTES_BESIDE_THREADS_LIMIT) : noteItems,
+      items: besideThreads
+        ? noteItems.slice(0, Math.max(NOTES_BESIDE_THREADS_LIMIT, input.heldNoteCount ?? 0))
+        : noteItems,
     });
   }
 
