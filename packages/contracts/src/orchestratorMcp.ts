@@ -598,10 +598,44 @@ export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListRe
 export const OrchestratorMcpThreadReadField = Schema.Literals(["runs", "ids", "thread", "all"]);
 export type OrchestratorMcpThreadReadField = typeof OrchestratorMcpThreadReadField.Type;
 
+const OrchestratorMcpThreadOutlineCut = Schema.Struct({
+  position: NonNegativeInt,
+  text: Schema.String,
+});
+
+const OrchestratorMcpThreadOutlineEntry = Schema.Struct({
+  position: NonNegativeInt,
+  time: IsoDateTime,
+  from: Schema.Literals(["user", "agent", "system"]),
+  sender: Schema.optional(ThreadId),
+  /** What started a turn nobody asked for. */
+  trigger: Schema.optional(Schema.String),
+  ask: Schema.optional(Schema.String),
+  answerPosition: Schema.optional(NonNegativeInt),
+  answer: Schema.optional(Schema.String),
+  /** The turn's run status; absent once completed. */
+  status: Schema.optional(Schema.String),
+});
+export const OrchestratorMcpThreadOutline = Schema.Struct({
+  card: Schema.optional(
+    Schema.Struct({
+      requests: NonNegativeInt,
+      turns: NonNegativeInt,
+      startedAt: IsoDateTime,
+      first: Schema.optional(OrchestratorMcpThreadOutlineCut),
+      latestRequest: Schema.optional(OrchestratorMcpThreadOutlineCut),
+      latestAnswer: Schema.optional(OrchestratorMcpThreadOutlineCut),
+    }),
+  ),
+  entries: Schema.Array(OrchestratorMcpThreadOutlineEntry),
+});
+export type OrchestratorMcpThreadOutline = typeof OrchestratorMcpThreadOutline.Type;
+
 export const OrchestratorMcpThreadReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId.annotate({
-    description: "Thread id (last segment of `t3-thread://v2/<envId>/<threadId>`).",
+    description:
+      "Thread id (last segment of `t3-thread://v2/<envId>/<threadId>`). Or a provider session id, to find its thread.",
   }),
   include: Schema.optional(Schema.Array(OrchestratorMcpThreadReadField)).annotate({
     description:
@@ -609,7 +643,7 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   }),
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
-  view: Schema.optional(Schema.Literals(["messages", "activity"])),
+  view: Schema.optional(Schema.Literals(["messages", "activity", "outline"])),
   afterPosition: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(-1))),
   beforePosition: Schema.optional(NonNegativeInt),
   limit: Schema.optional(clampedPositiveInt(100)).annotate({ description: "Max 100." }),
@@ -723,11 +757,13 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   thread: OrchestratorMcpThreadDetail,
   recentRuns: Schema.Array(OrchestratorMcpThreadRun),
   items: Schema.Array(OrchestratorMcpThreadTimelineItem),
+  /** Present only on an `outline` view, whose `items` are empty. */
+  outline: Schema.optional(OrchestratorMcpThreadOutline),
   nextPosition: Schema.NullOr(NonNegativeInt),
   hasMore: Schema.Boolean,
   /** null when nothing is older than the page. Missing from peers that only read forward. */
   earlierPosition: Schema.optional(Schema.NullOr(NonNegativeInt)),
-  /** How to read the rest of cut-off items; present only when an item has `textTruncated`. */
+  /** How to read further: cut-off items, outline entries, a long thread, moved positions. */
   note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;

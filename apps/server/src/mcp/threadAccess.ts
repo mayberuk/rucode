@@ -1,4 +1,5 @@
 import type {
+  ProjectionNativeSessionThreads,
   ProjectionRecordField,
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
@@ -89,14 +90,35 @@ const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) =>
   return refs.filter((ref) => ref.environmentId === environmentId).map((ref) => ref.threadId);
 };
 
+const SESSION_THREADS_NAMED = 5;
+
+const sessionThreadsMessage = (
+  scope: McpInvocationContext.McpInvocationScope,
+  sessionId: string,
+  { total, threads }: ProjectionNativeSessionThreads,
+) => {
+  const named = threads.map(
+    ({ threadId, title, archived }) =>
+      `\`${threadId}\`${archived ? " (archived)" : ""} ${McpInvocationContext.threadLinkFor(scope, threadId, title)}`,
+  );
+  if (total === 1) {
+    return `\`${sessionId}\` is a provider session id, not a thread id. Pass the thread's id as \`threadId\`: ${named[0]}.`;
+  }
+  const rest = total > named.length ? `, and ${total - named.length} more` : "";
+  return `\`${sessionId}\` is a provider session id shared by ${total} threads. Choose one and pass its id as \`threadId\`: ${named.join(", ")}${rest}.`;
+};
+
 /**
  * Agents paste bare uuids for `mcp:<uuid>` threads, bare hashes for `mcp:launch:<hash>` threads, unencoded delegated-task ids, `thread_` attached-thread context ids, and thread links.
  * The id is never rewritten, so permission checks keyed on it still hold; the miss
- * only names a live thread the caller could read by its full id. Ids from another
- * machine miss here too. The link hint is static: listing links probes peers.
+ * only names a live thread the caller could read by its full id, or the threads of
+ * a provider session id. Ids from another machine miss here too. The link hint is static: listing links probes peers.
  */
 export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")(function* (
-  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadShell">,
+  threads: Pick<
+    ThreadManagement.ThreadManagementService["Service"],
+    "getThreadShell" | "findThreadsByNativeSession"
+  >,
   scope: McpInvocationContext.McpInvocationScope,
   threadId: ThreadId,
   message: string,
@@ -132,6 +154,17 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
       code: "thread_not_found",
       message: `\`${threadId}\` is a thread link, not a thread id. Pass \`${suggested}\` instead.`,
     });
+  }
+  if (suggested === null) {
+    const session = yield* threads
+      .findThreadsByNativeSession(threadId, SESSION_THREADS_NAMED)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (session !== null && session.total > 0) {
+      return yield* new OrchestratorMcpFailure({
+        code: "thread_not_found",
+        message: sessionThreadsMessage(scope, threadId, session),
+      });
+    }
   }
   const mcpHint = suggested === null ? "" : ` Did you mean \`${suggested}\`?`;
   const caller =

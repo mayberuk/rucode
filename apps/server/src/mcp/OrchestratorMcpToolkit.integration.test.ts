@@ -689,6 +689,21 @@ describe("orchestrator MCP toolkit", () => {
             ?.completionDelivery?.state,
         ).toBe("claimed");
 
+        // An outline shows only an answer's start, whatever else the call asks for.
+        const outlined = yield* invoke("t3_thread_read", {
+          threadId: delegated.childThreadId,
+          view: "outline",
+          maxCharsPerItem: 50_000,
+        });
+        expect(outlined.isError).not.toBe(true);
+        const { outline } = yield* decodeThreadRead(outlined.structuredContent);
+        expect(outline?.entries.at(-1)?.answer?.startsWith(result.slice(0, 100))).toBe(true);
+        const afterOutline = yield* orchestrator.getThreadProjection(parentThreadId);
+        expect(
+          afterOutline.subagents.find((task) => task.id === queuedFollowup.taskId)
+            ?.completionDelivery?.state,
+        ).toBe("claimed");
+
         const read = yield* invoke("t3_thread_read", {
           threadId: delegated.childThreadId,
           limit: 100,
