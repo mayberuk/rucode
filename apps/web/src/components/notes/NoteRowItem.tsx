@@ -112,7 +112,8 @@ export function NoteRowItem(props: {
         draggable={chip !== null}
         onDragStart={(event) => {
           if (chip === null) return;
-          event.dataTransfer.effectAllowed = "copy";
+          // A message box drops with "move", and the browser cancels a drop the row did not allow.
+          event.dataTransfer.effectAllowed = "copyMove";
           event.dataTransfer.setData(NOTE_DRAG_MIME, encodeNoteDragPayload(chip));
         }}
         onClick={props.onOpen}

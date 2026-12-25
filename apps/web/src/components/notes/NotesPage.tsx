@@ -123,10 +123,11 @@ export function NotesPage() {
     leaving.current = false;
     if (now.openId !== null || now.five) return;
     const inPage = (selector: string) => page.current?.querySelector<HTMLElement>(selector);
-    if (before.five) inPage("[data-five-button]")?.focus();
+    const selectedTab = () => inPage('[role="tab"][aria-selected="true"]');
+    if (before.five) (inPage("[data-five-button]:enabled") ?? selectedTab())?.focus();
     else if (before.openId !== null) {
       const row = inPage(`[data-note-row="${CSS.escape(before.openId)}"]`);
-      (row ?? inPage('[role="tab"][aria-selected="true"]'))?.focus();
+      (row ?? selectedTab())?.focus();
     }
   };
   const onShown = useEffectEvent(returnFocus);

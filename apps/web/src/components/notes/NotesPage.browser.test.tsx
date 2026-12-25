@@ -13,13 +13,17 @@ import {
   type NoteStartInput,
   type ServerConfig,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { noteTab } from "@t3tools/shared/noteList";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import { createBrowserHistory } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+
+import { makeComposerMentionDragHandlers } from "~/components/chat/composerMentionDrag";
 
 import {
   addSecondEnvironment,
@@ -32,12 +36,16 @@ import {
   PROJECT_ID,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
-import { act, clickWithFakeTimers, fakeTimers } from "../../../test/render";
+import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
+const { AppRoot } = await import("~/AppRoot");
+const { getRouter } = await import("~/router");
+const { __setClientSettingsForTests } = await import("~/hooks/useSettings");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { readProjects } = await import("~/state/entities");
+const { environmentPresentations } = await import("~/state/presentation");
 const { linkNoteToThread } = await import("~/state/notes");
 const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
 const { openCommandPalette } = await import("~/commandPaletteBus");
@@ -116,6 +124,9 @@ async function openNotes(
   options: {
     readonly width?: number;
     readonly beforeOpen?: () => Promise<Disposable | AsyncDisposable>;
+    readonly open?: (
+      path: string,
+    ) => Promise<AsyncDisposable & Pick<Awaited<ReturnType<typeof openApp>>, "router">>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -216,13 +227,42 @@ async function openNotes(
   for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
   if (options.beforeOpen) stack.use(await options.beforeOpen());
 
-  const screen = stack.use(await openApp(path));
+  const screen = stack.use(await (options.open ?? openApp)(path));
   const owned = stack.move();
   return {
     router: screen.router,
     calls,
     change,
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+/**
+ * `openApp` in the browser's own history, with a page before `path`: the memory history it uses
+ * never asks a blocker about Back.
+ */
+async function openInBrowserHistory(path: string) {
+  const original = window.location.href;
+  const history = createBrowserHistory();
+  history.push("/settings/connections");
+  // Without a flush the two pushes collapse into one browser entry.
+  history.flush();
+  history.push(path);
+  history.flush();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(history);
+  await router.load();
+  const screen = await render(<AppRoot router={router} />, { router: false });
+  return {
+    router,
+    async [Symbol.asyncDispose]() {
+      await screen[Symbol.asyncDispose]();
+      history.destroy();
+      window.history.replaceState(null, "", original);
+    },
   };
 }
 
@@ -535,6 +575,49 @@ describe("the list", () => {
     await expect.element(title("waiting")).toBeVisible();
     await expect.element(addLine()).toHaveValue("half a thought");
     await expect.element(page.getByRole("button", { name: "Add note" })).toBeDisabled();
+  });
+
+  it("attaches the note of a row dragged onto a message box", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
+    const onNote = vi.fn(() => true);
+    const handlers = makeComposerMentionDragHandlers({
+      insertMentionAtEnd: () => false,
+      insertPullRequestAtEnd: () => false,
+      onNote,
+      setDragActive: () => {},
+      onInsertRejected: () => {},
+    });
+    await using _box = await render(
+      <div
+        {...handlers}
+        data-testid="message-box"
+        className="fixed bottom-0 left-0 z-50 size-40"
+      />,
+      { router: false },
+    );
+
+    // A real drag: only the browser cancels a drop whose effect the row did not allow.
+    await userEvent.dragAndDrop(
+      page.elementLocator(row("waiting")!),
+      page.getByTestId("message-box"),
+    );
+
+    await expect
+      .poll(() => onNote.mock.calls)
+      .toEqual([
+        [
+          {
+            environmentId: ENVIRONMENT_ID,
+            projectId: PROJECT_ID,
+            tracker: "notes",
+            host: "notes",
+            scope: "notes",
+            key: "waiting",
+            title: "Title of waiting",
+          },
+        ],
+      ]);
   });
 });
 
@@ -1015,6 +1098,65 @@ describe("Five at a time", () => {
       "/settings/connections",
     );
     await expect.element(page.getByText("Could not load notes")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { exit: "Escape", leave: () => userEvent.keyboard("{Escape}") },
+    {
+      exit: "its Back button",
+      leave: () =>
+        page
+          .getByRole("region", { name: "Five at a time" })
+          .getByRole("button", { name: "Back" })
+          .click(),
+    },
+    { exit: "the browser's Back", leave: async () => window.history.back() },
+  ])(
+    "leaves the disconnected screen with $exit for the list, on its selected tab",
+    async ({ leave }) => {
+      await using notes = await openNotes("/notes?tab=closed&five=true", [makeNote("waiting")], {
+        beforeOpen: dropConnection,
+        open: openInBrowserHistory,
+      });
+      const five = page.getByRole("region", { name: "Five at a time" });
+      await expect.element(five.getByText("Notes unavailable", { exact: true })).toBeVisible();
+
+      await leave();
+
+      await expect.element(five).not.toBeInTheDocument();
+      // Its button is disabled here, so the tab takes the focus instead.
+      await expect.element(page.getByRole("tab", { name: "Closed" })).toHaveFocus();
+      expect(window.location.pathname).toBe("/notes");
+      expect(notes.router.state.location.search).toEqual({ tab: "closed" });
+    },
+  );
+
+  it("keeps a batch's tickets on screen when the connection is lost", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")]);
+    using _five = answerRpc(WS_METHODS.notesFive, () =>
+      Effect.succeed([makeNote("first"), makeNote("second")]),
+    );
+    await expect.element(title("waiting")).toBeVisible();
+    await page.getByRole("button", { name: "Five at a time" }).click();
+    await expect.element(page.getByText("1 of 2", { exact: true })).toBeVisible();
+    const heading = () => ticket().getByRole("heading", { level: 2 }).element().textContent;
+    const before = heading();
+
+    using _lost = await act(() => dropConnection());
+    await act(() =>
+      vi.waitFor(() =>
+        expect(["connected", "connecting"]).not.toContain(
+          appAtomRegistry.get(environmentPresentations.presentationsAtom).get(ENVIRONMENT_ID)
+            ?.connection.phase,
+        ),
+      ),
+    );
+
+    await expect.element(page.getByText("1 of 2", { exact: true })).toBeVisible();
+    expect(heading()).toBe(before);
+    await expect
+      .element(page.getByText("Notes unavailable", { exact: true }))
+      .not.toBeInTheDocument();
   });
 });
 
