@@ -393,6 +393,8 @@ function resolveStage(
   )[0];
 
   const pullRequests = decodeFact("pullRequests", facts.get("pullRequests"))?.value ?? [];
+  // A merged or closed one may never have had a check watch, so it cannot gate readiness.
+  const open = pullRequests.filter((pullRequest) => pullRequest.state === "open");
   return {
     stage: fresh ??
       (newest === undefined ? undefined : { ...newest, value: null }) ?? {
@@ -408,8 +410,7 @@ function resolveStage(
       gatePassed: runs.some(({ view }) => view.role === "gate" && view.gate?.outcome === "passed"),
       pullRequestMerged: pullRequests.some((pullRequest) => pullRequest.state === "merged"),
       checksPassing:
-        pullRequests.length > 0 &&
-        pullRequests.every((pullRequest) => pullRequest.checks === "passing"),
+        open.length > 0 && open.every((pullRequest) => pullRequest.checks === "passing"),
     },
   };
 }

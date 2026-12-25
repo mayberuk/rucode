@@ -502,6 +502,56 @@ describe("CoordinatorRegistry stage evidence", () => {
       assert.strictEqual((yield* stageOf(registry))?.stage, "done");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  const pr = (state: "open" | "merged" | "closed", checks: "passing" | "unknown") => ({
+    state,
+    checks,
+  });
+  it.effect.each([
+    {
+      name: "a merged unwatched link beside an open passing one",
+      links: [pr("merged", "unknown"), pr("open", "passing")],
+      stageIgnored: null,
+    },
+    {
+      name: "a closed unwatched link beside an open passing one",
+      links: [pr("closed", "unknown"), pr("open", "passing")],
+      stageIgnored: null,
+    },
+    {
+      name: "an open unwatched link beside an open passing one",
+      links: [pr("open", "unknown"), pr("open", "passing")],
+      stageIgnored: "passed-needs-evidence",
+    },
+    {
+      name: "only merged and closed links with passing watches",
+      links: [pr("merged", "passing"), pr("closed", "passing")],
+      stageIgnored: "passed-needs-evidence",
+    },
+  ])("judges ready-to-merge on open pull requests only: $name", ({ links, stageIgnored }) =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putFact({
+        threadId: worker,
+        factKey: "pullRequests",
+        value: links.map((link, index) => ({
+          ...link,
+          number: index + 1,
+          title: "Coordinator registry",
+          repository: "github.com/mayberuk/rucode",
+          url: `https://github.com/mayberuk/rucode/pull/${index + 1}`,
+        })),
+        source: "rucode-events",
+        observedAt: START,
+        budgetSeconds: null,
+      });
+
+      const result = yield* registry.reportStatus(worker, report("ready-to-merge"));
+
+      assert.strictEqual(result.stageIgnored, stageIgnored);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
 
 describe("a reopened run", () => {
