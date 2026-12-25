@@ -58,9 +58,11 @@ accident. The tools live in
   so the cap never drops it. The orders are fitted to what that reserve leaves, so the second cut
   never removes an order or the count of those left out.
 - Orders that do not fit are dropped person's-last. The calling thread's next
-  `coordinator_report_status` answer returns the ones it is missing, fitted by the same code as the
-  turn context, so no extra tool is needed. The notice says not to report just to read them, because
-  a report that needs nothing clears the thread's recorded question.
+  `coordinator_report_status` answer returns those that do not fit, fitted by the same code as the
+  turn context, so no extra tool is needed. The answer reflects the orders as they stand when the
+  report is made, not what the turn was given; an order that fits by then arrives in the next turn's
+  block instead. The notice says not to report just to read them, because a report that needs
+  nothing clears the thread's recorded question.
 
 ## The turn-context hook is late-bound
 

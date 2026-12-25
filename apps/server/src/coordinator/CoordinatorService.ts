@@ -37,6 +37,7 @@ import {
   type SourceHealth,
   type StandingOrder,
   type StandingOrderId,
+  type StandingOrderResult,
   ThreadId,
   type TurnContext,
   type WakeDigest,
@@ -330,8 +331,11 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: StandingOrderInput,
     ) => Effect.Effect<StandingOrder, CoordinatorError>;
-    /** What setting order `id` cut from some thread's turn context, or null. */
-    readonly standingOrderWarning: (id: StandingOrderId) => Effect.Effect<string | null>;
+    /** Adds an order, with a warning naming any order it leaves out of some thread's turn context. */
+    readonly addStandingOrder: (
+      caller: CoordinatorCaller,
+      input: StandingOrderInput,
+    ) => Effect.Effect<typeof StandingOrderResult.Type, CoordinatorError>;
     readonly retireStandingOrder: (
       caller: CoordinatorCaller,
       id: StandingOrderId,
@@ -444,7 +448,7 @@ export const unavailable: CoordinatorService["Service"] = {
   upsertGrantEntry: refuseUnconfigured,
   retireGrantEntry: refuseUnconfigured,
   upsertStandingOrder: refuseUnconfigured,
-  standingOrderWarning: () => Effect.succeed(null),
+  addStandingOrder: refuseUnconfigured,
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
@@ -1906,7 +1910,7 @@ const make = Effect.gen(function* () {
   const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
     id: StandingOrderId,
   ) {
-    return yield* Effect.all([orders.list, overseerIdentity, registry.overseenThreadIds]).pipe(
+    return yield* Effect.all([orders.allActive, overseerIdentity, registry.overseenThreadIds]).pipe(
       Effect.map(([active, identity, overseen]) =>
         unreachedOrdersWarning(active, id, identity, overseen),
       ),
@@ -1918,6 +1922,15 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+  });
+
+  const addStandingOrder = Effect.fn("CoordinatorService.addStandingOrder")(function* (
+    caller: CoordinatorCaller,
+    input: StandingOrderInput,
+  ) {
+    const order = yield* upsertStandingOrder(caller, input);
+    const warning = yield* standingOrderWarning(order.id);
+    return warning === null ? { order } : { order, warning };
   });
 
   const retireStandingOrder = Effect.fn("CoordinatorService.retireStandingOrder")(function* (
@@ -2087,7 +2100,7 @@ const make = Effect.gen(function* () {
     upsertGrantEntry,
     retireGrantEntry,
     upsertStandingOrder,
-    standingOrderWarning,
+    addStandingOrder,
     retireStandingOrder,
     recordCreation,
     completeDeletion,

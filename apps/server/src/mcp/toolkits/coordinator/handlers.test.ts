@@ -110,7 +110,7 @@ const METHODS = [
   "watch",
   "removeWatch",
   "upsertStandingOrder",
-  "standingOrderWarning",
+  "addStandingOrder",
   "retireStandingOrder",
   "gatherEvidence",
   "attachEvidence",
@@ -796,8 +796,7 @@ it.effect("returns the service's standing-order warning and left-out orders to t
   } as const;
   return withHarness(
     {
-      upsertStandingOrder: () => Effect.succeed(order),
-      standingOrderWarning: () => Effect.succeed("order_1 is not shown"),
+      addStandingOrder: () => Effect.succeed({ order, warning: "order_1 is not shown" }),
       reportStatus: () => Effect.succeed(report),
     },
     ({ calls }) =>
@@ -808,7 +807,7 @@ it.effect("returns the service's standing-order warning and left-out orders to t
           callers.coordinator,
         );
         expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
-        expect(calls[0]).toMatchObject(["upsertStandingOrder", {}, { forPerson: true }]);
+        expect(calls[0]).toMatchObject(["addStandingOrder", {}, { forPerson: true }]);
         const read = yield* call(
           "coordinator_report_status",
           { update: "Reading orders", needs: "nothing" },

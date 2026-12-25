@@ -116,9 +116,7 @@ const handlers = {
   coordinator_standing_order: handler("coordinator", (service, caller, input) =>
     Effect.gen(function* () {
       if (!("retire" in input)) {
-        const order = yield* service.upsertStandingOrder(caller, input);
-        const warning = yield* service.standingOrderWarning(order.id);
-        return warning === null ? { order } : { order, warning };
+        return yield* service.addStandingOrder(caller, input);
       }
       const { standingOrders } = yield* service.snapshot(caller);
       const order = standingOrders.find((candidate) => candidate.id === input.retire);

@@ -3056,7 +3056,7 @@ it.effect("returns in a status report exactly the orders the thread's turn conte
   Effect.gen(function* () {
     const service = yield* CoordinatorService;
     const general = yield* fillOrders(12);
-    const late = yield* service.upsertStandingOrder(
+    const { order: late, warning } = yield* service.addStandingOrder(
       { kind: "thread", threadId: coordinator },
       { text: "Late rule ".padEnd(400, "x"), scope: { kind: "all-overseen" } },
     );
@@ -3064,7 +3064,7 @@ it.effect("returns in a status report exactly the orders the thread's turn conte
       text: "Only for another thread.",
       scope: { kind: "threads", threadIds: [other] },
     });
-    assert.include((yield* service.standingOrderWarning(late.id)) ?? "", late.id);
+    assert.include(warning ?? "", late.id);
 
     const injected = (yield* service.turnContextFor(worker))!.standingOrders.map(
       (order) => order.text,
@@ -3081,6 +3081,40 @@ it.effect("returns in a status report exactly the orders the thread's turn conte
       // The server seeds its own orders, which every overseen thread gets too.
       [...STANDING_ORDER_SEED.map((order) => order.text), ...general, late.text].toSorted(),
     );
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("fits, returns and warns about an order older than the newest 500", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    for (const seed of STANDING_ORDER_SEED) yield* service.retireStandingOrder(person, seed.id);
+    const { order: oldest } = yield* service.addStandingOrder(person, {
+      text: "Oldest rule ".padEnd(400, "x"),
+      scope: { kind: "threads", threadIds: [worker] },
+    });
+    yield* TestClock.adjust("1 second");
+    for (let index = 0; index < 500; index++) {
+      yield* service.upsertStandingOrder(person, {
+        text: `Elsewhere ${index}`,
+        scope: { kind: "threads", threadIds: [other] },
+      });
+    }
+    assert.deepStrictEqual((yield* service.turnContextFor(worker))!.standingOrders, [oldest]);
+
+    let warning: string | undefined;
+    for (let index = 0; warning === undefined && index < 12; index++) {
+      yield* TestClock.adjust("1 second");
+      ({ warning } = yield* service.addStandingOrder(person, {
+        text: `Filler ${index} `.padEnd(400, "x"),
+        scope: { kind: "all-overseen" },
+      }));
+    }
+
+    assert.include(warning ?? "", oldest.id);
+    assert.include((yield* service.turnContextFor(worker))!.text, "Standing orders left out: 1.");
+    assert.deepStrictEqual((yield* reportFrom(worker)).standingOrdersLeftOut, {
+      count: 1,
+      texts: [oldest.text],
+    });
   }).pipe(Effect.provide(contextLayer([]))),
 );
 it.effect("adds nothing to a status report from a thread that is missing no order", () =>
@@ -3133,7 +3167,7 @@ it.effect("gives no warning for room taken by orders of a thread nobody oversees
   Effect.gen(function* () {
     const service = yield* CoordinatorService;
     const set = (label: string, scope: StandingOrder["scope"]) =>
-      service.upsertStandingOrder(person, { text: `${label} `.padEnd(400, "x"), scope });
+      service.addStandingOrder(person, { text: `${label} `.padEnd(400, "x"), scope });
     const finished: StandingOrder["scope"] = {
       kind: "threads",
       threadIds: [ThreadId.make("thread:finished")],
@@ -3141,14 +3175,18 @@ it.effect("gives no warning for room taken by orders of a thread nobody oversees
     for (let index = 0; index < 12; index++) yield* set(`Finished ${index}`, finished);
     const general = yield* set("General", { kind: "all-overseen" });
 
-    assert.isNull(yield* service.standingOrderWarning(general.id));
+    assert.notProperty(general, "warning");
   }).pipe(Effect.provide(contextLayer([]))),
 );
 it.effect("says so when it cannot check whether a new standing order reaches threads", () =>
   Effect.gen(function* () {
     const service = yield* CoordinatorService;
-    const warning = yield* service.standingOrderWarning(StandingOrderId.make("order_new"));
+    const { order, warning } = yield* service.addStandingOrder(person, {
+      text: "A new rule.",
+      scope: { kind: "all-overseen" },
+    });
 
+    assert.strictEqual(order.id, "order_new");
     assert.include(warning ?? "", "order_new is saved");
     assert.include(warning ?? "", "could not be checked");
   }).pipe(
@@ -3159,7 +3197,16 @@ it.effect("says so when it cannot check whether a new standing order reaches thr
         false,
         Layer.mock(StandingOrders)({
           watches: Effect.succeed([]),
-          list: Effect.fail(
+          upsert: () =>
+            Effect.succeed({
+              id: StandingOrderId.make("order_new"),
+              text: "A new rule.",
+              scope: { kind: "all-overseen" },
+              createdAt: at(0),
+              createdBy: "person",
+              retiredAt: null,
+            }),
+          allActive: Effect.fail(
             new CoordinatorError({ reason: "store_failed", detail: "orders unavailable" }),
           ),
         }),

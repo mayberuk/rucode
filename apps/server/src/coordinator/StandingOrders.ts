@@ -239,8 +239,10 @@ export function coordinatorMandate(
 export class StandingOrders extends Context.Service<
   StandingOrders,
   {
-    /** Active orders, newest first. */
+    /** Active orders, newest first, up to the listing limit. */
     readonly list: Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
+    /** Every active order, newest first. */
+    readonly allActive: Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
     /** The orders an overseen thread's turn context has no room for, the person's first. */
     readonly leftOutFor: (
       threadId: ThreadId,
@@ -295,12 +297,14 @@ const make = Effect.gen(function* () {
   });
   yield* store.inTransaction(seed).pipe(Effect.mapError(storeFailed));
 
-  const list = store
-    .listRecords({ kind: "standing-order", status: "active", limit: LISTING_LIMIT })
-    .pipe(
+  const active = (limit: number) =>
+    store.listRecords({ kind: "standing-order", status: "active", limit }).pipe(
       Effect.map((records) => records.map((record) => record.body)),
       Effect.mapError(storeFailed),
     );
+  const list = active(LISTING_LIMIT);
+  // What fits is decided over all of them: a cap would drop an old order before its scope is read.
+  const allActive = active(Number.MAX_SAFE_INTEGER);
 
   const upsert = Effect.fn("StandingOrders.upsert")(function* (
     caller: GrantCaller,
@@ -432,7 +436,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     overseer: { readonly name: string; readonly environmentLabel: string },
   ) =>
-    Effect.map(list, (orders) =>
+    Effect.map(allActive, (orders) =>
       fitOrders(overseenHeader(overseer), applicableOrders(orders, threadId)),
     );
 
@@ -466,6 +470,7 @@ const make = Effect.gen(function* () {
 
   return {
     list,
+    allActive,
     leftOutFor: (
       threadId: ThreadId,
       overseer: { readonly name: string; readonly environmentLabel: string },
