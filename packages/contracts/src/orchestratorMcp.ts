@@ -884,6 +884,11 @@ export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
       description: "Re-probe provider model catalogs.",
     }),
   ),
+  includeDisabled: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "Also list instances disabled here or for this project.",
+    }),
+  ),
 });
 export type OrchestratorMcpCapabilitiesInput = typeof OrchestratorMcpCapabilitiesInput.Type;
 
@@ -908,6 +913,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       favorite: Schema.optional(Schema.Literal(true)),
     }),
   ),
+  /** Set when `models` is empty because that instance lists the same ones. */
+  modelsSameAs: Schema.optionalKey(ProviderInstanceId),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),

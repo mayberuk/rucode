@@ -21,6 +21,7 @@ import {
   type UsageMachine,
   type UsageReadBody,
   type UsageReadRequest,
+  type UsageToolInput,
   type UsageTotals,
   type UsageWindowForecast,
 } from "@t3tools/contracts";
@@ -476,7 +477,7 @@ describe("usageToolAnswer pools", () => {
         },
       );
       assert.deepStrictEqual(
-        [result.pools[0]!.coveredUntil, result.pools[0]!.gap],
+        [result.pools![0]!.coveredUntil, result.pools![0]!.gap],
         [coveredUntil, gap],
       );
     }),
@@ -538,7 +539,7 @@ describe("usageToolAnswer pools", () => {
           accounts: accountsRead(windows === null ? [] : [reading(WORK, windows)], []),
         },
       );
-      assert.strictEqual(result.pools[0]!.accounts[0]!.state, state);
+      assert.strictEqual(result.pools![0]!.accounts[0]!.state, state);
     }),
   );
 
@@ -566,7 +567,7 @@ describe("usageToolAnswer pools", () => {
     Effect.gen(function* () {
       const result = yield* ask({ headroomPercent: percent });
       assert.deepStrictEqual(
-        result.pools.map((entry) => entry.headroomAt),
+        result.pools!.map((entry) => entry.headroomAt),
         [at(personal), at(work), at(claude)],
       );
     }),
@@ -944,7 +945,6 @@ describe("usageToolAnswer spend", () => {
         label: null,
         totals: value,
         costSource,
-        own: null,
         children: null,
       });
       const checkoutTotals = {
@@ -1014,7 +1014,21 @@ describe("usageToolAnswer spend", () => {
     }),
   );
 
-  it.effect("splits thread groups into their own and their delegated threads' requests", () =>
+  it.effect.each<{ name: string; extra: UsageToolInput; withPools: boolean }>([
+    { name: "a bare spend question", extra: {}, withPools: false },
+    { name: "spend with a pool named", extra: { pool: PERSONAL_POOL }, withPools: true },
+    { name: "spend with headroom asked", extra: { headroomPercent: 20 }, withPools: true },
+  ])("returns limit windows for $name only when asked", ({ extra, withPools }) =>
+    Effect.gen(function* () {
+      const result = yield* ask(
+        { ...extra, spend: { groupBy: "model", range: "24h" } },
+        { ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]]) },
+      );
+      assert.strictEqual(result.pools !== null, withPools);
+    }),
+  );
+
+  it.effect("adds delegated threads' requests beside a thread group that has any", () =>
     Effect.gen(function* () {
       const result = yield* ask(
         { spend: { groupBy: "thread", range: "24h", initiative: "checkout" } },
@@ -1053,14 +1067,14 @@ describe("usageToolAnswer spend", () => {
         result.spend!.groups.map((group) => [
           group.key,
           group.totals.costUsd,
-          group.own?.costUsd,
-          group.children?.costUsd,
-          group.children?.requests,
+          "own" in group,
+          group.children?.costUsd ?? null,
+          group.children?.requests ?? null,
         ]),
         [
-          ["thread-parent", 9, 9, 5, 2],
-          ["thread-solo", 4, 4, 0, 0],
-          ["none", 1, undefined, undefined, undefined],
+          ["thread-parent", 9, false, 5, 2],
+          ["thread-solo", 4, false, null, null],
+          ["none", 1, false, null, null],
         ],
       );
       assert.strictEqual(result.spend!.totals.costUsd, 14);

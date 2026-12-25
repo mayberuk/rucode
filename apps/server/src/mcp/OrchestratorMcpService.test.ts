@@ -123,6 +123,14 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+const sharedModelIds = (
+  result: OrchestratorMcpCapabilitiesResult,
+  instanceId: ProviderInstanceId,
+): ReadonlyArray<string> | undefined => {
+  const entry = result.providers.find((provider) => provider.providerInstanceId === instanceId);
+  if (entry?.modelsSameAs !== undefined) return sharedModelIds(result, entry.modelsSameAs);
+  return entry?.models.map((model) => model.id);
+};
 const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2813,13 +2821,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const capabilities = yield* service.capabilities(scope);
+          const all = { includeDisabled: true };
+          const capabilities = yield* service.capabilities(scope, all);
           const byId = new Map(
             capabilities.providers.map((provider) => [provider.providerInstanceId, provider]),
           );
           for (const provider of providers) {
             assert.deepEqual(
-              byId.get(provider.instanceId)?.models.map((model) => model.id),
+              sharedModelIds(capabilities, provider.instanceId),
               provider.models.map((model) => model.slug),
             );
           }
@@ -2836,12 +2845,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               },
             ],
           }));
-          const refreshed = yield* service.capabilities(scope);
+          const refreshed = yield* service.capabilities(scope, all);
           for (const provider of providers) {
             assert.deepEqual(
-              refreshed.providers
-                .find((entry) => entry.providerInstanceId === provider.instanceId)
-                ?.models.map((model) => model.id),
+              sharedModelIds(refreshed, provider.instanceId),
               provider.models.map((model) => model.slug),
             );
           }
@@ -3012,14 +3019,72 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       },
     ];
 
-    const capabilitiesWith = (search?: string, providers = catalog) =>
+    it.effect("lists one model list for instances of a driver that offer the same models", () =>
+      Effect.gen(function* () {
+        const claude = {
+          ...providerSnapshot({
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            driver: ProviderDriverKind.make("claudeAgent"),
+          }),
+          models: [model("opus"), model("sonnet")],
+        };
+        const second = { ...claude, instanceId: ProviderInstanceId.make("claude-second") };
+        // Another driver with the same ids keeps its own list.
+        const other = { ...claude, ...catalog[0]!, models: claude.models };
+        const capabilities = yield* capabilitiesWith(undefined, [claude, other, second]);
+        const [first, different, repeat] = capabilities.providers;
+        assert.deepEqual(
+          first!.models.map((entry) => entry.id),
+          ["opus", "sonnet"],
+        );
+        assert.isUndefined(first!.modelsSameAs);
+        assert.isUndefined(different!.modelsSameAs);
+        assert.strictEqual(repeat!.modelsSameAs, claude.instanceId);
+        assert.deepEqual(repeat!.models, []);
+        // A reader that does not know `modelsSameAs` must still see that models were left out.
+        assert.strictEqual(repeat!.omittedModels, 2);
+      }),
+    );
+
+    it.effect("lists disabled instances only when asked", () =>
+      Effect.gen(function* () {
+        const [codex, opencode] = catalog;
+        const providers = [codex!, { ...opencode!, enabled: false }];
+        const ids = (result: OrchestratorMcpCapabilitiesResult) =>
+          result.providers.map((provider) => provider.providerInstanceId);
+        assert.deepEqual(ids(yield* capabilitiesWith(undefined, providers)), [codexInstanceId]);
+        assert.deepEqual(
+          ids(yield* capabilitiesWith(undefined, providers, { includeDisabled: true })),
+          [codexInstanceId, opencodeInstanceId],
+        );
+      }),
+    );
+
+    const capabilitiesWith = (
+      search?: string,
+      providers = catalog,
+      input: { readonly includeDisabled?: boolean } = {},
+    ) =>
       Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.capabilities(scope, search === undefined ? {} : { search });
+        return yield* service.capabilities(scope, {
+          ...input,
+          ...(search === undefined ? {} : { search }),
+        });
       }).pipe(
         Effect.provide(
           layerOrchestratorMcp({
             settings: {
+              providerInstances: {
+                [opencodeInstanceId]: {
+                  driver: ProviderDriverKind.make("opencode"),
+                  enabled: true,
+                },
+                [ProviderInstanceId.make("claude-second")]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                },
+              },
               favorites: [
                 { provider: codexInstanceId, model: "gpt-4" },
                 { provider: opencodeInstanceId, model: "oc/m10-previous" },
@@ -3395,6 +3460,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         result: null,
       });
       const layerService = layerOrchestratorMcp({
+        settings: {
+          providerInstances: {
+            [opencodeInstanceId]: {
+              driver: ProviderDriverKind.make("opencode"),
+              enabled: true,
+            },
+          },
+        },
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
             ...real,

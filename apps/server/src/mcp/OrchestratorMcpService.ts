@@ -23,6 +23,7 @@ import {
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
+  type OrchestratorMcpProviderCapability,
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
@@ -460,6 +461,29 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
   return `Advertised models: ${listed.map((model) => model.slug).join(", ")}${
     omitted > 0 ? ` and ${omitted} more; orchestrator_capabilities with search finds them` : ""
   }.`;
+}
+
+/** Accounts of one driver usually list the same models; only the first repeats them. */
+function shareModelLists(
+  providers: ReadonlyArray<OrchestratorMcpProviderCapability>,
+): ReadonlyArray<OrchestratorMcpProviderCapability> {
+  const holders = new Map<string, ProviderInstanceId>();
+  return providers.map((provider) => {
+    if (provider.models.length === 0) return provider;
+    const key = JSON.stringify([provider.driverKind, provider.models, provider.omittedModels]);
+    const holder = holders.get(key);
+    if (holder === undefined) {
+      holders.set(key, provider.providerInstanceId);
+      return provider;
+    }
+    return {
+      ...provider,
+      models: [],
+      modelsSameAs: holder,
+      // A peer on an older version drops `modelsSameAs`, so the count must say models were left out.
+      omittedModels: provider.models.length + (provider.omittedModels ?? 0),
+    };
+  });
 }
 
 /** Option ids and allowed values are all a delegating agent needs; labels are UI copy. */
@@ -3455,6 +3479,12 @@ const make = Effect.gen(function* () {
         .split(/\s+/)
         .filter(Boolean);
       const now = yield* DateTime.now;
+      const listedProviders = providers.filter(
+        (provider) =>
+          input.includeDisabled === true ||
+          provider.instanceId === inherited?.instanceId ||
+          (provider.enabled && enabledForCaller(provider)),
+      );
       const delegateProfiles =
         parent === undefined
           ? []
@@ -3483,56 +3513,58 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
-        providers: providers.map((provider) => {
-          // Snapshots list instances any project enables; delegate_task checks the caller's project.
-          const constraints = providerConstraints(
-            enabledForCaller(provider) ? provider : { ...provider, enabled: false },
-            orchestrationCapableInstanceIds.has(provider.instanceId),
-          );
-          const isFavorite = (model: ServerProviderModel) =>
-            (settings.favorites ?? []).some(
-              (favorite) =>
-                favorite.provider === provider.instanceId &&
-                resolveModelFavoriteSlug([provider], favorite) === model.slug,
+        providers: shareModelLists(
+          listedProviders.map((provider) => {
+            // Snapshots list instances any project enables; delegate_task checks the caller's project.
+            const constraints = providerConstraints(
+              enabledForCaller(provider) ? provider : { ...provider, enabled: false },
+              orchestrationCapableInstanceIds.has(provider.instanceId),
             );
-          const { listed, omitted } = listCapabilityModels({
-            provider,
-            preferences: settings.providerModelPreferences?.[provider.instanceId],
-            searchTerms,
-            isPinned: (model) =>
-              model.isCustom ||
-              (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
-              isFavorite(model),
-          });
-          return {
-            providerInstanceId: provider.instanceId,
-            driverKind: provider.driver,
-            displayName: provider.displayName ?? null,
-            models: listed.map((model) => {
-              const options = model.capabilities?.optionDescriptors ?? [];
-              return {
-                id: model.slug,
-                ...(model.name.toLowerCase() === model.slug.toLowerCase()
-                  ? {}
-                  : { label: model.name }),
-                ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
-                ...(isFavorite(model) ? { favorite: true as const } : {}),
-              };
-            }),
-            ...(omitted === 0 ? {} : { omittedModels: omitted }),
-            ...(provider.supportedRuntimeModes === undefined ||
-            provider.supportedRuntimeModes.length === 0
-              ? {}
-              : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
-            constraints: [...constraints],
-            limitedUntil: Option.match(
-              Option.fromNullishOr(limitedUntilFor(provider.usageLimits, now)),
-              { onNone: () => null, onSome: DateTime.formatIso },
-            ),
-          };
-        }),
+            const isFavorite = (model: ServerProviderModel) =>
+              (settings.favorites ?? []).some(
+                (favorite) =>
+                  favorite.provider === provider.instanceId &&
+                  resolveModelFavoriteSlug([provider], favorite) === model.slug,
+              );
+            const { listed, omitted } = listCapabilityModels({
+              provider,
+              preferences: settings.providerModelPreferences?.[provider.instanceId],
+              searchTerms,
+              isPinned: (model) =>
+                model.isCustom ||
+                (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
+                isFavorite(model),
+            });
+            return {
+              providerInstanceId: provider.instanceId,
+              driverKind: provider.driver,
+              displayName: provider.displayName ?? null,
+              models: listed.map((model) => {
+                const options = model.capabilities?.optionDescriptors ?? [];
+                return {
+                  id: model.slug,
+                  ...(model.name.toLowerCase() === model.slug.toLowerCase()
+                    ? {}
+                    : { label: model.name }),
+                  ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
+                  ...(isFavorite(model) ? { favorite: true as const } : {}),
+                };
+              }),
+              ...(omitted === 0 ? {} : { omittedModels: omitted }),
+              ...(provider.supportedRuntimeModes === undefined ||
+              provider.supportedRuntimeModes.length === 0
+                ? {}
+                : { runtimeModes: [...provider.supportedRuntimeModes] }),
+              canRunChildTask: constraints.length === 0,
+              canRunCrossProviderChildTask: constraints.length === 0,
+              constraints: [...constraints],
+              limitedUntil: Option.match(
+                Option.fromNullishOr(limitedUntilFor(provider.usageLimits, now)),
+                { onNone: () => null, onSome: DateTime.formatIso },
+              ),
+            };
+          }),
+        ),
         ...(delegateProfiles.length === 0 ? {} : { delegateProfiles }),
         features: {
           appOwnedSubagents: true,
