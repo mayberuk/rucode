@@ -330,7 +330,13 @@ export function fromRunner(
       modelSelection: input.modelSelection,
       ...buildNoteRepeatCheckPrompt(input),
     });
-    const cut = (value: string) => value.trim().slice(0, NOTE_REPEAT_MAX_CHARS).trimEnd();
+    // Half an emoji serializes to a lone surrogate escape, which JSON parsers can reject.
+    const cut = (value: string) =>
+      value
+        .trim()
+        .slice(0, NOTE_REPEAT_MAX_CHARS)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd();
     const reason = cut(generated.reason);
     if (!reason) {
       return yield* new TextGenerationError({
