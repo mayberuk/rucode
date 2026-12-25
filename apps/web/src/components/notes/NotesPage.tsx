@@ -42,7 +42,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { FiveAtATime } from "./FiveAtATime";
 import { NotesList } from "./NotesList";
-import { openNoteOf, type NotesSearch } from "./notesSearch.logic";
+import { notesSearchFromUrl, openNoteOf, type NotesSearch } from "./notesSearch.logic";
 import { NoteTicket } from "./NoteTicket";
 import { toNoteDay } from "./noteTicket.logic";
 import { openNoteSource } from "./openNoteSource";
@@ -88,7 +88,8 @@ function useOpenThread() {
 
 export function NotesPage() {
   const navigate = useNavigate();
-  const { history } = useRouter();
+  const router = useRouter();
+  const { history } = router;
   const search = useSearch({ from: "/_chat/notes" });
   const today = toNoteDay(new Date(`${useNowMinute()}:00Z`));
   const beside = useMediaQuery({ min: BESIDE_MIN_PX });
@@ -112,6 +113,7 @@ export function NotesPage() {
       : { environmentId: link.environmentId, key: held.note?.key ?? link.key };
   const openId = open === null ? null : noteId(open);
 
+  const main = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
   const shown = useRef({ openId, five: search.five });
@@ -146,15 +148,18 @@ export function NotesPage() {
     if (history.location.state.noteOpenedFromList) history.back();
     else void navigate({ to: "/notes", search: { ...NO_SEARCH, tab: search.tab }, replace: true });
   });
-  const showTab = (next: NoteTab) =>
+  // The list also calls this when a server answers, which can be after he moved on.
+  const showTab = useStableCallback((next: NoteTab) => {
+    const { pathname, search: raw } = router.latestLocation;
+    if (main.current === null || pathname !== "/notes") return;
+    const now = notesSearchFromUrl(raw);
+    if (!missing && next === (now.tab ?? "open")) return;
     void navigate({
       to: "/notes",
-      search: {
-        ...(missing ? NO_SEARCH : search),
-        tab: next === "open" ? undefined : next,
-      },
+      search: { ...(missing ? NO_SEARCH : now), tab: next === "open" ? undefined : next },
       replace: true,
     });
+  });
   const showFive = (five: true | undefined) =>
     void navigate({
       to: "/notes",
@@ -180,6 +185,7 @@ export function NotesPage() {
 
   return (
     <SidebarInset
+      ref={main}
       {...workspaceAreaProps("notes", 1)}
       data-page="notes"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
