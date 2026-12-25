@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   NoteError,
+  ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
   WS_METHODS,
   type Note,
@@ -10,18 +11,22 @@ import {
   type NoteSetStatusInput,
   type NotesListInput,
   type NoteStartInput,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import { noteTab } from "@t3tools/shared/noteList";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import {
+  addSecondEnvironment,
   answerRpc,
   dropConnection,
   ENVIRONMENT_ID,
+  fakeDriver,
   installFakeDriver,
   installFakeEnvironment,
   PROJECT_ID,
@@ -32,6 +37,7 @@ import { act, clickWithFakeTimers, fakeTimers } from "../../../test/render";
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { readProjects } = await import("~/state/entities");
 const { linkNoteToThread } = await import("~/state/notes");
 const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
 
@@ -105,7 +111,10 @@ const notFound = (key: string) =>
 async function openNotes(
   path: string,
   notes: ReadonlyArray<Note>,
-  options: { readonly width?: number; readonly beforeOpen?: () => Promise<Disposable> } = {},
+  options: {
+    readonly width?: number;
+    readonly beforeOpen?: () => Promise<Disposable | AsyncDisposable>;
+  } = {},
 ) {
   await using stack = new AsyncDisposableStack();
   vi.setSystemTime(NOW);
@@ -366,6 +375,80 @@ describe("the list", () => {
     expect(keys(false)).toEqual([...loaded, ["server", "ten-days"]]);
   });
 
+  it("stops waiting for the next page of an environment that is no longer connected", async () => {
+    const laptopId = EnvironmentId.make("environment-laptop");
+    const { connect } = fakeDriver;
+    const takingNotes = (config: ServerConfig): ServerConfig => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: { ...config.environment.capabilities, issues: true },
+      },
+    });
+    // `addSecondEnvironment` has no option for a server that takes notes.
+    using _takesNotes = vi.spyOn(fakeDriver, "connect").mockImplementation((entry) =>
+      connect(entry).pipe(
+        Effect.map(({ session, ...lease }) => ({
+          ...lease,
+          session:
+            entry.target.environmentId !== laptopId
+              ? session
+              : {
+                  ...session,
+                  initialConfig: session.initialConfig.pipe(Effect.map(takingNotes)),
+                  subscribeServerConfig: () =>
+                    session
+                      .subscribeServerConfig()
+                      .pipe(
+                        Stream.map((event) =>
+                          event.type === "snapshot"
+                            ? { ...event, config: takingNotes(event.config) }
+                            : event,
+                        ),
+                      ),
+                },
+        })),
+      ),
+    );
+    let dropLaptop = () => {};
+    await using _notes = await openNotes(
+      "/notes",
+      [makeNote("yesterday"), makeNote("ten-days", { created: daysAgo(10) })],
+      {
+        beforeOpen: async () => {
+          const laptop = await addSecondEnvironment([], {
+            environmentId: laptopId,
+            label: "laptop",
+            answers: {
+              [WS_METHODS.notesList]: ({ cursor }: NotesListInput) =>
+                cursor === undefined
+                  ? Effect.succeed({
+                      rows: [rowOf(makeNote("two-days", { created: daysAgo(2) }))],
+                      nextCursor: "after-two-days",
+                      pickedUp: [],
+                    })
+                  : Effect.never,
+            },
+          });
+          dropLaptop = laptop.drop;
+          return laptop;
+        },
+      },
+    );
+    await expect.element(title("two-days")).toBeVisible();
+    await expect.element(title("yesterday")).toBeVisible();
+    await expect.element(title("ten-days")).not.toBeInTheDocument();
+
+    await act(() => dropLaptop());
+
+    await expect.element(title("ten-days")).toBeVisible();
+    expect(rowTexts().map(([name]) => name)).toEqual([
+      "Title of yesterday",
+      "Title of two-days",
+      "Title of ten-days",
+    ]);
+  });
+
   it("says why notes could not be read, and Try again brings them", async () => {
     let failing = true;
     await using _notes = await openNotes("/notes", [], {
@@ -449,6 +532,37 @@ describe("adding a line", () => {
     await pass(2_000);
     await expect.element(page.getByText("Sidebar flickers", { exact: true })).toBeVisible();
     expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Open"]);
+  });
+
+  it("saves a line while there is no project", async () => {
+    await using notes = await openNotes("/notes", [], {
+      beforeOpen: async () =>
+        answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribeShell, () =>
+          Stream.make(
+            {
+              kind: "snapshot",
+              snapshot: {
+                schemaVersion: 1,
+                snapshotSequence: 1,
+                projects: [],
+                threads: [],
+                archivedThreads: [],
+              },
+            },
+            { kind: "synchronized" },
+          ).pipe(Stream.concat(Stream.never)),
+        ),
+    });
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+
+    await addLine().fill("first thought");
+    await expect.element(page.getByRole("button", { name: "Add note" })).toBeEnabled();
+    await userEvent.keyboard("{Enter}");
+
+    await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
+    expect(rowTexts()).toEqual([["first thought", "Open · Filling in"]]);
+    expect(notes.calls.add).toEqual([{ said: "first thought", flag: false }]);
+    expect(readProjects()).toEqual([]);
   });
 
   it("comes back to Open when it was written on another tab", async () => {
@@ -591,6 +705,27 @@ describe("a ticket", () => {
     await expect.element(ticket().getByRole("button", { name: "Start it" })).toBeVisible();
     expect(notes.calls.stop).toEqual([{ key: "again" }]);
     await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Open · Deep study"]]));
+  });
+
+  it("opens the thread with Try it when settling that thread closed the note", async () => {
+    await using notes = await openNotes("/notes?tab=closed", [
+      makeNote("settled", {
+        status: "closed",
+        closedAt: daysAgo(1),
+        built: {
+          url: `t3-thread://v2/${ENVIRONMENT_ID}/${WORK}`,
+          label: "Fix question count",
+        },
+      }),
+    ]);
+    await title("settled").click();
+
+    await ticket().getByRole("button", { name: "Try it" }).click();
+
+    await vi.waitFor(() =>
+      expect(notes.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`),
+    );
+    await expect.element(page.getByText("Could not open the link")).not.toBeInTheDocument();
   });
 
   it("offers the projects when the server cannot tell where to start", async () => {
