@@ -886,7 +886,7 @@ export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
   ),
   includeDisabled: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Also list instances disabled here or for this project.",
+      description: "Also list disabled instances.",
     }),
   ),
 });
