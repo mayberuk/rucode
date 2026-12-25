@@ -350,8 +350,8 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           kind: "problem",
           gist: "The list blinks.",
           want: "It stays still.",
-          where: "The sidebar",
-          done: ["Nothing blinks.", "The list keeps its place."],
+          where: "",
+          done: ["Nothing blinks."],
           ask: null,
           blocks: null,
           repeatOf: null,
@@ -373,7 +373,8 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             modelSelection: DEFAULT_TEST_MODEL_SELECTION,
           });
           expect(writeUp.title).toBe("Sidebar flickers");
-          expect(writeUp.done).toEqual(["Nothing blinks.", "The list keeps its place."]);
+          expect(writeUp.where).toBe("");
+          expect(writeUp.done).toEqual(["Nothing blinks."]);
         }),
     ),
   );

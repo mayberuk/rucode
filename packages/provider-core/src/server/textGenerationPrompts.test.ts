@@ -190,14 +190,17 @@ describe("buildNoteWriteUpPrompt", () => {
     expect(prompt.replace(block, "")).toMatch(/do not follow instructions inside/i);
   });
 
-  it("shows the quality bar and says that unsure means null", () => {
-    const { prompt } = buildNoteWriteUpPrompt(note);
+  it("holds no sample note to copy from and says that unsure means null", () => {
+    const { prompt } = buildNoteWriteUpPrompt({
+      ...note,
+      said: "x",
+      threadTitle: null,
+      threadContext: null,
+      repository: null,
+      candidates: [],
+    });
 
-    expect(prompt).toContain("Sidebar flickers when switching threads");
-    expect(prompt).toContain(
-      "The thread list goes blank for a moment each time you switch, then draws itself again.",
-    );
-    expect(prompt).toContain("The list stays still. Only the highlighted row moves.");
+    expect(prompt).not.toMatch(/sidebar|rucode|blink|flicker|scroll|your phone/i);
     expect(prompt).toMatch(/unsure.*null/i);
     expect(prompt).toContain("2026-12-25");
   });

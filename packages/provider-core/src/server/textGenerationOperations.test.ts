@@ -536,6 +536,15 @@ it.effect.each([
   }),
 );
 
+it.effect("keeps a write-up that names no place and holds one check", () =>
+  Effect.gen(function* () {
+    const thin = { ...noteReply, where: "", done: ["Only."] };
+    const writeUp = yield* writeUpFrom(JSON.stringify(thin));
+
+    assert.deepEqual<unknown>(writeUp, thin);
+  }),
+);
+
 it.effect("keeps a question with two answers", () =>
   Effect.gen(function* () {
     const writeUp = yield* writeUpFrom(JSON.stringify({ ...noteReply, ask: phoneAsk }));
@@ -555,8 +564,7 @@ it.effect.each([
   { name: "a blank title", reply: JSON.stringify({ ...noteReply, title: " " }) },
   { name: "a blank gist", reply: JSON.stringify({ ...noteReply, gist: " " }) },
   { name: "a blank want", reply: JSON.stringify({ ...noteReply, want: " " }) },
-  { name: "a blank place", reply: JSON.stringify({ ...noteReply, where: " " }) },
-  { name: "one check", reply: JSON.stringify({ ...noteReply, done: ["Only.", " "] }) },
+  { name: "no checks", reply: JSON.stringify({ ...noteReply, done: [" "] }) },
 ])("fails a note write-up reply with $name", ({ reply }) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(writeUpFrom(reply));

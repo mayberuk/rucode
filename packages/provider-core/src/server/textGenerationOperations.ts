@@ -293,7 +293,7 @@ export function fromRunner(
     const want = singleLine(generated.want);
     const where = singleLine(generated.where);
     const done = filledLines(generated.done).slice(0, 3);
-    if (!title || !gist || !want || !where || done.length < 2) {
+    if (!title || !gist || !want || done.length === 0) {
       return yield* new TextGenerationError({
         operation: "generateNoteWriteUp",
         detail: "The model returned an incomplete note write-up.",
