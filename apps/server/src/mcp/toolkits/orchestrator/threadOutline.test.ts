@@ -37,16 +37,16 @@ const layer = McpToolkitSupport.makeMcpTestBaseLayer({
 });
 
 type Say =
-  | { readonly user: string; readonly run: string; readonly agentFrom?: string }
+  | { readonly user: string; readonly run?: string; readonly agentFrom?: string }
   | { readonly wake: string; readonly run: string }
   | { readonly notice: string; readonly run: string }
-  | { readonly answer: string; readonly run: string };
+  | { readonly answer: string; readonly run?: string };
 
 const turnItem = (threadId: ThreadId, say: Say, ordinal: number): OrchestrationV2TurnItem => {
   const base = {
     id: TurnItemId.make(`${threadId}:item:${ordinal}`),
     threadId,
-    runId: RunId.make(`${threadId}:${say.run}`),
+    runId: say.run === undefined ? null : RunId.make(`${threadId}:${say.run}`),
     nodeId: null,
     providerThreadId: null,
     providerTurnId: null,
@@ -137,7 +137,7 @@ const seed = (
         },
       },
     ];
-    for (const [index, name] of [...new Set(says.map((say) => say.run))].entries()) {
+    for (const [index, name] of [...new Set(says.flatMap((say) => say.run ?? []))].entries()) {
       const runId = RunId.make(`${id}:${name}`);
       const run: OrchestrationV2Run = {
         id: runId,
@@ -268,6 +268,26 @@ it.layer(layer, { excludeTestServices: true })("thread outline entries", (it) =>
         latestAnswer: { position: 4, text: "Retries are logged." },
       });
       expect(page.note).toBe(THREAD_OUTLINE_NOTE);
+    }),
+  );
+});
+
+it.layer(layer, { excludeTestServices: true })("thread outline without runs", (it) => {
+  it.effect("counts each request of a provider's own subthread as a turn", () =>
+    Effect.gen(function* () {
+      yield* seed([
+        { user: "first task" },
+        { answer: "working" },
+        { answer: "first result" },
+        { user: "second task" },
+        { answer: "second result" },
+      ]);
+      const page = yield* outline();
+      expect(page.outline.card).toMatchObject({ requests: 2, turns: 2 });
+      expect(page.outline.entries.map(({ ask, answer }) => [ask, answer])).toEqual([
+        ["first task", "first result"],
+        ["second task", "second result"],
+      ]);
     }),
   );
 });

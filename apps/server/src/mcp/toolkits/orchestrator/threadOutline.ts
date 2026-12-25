@@ -140,9 +140,14 @@ function card(
   const first = quote(requests[0]?.row);
   const latestRequest = quote(requests.at(-1)?.row);
   const latestAnswer = quote(answer);
+  // A provider's own subthread stores its messages without a run, so each request stands for a turn.
+  const turns = new Set<string | number>(source.rows.flatMap((row) => row.runId ?? []));
+  for (const draft of all) {
+    if ((draft.row.runId ?? draft.answer?.runId ?? null) === null) turns.add(draft.position);
+  }
   return {
     requests: requests.length,
-    turns: new Set(source.rows.flatMap((row) => row.runId ?? [])).size,
+    turns: turns.size,
     startedAt: minute(start.time),
     ...(first === undefined ? {} : { first }),
     ...(latestRequest === undefined ? {} : { latestRequest }),
