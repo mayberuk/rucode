@@ -476,6 +476,31 @@ describe("note tools", () => {
     ),
   );
 
+  it.effect("lists the other notes when one cannot be read, and names that one", () =>
+    scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-notes-" });
+        const harness = yield* makeHarness(folder);
+        const readable = yield* harness.call("create_note", { title: "Invoice follow-up" });
+        const damaged = yield* harness.call("create_note", { title: "Backup idea" });
+        const repeat = yield* harness.call("create_note", { title: "Backup idea again" });
+        yield* harness.store.join(repeat.key, damaged.key);
+        // Listing a note skips its repeats' attachments; opening it reads them.
+        yield* fs.makeDirectory(path.join(folder, "attachments"), { recursive: true });
+        yield* fs.writeFileString(path.join(folder, "attachments", repeat.key), "");
+
+        const listed = yield* harness.call("list_notes", {});
+
+        expect(listed.issues.map((note) => note.key)).toEqual([readable.key]);
+        expect(listed.errors).toEqual([
+          { projectId: PROJECT_ID, message: expect.stringContaining(damaged.key) },
+        ]);
+      }),
+    ),
+  );
+
   it.effect("refuses an unknown project as create_issue does, and creates nothing", () =>
     scoped(
       Effect.gen(function* () {
@@ -694,6 +719,7 @@ describe("note tools", () => {
       Effect.gen(function* () {
         const harness = yield* makeHarness();
         const { key } = yield* harness.call("create_note", { said: saidWords });
+        const { created } = yield* harness.store.get(key);
 
         yield* harness.call("set_issue_state", { key, state, fixedBy: "4f2a9c1" });
 
@@ -703,6 +729,7 @@ describe("note tools", () => {
         expect((yield* harness.call("list_notes", { state: "closed" })).issues[0]).toMatchObject({
           status: "closed",
           built: { url: "4f2a9c1", label: "4f2a9c1" },
+          created,
           closedAt: note.closedAt,
         });
       }),
