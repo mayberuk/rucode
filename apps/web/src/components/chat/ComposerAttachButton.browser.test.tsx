@@ -343,7 +343,7 @@ it("replaces the @ menu, returns focus on Escape, and gives quick capture its ow
   await expect.element(search).not.toBeInTheDocument();
   const dialog = page.getByRole("dialog", { name: "New note" });
   await expect.element(dialog).toBeVisible();
-  await expect.element(dialog.getByRole("textbox", { name: "Title", exact: true })).toHaveFocus();
+  await expect.element(dialog.getByRole("textbox", { name: "Note", exact: true })).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 });
@@ -515,12 +515,12 @@ it("lets Alt+Shift+N through when the key is pressed inside the quick-note dialo
   await userEvent.click(view.editor);
   await act(() => expect(dispatchAttachNote(view.editor.element())).toBe(false));
   await userEvent.click(page.getByRole("button", { name: "New note", exact: true }));
-  const title = page
+  const note = page
     .getByRole("dialog", { name: "New note" })
-    .getByRole("textbox", { name: "Title", exact: true });
-  await expect.element(title).toHaveFocus();
+    .getByRole("textbox", { name: "Note", exact: true });
+  await expect.element(note).toHaveFocus();
 
-  await act(() => expect(dispatchAttachNote(title.element())).toBe(true));
+  await act(() => expect(dispatchAttachNote(note.element())).toBe(true));
   await expect.element(view.search).not.toBeInTheDocument();
   expect(drawerLayers()).toHaveLength(0);
 });
