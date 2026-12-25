@@ -251,6 +251,7 @@ import {
   type ClaudeTaskProcess,
 } from "../../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
+import { compactLabel, MAX_NOTE_ENTRIES } from "../RestartBackgroundNote.ts";
 import { withoutLoginSettings } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -6665,6 +6666,7 @@ interface ActiveClaudeTurnContext {
       readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
       readonly appContextBefore: ReadonlyMap<string, string> | undefined;
+      readonly shellsNote: { readonly unmarkSent: () => void };
     }
   >;
   // Claude may settle a turn with a result that echoes only a steer's uuid.
@@ -7811,7 +7813,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             {
               providerThreadId: ProviderThreadId;
               processes: ReadonlyArray<ClaudeTaskProcess>;
-              label: string;
+              description: string | undefined;
             }
           >
         >();
@@ -9189,11 +9191,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const finder = adapterOptions.taskProcesses;
           const running: string[] = [];
           if (adopted && finder && !announcedAdoptedTasks.has(adopted)) {
-            for (const [taskId, { label, processes }] of adopted) {
-              if (Option.isSome(yield* Effect.findFirst(processes, finder.isAlive)))
-                running.push(`${taskId} (${label})`);
+            for (const [taskId, { description, processes }] of adopted) {
+              if (Option.isNone(yield* Effect.findFirst(processes, finder.isAlive))) continue;
+              const label = compactLabel(description);
+              // Model-written text must not be able to close the tag around it.
+              running.push(
+                (label === undefined ? taskId : `${taskId} (${label})`)
+                  .replaceAll("&", "&amp;")
+                  .replaceAll("<", "&lt;")
+                  .replaceAll(">", "&gt;"),
+              );
             }
           }
+          if (running.length > MAX_NOTE_ENTRIES)
+            running.splice(
+              MAX_NOTE_ENTRIES,
+              Infinity,
+              `and ${running.length - MAX_NOTE_ENTRIES} more`,
+            );
           const noted = withLeadingClaudeTextBlocks(
             message,
             running.length === 0
@@ -9201,7 +9216,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : [
                   {
                     type: "text",
-                    text: `<system-reminder>RuCode kept these background shells running across a restart: ${running.join("; ")}. A "stopped" notice about any of them is wrong.</system-reminder>`,
+                    text: `<system-reminder>RuCode kept these background tasks running across a restart: ${running.join("; ")}. A "stopped" notice about any of them is wrong.</system-reminder>`,
                   },
                 ],
             reservation,
@@ -9210,6 +9225,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             message: noted,
             markSent: () => {
               if (noted !== message && adopted) announcedAdoptedTasks.add(adopted);
+            },
+            unmarkSent: () => {
+              if (noted !== message && adopted) announcedAdoptedTasks.delete(adopted);
             },
           };
         });
@@ -12167,6 +12185,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (dropped === undefined || lifecycle === null) return;
           context.pendingSteers.delete(lifecycle.uuid);
           // The follow-up turn sends the same files and notes again.
+          dropped.shellsNote.unmarkSent();
           if (
             dropped.appContextOffered !== undefined &&
             context.appContextOffered === dropped.appContextOffered
@@ -12242,8 +12261,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const droppedSteers = [...input.context.pendingSteers];
           input.context.pendingSteers.clear();
           const currentQuery = yield* Ref.get(queryContext);
-          for (const [, { messageId, liveQuery }] of droppedSteers) {
-            if (input.status !== "interrupted" && liveQuery !== currentQuery) continue;
+          for (const [, { messageId, liveQuery, shellsNote }] of droppedSteers) {
+            if (input.status !== "interrupted" && liveQuery !== currentQuery) {
+              shellsNote.unmarkSent();
+              continue;
+            }
             yield* emitSteerStatus(
               input.context,
               messageId,
@@ -13336,7 +13358,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             {
               providerThreadId: ProviderThreadId;
               processes: ReadonlyArray<ClaudeTaskProcess>;
-              label: string;
+              description: string | undefined;
             }
           >();
           const roster = new Map<string, OrchestrationV2PendingBackgroundTask>();
@@ -13351,7 +13373,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             adopted.set(task.taskId, {
               providerThreadId: providerThread.id,
               processes,
-              label: task.description ?? processes[0]!.outputPath,
+              description: task.description,
             });
             roster.set(task.taskId, task);
             if (awaited) awaitedIds.push(task.taskId);
@@ -17601,7 +17623,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
             let appContextSent = false;
-            const builtMessage =
+            const userMessage =
               promptUuid === null
                 ? null
                 : turnInput.resume
@@ -17644,11 +17666,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
-            const shellsNote =
-              builtMessage === null
-                ? undefined
-                : yield* withAdoptedShellsNote(nativeThreadId, builtMessage, pdfReservation);
-            const userMessage = shellsNote?.message ?? null;
             const [querySession] = yield* Effect.all(
               [
                 openQuery(turnInput, nativeThreadId, queryPolicy),
@@ -17850,7 +17867,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
-              shellsNote?.markSent();
               if (appContextSent) {
                 context.appContextOffered = claudeAppContextDigests(appContext);
               }
@@ -17858,15 +17874,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const offerUserMessage =
               userMessage === null
                 ? Effect.void
-                : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
-                    Effect.andThen(
-                      Effect.uninterruptibleMask((restore) =>
-                        restore(querySession.query.offer(userMessage, commitOffer)).pipe(
-                          Effect.tap(() => Effect.sync(commitOffer)),
-                        ),
+                : Effect.gen(function* () {
+                    yield* startUserTurnForWakeReports(context.nativeThreadId);
+                    // Built here because opening the query can outlast a kept task.
+                    const shellsNote = yield* withAdoptedShellsNote(
+                      resolveAdoptedNativeThreadId(nativeThreadId),
+                      userMessage,
+                      pdfReservation,
+                    );
+                    const commit = () => {
+                      commitOffer();
+                      shellsNote.markSent();
+                    };
+                    yield* Effect.uninterruptibleMask((restore) =>
+                      restore(querySession.query.offer(shellsNote.message, commit)).pipe(
+                        Effect.tap(() => Effect.sync(commit)),
                       ),
-                    ),
-                  );
+                    );
+                  });
             if (userMessage !== null && !turnInput.resume) {
               yield* attachTurn;
               yield* offerUserMessage;
@@ -18280,12 +18305,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               unseenClaudeAppContext(appContext, seenAppContext),
               pdfReservation,
             );
-            const shellsNote = yield* withAdoptedShellsNote(
-              existing.nativeThreadId,
-              contextMessage,
-              pdfReservation,
-            );
-            const userMessage = shellsNote.message;
             // `offer` may call this twice; a second call must not restore notes compaction cleared.
             let offerCommitted = false;
             const appContextBefore = currentTurn.appContextOffered;
@@ -18313,6 +18332,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (liveSteerSelection !== undefined) {
               yield* applySelectionLive(existing, liveSteerSelection);
             }
+            const shellsNote = yield* withAdoptedShellsNote(
+              existing.nativeThreadId,
+              contextMessage,
+              pdfReservation,
+            );
+            const userMessage = shellsNote.message;
             // The turn can end while the message is prepared or the selection changes.
             // A steer offered then would start a new turn the orchestrator never
             // asked for, so the steer fails and the orchestrator starts the follow-up turn.
@@ -18344,6 +18369,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               pdfReservation,
               appContextOffered,
               appContextBefore,
+              shellsNote,
             });
             yield* Ref.update(steeredTurns, (current) => {
               const next = new Set(current);
