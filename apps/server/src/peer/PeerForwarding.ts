@@ -106,6 +106,22 @@ const BEFORE_POSITION_REFUSAL =
 const refusesBeforePosition = (failure: { readonly code: string; readonly message: string }) =>
   failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
+const refusesOutline = (failure: { readonly code: string; readonly message: string }) =>
+  failure.code === "invalid_request" &&
+  /^Invalid parameters for tool 't3_thread_read': [\s\S]*?\bat \["view"\]/.test(failure.message);
+const explainOutlineRefusal = <A>(read: Effect.Effect<A, OrchestratorMcpFailure>) =>
+  read.pipe(
+    Effect.catchIf(refusesOutline, () =>
+      Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "That environment is too old for `outline`; use `messages` with `beforePosition`.",
+        }),
+      ),
+    ),
+  );
+
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
   read: (args: unknown) => Effect.Effect<A, OrchestratorMcpFailure>,
@@ -287,7 +303,9 @@ const make = Effect.gen(function* () {
     const forwardTool = (
       args: unknown,
     ): Effect.Effect<Tool.Success<typeof tool>, OrchestratorMcpFailure> =>
-      forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, args);
+      explainOutlineRefusal(
+        forward(scope, tool.name, tool.parametersSchema, tool.successSchema, environmentId, args),
+      );
     const newest = newestPage(tool.name, params);
     const forwarded: Effect.Effect<
       Tool.Success<typeof tool>,

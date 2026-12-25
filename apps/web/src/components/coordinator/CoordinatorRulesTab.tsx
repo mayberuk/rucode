@@ -756,7 +756,9 @@ function OrderRow({
         <span className="truncate">
           {order.createdBy === "person"
             ? gt`Set by you ${{ when }}`
-            : gt`Set by the coordinator ${{ when }}`}
+            : order.forPerson === true
+              ? gt`Recorded for you by the coordinator ${{ when }}`
+              : gt`Set by the coordinator ${{ when }}`}
         </span>
       </span>
       <RowNotice notice={command.notice} retry={command.retry} />

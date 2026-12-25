@@ -55,7 +55,14 @@ accident. The tools live in
 - Every text passes through `coordinatorContextText` before it leaves the server (see
   [runtimeInstructions.ts](../../../packages/provider-core/src/server/runtimeInstructions.ts)). For
   an overseen thread the friction-report line is reserved before the standing-orders text is cut,
-  so the cap never drops it.
+  so the cap never drops it. The orders are fitted to what that reserve leaves, so the second cut
+  never removes an order or the count of those left out.
+- Orders that do not fit are dropped person's-last. The calling thread's next
+  `coordinator_report_status` answer returns those that do not fit, fitted by the same code as the
+  turn context, so no extra tool is needed. The answer reflects the orders as they stand when the
+  report is made, not what the turn was given; an order that fits by then arrives in the next turn's
+  block instead. The notice says not to report just to read them, because a report that needs
+  nothing clears the thread's recorded question.
 
 ## The turn-context hook is late-bound
 

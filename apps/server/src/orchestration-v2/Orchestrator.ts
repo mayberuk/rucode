@@ -254,6 +254,8 @@ import {
   ProjectionStoreV2,
   ProjectionStoreThreadNotFoundError,
   type ProjectionRecordField,
+  type ProjectionNativeSessionThreads,
+  type ProjectionTimelineOutline,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
   type ProjectionRecordFilter,
@@ -655,6 +657,13 @@ export interface OrchestratorV2Shape {
   ) => Effect.Effect<ProjectionTimelinePage, OrchestratorProjectionError>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
   readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
+  readonly getTimelineOutline: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ProjectionTimelineOutline, OrchestratorProjectionError>;
+  readonly findThreadsByNativeSession: (
+    nativeId: string,
+    limit: number,
+  ) => Effect.Effect<ProjectionNativeSessionThreads, OrchestratorProjectionError>;
   readonly getMessagesById: (
     threadId: ThreadId,
     messageIds: ReadonlyArray<MessageId>,
@@ -22171,6 +22180,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getMessageCount(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
+    getTimelineOutline: Effect.fn("OrchestratorV2.getTimelineOutline")(function (threadId) {
+      return projectionStore
+        .getTimelineOutline(threadId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    }),
+    findThreadsByNativeSession: Effect.fn("OrchestratorV2.findThreadsByNativeSession")(
+      function (nativeId, limit) {
+        return projectionStore
+          .findThreadsByNativeSession(nativeId, limit)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorProjectionError({ threadId: ThreadId.make(nativeId), cause }),
+            ),
+          );
+      },
+    ),
     getRunCount: Effect.fn("OrchestratorV2.getRunCount")(function (threadId) {
       return projectionStore
         .getRunCount(threadId)

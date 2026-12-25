@@ -36,6 +36,13 @@ const state = vi.hoisted(() => ({
   send: null as unknown as ReturnType<typeof vi.fn>,
 }));
 
+// Importing the theme hook builds the real runtime on the app registry, and its polling and retries
+// schedule timers that vi.getTimerCount() would count.
+vi.mock(import("~/connection/runtime"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const Layer = await import("effect/Layer");
+  return { ...(await original()), connectionAtomRuntime: Atom.runtime(Layer.empty) as never };
+});
 vi.mock(import("~/state/slack"), async () => {
   const { Atom: A } = await import("effect/reactivity");
   const allowed = A.make(true).pipe(A.keepAlive);

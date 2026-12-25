@@ -17,7 +17,12 @@ import * as TestClock from "effect/testing/TestClock";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { GRANT_SEED } from "./grantSeed.ts";
-import { StandingOrders, coordinatorMandate, layer as ordersLayer } from "./StandingOrders.ts";
+import {
+  StandingOrders,
+  coordinatorMandate,
+  layer as ordersLayer,
+  unreachedOrdersWarning,
+} from "./StandingOrders.ts";
 
 const START = "2026-12-13T10:30:00.000Z";
 const overseer = {
@@ -459,21 +464,167 @@ describe("the turn context", () => {
       const context = yield* orders.turnContextFor(worker, overseer);
       const included = context!.standingOrders;
 
-      assert.isAtMost(byteLength(context!.text), 3500);
+      const reserved = byteLength(RUCODE_FLAG_INSTRUCTION) + 1;
+      assert.isAtMost(byteLength(context!.text), 3500 - reserved);
       assert.isAbove(included.length, 3);
       assert.isBelow(included.length, 42);
       assert.strictEqual(included[0]!.text.slice(0, 8), "Order 39");
+      const lines = context!.text.split("\nStanding orders:\n")[1]!.split("\n");
       assert.deepStrictEqual(
-        context!.text.split("\nStanding orders:\n")[1]!.split("\n"),
+        lines.slice(0, -1),
         included.map((order) => `- ${order.text}`),
+      );
+      assert.strictEqual(
+        lines.at(-1),
+        `Standing orders left out: ${42 - included.length}. Your next status report returns them; do not report just to read them.`,
       );
       const listed = yield* orders.list;
       assert.deepStrictEqual(included, listed.slice(0, included.length));
+      assert.deepStrictEqual(
+        yield* orders.leftOutFor(worker, overseer),
+        listed.slice(included.length),
+      );
       // The next order did not fit, so adding it would have crossed the limit.
       const next = listed[included.length]!;
-      assert.isAbove(byteLength(`${context!.text}\n- ${next.text}`), 3500);
+      assert.isAbove(byteLength(`${context!.text}\n- ${next.text}`), 3500 - reserved);
     }).pipe(Effect.provide(testLayer)),
   );
+});
+
+const everywhere = { kind: "all-overseen" as const };
+const long = (label: string) => `${label} `.padEnd(400, "x");
+
+/** Replaces the seeds with `count` orders of 400 bytes each, a second apart. */
+const fill = (count: number, caller: typeof person | typeof asThread) =>
+  Effect.gen(function* () {
+    const orders = yield* begin;
+    for (const order of yield* orders.list) yield* orders.retire(order.id);
+    for (let index = 0; index < count; index++) {
+      yield* TestClock.adjust("1 second");
+      yield* orders.upsert(caller, { text: long(`Filler ${index}`), scope: everywhere });
+    }
+    return orders;
+  });
+
+const add = (text: string, input: { caller?: typeof asThread; forPerson?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const orders = yield* StandingOrders;
+    yield* TestClock.adjust("1 second");
+    return yield* orders.upsert(input.caller ?? person, {
+      text,
+      scope: everywhere,
+      ...(input.forPerson === undefined ? {} : { forPerson: input.forPerson }),
+    });
+  });
+
+describe("when standing orders do not all fit", () => {
+  it.effect("keeps the person's orders, relayed ones too, ahead of newer coordinator ones", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(0, person);
+      const own = yield* add(long("Person's own"));
+      const relayed = yield* add(long("Relayed"), { caller: asThread, forPerson: true });
+      for (let index = 0; index < 12; index++) {
+        yield* add(long(`Coordinator ${index}`), { caller: asThread });
+      }
+
+      const context = yield* orders.turnContextFor(worker, overseer);
+
+      assert.strictEqual(relayed.createdBy, "coordinator");
+      assert.strictEqual(relayed.forPerson, true);
+      assert.deepStrictEqual(context!.standingOrders.slice(0, 2), [relayed, own]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("warns of nothing while every order still fits", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(1, person);
+      const added = yield* add("Short.");
+
+      assert.strictEqual(
+        unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]),
+        null,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("names a new coordinator order that does not reach threads", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(12, person);
+      const added = yield* add(long("Late coordinator rule"), { caller: asThread });
+
+      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker])!;
+
+      assert.include(warning, `${added.id} (the one you just set)`);
+      assert.include(warning, "Late coordinator rule");
+      // Orders that were already left out before this one are not its doing.
+      assert.notInclude(warning, "Filler");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("names the older order a new one pushes out", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(0, person);
+      const oldest = yield* add(long("Oldest rule"), { caller: asThread });
+      let added = oldest;
+      let warning: string | null = null;
+      for (let index = 0; warning === null && index < 12; index++) {
+        added = yield* add(long(`Newer ${index}`));
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+      }
+
+      assert.include(warning!, `${oldest.id} "Oldest rule`);
+      assert.notInclude(warning!, added.id);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("names an order pushed out of only the thread a new one is scoped to", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(0, person);
+      const oldest = yield* add(long("Oldest rule"), { caller: asThread });
+      let warning: string | null = null;
+      for (let index = 0; warning === null && index < 12; index++) {
+        yield* TestClock.adjust("1 second");
+        const added = yield* orders.upsert(person, {
+          text: long(`Scoped ${index}`),
+          scope: { kind: "threads", threadIds: [worker] },
+        });
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+      }
+
+      assert.include(warning!, oldest.id);
+      const other = yield* orders.turnContextFor(otherWorker, overseer);
+      assert.deepStrictEqual(other!.standingOrders, [oldest]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("checks the threads a new order names, overseen or not yet", () =>
+    Effect.gen(function* () {
+      const orders = yield* fill(12, person);
+      const added = yield* orders.upsert(asThread, {
+        text: long("For a thread not overseen yet"),
+        scope: { kind: "threads", threadIds: [otherWorker] },
+      });
+
+      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
+
+      assert.include(warning ?? "", `${added.id} (the one you just set)`);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it("lists the person's orders first in the coordinator's mandate", () => {
+    const order = (index: number, createdBy: "person" | "coordinator"): StandingOrder => ({
+      id: StandingOrderId.make(`order_${index}`),
+      text: `Rule by the ${createdBy}.`,
+      scope: everywhere,
+      createdAt: START as IsoDateTime,
+      createdBy,
+      retiredAt: null,
+    });
+
+    const text = coordinatorMandate([], [order(0, "coordinator"), order(1, "person")], true);
+
+    assert.isBelow(text.indexOf("Rule by the person."), text.indexOf("Rule by the coordinator."));
+  });
 });
 
 it.effect.each([

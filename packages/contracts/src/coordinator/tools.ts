@@ -67,6 +67,9 @@ export const ReportStatusResult = Schema.Struct({
   stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
   woke: Schema.Boolean,
   message: Schema.optionalKey(Schema.String),
+  standingOrdersLeftOut: Schema.optionalKey(
+    Schema.Struct({ count: Schema.Number, texts: Schema.Array(Schema.String) }),
+  ),
 });
 export type ReportStatusResult = typeof ReportStatusResult.Type;
 
@@ -193,11 +196,17 @@ export const StandingOrderParameters = Schema.Union([
     text: Text(500),
     scope: StandingOrder.fields.scope,
     codexShare: StandingOrder.fields.codexShare,
+    forPerson: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "True when the person gave this rule and you are recording it for them.",
+    }),
   }),
   Schema.Struct({ retire: StandingOrderId }),
 ]);
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;
-export const StandingOrderResult = Schema.Struct({ order: StandingOrder });
+export const StandingOrderResult = Schema.Struct({
+  order: StandingOrder,
+  warning: Schema.optionalKey(Schema.String),
+});
 
 export const GatherEvidenceParameters = Schema.Struct({
   question: Text(1000),

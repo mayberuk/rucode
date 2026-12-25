@@ -188,7 +188,8 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { maskedProviderMessage } from "./toolkits/environment/providerMessage.ts";
 import { taskUsage } from "./toolkits/orchestrator/taskUsage.ts";
-import { threadReadShows } from "./toolkits/orchestrator/threadReadView.ts";
+import { threadOutlinePage, threadReadHint } from "./toolkits/orchestrator/threadOutline.ts";
+import { threadReadShows, threadReadView } from "./toolkits/orchestrator/threadReadView.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -4437,7 +4438,48 @@ const make = Effect.gen(function* () {
         input.threadId,
         requestedRunLimit,
       );
-      const view = input.view ?? "messages";
+      const recentRunsOf = (firstPage: boolean) => {
+        const shown = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
+        return shown === 0
+          ? []
+          : target.runs
+              .toSorted((left, right) => right.ordinal - left.ordinal)
+              .slice(0, shown)
+              .map((run) => threadRun(target, run));
+      };
+      // Returns before the result acknowledgement below: an outline shows only an answer's start.
+      if (input.view === "outline" && input.itemId === undefined) {
+        const source = yield* threadManagement
+          .getTimelineOutline(shell.id)
+          .pipe(Effect.mapError(threadManagementFailure));
+        const firstPage =
+          input.afterPosition === undefined &&
+          (input.beforePosition === undefined || input.beforePosition >= source.totalItems);
+        const read = {
+          thread: threadDetail(
+            scope,
+            target,
+            runCount,
+            source.totalItems,
+            shell,
+            yield* Clock.currentTimeMillis,
+            firstPage,
+            threadReadShows(scope, input, "thread") ? yield* loadSessionIds(shell.id) : undefined,
+          ),
+          recentRuns: recentRunsOf(firstPage),
+          items: [],
+        };
+        const page = threadOutlinePage({
+          source,
+          envelope: threadReadView(scope, input, { ...read, nextPosition: null, hasMore: false }),
+          beforePosition: input.beforePosition,
+          afterPosition: input.afterPosition,
+          limit: input.limit,
+        });
+        return { ...read, ...page } satisfies OrchestratorMcpThreadReadResult;
+      }
+      // With `itemId` the view does not matter, so an outline read of one item reads it as a message.
+      const view = input.view === "activity" ? "activity" : "messages";
       const limit = input.limit ?? DEFAULT_THREAD_READ_LIMIT;
       const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
       const newestFirst = input.beforePosition !== undefined || input.afterPosition === undefined;
@@ -4483,14 +4525,17 @@ const make = Effect.gen(function* () {
         firstPage,
         threadReadShows(scope, input, "thread") ? yield* loadSessionIds(shell.id) : undefined,
       );
-      const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
-      const recentRuns =
-        effectiveRunLimit === 0
-          ? []
-          : target.runs
-              .toSorted((left, right) => right.ordinal - left.ordinal)
-              .slice(0, effectiveRunLimit)
-              .map((run) => threadRun(target, run));
+      const recentRuns = recentRunsOf(firstPage);
+      const hintFor = (hasEarlier: boolean) =>
+        threadReadHint({
+          forAgent: scope.thread !== undefined,
+          view,
+          firstPage,
+          hasEarlier,
+          runCount,
+          afterPosition: input.itemId === undefined ? input.afterPosition : undefined,
+          totalItems: timeline.totalItems,
+        });
       const { items, start } = timelineItemsWithinBudget(
         {
           thread,
@@ -4498,7 +4543,7 @@ const make = Effect.gen(function* () {
           nextPosition: null,
           hasMore: false,
           ...(timeline.hasEarlier ? { earlierPosition: 0 } : {}),
-          note: THREAD_READ_TRUNCATED_NOTE,
+          note: [THREAD_READ_TRUNCATED_NOTE, hintFor(true)].filter(Boolean).join(" "),
         },
         timeline.items.map((row) => ({
           row,
@@ -4562,6 +4607,12 @@ const make = Effect.gen(function* () {
       const earlierPosition =
         timeline.hasEarlier || start > 0 ? (items[0]?.position ?? null) : null;
       if (!readPastEnd) observe?.(view === "messages" ? "agentMessages" : "agentActivity", page);
+      const note = [
+        items.some((item) => item.textTruncated) ? THREAD_READ_TRUNCATED_NOTE : undefined,
+        hintFor(earlierPosition !== null),
+      ]
+        .filter(Boolean)
+        .join(" ");
       return {
         thread,
         recentRuns,
@@ -4569,7 +4620,7 @@ const make = Effect.gen(function* () {
         nextPosition: items.at(-1)?.position ?? null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),
         ...(earlierPosition === null ? {} : { earlierPosition }),
-        ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
+        ...(note === "" ? {} : { note }),
       } satisfies OrchestratorMcpThreadReadResult;
     }),
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {

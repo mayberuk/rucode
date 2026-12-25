@@ -116,11 +116,10 @@ const handlers = {
   coordinator_standing_order: handler("coordinator", (service, caller, input) =>
     Effect.gen(function* () {
       if (!("retire" in input)) {
-        return { order: yield* service.upsertStandingOrder(caller, input) };
+        return yield* service.addStandingOrder(caller, input);
       }
-      const { standingOrders } = yield* service.snapshot(caller);
-      const order = standingOrders.find((candidate) => candidate.id === input.retire);
-      if (order === undefined) {
+      const order = yield* service.activeStandingOrder(input.retire);
+      if (order === null) {
         return yield* new CoordinatorError({
           reason: "not_found",
           detail: `no active standing order ${input.retire}`,

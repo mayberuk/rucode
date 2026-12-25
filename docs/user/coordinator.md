@@ -101,6 +101,8 @@ Under **Settings → Coordinators and machines**:
 
 You set these. Agents can read them but can't change them.
 
+A thread sees its standing orders at the start of each turn, but only so much fits. Yours go in before the coordinator's own, newest first, including the ones the coordinator recorded for you, which **Rules** marks that way. When some are left out, the thread is told how many and gets the text of those still left out with its next status report, and the coordinator is told which order stopped fitting when it adds one.
+
 ## Coordinators across servers
 
 With [linked environments](./remote-access.md) on, a coordinator on one server can cover work on another. An agent on a linked server reports to the coordinator whose scope matches its thread, and that report shows on the coordinator's desk. The coordinator knows only what the agent reports; its rules and permissions don't reach across.

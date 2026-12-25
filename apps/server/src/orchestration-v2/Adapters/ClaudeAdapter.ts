@@ -251,6 +251,7 @@ import {
   type ClaudeTaskProcess,
 } from "../../process/taskProcesses.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
+import { compactLabel, MAX_NOTE_ENTRIES } from "../RestartBackgroundNote.ts";
 import { withoutLoginSettings } from "../../provider/launchSettings.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -4327,28 +4328,20 @@ const unseenClaudeAppContext = (
   return appContext.filter((entry) => seen?.get(entry.key) !== digests.get(entry.key));
 };
 
-// MCP app notes are app-written, so they go as quoted user input like Codex's untrusted context.
-// A slash command runs only when it opens a plain-text prompt; its note waits for the next turn.
+// A slash command runs only when it opens a plain-text prompt; a note for it waits for the next one.
 // Returns `message` itself when it adds nothing.
-const withClaudeAppContext = (
+const withLeadingClaudeTextBlocks = (
   message: SDKUserMessage,
-  appContext: ClaudeAppContext,
+  contextBlocks: ReadonlyArray<{ readonly type: "text"; readonly text: string }>,
   reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
 ): SDKUserMessage => {
   const content = message.message.content;
   if (
-    appContext.length === 0 ||
+    contextBlocks.length === 0 ||
     (!message.client_composed && typeof content === "string" && SLASH_COMMAND_PATTERN.test(content))
   ) {
     return message;
   }
-  const contextBlocks = appContext.map((entry) => {
-    const updatedAt = entry.updatedAt === undefined ? "" : ` updated_at="${entry.updatedAt}"`;
-    return {
-      type: "text" as const,
-      text: `<external_${entry.key}${updatedAt}>${entry.text}</external_${entry.key}>`,
-    };
-  });
   const bytes = Buffer.byteLength(encodeClaudeJson(contextBlocks));
   reservation.budget.pending.bytes += bytes;
   reservation.bytes += bytes;
@@ -4363,6 +4356,24 @@ const withClaudeAppContext = (
     },
   };
 };
+
+// MCP app notes are app-written, so they go as quoted user input like Codex's untrusted context.
+const withClaudeAppContext = (
+  message: SDKUserMessage,
+  appContext: ClaudeAppContext,
+  reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
+): SDKUserMessage =>
+  withLeadingClaudeTextBlocks(
+    message,
+    appContext.map((entry) => {
+      const updatedAt = entry.updatedAt === undefined ? "" : ` updated_at="${entry.updatedAt}"`;
+      return {
+        type: "text" as const,
+        text: `<external_${entry.key}${updatedAt}>${entry.text}</external_${entry.key}>`,
+      };
+    }),
+    reservation,
+  );
 
 const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input: {
   readonly text: string;
@@ -6655,6 +6666,7 @@ interface ActiveClaudeTurnContext {
       readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
       readonly appContextBefore: ReadonlyMap<string, string> | undefined;
+      readonly shellsNote: { readonly unmarkSent: () => void };
     }
   >;
   // Claude may settle a turn with a result that echoes only a steer's uuid.
@@ -7798,9 +7810,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           string,
           Map<
             string,
-            { providerThreadId: ProviderThreadId; processes: ReadonlyArray<ClaudeTaskProcess> }
+            {
+              providerThreadId: ProviderThreadId;
+              processes: ReadonlyArray<ClaudeTaskProcess>;
+              description: string | undefined;
+            }
           >
         >();
+        // Keyed by the task map itself, which follows the thread to a new native id.
+        const announcedAdoptedTasks = new WeakSet<object>();
         // Survives roster REPLACE levels, which rebuild every entry without the agent's mark.
         const awaitedBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Set<string>>(),
@@ -9160,6 +9178,58 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             changed = true;
           }
           return changed;
+        });
+
+        // Claude Code reports a kept shell as "stopped" when it resumes the session, and RuCode
+        // cannot remove that notice.
+        const withAdoptedShellsNote = Effect.fnUntraced(function* (
+          nativeThreadId: string,
+          message: SDKUserMessage,
+          reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
+        ) {
+          const adopted = adoptedByNativeThread.get(nativeThreadId);
+          const finder = adapterOptions.taskProcesses;
+          const running: string[] = [];
+          if (adopted && finder && !announcedAdoptedTasks.has(adopted)) {
+            for (const [taskId, { description, processes }] of adopted) {
+              if (Option.isNone(yield* Effect.findFirst(processes, finder.isAlive))) continue;
+              const label = compactLabel(description);
+              // Model-written text must not be able to close the tag around it.
+              running.push(
+                (label === undefined ? taskId : `${taskId} (${label})`)
+                  .replaceAll("&", "&amp;")
+                  .replaceAll("<", "&lt;")
+                  .replaceAll(">", "&gt;"),
+              );
+            }
+          }
+          if (running.length > MAX_NOTE_ENTRIES)
+            running.splice(
+              MAX_NOTE_ENTRIES,
+              Infinity,
+              `and ${running.length - MAX_NOTE_ENTRIES} more`,
+            );
+          const noted = withLeadingClaudeTextBlocks(
+            message,
+            running.length === 0
+              ? []
+              : [
+                  {
+                    type: "text",
+                    text: `<system-reminder>RuCode kept these background tasks running across a restart: ${running.join("; ")}. A "stopped" notice about any of them is wrong.</system-reminder>`,
+                  },
+                ],
+            reservation,
+          );
+          return {
+            message: noted,
+            markSent: () => {
+              if (noted !== message && adopted) announcedAdoptedTasks.add(adopted);
+            },
+            unmarkSent: () => {
+              if (noted !== message && adopted) announcedAdoptedTasks.delete(adopted);
+            },
+          };
         });
 
         const clearPendingBackgroundTasksForNativeThread =
@@ -12115,6 +12185,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (dropped === undefined || lifecycle === null) return;
           context.pendingSteers.delete(lifecycle.uuid);
           // The follow-up turn sends the same files and notes again.
+          dropped.shellsNote.unmarkSent();
           if (
             dropped.appContextOffered !== undefined &&
             context.appContextOffered === dropped.appContextOffered
@@ -12190,8 +12261,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const droppedSteers = [...input.context.pendingSteers];
           input.context.pendingSteers.clear();
           const currentQuery = yield* Ref.get(queryContext);
-          for (const [, { messageId, liveQuery }] of droppedSteers) {
-            if (input.status !== "interrupted" && liveQuery !== currentQuery) continue;
+          for (const [, { messageId, liveQuery, shellsNote }] of droppedSteers) {
+            if (input.status !== "interrupted" && liveQuery !== currentQuery) {
+              shellsNote.unmarkSent();
+              continue;
+            }
             yield* emitSteerStatus(
               input.context,
               messageId,
@@ -13281,7 +13355,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const adopted = new Map<
             string,
-            { providerThreadId: ProviderThreadId; processes: ReadonlyArray<ClaudeTaskProcess> }
+            {
+              providerThreadId: ProviderThreadId;
+              processes: ReadonlyArray<ClaudeTaskProcess>;
+              description: string | undefined;
+            }
           >();
           const roster = new Map<string, OrchestrationV2PendingBackgroundTask>();
           const awaitedIds: string[] = [];
@@ -13292,7 +13370,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               found.get(task.taskId) ??
               adoptedTasks?.getTask(providerThread.id, task.taskId)?.processes;
             if (processes === undefined) continue;
-            adopted.set(task.taskId, { providerThreadId: providerThread.id, processes });
+            adopted.set(task.taskId, {
+              providerThreadId: providerThread.id,
+              processes,
+              description: task.description,
+            });
             roster.set(task.taskId, task);
             if (awaited) awaitedIds.push(task.taskId);
             if (awaited && needsUserAction) userActionIds.push(task.taskId);
@@ -17792,15 +17874,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const offerUserMessage =
               userMessage === null
                 ? Effect.void
-                : Effect.suspend(() => startUserTurnForWakeReports(context.nativeThreadId)).pipe(
-                    Effect.andThen(
-                      Effect.uninterruptibleMask((restore) =>
-                        restore(querySession.query.offer(userMessage, commitOffer)).pipe(
-                          Effect.tap(() => Effect.sync(commitOffer)),
-                        ),
+                : Effect.gen(function* () {
+                    yield* startUserTurnForWakeReports(context.nativeThreadId);
+                    // Built here because opening the query can outlast a kept task.
+                    const shellsNote = yield* withAdoptedShellsNote(
+                      resolveAdoptedNativeThreadId(nativeThreadId),
+                      userMessage,
+                      pdfReservation,
+                    );
+                    const commit = () => {
+                      commitOffer();
+                      shellsNote.markSent();
+                    };
+                    yield* Effect.uninterruptibleMask((restore) =>
+                      restore(querySession.query.offer(shellsNote.message, commit)).pipe(
+                        Effect.tap(() => Effect.sync(commit)),
                       ),
-                    ),
-                  );
+                    );
+                  });
             if (userMessage !== null && !turnInput.resume) {
               yield* attachTurn;
               yield* offerUserMessage;
@@ -18209,7 +18300,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =
               currentTurn.appContextOffered ?? deliveredAppContext.get(existing.nativeThreadId);
-            const userMessage = withClaudeAppContext(
+            const contextMessage = withClaudeAppContext(
               steerMessage,
               unseenClaudeAppContext(appContext, seenAppContext),
               pdfReservation,
@@ -18218,13 +18309,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             let offerCommitted = false;
             const appContextBefore = currentTurn.appContextOffered;
             const appContextOffered =
-              userMessage === steerMessage
+              contextMessage === steerMessage
                 ? undefined
                 : new Map(claudeAppContextDigests(appContext));
             const commitOffer = () => {
               if (offerCommitted) return;
               offerCommitted = true;
               pdfReservation.commit();
+              shellsNote.markSent();
               if (appContextOffered !== undefined) {
                 // Read at commit time, so a card that compaction cleared stays cleared.
                 const cardDigest = currentTurn.appContextOffered?.get(THREAD_FACTS_APP_CONTEXT_KEY);
@@ -18240,6 +18332,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             if (liveSteerSelection !== undefined) {
               yield* applySelectionLive(existing, liveSteerSelection);
             }
+            const shellsNote = yield* withAdoptedShellsNote(
+              existing.nativeThreadId,
+              contextMessage,
+              pdfReservation,
+            );
+            const userMessage = shellsNote.message;
             // The turn can end while the message is prepared or the selection changes.
             // A steer offered then would start a new turn the orchestrator never
             // asked for, so the steer fails and the orchestrator starts the follow-up turn.
@@ -18271,6 +18369,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               pdfReservation,
               appContextOffered,
               appContextBefore,
+              shellsNote,
             });
             yield* Ref.update(steeredTurns, (current) => {
               const next = new Set(current);
