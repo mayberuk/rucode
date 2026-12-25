@@ -1,6 +1,10 @@
 import type { EnvironmentId, Note, ProjectId } from "@t3tools/contracts";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
 export type NoteButton = "start" | "close" | "openThread" | "stop" | "openBuilt" | "reopen";
+
+/** An agent may name a commit instead, which has no page to open. */
+const hasPage = (url: string) => /^https?:\/\//i.test(url) || parseThreadLinkHref(url) !== null;
 
 export function noteButtons(
   note: Pick<Note, "status" | "filling" | "built" | "brokeAgain"> & Partial<Pick<Note, "picked">>,
@@ -11,7 +15,7 @@ export function noteButtons(
     return note.brokeAgain === null ? [first] : [first, "stop"];
   }
   if (note.status === "closed") {
-    return note.built === null ? ["reopen"] : ["openBuilt", "reopen"];
+    return note.built !== null && hasPage(note.built.url) ? ["openBuilt", "reopen"] : ["reopen"];
   }
   return note.filling ? [] : ["start", "close"];
 }

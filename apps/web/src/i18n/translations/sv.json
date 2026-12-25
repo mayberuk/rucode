@@ -6910,6 +6910,7 @@
   "f11acc164058bfc8": "Det gick inte att läsa in den här anteckningen",
   "2828ec48ace3ca4a": "Läser in anteckning",
   "5def27414e68cf20": "Stäng det här ärendet",
+  "904affcf53f7fea7": "Uppdatera den här miljöns RuCode-server för att använda anteckningar.",
   "c944b1f80ac6562b": "Servern svarade inte. Anteckningen kan redan vara sparad.",
   "3b758f540d22faad": "Sparat i anteckningar. Skickades inte till agenten.",
   "9379173e6c147326": ["Lades till i meddelanderutan i ", ["thread"]],

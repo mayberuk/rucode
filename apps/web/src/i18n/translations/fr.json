@@ -7204,6 +7204,7 @@
   "f11acc164058bfc8": "Impossible de charger cette note",
   "2828ec48ace3ca4a": "Chargement de la note",
   "5def27414e68cf20": "Fermer ce ticket",
+  "904affcf53f7fea7": "Mettez à jour le serveur RuCode de cet environnement pour utiliser les notes.",
   "c944b1f80ac6562b": "Le serveur n’a pas répondu. La note est peut-être déjà enregistrée.",
   "3b758f540d22faad": "Enregistré dans les notes. Non envoyé à l’agent.",
   "9379173e6c147326": ["Ajouté au composeur de « ", ["thread"], " »"],

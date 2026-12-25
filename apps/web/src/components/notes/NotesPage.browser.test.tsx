@@ -534,6 +534,21 @@ describe("the list", () => {
     await expect.element(page.getByText("The folder is locked.")).not.toBeInTheDocument();
   });
 
+  it("asks to update a server that is too old for notes", async () => {
+    const tooOld = (method: string) => () => Effect.die(`Unknown request tag: ${method}`);
+    await using _notes = await openNotes("/notes", [], {
+      beforeOpen: async () => answerRpc(WS_METHODS.notesList, tooOld(WS_METHODS.notesList)),
+    });
+    const update = page.getByText("Update this environment's RuCode server to use notes.");
+    await expect.element(update).toBeVisible();
+
+    using _add = answerRpc(WS_METHODS.notesAdd, tooOld(WS_METHODS.notesAdd));
+    await add("do not lose me");
+
+    await expect.element(update.nth(1)).toBeVisible();
+    await expect.element(addLine()).toHaveValue("do not lose me");
+  });
+
   it("keeps the rows it has when a later read fails", async () => {
     await using notes = await openNotes("/notes", [makeNote("waiting")]);
     await expect.element(title("waiting")).toBeVisible();

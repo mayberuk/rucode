@@ -13,6 +13,7 @@ import {
   type NoteRow,
   type NotesListResult,
   type ProjectId,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import { compareNotes, pickFive, type NoteTab } from "@t3tools/shared/noteList";
 import * as Cause from "effect/Cause";
@@ -53,6 +54,16 @@ export const noteId = ({ environmentId, key }: NoteRef) => `${environmentId}:${k
 const isNoteError = Schema.is(NoteError);
 
 export const noteErrorReason = (error: unknown) => (isNoteError(error) ? error.reason : null);
+
+// An older server has no such method, and the only signal is this defect.
+const lacksNotes = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.some(
+    (reason) =>
+      Cause.isDieReason(reason) &&
+      [WS_METHODS.notesList, WS_METHODS.notesAdd].some((method) =>
+        String(reason.defect).endsWith(`Unknown request tag: ${method}`),
+      ),
+  );
 
 interface EnvironmentNotes {
   readonly environmentId: EnvironmentId;
@@ -226,6 +237,7 @@ const addedRow = (note: Note): NoteRow => ({
 
 /** The notes of one tab, from every environment that answers. */
 export function useNotes(tab: NoteTab, today: string) {
+  const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const environments = useNotesEnvironments();
@@ -279,7 +291,12 @@ export function useNotes(tab: NoteTab, today: string) {
     rows: mergeNotes(entries, tab, today),
     pickedUpIn: (environmentId: EnvironmentId) =>
       listing.find((entry) => entry.environmentId === environmentId)?.pickedUp ?? [],
-    error: failure === null ? null : formatEnvironmentQueryError(failure, m),
+    error:
+      failure === null
+        ? null
+        : lacksNotes(failure)
+          ? gt`Update this environment's RuCode server to use notes.`
+          : formatEnvironmentQueryError(failure, m),
     isReading,
     isAwaiting:
       environments.connection === "connecting" || answering.some((entry) => entry.isAwaiting),
@@ -446,7 +463,13 @@ export function useAddNote(
       return;
     }
     let error: string;
-    if (settled.status === "ok" && settled.value._tag === "Failure") {
+    if (
+      settled.status === "ok" &&
+      settled.value._tag === "Failure" &&
+      lacksNotes(settled.value.cause)
+    ) {
+      error = gt`Update this environment's RuCode server to use notes.`;
+    } else if (settled.status === "ok" && settled.value._tag === "Failure") {
       const unknown = isAtomCommandOutcomeUnknown(settled.value);
       error = unknown
         ? gt`The server did not answer. The note may already be saved.`

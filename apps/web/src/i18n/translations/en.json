@@ -6657,6 +6657,7 @@
   "f11acc164058bfc8": "Could not load this note",
   "2828ec48ace3ca4a": "Loading note",
   "5def27414e68cf20": "Close this ticket",
+  "904affcf53f7fea7": "Update this environment's RuCode server to use notes.",
   "c944b1f80ac6562b": "The server did not answer. The note may already be saved.",
   "3b758f540d22faad": "Saved to notes. Not sent to the agent.",
   "9379173e6c147326": ["Added to composer in ", ["thread"]],

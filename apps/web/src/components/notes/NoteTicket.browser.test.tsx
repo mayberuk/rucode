@@ -271,6 +271,11 @@ describe("NoteTicket", () => {
       note: makeNote({ status: "closed", built: { url: "https://example.test/97", label: "#97" } }),
       shown: { "Try it": "openBuilt", Reopen: "reopen" },
     },
+    {
+      name: "Closed by a commit",
+      note: makeNote({ status: "closed", built: { url: "4f2a9c1", label: "4f2a9c1" } }),
+      shown: { Reopen: "reopen" },
+    },
   ] as const)("offers the buttons of a note that is $name", async ({ note, shown }) => {
     const actions = makeActions();
     await using _screen = await mount(ticket(note, actions));

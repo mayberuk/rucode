@@ -7167,6 +7167,7 @@
   "f11acc164058bfc8": "No se pudo cargar esta nota",
   "2828ec48ace3ca4a": "Cargando nota",
   "5def27414e68cf20": "Cerrar este ticket",
+  "904affcf53f7fea7": "Actualiza el servidor de RuCode de este entorno para usar notas.",
   "c944b1f80ac6562b": "El servidor no respondió. Es posible que la nota ya esté guardada.",
   "3b758f540d22faad": "Guardado en notas. No se envió al agente.",
   "9379173e6c147326": ["Añadido al compositor de «", ["thread"], "»"],

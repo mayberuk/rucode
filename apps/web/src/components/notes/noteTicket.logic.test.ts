@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type NoteStatus } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId, type NoteStatus } from "@t3tools/contracts";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -54,6 +55,24 @@ describe("noteButtons", () => {
       status: "closed",
       built,
       buttons: ["openBuilt", "reopen"],
+    },
+    {
+      name: "Closed by settling its thread",
+      status: "closed",
+      built: {
+        url: formatThreadLink({
+          environmentId: EnvironmentId.make("env"),
+          threadId: ThreadId.make("thread-1"),
+        }).slice(1, -1),
+        label: "Widget work",
+      },
+      buttons: ["openBuilt", "reopen"],
+    },
+    {
+      name: "Closed by a commit",
+      status: "closed",
+      built: { url: "4f2a9c1", label: "4f2a9c1" },
+      buttons: ["reopen"],
     },
   ])("offers the buttons of a note that is $name", (row) => {
     expect(
