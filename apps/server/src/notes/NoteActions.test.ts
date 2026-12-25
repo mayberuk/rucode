@@ -484,6 +484,12 @@ it.layer(layer)("NoteActions", (it) => {
         detail: "No project was found for this note. Choose one to start it in.",
       },
       {
+        name: "it names no repository and came from no thread",
+        options: {},
+        repository: null,
+        detail: "No project was found for this note. Choose one to start it in.",
+      },
+      {
         name: "the chosen project is gone",
         options: {},
         projectId: gadgets,
@@ -497,18 +503,23 @@ it.layer(layer)("NoteActions", (it) => {
         },
         detail: "That project has no default model. Choose one in Settings.",
       },
-    ])("leaves the note Open with the reason when $name", ({ options, projectId, detail }) =>
-      Effect.gen(function* () {
-        const app = yield* setup(options);
-        const before = yield* app.add("Fix the widget");
-        const error = yield* Effect.flip(app.actions.start({ key: before.key, projectId }));
-        expect({ reason: error.reason, detail: error.detail }).toEqual({
-          reason: "start_failed",
-          detail,
-        });
-        expect(yield* app.notes.get(before.key)).toEqual(before);
-        expect(app.links).toEqual([]);
-      }),
+    ])(
+      "leaves the note Open with the reason when $name",
+      ({ options, projectId, repository, detail }) =>
+        Effect.gen(function* () {
+          const app = yield* setup(options);
+          const before = yield* app.add(
+            "Fix the widget",
+            repository === undefined ? {} : { repository },
+          );
+          const error = yield* Effect.flip(app.actions.start({ key: before.key, projectId }));
+          expect({ reason: error.reason, detail: error.detail }).toEqual({
+            reason: "start_failed",
+            detail,
+          });
+          expect(yield* app.notes.get(before.key)).toEqual(before);
+          expect(app.links).toEqual([]);
+        }),
     );
 
     it.effect("keeps the thread when a launch fails only after it was stored", () =>
@@ -982,6 +993,23 @@ it.layer(layer)("NoteActions", (it) => {
         const error = yield* Effect.flip(app.actions.stop({ key }));
         expect(error.reason).toBe("invalid");
         expect(yield* app.notes.get(key)).toEqual(started);
+        expect(app.interrupts).toEqual([]);
+      }),
+    );
+
+    it.effect("refuses a note that started by itself once the user gave it a thread", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const { note } = yield* app.restarted("Fix the widget");
+        const own = yield* app.actions.setStatus({
+          key: note.key,
+          status: "picked-up",
+          threadId: talk,
+        });
+        const error = yield* Effect.flip(app.actions.stop({ key: note.key }));
+        expect(error.reason).toBe("invalid");
+        expect(own.picked).toEqual({ threadId: talk });
+        expect(yield* app.notes.get(note.key)).toEqual(own);
         expect(app.interrupts).toEqual([]);
       }),
     );

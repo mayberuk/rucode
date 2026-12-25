@@ -223,6 +223,21 @@ describe("FiveAtATime", () => {
     expect(props[prop]).toHaveBeenCalledTimes(2);
   });
 
+  it("stays and says so when a start succeeds but leaves the note Open", async () => {
+    using _timers = fakeTimers();
+    const props = makeProps();
+    props.onStart.mockResolvedValueOnce(AsyncResult.success(makeNote(1)));
+    await using _screen = await mount(five(props));
+    await click("Start it");
+    await advance(1_000);
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Could not start a thread");
+    await expect.element(title(1)).toBeVisible();
+    await click("Start it");
+    await advance(700);
+    await expect.element(title(2)).toBeVisible();
+    expect(props.onStart).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     { how: "never answers", run: () => new Promise<never>(() => {}), wait: 30_000 },
     { how: "drops", run: () => Promise.reject(new Error("The server did not answer.")), wait: 0 },

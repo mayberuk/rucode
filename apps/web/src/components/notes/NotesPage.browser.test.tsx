@@ -48,6 +48,7 @@ const { readProjects } = await import("~/state/entities");
 const { environmentPresentations } = await import("~/state/presentation");
 const { linkNoteToThread } = await import("~/state/notes");
 const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
+const { notesSearchFromUrl } = await import("./notesSearch.logic");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 
 const WORK = ThreadId.make("thread-work");
@@ -817,6 +818,41 @@ describe("adding a line", () => {
     await expect.element(page.getByText("The disk is full.")).toBeVisible();
     await expect.element(addLine()).toHaveValue("do not lose me");
     await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+  });
+
+  it("keeps what he typed since, and both when he left the page, when a save fails", async () => {
+    await using notes = await openNotes("/notes", []);
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    const asked = Promise.withResolvers<void>();
+    const refused = Promise.withResolvers<void>();
+    using _refusal = answerRpc(WS_METHODS.notesAdd, () => {
+      asked.resolve();
+      return Effect.promise(() => refused.promise).pipe(
+        Effect.andThen(
+          Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
+        ),
+      );
+    });
+
+    await add("do not lose me");
+    await asked.promise;
+    await expect.element(addLine()).toHaveValue("");
+    await addLine().fill("nor this");
+    await act(() =>
+      notes.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ENVIRONMENT_ID, threadId: WORK },
+      }),
+    );
+    await expect.element(addLine()).not.toBeInTheDocument();
+    refused.resolve();
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(noteDraftAtom).error).toBe("The disk is full."),
+    );
+    await act(() => notes.router.navigate({ to: "/notes", search: notesSearchFromUrl({}) }));
+
+    await expect.element(addLine()).toHaveValue("do not lose me nor this");
+    await expect.element(page.getByText("The disk is full.")).toBeVisible();
   });
 
   it("keeps his words and reads the list again when the server never says", async () => {

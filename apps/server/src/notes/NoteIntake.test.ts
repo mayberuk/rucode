@@ -643,6 +643,18 @@ describe("NoteIntake", () => {
       time.at = "2040-01-01T00:00:00.001Z";
       const again = yield* report(fixed.key);
 
+      const closing = yield* closed({ status: "picked-up" });
+      const writtenUpLate = yield* report(
+        closing.key,
+        "problem",
+        Effect.gen(function* () {
+          time.at = "2040-01-01T00:00:01.000Z";
+          yield* notes.update(closing.key, () => ({ status: "closed", built }));
+          time.at = "2040-01-01T00:00:02.000Z";
+        }),
+      );
+      assert.deepInclude(writtenUpLate, { status: "open", joined: null, repeatOf: null });
+
       assert.deepStrictEqual(
         alone.map(({ status, joined, repeatOf }) => ({ status, joined, repeatOf })),
         alone.map(() => ({ status: "open" as const, joined: null, repeatOf: null })),
