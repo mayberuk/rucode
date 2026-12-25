@@ -116,7 +116,9 @@ const handlers = {
   coordinator_standing_order: handler("coordinator", (service, caller, input) =>
     Effect.gen(function* () {
       if (!("retire" in input)) {
-        return { order: yield* service.upsertStandingOrder(caller, input) };
+        const order = yield* service.upsertStandingOrder(caller, input);
+        const warning = yield* service.standingOrderWarning(order.id);
+        return warning === null ? { order } : { order, warning };
       }
       const { standingOrders } = yield* service.snapshot(caller);
       const order = standingOrders.find((candidate) => candidate.id === input.retire);
@@ -130,6 +132,9 @@ const handlers = {
       // The service returns nothing for a retirement, so the result is the order read just before it.
       return { order: { ...order, retiredAt: DateTime.formatIso(yield* DateTime.now) } };
     }),
+  ),
+  coordinator_read_standing_orders: handler("overseen", (service, caller) =>
+    Effect.map(service.readStandingOrders(caller), (standingOrders) => ({ standingOrders })),
   ),
   coordinator_gather_evidence: handler("coordinator", (service, caller, input) =>
     service.gatherEvidence(caller, input),

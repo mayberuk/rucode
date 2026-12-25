@@ -29,6 +29,7 @@ import {
   ReleaseResult,
   ReportStatusParameters,
   ReportStatusResult,
+  ReadStandingOrdersResult,
   SetHoldParameters,
   SetHoldResult,
   SetStageParameters,
@@ -278,13 +279,25 @@ const StandingOrderTool = visibleTo(
   Tool.make("coordinator_standing_order", {
     ...shared,
     description:
-      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
+      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. A warning in the result names any order threads no longer see. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
     parameters: StandingOrderParameters,
     success: StandingOrderResult,
   }),
   McpInvocationContext.coordinatorOnly,
   "Set a standing order",
   false,
+);
+
+const ReadStandingOrdersTool = visibleTo(
+  Tool.make("coordinator_read_standing_orders", {
+    ...shared,
+    description:
+      "Read every standing order that applies to this thread. Use it when your turn context says some are not shown.",
+    success: ReadStandingOrdersResult,
+  }),
+  McpInvocationContext.visibleToThreads,
+  "Read standing orders",
+  true,
 );
 
 const GatherEvidenceTool = visibleTo(
@@ -356,6 +369,7 @@ export const CoordinatorToolkit = Toolkit.make(
   WatchTool,
   UnwatchTool,
   StandingOrderTool,
+  ReadStandingOrdersTool,
   GatherEvidenceTool,
   AttachEvidenceTool,
   MachineTool,

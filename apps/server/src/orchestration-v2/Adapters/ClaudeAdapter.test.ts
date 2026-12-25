@@ -1283,6 +1283,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       "mcp__t3-code__coordinator_flags",
       "mcp__t3-code__coordinator_handover_context",
       "mcp__t3-code__coordinator_overview",
+      "mcp__t3-code__coordinator_read_standing_orders",
       "mcp__t3-code__list_issues",
       "mcp__t3-code__list_notes",
       "mcp__t3-code__list_thread_issues",

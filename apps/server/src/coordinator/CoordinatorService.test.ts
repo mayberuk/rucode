@@ -3026,6 +3026,28 @@ it.effect("takes the routing target from the newest order that carries a Codex s
     assert.isNull(target());
   }).pipe(Effect.provide(contextLayer([]))),
 );
+it.effect("warns when a new standing order does not fit, and still lets a thread read it", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const set = (label: string) =>
+      service.upsertStandingOrder(person, {
+        text: `${label} `.padEnd(400, "x"),
+        scope: { kind: "all-overseen" },
+      });
+    for (let index = 0; index < 12; index++) yield* set(`Filler ${index}`);
+    const late = yield* service.upsertStandingOrder(
+      { kind: "thread", threadId: coordinator },
+      { text: "Late rule ".padEnd(400, "x"), scope: { kind: "all-overseen" } },
+    );
+
+    assert.include((yield* service.standingOrderWarning(late.id)) ?? "", late.id);
+    const read = yield* service.readStandingOrders({ kind: "thread", threadId: other });
+    assert.include(
+      read.map((order) => order.id),
+      late.id,
+    );
+  }).pipe(Effect.provide(contextLayer([]))),
+);
 it.effect("keeps the role and peers when waiting calls cannot be read", () =>
   Effect.gen(function* () {
     const entry = yield* (yield* CoordinatorService).turnContextFor(coordinator);

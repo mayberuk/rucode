@@ -105,7 +105,12 @@ import {
 } from "./readers/FlagsReader.ts";
 import { sampleAccountUsage, withSampledAccounts } from "./readers/AccountGroups.ts";
 import { sampleMachine, type Measured } from "./readers/MachineView.ts";
-import { StandingOrders, coordinatorMandate, coordinatorTurnContext } from "./StandingOrders.ts";
+import {
+  StandingOrders,
+  coordinatorMandate,
+  coordinatorTurnContext,
+  unreachedOrdersWarning,
+} from "./StandingOrders.ts";
 import { WakeInputs, WakeRules } from "./WakeRules.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { WakeScheduler } from "./WakeScheduler.ts";
@@ -325,6 +330,12 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: StandingOrderInput,
     ) => Effect.Effect<StandingOrder, CoordinatorError>;
+    /** What setting order `id` cut from some thread's turn context, or null. */
+    readonly standingOrderWarning: (id: StandingOrderId) => Effect.Effect<string | null>;
+    /** Every order that applies to the calling thread, those cut from its turn context too. */
+    readonly readStandingOrders: (
+      caller: CoordinatorCaller,
+    ) => Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
     readonly retireStandingOrder: (
       caller: CoordinatorCaller,
       id: StandingOrderId,
@@ -437,6 +448,8 @@ export const unavailable: CoordinatorService["Service"] = {
   upsertGrantEntry: refuseUnconfigured,
   retireGrantEntry: refuseUnconfigured,
   upsertStandingOrder: refuseUnconfigured,
+  standingOrderWarning: () => Effect.succeed(null),
+  readStandingOrders: refuseUnconfigured,
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
@@ -1849,6 +1862,38 @@ const make = Effect.gen(function* () {
     return yield* mutating(orders.upsert(asGrantCaller(caller), input));
   });
 
+  const overseerIdentity = Effect.gen(function* () {
+    const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
+    const environmentLabel = Option.isSome(environment)
+      ? (yield* environment.value.getDescriptor).label
+      : "this server";
+    return { name, environmentLabel };
+  });
+
+  // Never fails: the order is already saved, and a failed tool call would invite setting it twice.
+  const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
+    id: StandingOrderId,
+  ) {
+    return yield* Effect.zipWith(orders.list, overseerIdentity, (active, identity) =>
+      unreachedOrdersWarning(active, id, identity),
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Failed to check which standing orders reach threads.", { error }).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
+  });
+
+  const readStandingOrders = Effect.fn("CoordinatorService.readStandingOrders")(function* (
+    caller: CoordinatorCaller,
+  ) {
+    if (caller.kind !== "thread") {
+      return yield* refuse("A thread reads the standing orders that apply to it.");
+    }
+    return yield* orders.applicableTo(caller.threadId);
+  });
+
   const retireStandingOrder = Effect.fn("CoordinatorService.retireStandingOrder")(function* (
     caller: CoordinatorCaller,
     id: StandingOrderId,
@@ -1967,11 +2012,7 @@ const make = Effect.gen(function* () {
     }
     const overseer = yield* overseerOf(threadId);
     if (overseer !== null) {
-      const name = (yield* profile.pipe(Effect.orElseSucceed(() => null)))?.name ?? "Coordinator";
-      const environmentLabel = Option.isSome(environment)
-        ? (yield* environment.value.getDescriptor).label
-        : "this server";
-      return yield* orders.turnContextFor(threadId, { ...overseer, name, environmentLabel });
+      return yield* orders.turnContextFor(threadId, { ...overseer, ...(yield* overseerIdentity) });
     }
     const remote = yield* remoteOversightOf(threadId);
     if (remote === null) return null;
@@ -2020,6 +2061,8 @@ const make = Effect.gen(function* () {
     upsertGrantEntry,
     retireGrantEntry,
     upsertStandingOrder,
+    standingOrderWarning,
+    readStandingOrders,
     retireStandingOrder,
     recordCreation,
     completeDeletion,

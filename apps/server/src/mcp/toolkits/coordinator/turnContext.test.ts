@@ -15,7 +15,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 
-import { coordinatorTurnContext } from "../../../coordinator/StandingOrders.ts";
+import {
+  StandingOrders,
+  coordinatorTurnContext,
+  layer as ordersLayer,
+} from "../../../coordinator/StandingOrders.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as TurnContextModule from "./turnContext.ts";
 
@@ -360,4 +366,48 @@ it.effect("passes a complete remote entry through without appending another fric
       { key: "rucode_coordinator", text },
     ]);
   }),
+);
+
+it.effect("delivers every order it reports as sent, and the count of those it could not", () =>
+  Effect.gen(function* () {
+    const orders = yield* StandingOrders;
+    for (let index = 0; index < 40; index++) {
+      yield* orders.upsert(
+        { kind: "person" },
+        { text: lineOf(index, 150), scope: { kind: "all-overseen" } },
+      );
+    }
+    const overseer = {
+      name: "Personal",
+      environmentLabel: "devbox",
+      threadId: COORDINATOR,
+      title: "Coordinator",
+    };
+    const built = yield* orders.turnContextFor(OVERSEEN, overseer);
+    const service = Layer.mock(CoordinatorService.CoordinatorService)({
+      turnContextFor: (threadId) => orders.turnContextFor(threadId, overseer),
+    });
+
+    const entries = yield* installed(service, TurnContextModule.forProvider(OVERSEEN));
+
+    const { text } = entries[0]!;
+    assert.isAtMost(byteLength(text), 3500);
+    for (const order of built!.standingOrders) assert.include(text, order.text);
+    const all = yield* orders.applicableTo(OVERSEEN);
+    assert.isAbove(all.length, built!.standingOrders.length);
+    assert.include(
+      text,
+      `not shown for lack of room: ${all.length - built!.standingOrders.length}.`,
+    );
+    assert.include(text, "coordinator_read_standing_orders");
+    assert.isTrue(text.endsWith(RUCODE_FLAG_INSTRUCTION));
+  }).pipe(
+    Effect.provide(
+      ordersLayer.pipe(
+        Layer.provideMerge(
+          CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+        ),
+      ),
+    ),
+  ),
 );
