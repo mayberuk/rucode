@@ -177,7 +177,7 @@ const reasonsByExitCode: Readonly<Partial<Record<number, DispatchInstructionErro
   29: "refused",
 };
 
-export function dispatchInstructionErrorFromExit(
+function dispatchInstructionErrorFromExit(
   exitCode: number | null,
   stdout: string,
   stderr: string,
