@@ -1,7 +1,6 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { type AssetResource, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { PullRequestMarkdown, PullRequestMarkdownContext } from "./PullRequestMarkdown";
@@ -108,6 +107,6 @@ it("decodes a media link label's character references as the host does", async (
     text: "[Fix &amp; demo](https://example.com/shot.png)",
   });
   expect(screen.container.querySelector("img")).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Load image from example.com" }));
-  await expect.element(screen.getByRole("img", { name: "Fix & demo" })).toBeInTheDocument();
+  // Read the label before loading: the real request fails fast and replaces the image.
+  expect(screen.container.textContent).toContain("Image from example.com · Fix & demo");
 });
