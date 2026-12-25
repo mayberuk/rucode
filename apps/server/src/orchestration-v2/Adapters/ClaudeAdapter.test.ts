@@ -9383,9 +9383,10 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           assert.include(first, expected);
         }
         for (const statement of [
-          "RuCode checked the processes",
+          "RuCode checked these background tasks",
           "just now",
-          "found each one alive",
+          "found that each one still has a live process",
+          "If Claude Code reports any of them as",
           "only because it lost track of them at the restart",
           "does not mean they ended",
           "check again before relying on their state later",

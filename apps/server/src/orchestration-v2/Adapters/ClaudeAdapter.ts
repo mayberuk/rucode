@@ -9212,7 +9212,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : [
                   {
                     type: "text",
-                    text: `<system-reminder>RuCode checked the processes of these background tasks just now, after a restart, and found each one alive: ${running.join("; ")}. Claude Code reports them as "stopped" only because it lost track of them at the restart, so that notice alone does not mean they ended. They are running as of this check; check again before relying on their state later.</system-reminder>`,
+                    text: `<system-reminder>RuCode checked these background tasks just now, after a restart, and found that each one still has a live process: ${running.join("; ")}. If Claude Code reports any of them as "stopped", that is only because it lost track of them at the restart, so that notice alone does not mean they ended. They are running as of this check; check again before relying on their state later.</system-reminder>`,
                   },
                 ],
             reservation,
