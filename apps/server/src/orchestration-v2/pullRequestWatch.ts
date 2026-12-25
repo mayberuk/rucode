@@ -19,6 +19,8 @@ import * as Schema from "effect/Schema";
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
 export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
+/** A push can target another branch, so an unchanged head cannot hold the thread forever. */
+export const PUSH_GRACE_MS = 30_000;
 const LISTED_ITEMS = 10;
 /** The finished wake is the only one to name held failures, so it lists far more of them. */
 const LISTED_FAILURES = 100;

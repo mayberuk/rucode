@@ -18,6 +18,7 @@ import {
   type OrchestrationV2Subagent,
   type OverseenLink,
   type OverseenReason,
+  type ProjectId,
   type ReportStatusParameters,
   type ReportStatusResult,
   type RuntimeRequestId,
@@ -43,7 +44,10 @@ import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { evaluatePullRequestWatch, PUSH_GRACE_MS } from "../orchestration-v2/pullRequestWatch.ts";
+import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { normalizeThreadPullRequestKey } from "../sourceControl/threadPullRequests.ts";
 import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
@@ -297,8 +301,16 @@ function providerFamily(helper: OrchestrationV2Subagent) {
   return null;
 }
 
-function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullRequest {
+/** A watch speaks only for the head it read, so it counts only while a sync shows that head. */
+function verdictWatch(link: ThreadPullRequestLink) {
   const watch = link.watch ?? link.endedWatch;
+  const head = link.snapshot?.headSha;
+  if (watch === undefined || watch.pushedAt !== undefined || head === undefined) return undefined;
+  return watch.headSha === head ? watch : undefined;
+}
+
+export function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullRequest {
+  const watch = verdictWatch(link);
   const checks: CoordinatorPullRequest["checks"] =
     watch === undefined
       ? "unknown"
@@ -415,6 +427,40 @@ function resolveStage(
   };
 }
 
+/** Whether the host shows the head green now, with no failed check, required or not. */
+const headPassed = Effect.fn("CoordinatorRegistry.headPassed")(
+  function* (
+    pullRequests: PullRequestService["Service"],
+    projectId: ProjectId,
+    link: ThreadPullRequestLink,
+  ) {
+    const reference = {
+      projectId,
+      host: normalizeThreadPullRequestKey(link).host,
+      repository: link.repository,
+      number: link.number,
+    };
+    yield* pullRequests.invalidate({ reference });
+    const detail = yield* pullRequests.detail({ ...reference, allowStale: false });
+    if (detail.state !== "open" || detail.headSha === undefined) return false;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const unread = {
+      startedAt: now,
+      headSha: null,
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      conflicting: false,
+      remarksThrough: now,
+      remarkIds: [],
+      wakes: 0,
+    };
+    const { next } = evaluatePullRequestWatch(unread, detail, null, Date.parse(now));
+    return next.passed && next.failedChecks.length === 0;
+  },
+  Effect.orElseSucceed(() => false),
+);
+
 const GROUP_ORDER: ReadonlyArray<CoordinatorThreadGroup> = [
   "needs-you",
   "watching",
@@ -430,6 +476,7 @@ const make = Effect.gen(function* () {
   const directory = yield* Effect.serviceOption(CoordinatorDirectory);
   const projects = yield* Effect.serviceOption(ProjectService);
   const enrichment = yield* Effect.serviceOption(ProjectEnrichmentService);
+  const pullRequestService = yield* Effect.serviceOption(PullRequestService);
   const ingestContext = yield* Effect.context<
     EventSink.EventSinkV2 | ProjectionStore.ProjectionStoreV2 | CoordinatorStore.CoordinatorStore
   >();
@@ -786,6 +833,50 @@ const make = Effect.gen(function* () {
     }
     return { usd, unpricedTurns };
   });
+
+  /**
+   * Checks evidence for a ready-to-merge claim, read from the host for every open pull request
+   * no active watch shows green. Null when there is nothing to read, leaving the stored facts.
+   */
+  const liveChecksPassing = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    stage: CoordinatorStage | undefined,
+  ) {
+    if (stage !== "ready-to-merge" || Option.isNone(pullRequestService)) return null;
+    const service = pullRequestService.value;
+    const { resolution } = yield* resolveFor(threadId);
+    if (resolution.evidence.gatePassed || resolution.owner === "dispatch") return null;
+    const thread = yield* projections.getThreadRecords(threadId, []).pipe(
+      Effect.map((records) => records.thread),
+      Effect.orElseSucceed(() => null),
+    );
+    const open = (thread?.pullRequests ?? []).filter(
+      (link) => link.source !== "stack-dismissed" && (link.snapshot?.state ?? "open") === "open",
+    );
+    if (thread === null || open.length === 0) return null;
+    const now = (yield* DateTime.now).epochMilliseconds;
+    // A host read just after a push can still show the commit before it.
+    const justPushed = open.some(
+      (link) => link.pushedAt !== undefined && now - Date.parse(link.pushedAt) < PUSH_GRACE_MS,
+    );
+    if (justPushed) return false;
+    return yield* Effect.forEach(
+      open,
+      (link) =>
+        link.watch !== undefined && pullRequestFact(link).checks === "passing"
+          ? Effect.succeed(true)
+          : headPassed(service, thread.projectId, link),
+      { concurrency: 4 },
+    ).pipe(
+      Effect.map((passed) => passed.every(Boolean)),
+      // One limit for all reads, so many pull requests cannot stretch the report's call.
+      Effect.timeout("20 seconds"),
+      Effect.orElseSucceed(() => false),
+    );
+  });
+
+  const withLive = (evidence: StageResolution["evidence"], live: boolean | null) =>
+    live === null ? evidence : { ...evidence, checksPassing: live };
 
   const storePullRequests = Effect.fn("CoordinatorRegistry.storePullRequests")(function* (
     threadId: ThreadId,
@@ -1296,6 +1387,7 @@ const make = Effect.gen(function* () {
     coordinatorThreadId: Effect.sync(() => coordinatorThreadId),
     coordinatorSince: Effect.sync(() => coordinatorSince),
     reportStatus: Effect.fn("CoordinatorRegistry.reportStatus")(function* (threadId, report) {
+      const live = yield* liveChecksPassing(threadId, report.stage);
       return yield* writeLock.withPermit(
         Effect.gen(function* () {
           const nowDate = yield* DateTime.nowAsDate;
@@ -1365,7 +1457,7 @@ const make = Effect.gen(function* () {
                 step: report.step ?? null,
                 stageSource: "status-tool",
               };
-              const verdict = acceptStage(proposed, resolution.evidence);
+              const verdict = acceptStage(proposed, withLive(resolution.evidence, live));
               if (verdict.accepted) {
                 yield* putFact(threadId, "stage.status-tool", proposed, "status-tool", budget, now);
                 yield* clearClaimBy(threadId, facts, "status-tool", now);
@@ -1390,6 +1482,7 @@ const make = Effect.gen(function* () {
       );
     }),
     setStage: Effect.fn("CoordinatorRegistry.setStage")(function* (threadId, input) {
+      const live = yield* liveChecksPassing(threadId, input.stage);
       return yield* writeLock.withPermit(
         Effect.gen(function* () {
           const now = yield* nowIso;
@@ -1405,7 +1498,7 @@ const make = Effect.gen(function* () {
             step: input.step ?? null,
             stageSource: "coordinator",
           };
-          const verdict = acceptStage(proposed, resolution.evidence);
+          const verdict = acceptStage(proposed, withLive(resolution.evidence, live));
           if (!verdict.accepted) {
             yield* putFact(
               threadId,

@@ -26,7 +26,12 @@ import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { UsageService } from "../usage/UsageService.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { nowIso, storeFailed } from "./CoordinatorGrant.ts";
-import { CoordinatorRegistry, isDoneBeforeReopen, reopenedAt } from "./CoordinatorRegistry.ts";
+import {
+  CoordinatorRegistry,
+  isDoneBeforeReopen,
+  pullRequestFact,
+  reopenedAt,
+} from "./CoordinatorRegistry.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 
 export class PeerStatusForward extends Context.Service<
@@ -64,22 +69,8 @@ const make = Effect.gen(function* () {
     const pullRequests: CoordinatorPullRequest[] = [];
     for (const link of projection?.thread.pullRequests ?? []) {
       if (link.source === "stack-dismissed") continue;
-      const watch = link.watch ?? link.endedWatch;
-      pullRequests.push({
-        number: link.number,
-        title: (link.snapshot?.title ?? `#${link.number}`).slice(0, REMOTE_THREAD_TITLE_MAX),
-        repository: `${link.host}/${link.repository}`,
-        state: link.snapshot?.state ?? "open",
-        mergedAt: link.snapshot?.mergedAt ?? null,
-        url: link.url,
-        checks: !watch
-          ? "unknown"
-          : watch.failedChecks.length
-            ? "failing"
-            : watch.passed
-              ? "passing"
-              : "pending",
-      });
+      const fact = pullRequestFact(link);
+      pullRequests.push({ ...fact, title: fact.title.slice(0, REMOTE_THREAD_TITLE_MAX) });
     }
     yield* store
       .putFact({
@@ -120,9 +111,13 @@ const make = Effect.gen(function* () {
         spendUsd = (spendUsd ?? 0) + priced.costUsd;
     }
     const self = yield* environment.getDescriptor;
+    const lineage = projection?.thread.lineage;
+    const parentThreadId =
+      lineage?.relationshipToParent === "subagent" ? lineage.parentThreadId : null;
     const waitingOn = input.needs === "nothing" ? null : (input.needsDetail ?? input.needs);
     const body: RemoteThread = {
       threadId,
+      ...(parentThreadId === null ? {} : { parentThreadId }),
       title: (projection?.thread.title ?? threadId).slice(0, REMOTE_THREAD_TITLE_MAX),
       environmentId: self.environmentId,
       environmentLabel: self.label.slice(0, 200),

@@ -850,6 +850,8 @@ export const RemoteThread = Schema.Struct({
   environmentId: EnvironmentId,
   environmentLabel: Text(200),
   threadId: ThreadId,
+  /** Set for a delegated helper. A server that predates the field sends none. */
+  parentThreadId: Schema.optionalKey(ThreadId),
   title: Text(REMOTE_THREAD_TITLE_MAX),
   stage: Schema.NullOr(CoordinatorStage),
   waitingOn: Schema.NullOr(Text(280)),

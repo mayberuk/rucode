@@ -943,6 +943,8 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Starts the coordinator's ingest, wake rules and scheduler; they read threads and launch through the runtime merged in below.
   CoordinatorLive.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+    // A ready-to-merge report reads the host; the registry finds the service only if given here.
+    Layer.provide(layerPullRequestService),
   ),
   StorageCleanup.layer.pipe(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ThreadCommandExecutor.layer)),
