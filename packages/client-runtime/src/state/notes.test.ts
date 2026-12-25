@@ -310,6 +310,26 @@ describe("note calls", () => {
     },
   ] as const;
 
+  it.effect("reads a shown list again after a write succeeds", () =>
+    Effect.gen(function* () {
+      const list = answering({ rows: [], nextCursor: null, pickedUp: [] });
+      const write = answering({ key: "a" });
+      const { atoms, registry } = yield* makeHarness({
+        [WS_METHODS.notesList]: list.read,
+        [WS_METHODS.notesAdd]: write.read,
+      });
+      const read = atoms.list({ environmentId, input: { tab: "open", today: "2026-12-25" } });
+      registry.mount(read);
+      yield* settled(registry, read);
+      expect(list.reads).toHaveLength(1);
+
+      yield* atoms.add.run(registry, { environmentId, input: { said: "Note that", flag: false } });
+      yield* settled(registry, read);
+
+      expect(list.reads).toHaveLength(2);
+    }),
+  );
+
   it.effect.each(writes)("$call sends its input to $tag", ({ call, tag, input }) =>
     Effect.gen(function* () {
       const server = answering({ key: "a" });
