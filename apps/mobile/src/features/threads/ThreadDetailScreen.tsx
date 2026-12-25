@@ -224,6 +224,7 @@ import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
+import { PlanModeNotice } from "./PlanModeNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { AccountSwitchBanner } from "./AccountSwitchBanner";
@@ -1328,6 +1329,13 @@ function ThreadDetailBody(
     },
     [questionInFlow],
   );
+  // A handoff closes the composer and its card pads the home indicator, so nothing may sit below it.
+  const planModeNoticeShown =
+    props.selectedThread.interactionMode === "plan" &&
+    !threadHandoffClosesComposer(props.selectedThread.handoff);
+  // iOS stacks question and approval cards under the notice without scrolling, so they give it room.
+  const planModeNoticeHeight = useSharedValue(0);
+  const planModeNoticeReserved = Platform.OS === "ios" && planModeNoticeShown;
   // The question card reads the keyboard frame on the UI thread, in the same frame the sticky
   // view translates, so it gets the full height while the keyboard is closed and never crosses
   // the header while the keyboard moves.
@@ -1339,7 +1347,8 @@ function ThreadDetailBody(
       // An in-flow question shares the room above it with the floating control.
       composerOverlapHeight:
         composerBottomInset +
-        (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+        (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0) +
+        (planModeNoticeReserved ? planModeNoticeHeight.get() : 0),
     }),
   );
   // A question pads itself clear of the bottom inset, below the card's own height limit.
@@ -1354,7 +1363,8 @@ function ThreadDetailBody(
       windowHeight: screenAreaHeight,
       keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
       navigationHeaderHeight,
-      composerOverlapHeight,
+      composerOverlapHeight:
+        composerOverlapHeight + (planModeNoticeReserved ? planModeNoticeHeight.value : 0),
     }),
     flexGrow: 0,
   }));
@@ -2109,6 +2119,20 @@ function ThreadDetailBody(
                         onDismiss={() => props.onDismissFeedback(submission.id)}
                       />
                     ))}
+                    {planModeNoticeShown ? (
+                      <View
+                        className="shrink-0"
+                        onLayout={(event) =>
+                          planModeNoticeHeight.set(event.nativeEvent.layout.height)
+                        }
+                      >
+                        <PlanModeNotice
+                          environmentId={props.selectedThread.environmentId}
+                          threadId={props.selectedThread.id}
+                          canOperate={props.canOperateThread}
+                        />
+                      </View>
+                    ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}

@@ -24,7 +24,9 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
+import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import { DateTime } from "effect";
+import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -57,6 +59,7 @@ const state = vi.hoisted(() => ({
     { text: string; attachments: DraftComposerImageAttachment[] }
   >,
   approve: vi.fn(),
+  setInteractionMode: vi.fn(),
   answer: vi.fn(),
   dismiss: vi.fn(),
   feedback: vi.fn(),
@@ -151,7 +154,8 @@ vi.mock("./preferences", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   return { mobilePreferencesAtom: Atom.make(AsyncResult.success({})) };
 });
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({ Alert: { alert: vi.fn() }, View: "View" }));
+vi.mock("../components/ui/Notice", () => ({ Notice: "Notice" }));
 vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
@@ -193,6 +197,7 @@ vi.mock("./threads", async () => {
     },
     threadEnvironment: {
       respondToApproval: state.approve,
+      setInteractionMode: state.setInteractionMode,
       respondToUserInput: state.answer,
       dismissUserInput: state.dismiss,
       uploadFeedback: state.feedback,
@@ -257,6 +262,7 @@ vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError: vi.fn() }));
 
 import { Alert } from "react-native";
+import { PlanModeNotice } from "../features/threads/PlanModeNotice";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { appAtomRegistry } from "./atom-registry";
@@ -285,6 +291,7 @@ beforeEach(() => {
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
+  state.thread.interactionMode = "default";
   state.projection = null;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
@@ -306,6 +313,71 @@ beforeEach(() => {
   state.answer.mockResolvedValue(AsyncResult.success(undefined));
   state.dismiss.mockResolvedValue(AsyncResult.success(undefined));
   state.feedback.mockResolvedValue(AsyncResult.success({ feedbackId: "feedback" }));
+});
+
+describe("mobile resume", () => {
+  it("resumes a plan thread without leaving Plan mode", async () => {
+    state.thread.interactionMode = "plan";
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const thread = {
+      environmentId: EnvironmentId.make("secondary"),
+      id: ThreadId.make("thread"),
+      runtimeMode: "full-access",
+      interactionMode: "plan",
+    } as const;
+    const command = () => vi.fn(async () => AsyncResult.success(undefined));
+    const setInteractionMode = command();
+    const startTurn = command();
+    // The arguments ThreadRouteScreen's Resume builds from the composer.
+    await resumeThread({
+      thread,
+      resumableRunId: RunId.make("run"),
+      queueHeld: false,
+      runtimeMode: composer.runtimeMode ?? thread.runtimeMode,
+      interactionMode: composer.interactionMode ?? thread.interactionMode,
+      modelSelection: composer.modelSelection,
+      messageId: MessageId.make("message"),
+      createdAt: "2026-09-05T00:00:00.000Z",
+      setRuntimeMode: command(),
+      setInteractionMode,
+      startTurn,
+      resumeQueue: command(),
+    });
+    expect(setInteractionMode).not.toHaveBeenCalled();
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ input: expect.objectContaining({ interactionMode: "plan" }) }),
+    );
+  });
+});
+
+describe("mobile Plan mode notice", () => {
+  const pressTurnOff = async (result: AsyncResult.AsyncResult<unknown, Error>) => {
+    state.setInteractionMode.mockResolvedValue(result);
+    const notice = PlanModeNotice({
+      environmentId: EnvironmentId.make("secondary"),
+      threadId: ThreadId.make("thread"),
+      canOperate: true,
+    });
+    const { action } = notice.props.children.props;
+    expect(action.label).toBe("Turn off");
+    action.onPress();
+    // The notice's own await on the command was registered first, so it has run by now.
+    await state.setInteractionMode.mock.results[0]?.value;
+  };
+
+  it("switches Plan mode off from Turn off", async () => {
+    await pressTurnOff(AsyncResult.success(undefined));
+    expect(state.setInteractionMode).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "secondary",
+      input: { threadId: "thread", interactionMode: "default" },
+    });
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it("shows why Turn off failed", async () => {
+    await pressTurnOff(AsyncResult.failure(Cause.fail(new Error("Offline."))));
+    expect(Alert.alert).toHaveBeenCalledExactlyOnceWith("Could not turn off Plan mode", "Offline.");
+  });
 });
 
 describe("mobile task permissions", () => {

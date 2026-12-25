@@ -4411,6 +4411,8 @@
   "6c11f1262e9345cf": "Show the question and its options",
   "8d81f55316b149aa": "Hide the question and its options",
   "2b5e43938bc6c7cf": "Dismiss question without answering",
+  "8ed85ebab1f67be1": "Could not turn off Plan mode.",
+  "d2fc7f216d9cea79": "Plan mode",
   "271e17a1d7f9d0f5": "The connection dropped before the answer was confirmed.",
   "c839a808fdd4ac49": ["Holding off at ", ["time"], " unless you approve"],
   "ef3d76ebf72441cb": ["Going with ", ["option"], " at ", ["time"]],

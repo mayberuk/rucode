@@ -926,28 +926,6 @@ export function createThreadOutboxDelivery(): {
       }
     }
 
-    if (settings.interactionMode !== thread.interactionMode) {
-      if (!hasAccess()) return;
-      const interactionResult = yield* deliveryCommand(threadEnvironment.setInteractionMode, {
-        environmentId: queuedMessage.environmentId,
-        input: {
-          commandId: settingsCommandId(queuedMessage, "interaction-mode"),
-          threadId: queuedMessage.threadId,
-          interactionMode: settings.interactionMode,
-          createdAt: queuedMessage.createdAt,
-        },
-      });
-      if (AsyncResult.isFailure(interactionResult)) {
-        const m = yield* Effect.promise(() => getMessages());
-        if (!hasAccess()) return;
-        const failure = reportCommandFailure(queuedMessage, interactionResult, "settings-sync", m);
-        if (failure?.action === "restore") {
-          return yield* restoreQueuedMessage(queuedMessage, failure.message);
-        }
-        return yield* retryDelivery;
-      }
-    }
-
     if (!hasAccess()) return;
     // Waiting on the shared upload is the one part of a send that may be cut short.
     const preparedExit = yield* Effect.exit(

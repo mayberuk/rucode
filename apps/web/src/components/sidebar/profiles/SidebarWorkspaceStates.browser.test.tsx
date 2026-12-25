@@ -1210,15 +1210,15 @@ it("stops a sweep at the last row a docked shelf shows", async () => {
   const inView = threads.filter((item) => item.getBoundingClientRect().top < bottom);
   expect(inView.length).toBeLessThan(threads.length);
   // Every shown row from the pressed one down, and none that only scrolling would reach.
-  const expected = inView
+  const inSendOrder = inView
     .slice(inView.findIndex((item) => item.contains(row("release"))))
-    .map((item) => item.dataset.threadItem!.replace(/^environment-\w+:/, ""))
-    .sort();
+    .map((item) => item.dataset.threadItem!.replace(/^environment-\w+:/, ""));
+  const expected = inSendOrder.toSorted();
 
   sweep("release", "Un-settle thread", bottom + 2000).release();
 
-  // The commands leave one at a time, each after a device storage write, so wait for each in turn.
-  for (const id of expected) {
+  // Each command waits on its own device storage write, so wait for each in the order they leave.
+  for (const id of inSendOrder) {
     await vi.waitFor(() => expect(sentTo("thread.unsettle")).toContain(id));
   }
   await vi.waitFor(() => expect(sentTo("thread.unsettle")).toEqual(expected));

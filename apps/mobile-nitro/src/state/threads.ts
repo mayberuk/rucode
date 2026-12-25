@@ -22,6 +22,7 @@ import {
   unloadedOlderSettledCount,
 } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type ChatAttachment,
@@ -37,11 +38,14 @@ import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerCo
 import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
 
 import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { m as mNow } from "../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
+import { alert } from "../ui/uikit.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -348,6 +352,21 @@ export function reconcileAnswerModel(ref: ThreadRef, pick: ModelSelection, seque
 /** The permissions the next message runs with; the server records them on the turn. */
 export function setComposerRuntimeMode(ref: ThreadRef, runtimeMode: RuntimeMode) {
   updateComposerSettings(ref, (current) => ({ ...current, runtimeMode }));
+}
+
+/** Sends keep a thread's Plan mode, so this is the way out of it. */
+export function turnOffPlanMode(ref: ThreadRef) {
+  return leavePlanMode({
+    environmentId: ref.environmentId,
+    threadId: ref.threadId,
+    setInteractionMode: (request) =>
+      runAtomCommand(appAtomRegistry, threadEnvironment.setInteractionMode, request, {
+        reportFailure: false,
+      }),
+    resolve: mNow,
+    onError: (detail) =>
+      alert(mNow(msg("Could not turn off Plan mode")), detail ?? mNow(msg("Try again."))),
+  });
 }
 
 const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
