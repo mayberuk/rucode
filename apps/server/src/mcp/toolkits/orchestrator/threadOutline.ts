@@ -1,5 +1,4 @@
-import { IsoDateTime, NonNegativeInt, ThreadId } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import type { OrchestratorMcpThreadOutline } from "@t3tools/contracts";
 
 import type {
   ProjectionTimelineOutline,
@@ -7,37 +6,7 @@ import type {
 } from "../../../orchestration-v2/ProjectionStore.ts";
 import { withoutWebhookUrlToken } from "../../../scheduledTasks/webhookUrlToken.ts";
 
-const Cut = Schema.Struct({ position: NonNegativeInt, text: Schema.String });
-
-const Entry = Schema.Struct({
-  position: NonNegativeInt,
-  time: IsoDateTime,
-  from: Schema.Literals(["user", "agent", "system"]),
-  sender: Schema.optional(ThreadId),
-  /** What started a turn nobody asked for. */
-  trigger: Schema.optional(Schema.String),
-  ask: Schema.optional(Schema.String),
-  answerPosition: Schema.optional(NonNegativeInt),
-  answer: Schema.optional(Schema.String),
-  /** The turn's run status; absent once completed. */
-  status: Schema.optional(Schema.String),
-});
-type Entry = typeof Entry.Type;
-
-export const OrchestratorMcpThreadOutline = Schema.Struct({
-  card: Schema.optional(
-    Schema.Struct({
-      requests: NonNegativeInt,
-      turns: NonNegativeInt,
-      startedAt: IsoDateTime,
-      first: Schema.optional(Cut),
-      latestRequest: Schema.optional(Cut),
-      latestAnswer: Schema.optional(Cut),
-    }),
-  ),
-  entries: Schema.Array(Entry),
-});
-export type OrchestratorMcpThreadOutline = typeof OrchestratorMcpThreadOutline.Type;
+type Entry = OrchestratorMcpThreadOutline["entries"][number];
 
 export const THREAD_OUTLINE_MAX_CHARS = 10_000;
 export const THREAD_OUTLINE_NOTE =

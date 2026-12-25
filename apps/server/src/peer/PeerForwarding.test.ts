@@ -413,6 +413,35 @@ const seedBoxState = Layer.effectDiscard(
         occurredAt: DateTime.makeUnsafe(0),
         payload: makeRun(boxThread, "running"),
       },
+      {
+        id: EventId.make("seed:item:box"),
+        type: "turn-item.updated",
+        threadId: boxThread,
+        occurredAt: DateTime.makeUnsafe(0),
+        payload: {
+          id: TurnItemId.make("item:box:ask"),
+          threadId: boxThread,
+          runId: boxRun,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: DateTime.makeUnsafe(0),
+          completedAt: DateTime.makeUnsafe(0),
+          updatedAt: DateTime.makeUnsafe(0),
+          type: "user_message",
+          messageId: MessageId.make("msg:box:ask"),
+          text: "Build the box",
+          attachments: [],
+          inputIntent: "turn_start",
+          createdBy: "user",
+          creationSource: "web",
+        },
+      },
     ];
     yield* eventSink.write({ events });
   }),
@@ -1063,6 +1092,52 @@ it.effect("trims an agent's read of a linked thread here, without telling the li
       // A machine on an older version refuses a read that names an argument it does not know.
       expect(reads).toHaveLength(2);
       expect(reads.filter((body) => body.includes('"include"'))).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("outlines a linked thread, and explains an older machine that cannot", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(seen, linkSession);
+      const nativeFetch = yield* FetchHttpClient.Fetch;
+      let older = false;
+      // An older machine knows no `outline`: it refuses the value as it refuses any it does not.
+      const fetch: typeof globalThis.fetch = (input, init) => {
+        if (!older || !(init?.body instanceof Uint8Array)) return nativeFetch(input, init);
+        const body = new TextDecoder()
+          .decode(init.body)
+          .replace('"view":"outline"', '"view":"unknown-to-it"');
+        return nativeFetch(input, { ...init, body: new TextEncoder().encode(body) });
+      };
+      yield* Effect.gen(function* () {
+        const a = yield* makeLaptop();
+        yield* linkTo(a.links, b, "auto");
+        yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+        const outline = a.call("thread:laptop-full", "t3_thread_read", {
+          environmentId: box.environmentId,
+          threadId: boxThread,
+          view: "outline",
+        });
+
+        const current = yield* outline;
+        expect(current.isError).toBe(false);
+        expect(current.structuredContent).toMatchObject({
+          thread: { threadId: boxThread },
+          items: [],
+          outline: { entries: [{ position: 0, from: "user", ask: "Build the box" }] },
+        });
+        expect(current.structuredContent).not.toHaveProperty("thread.runtimeMode");
+
+        older = true;
+        expect(failureOf(yield* outline)).toMatchObject({
+          code: "invalid_request",
+          message:
+            "That environment is too old for `outline`; use `messages` with `beforePosition`.",
+        });
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -106,6 +106,10 @@ const BEFORE_POSITION_REFUSAL =
 const refusesBeforePosition = (failure: { readonly code: string; readonly message: string }) =>
   failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
+const refusesOutline = (failure: { readonly code: string; readonly message: string }) =>
+  failure.code === "invalid_request" &&
+  /^Invalid parameters for tool 't3_thread_read': [\s\S]*?\bat \["view"\]/.test(failure.message);
+
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
   read: (args: unknown) => Effect.Effect<A, OrchestratorMcpFailure>,
@@ -304,7 +308,22 @@ const make = Effect.gen(function* () {
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    const explained =
+      tool.name === "t3_thread_read" &&
+      (params as OrchestratorMcpThreadReadInput).view === "outline"
+        ? forwarded.pipe(
+            Effect.catchIf(refusesOutline, () =>
+              Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message:
+                    "That environment is too old for `outline`; use `messages` with `beforePosition`.",
+                }),
+              ),
+            ),
+          )
+        : forwarded;
+    return Effect.andThen(requireEnabled, explained);
   };
 
   /**

@@ -15,11 +15,16 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import type * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import { threadNotFound } from "../../threadAccess.ts";
 import { THREAD_OUTLINE_NOTE, threadOutlinePage, threadReadHint } from "./threadOutline.ts";
@@ -97,6 +102,7 @@ const seed = (
     readonly archived?: boolean;
     readonly deleted?: boolean;
     readonly sessionId?: string;
+    readonly forkOf?: { readonly threadId: ThreadId; readonly run: string };
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -114,6 +120,20 @@ const seed = (
           title: options.title ?? id,
           archivedAt: options.archived ? at : null,
           deletedAt: options.deleted ? at : null,
+          ...(options.forkOf === undefined
+            ? {}
+            : {
+                lineage: {
+                  rootThreadId: options.forkOf.threadId,
+                  parentThreadId: options.forkOf.threadId,
+                  relationshipToParent: "fork" as const,
+                },
+                forkedFrom: {
+                  type: "run" as const,
+                  threadId: options.forkOf.threadId,
+                  runId: RunId.make(`${options.forkOf.threadId}:${options.forkOf.run}`),
+                },
+              }),
         },
       },
     ];
@@ -485,6 +505,164 @@ it.layer(layer, { excludeTestServices: true })("provider session ids", (it) => {
         const message = yield* miss(id);
         expect(message).toMatch(/^The thread was not found\./);
         expect(message).not.toContain("thread:gone");
+      }
+    }),
+  );
+});
+
+const caller = ThreadId.make("thread:caller");
+const agentScope: McpInvocationContext.McpInvocationScope = {
+  ...scope,
+  thread: {
+    threadId: caller,
+    providerSessionId: "outline-session",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+};
+const mcpClient = McpSchema.McpServerClient.of({
+  clientId: 1,
+  protocolVersion: "2025-06-18",
+  clientCapabilities: {},
+  clientInfo: { name: "thread-outline-test", version: "1" },
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "thread-outline-test", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const toolServer = McpHttpServer.layerOrchestratorToolkit.pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provideMerge(
+    Layer.mergeAll(layer, DocumentText.layer.pipe(Layer.provide(layer)), FetchHttpClient.layer),
+  ),
+);
+
+/** What the agent receives from `t3_thread_read`, as text and parsed. */
+const read = (args: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({ name: "t3_thread_read", arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+      );
+    const content = result.content[0];
+    const text = content?.type === "text" ? content.text : "";
+    return { isError: result.isError === true, text, answer: JSON.parse(text) };
+  });
+
+const exchanges = (count: number, say: (label: string) => string = (label) => label) =>
+  Array.from({ length: count }, (_, index): ReadonlyArray<Say> => [
+    { user: say(`ask ${index}`), run: `run-${index}` },
+    { answer: say(`answer ${index}`), run: `run-${index}` },
+  ]).flat();
+
+it.layer(toolServer, { excludeTestServices: true })("t3_thread_read outline", (it) => {
+  it.effect("answers an agent under 10,000 characters on every page", () =>
+    Effect.gen(function* () {
+      yield* seed([], { id: caller });
+      yield* seed(exchanges(90, noisy));
+      let beforePosition: number | undefined;
+      let entries = 0;
+      let pages = 0;
+      do {
+        const { text, answer } = yield* read({
+          threadId: thread,
+          view: "outline",
+          ...(beforePosition === undefined ? {} : { beforePosition }),
+        });
+        expect(text.length).toBeLessThan(10_000);
+        expect(answer.items).toEqual([]);
+        expect(Object.keys(answer.thread).toSorted()).toEqual([
+          "itemCount",
+          "link",
+          "status",
+          "threadId",
+          "title",
+        ]);
+        entries += answer.outline.entries.length;
+        beforePosition = answer.earlierPosition;
+        pages += 1;
+      } while (beforePosition !== undefined && pages < 90);
+      expect(pages).toBeGreaterThan(2);
+      expect(entries).toBe(90);
+    }),
+  );
+});
+
+it.layer(toolServer, { excludeTestServices: true })("t3_thread_read default", (it) => {
+  it.effect("points at the outline on a long thread's first page only", () =>
+    Effect.gen(function* () {
+      yield* seed([], { id: caller });
+      yield* seed(exchanges(21));
+      const first = (yield* read({ threadId: thread })).answer;
+      expect(first.note).toBe('Long thread: view:"outline" maps it.');
+      const older = (yield* read({ threadId: thread, beforePosition: first.earlierPosition }))
+        .answer;
+      expect(older).not.toHaveProperty("note");
+    }),
+  );
+
+  it.effect("adds nothing to a short thread's read", () =>
+    Effect.gen(function* () {
+      const short = ThreadId.make("thread:short");
+      yield* seed(exchanges(8), { id: short });
+      const { answer } = yield* read({ threadId: short });
+      expect(Object.keys(answer).toSorted()).toEqual([
+        "earlierPosition",
+        "hasMore",
+        "items",
+        "nextPosition",
+        "thread",
+      ]);
+    }),
+  );
+
+  it.effect("names the thread when a provider session id is passed as the thread id", () =>
+    Effect.gen(function* () {
+      yield* seed([], { id: ThreadId.make("thread:resumed"), sessionId: "session-resumed" });
+      const { isError, answer } = yield* read({ threadId: "session-resumed" });
+      expect(isError).toBe(true);
+      expect(answer).toMatchObject({ code: "thread_not_found" });
+      expect(answer.message).toContain("`thread:resumed`");
+    }),
+  );
+});
+
+it.layer(toolServer, { excludeTestServices: true })("t3_thread_read of a fork", (it) => {
+  it.effect("numbers inherited history so that answerPosition opens its answer", () =>
+    Effect.gen(function* () {
+      yield* seed([], { id: caller });
+      const source = ThreadId.make("thread:source");
+      yield* seed(
+        exchanges(2, (label) => `source ${label}`),
+        { id: source },
+      );
+      yield* seed(
+        [
+          { user: "fork ask", run: "own" },
+          { answer: "fork answer", run: "own" },
+        ],
+        {
+          forkOf: { threadId: source, run: "run-1" },
+        },
+      );
+      const { entries } = (yield* read({ threadId: thread, view: "outline" })).answer.outline;
+      expect(entries.map((entry: { answer?: string }) => entry.answer)).toEqual([
+        "source answer 0",
+        "source answer 1",
+        "fork answer",
+      ]);
+      for (const entry of entries) {
+        const opened = (yield* read({
+          threadId: thread,
+          afterPosition: entry.answerPosition - 1,
+          limit: 1,
+        })).answer;
+        expect(opened.items[0].text).toBe(entry.answer);
       }
     }),
   );
