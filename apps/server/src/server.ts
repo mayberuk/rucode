@@ -569,7 +569,9 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
 const layerThreadIssueService = ThreadIssueService.layer;
 
 // One instance for the WebSocket and the agent tools, so both feed one write-up queue.
-const layerNotes = Layer.merge(NoteIntake.layer, NoteActions.layer);
+const layerNotes = Layer.merge(NoteIntake.layer, NoteActions.layer).pipe(
+  Layer.provide(Layer.merge(IssueTrackerRegistry.layer, T3ProjectFileLoader.layer)),
+);
 
 const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
