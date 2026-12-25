@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
 import { AsyncResult } from "effect/reactivity";
-import { type M, useMessages, msg, plural, part } from "gt-react";
+import { type M, useMessages, getLocale, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -158,6 +158,7 @@ import {
 } from "../../state/notes";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import { decideNoteCommand } from "./noteCommand";
+import { NOTE_BODY_MAX, NOTE_MAX_FILES } from "../issue/noteCapture.logic";
 import { noteLinkOptions } from "../notes/notesSearch.logic";
 import { addNoteWithinDeadline, showNoteSavedToast } from "../issue/NoteCaptureDialog";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
@@ -671,11 +672,15 @@ export function useComposerSend(input: ComposerSendInput) {
       notSaved(
         command.kind === "no-words"
           ? m(msg("Write what to save after the command."))
-          : m(
-              msg(
-                "A note holds words and images only. Remove the other attachments, then send again.",
-              ),
-            ),
+          : command.kind === "too-long"
+            ? m(msg`Use ${{ max: NOTE_BODY_MAX.toLocaleString(getLocale()) }} characters or fewer.`)
+            : command.kind === "too-many-images"
+              ? m(msg`A note can have up to ${{ max: NOTE_MAX_FILES }} images.`)
+              : m(
+                  msg(
+                    "A note holds words and images only. Remove the other attachments, then send again.",
+                  ),
+                ),
       );
       return;
     }
