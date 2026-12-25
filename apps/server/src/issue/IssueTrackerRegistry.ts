@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { IssueTrackerKind, SourceControlProviderKind } from "@t3tools/contracts";
+import { IssueTrackerKind, NoteError, SourceControlProviderKind } from "@t3tools/contracts";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -28,18 +28,31 @@ export class IssueTrackerRegistry extends Context.Service<
     /** The trackers a user connects with a credential of their own, in registration order. */
     readonly standalone: Effect.Effect<ReadonlyArray<StandaloneIssueTrackerApi>>;
     readonly standaloneKinds: ReadonlyArray<IssueTrackerKind>;
+    /** The same notes `get` serves as a tracker, read and written as tickets. */
+    readonly notes: NotesDriver.NotesStore;
   }
 >()("t3/issue/IssueTrackerRegistry") {}
+
+const noNotes = Effect.fail(
+  new NoteError({ reason: "failed", detail: "This server has no notes folder." }),
+);
 
 /** Exported for tests, which stand a registry up from trackers they supply themselves. */
 export function fromTrackers(
   trackers: ReadonlyArray<IssueTrackerApi>,
+  notes: NotesDriver.NotesStore = {
+    list: noNotes,
+    get: () => noNotes,
+    add: () => noNotes,
+    update: () => noNotes,
+  },
 ): IssueTrackerRegistry["Service"] {
   const byKind = new Map(trackers.map((tracker) => [tracker.kind, tracker]));
   return {
     get: (kind) => Effect.succeed(byKind.get(kind) ?? null),
     standalone: Effect.succeed(trackers.filter(isStandaloneIssueTracker)),
     standaloneKinds: trackers.filter(isStandaloneIssueTracker).map((tracker) => tracker.kind),
+    notes,
   };
 }
 
@@ -104,6 +117,7 @@ const make = Effect.gen(function* () {
     ),
     standalone: Effect.forEach(standaloneKinds, (kind) => Cache.get(trackers, kind)),
     standaloneKinds,
+    notes: notes.notes,
   });
 });
 

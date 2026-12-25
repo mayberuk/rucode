@@ -7,6 +7,9 @@ export {
   NOTES_HOST,
   NOTES_SCOPE,
   NOTES_TRACKER_KIND,
+  type NewNote,
+  type NotesStore,
   type NotesTrackerOptions,
 } from "./NotesIssueTracker.ts";
+export type { NotePatch } from "./noteTicket.ts";
 export { isGeneratedNoteKey } from "./noteFile.ts";

@@ -391,3 +391,90 @@ it.effect.each(["openrouter", "opencode"] as const)(
       );
     }),
 );
+
+it.effect.each([false, true])("server note write-up with provider support %s", (supported) =>
+  Effect.gen(function* () {
+    const instanceId = ProviderInstanceId.make("acme-provider");
+    const modelSelection = { instanceId, model: "acme-model" };
+    const reply = {
+      title: "Sidebar flickers",
+      kind: "problem",
+      gist: "The list blinks.",
+      want: "It stays still.",
+      where: "The sidebar",
+      done: ["Nothing blinks.", "The list keeps its place."],
+      ask: null,
+      blocks: null,
+      repeatOf: null,
+    };
+    const calls: ModelSelection[] = [];
+    const { generateNoteWriteUp, ...otherOperations } = makeRecordingTextGeneration(
+      calls,
+      JSON.stringify(reply),
+    );
+    const driver = ProviderDriverKind.make("codex");
+    const instance: ProviderInstance = {
+      instanceId,
+      driverKind: driver,
+      continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+      displayName: undefined,
+      enabled: true,
+      snapshot: makeStaticSnapshot({
+        instanceId,
+        driver,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }),
+      orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+      textGeneration: { ...otherOperations, ...(supported ? { generateNoteWriteUp } : {}) },
+    };
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry([instance]),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
+      ),
+    );
+    const result = service.generateNoteWriteUp!({
+      cwd: process.cwd(),
+      said: "the sidebar flickers",
+      flag: false,
+      today: "2026-12-25",
+      threadTitle: null,
+      threadContext: null,
+      repository: null,
+      candidates: [],
+      modelSelection,
+    });
+
+    if (supported) {
+      expect(yield* result).toEqual(reply);
+      expect(calls).toEqual([modelSelection]);
+    } else {
+      const error = yield* Effect.flip(result);
+      expect(error._tag).toBe("TextGenerationError");
+      expect(error.operation).toBe("generateNoteWriteUp");
+      expect(error.detail).toContain("'acme-provider'");
+      expect(calls).toEqual([]);
+    }
+  }),
+);

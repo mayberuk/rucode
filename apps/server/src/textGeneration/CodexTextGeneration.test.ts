@@ -333,6 +333,42 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       ),
   );
 
+  it.effect("writes up a note under its own thread source", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({
+          title: "Sidebar flickers",
+          kind: "problem",
+          gist: "The list blinks.",
+          want: "It stays still.",
+          where: "The sidebar",
+          done: ["Nothing blinks.", "The list keeps its place."],
+          ask: null,
+          blocks: null,
+          repeatOf: null,
+        }),
+        cliVersion: "0.166.0",
+        requireArg: "--thread-source note_write_up",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const writeUp = yield* textGeneration.generateNoteWriteUp!({
+            cwd: process.cwd(),
+            said: "the sidebar flickers",
+            flag: false,
+            today: "2026-12-25",
+            threadTitle: null,
+            threadContext: null,
+            repository: null,
+            candidates: [],
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(writeUp.title).toBe("Sidebar flickers");
+          expect(writeUp.done).toEqual(["Nothing blinks.", "The list keeps its place."]);
+        }),
+    ),
+  );
+
   it.effect("does not generate when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(
       {

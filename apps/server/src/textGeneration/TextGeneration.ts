@@ -33,6 +33,8 @@ export type {
   ProjectActionsGenerationResult,
   HandoffSummaryGenerationInput,
   HandoffSummaryGenerationResult,
+  NoteWriteUpGenerationInput,
+  NoteWriteUpGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
   ThreadRecapGenerationInput,
@@ -54,6 +56,7 @@ type TextGenerationOp =
   | "generateProjectActions"
   | "generateThreadTitle"
   | "generateThreadRecap"
+  | "generateNoteWriteUp"
   | "generateHandoffSummary"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
@@ -248,6 +251,21 @@ export const make = Effect.gen(function* () {
               operation: "generateThreadRecap",
               detail:
                 "This model's provider cannot write thread recaps. Choose another model for thread recaps in Settings.",
+            }),
+          ),
+      );
+    }),
+    generateNoteWriteUp: Effect.fn("TextGeneration.generateNoteWriteUp")(function (input) {
+      return generate(
+        "generateNoteWriteUp",
+        input.modelSelection,
+        null,
+        (service, modelSelection) =>
+          service.generateNoteWriteUp?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateNoteWriteUp",
+              detail: `This model's provider cannot write up notes (provider '${modelSelection.instanceId}'). Choose another model.`,
             }),
           ),
       );

@@ -388,6 +388,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const generateThreadRecap: ProviderInstance["textGeneration"]["generateThreadRecap"] =
     generateNativeThreadRecap &&
     ((value) => protect("generateThreadRecap", generateNativeThreadRecap(value)));
+  const { generateNoteWriteUp: generateNativeNoteWriteUp } = nativeGeneration;
+  const generateNoteWriteUp: ProviderInstance["textGeneration"]["generateNoteWriteUp"] =
+    generateNativeNoteWriteUp &&
+    ((value) => protect("generateNoteWriteUp", generateNativeNoteWriteUp(value)));
   const { generateHandoffSummary: generateNativeHandoffSummary } = nativeGeneration;
   const generateHandoffSummary: ProviderInstance["textGeneration"]["generateHandoffSummary"] =
     generateNativeHandoffSummary &&
@@ -401,6 +405,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateBranchName", nativeGeneration.generateBranchName(value)),
     ...(generateProjectActions && { generateProjectActions }),
     ...(generateThreadRecap && { generateThreadRecap }),
+    ...(generateNoteWriteUp && { generateNoteWriteUp }),
     ...(generateHandoffSummary && { generateHandoffSummary }),
     generateThreadTitle: (value) =>
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),

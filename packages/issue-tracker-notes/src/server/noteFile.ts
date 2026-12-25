@@ -4,7 +4,7 @@
  * files too, so reading never throws, and rewriting edits the original YAML in place so keys,
  * order and comments a person added survive.
  */
-import { isMap, parseDocument, stringify, type Document } from "yaml";
+import { isMap, isSeq, parseDocument, stringify, type Document } from "yaml";
 
 export type NoteStateValue = "open" | "in-progress" | "done";
 
@@ -25,7 +25,21 @@ export interface NoteDocument {
   readonly body: string;
   /** The text the document was parsed from, which `rewriteNote` edits. */
   readonly source: string;
+  /** The front matter's `ticket` as it stands, which a person may have broken. */
+  readonly ticket?: unknown;
 }
+
+export interface TicketEdits {
+  /** Null removes the key. */
+  readonly set: Readonly<Record<string, unknown>>;
+  /** Added after whatever each list holds, so entries and comments already there survive. */
+  readonly append: Readonly<Record<string, ReadonlyArray<unknown>>>;
+}
+
+export type NoteChanges = Partial<Omit<NoteFields, "id" | "created">> & {
+  readonly body?: string;
+  readonly ticket?: TicketEdits;
+};
 
 const NOTE_STATES: ReadonlyArray<NoteStateValue> = ["open", "in-progress", "done"];
 
@@ -94,6 +108,8 @@ const stringList = (value: unknown): ReadonlyArray<string> | null =>
     ? value
     : null;
 
+export const firstHeading = (body: string): string | null => HEADING.exec(body)?.[1] ?? null;
+
 export function parseNoteFile(
   text: string,
   fallback: { readonly key: string; readonly modified: Date },
@@ -105,7 +121,7 @@ export function parseNoteFile(
   return {
     fields: {
       id: nonEmptyString(values["id"]) ?? fallback.key,
-      title: nonEmptyString(values["title"]) ?? HEADING.exec(body)?.[1] ?? fallback.key,
+      title: nonEmptyString(values["title"]) ?? firstHeading(body) ?? fallback.key,
       state: NOTE_STATES.find((state) => state === values["state"]) ?? "open",
       repository: nonEmptyString(values["repository"]),
       labels: stringList(values["labels"]) ?? [],
@@ -114,10 +130,14 @@ export function parseNoteFile(
     },
     body,
     source: text,
+    ...(values["ticket"] === undefined ? {} : { ticket: values["ticket"] }),
   };
 }
 
-export function serializeNewNote(fields: NoteFields, body: string): string {
+const newTicket = ({ set, append }: TicketEdits) =>
+  Object.fromEntries(Object.entries({ ...set, ...append }).filter(([, value]) => value !== null));
+
+export function serializeNewNote(fields: NoteFields, body: string, ticket?: TicketEdits): string {
   const yaml = stringify(
     {
       id: fields.id,
@@ -127,21 +147,41 @@ export function serializeNewNote(fields: NoteFields, body: string): string {
       labels: fields.labels,
       created: fields.created,
       updated: fields.updated,
+      ...(ticket === undefined ? {} : { ticket: newTicket(ticket) }),
     },
     YAML_OPTIONS,
   );
   return `---\n${yaml}---\n${body}`;
 }
 
+function editTicket({ yaml, values }: FrontMatter, edits: TicketEdits): void {
+  if (!isMap(yaml.get("ticket", true))) {
+    const known = values["ticket"] ?? {};
+    // A scalar or a list is something a person typed, so it moves aside instead of going away.
+    const kept = typeof known === "object" && !Array.isArray(known) ? known : { replaced: known };
+    yaml.set("ticket", yaml.createNode({ ...kept, ...newTicket(edits) }));
+    return;
+  }
+  for (const [key, value] of Object.entries(edits.set)) {
+    if (value === null) yaml.deleteIn(["ticket", key]);
+    // A plain scalar set over another keeps the comment beside it, which a new node would drop.
+    else yaml.setIn(["ticket", key], typeof value === "object" ? yaml.createNode(value) : value);
+  }
+  for (const [key, entries] of Object.entries(edits.append)) {
+    if (isSeq(yaml.getIn(["ticket", key], true))) {
+      for (const entry of entries) yaml.addIn(["ticket", key], yaml.createNode(entry));
+    } else {
+      yaml.setIn(["ticket", key], yaml.createNode(entries));
+    }
+  }
+}
+
 /**
  * Applies `changes` to the note's own text. `updated` is stamped with the current time unless
  * given. A source without usable front matter keeps its whole text as the body behind a new block.
  */
-export function rewriteNote(
-  doc: NoteDocument,
-  changes: Partial<Omit<NoteFields, "id" | "created">> & { readonly body?: string },
-): string {
-  const { body, ...fieldChanges } = changes;
+export function rewriteNote(doc: NoteDocument, changes: NoteChanges): string {
+  const { body, ticket, ...fieldChanges } = changes;
   const edits: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(fieldChanges)) {
     if (value !== undefined) edits[key] = value;
@@ -150,9 +190,10 @@ export function rewriteNote(
 
   const front = readFrontMatter(doc.source);
   if (front === null) {
-    return serializeNewNote({ ...doc.fields, ...edits } as NoteFields, body ?? doc.source);
+    return serializeNewNote({ ...doc.fields, ...edits } as NoteFields, body ?? doc.source, ticket);
   }
   for (const [key, value] of Object.entries(edits)) front.yaml.setIn([key], value);
+  if (ticket !== undefined) editTicket(front, ticket);
   return `---\n${front.yaml.toString(YAML_OPTIONS)}---\n${body ?? doc.source.slice(front.bodyStart)}`;
 }
 

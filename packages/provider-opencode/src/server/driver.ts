@@ -239,6 +239,17 @@ function selectOpenCodeRuntimeTextGeneration(
           })
       : undefined;
 
+  const { generateNoteWriteUp: generateV1NoteWriteUp } = v1;
+  const { generateNoteWriteUp: generateV2NoteWriteUp } = v2;
+  const generateNoteWriteUp: ProviderTextGeneration["generateNoteWriteUp"] =
+    generateV1NoteWriteUp && generateV2NoteWriteUp
+      ? (input) =>
+          byOpenCodeRuntime(resolve, {
+            v1: generateV1NoteWriteUp(input),
+            v2: generateV2NoteWriteUp(input),
+          })
+      : undefined;
+
   return {
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
@@ -257,6 +268,7 @@ function selectOpenCodeRuntimeTextGeneration(
       }),
     ...(generateProjectActions && { generateProjectActions }),
     ...(generateThreadRecap && { generateThreadRecap }),
+    ...(generateNoteWriteUp && { generateNoteWriteUp }),
     generateThreadTitle: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadTitle(input),

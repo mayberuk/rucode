@@ -487,13 +487,13 @@ describe("issue toolkit handlers", () => {
         Effect.gen(function* () {
           const { harness, created } = yield* makeGitHostAndNotes;
 
-          yield* harness.call("set_issue_state", { key: created.key, state: "Done" });
+          yield* harness.call("set_issue_state", { key: created.key, state: "Closed" });
           expect(yield* harness.call("read_issue", { key: created.key })).toMatchObject({
-            state: { category: "closed", name: "Done" },
+            state: { category: "closed", name: "Closed" },
           });
-          yield* harness.call("set_issue_state", { url: created.url, state: "In progress" });
+          yield* harness.call("set_issue_state", { url: created.url, state: "Picked up" });
           expect(yield* harness.call("read_issue", { url: created.url })).toMatchObject({
-            state: { category: "open", name: "In progress" },
+            state: { category: "open", name: "Picked up" },
           });
         }),
       ),

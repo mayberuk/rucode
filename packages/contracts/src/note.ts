@@ -1,0 +1,211 @@
+import * as Schema from "effect/Schema";
+
+import {
+  IsoDateTime,
+  MessageId,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { IssueAttachmentFile, IssueCreateInput } from "./issue.ts";
+
+export const NoteStatus = Schema.Literals(["open", "picked-up", "closed"]);
+export type NoteStatus = typeof NoteStatus.Type;
+
+export const NoteKey = TrimmedNonEmptyString.check(Schema.isMaxLength(255));
+export type NoteKey = typeof NoteKey.Type;
+
+/** `YYYY-MM-DD` in the user's own time zone, which only the client knows. */
+export const NoteDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+export type NoteDay = typeof NoteDay.Type;
+
+export const NOTE_TITLE_MAX_LENGTH = 200;
+/** A title being written. `Note.title` has no limit, because older notes hold longer ones. */
+export const NoteTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(NOTE_TITLE_MAX_LENGTH));
+export type NoteTitle = typeof NoteTitle.Type;
+
+const NoteLine = Schema.String.check(Schema.isMaxLength(600));
+
+/** Where the user's words came from. `messageId` is null when only the thread is known. */
+export const NoteSource = Schema.Struct({
+  threadId: ThreadId,
+  messageId: Schema.NullOr(MessageId),
+  threadTitle: Schema.String,
+  at: IsoDateTime,
+  by: Schema.Literals(["user", "agent"]),
+});
+export type NoteSource = typeof NoteSource.Type;
+
+/** The part a model writes under the user's words. */
+export const NoteWriteUp = Schema.Struct({
+  kind: Schema.Literals(["problem", "idea"]),
+  gist: NoteLine,
+  want: NoteLine,
+  where: NoteLine,
+  done: Schema.Array(NoteLine).check(Schema.isMaxLength(3)),
+});
+export type NoteWriteUp = typeof NoteWriteUp.Type;
+
+/** What the writer was not sure of. Picking an answer replaces the write-up's `line` with `text`. */
+export const NoteAsk = Schema.Struct({
+  question: NoteLine,
+  line: Schema.Literals(["gist", "want", "where"]),
+  answers: Schema.Array(Schema.Struct({ label: NoteLine, text: NoteLine })).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(3),
+  ),
+});
+export type NoteAsk = typeof NoteAsk.Type;
+
+/** What brings a note back: a day, another note closing, or something only the user can see. */
+export const NoteComesBack = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("date"), day: NoteDay }),
+  Schema.Struct({ type: Schema.Literal("note"), key: NoteKey, title: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("event"), text: NoteLine }),
+]);
+export type NoteComesBack = typeof NoteComesBack.Type;
+
+/** A repeat that joined this note. `key` names the repeat's own note, which stays readable. */
+export const NoteRepeat = Schema.Struct({
+  key: NoteKey,
+  text: Schema.String,
+  source: Schema.NullOr(NoteSource),
+  at: IsoDateTime,
+});
+export type NoteRepeat = typeof NoteRepeat.Type;
+
+export const NoteHistoryEntry = Schema.Struct({
+  at: IsoDateTime,
+  event: Schema.Literals(["opened", "picked-up", "closed", "reopened"]),
+});
+export type NoteHistoryEntry = typeof NoteHistoryEntry.Type;
+
+/** `key` names the note that keeps the file, which is a joined repeat for some of them. */
+export const NoteAttachment = Schema.Struct({
+  key: NoteKey,
+  ...IssueAttachmentFile.fields,
+});
+export type NoteAttachment = typeof NoteAttachment.Type;
+
+export const Note = Schema.Struct({
+  key: NoteKey,
+  title: TrimmedNonEmptyString,
+  /** The user's own words, unchanged by any write-up. */
+  said: Schema.String,
+  /** The Markdown under the file's front matter. */
+  body: Schema.String,
+  status: NoteStatus,
+  someday: Schema.Boolean,
+  /** Saved, with its write-up still to come. */
+  filling: Schema.Boolean,
+  repository: Schema.NullOr(TrimmedNonEmptyString),
+  attachments: Schema.Array(NoteAttachment),
+  source: Schema.NullOr(NoteSource),
+  also: Schema.Array(NoteRepeat),
+  writeUp: Schema.NullOr(NoteWriteUp),
+  ask: Schema.NullOr(NoteAsk),
+  /** Oldest first. */
+  history: Schema.Array(NoteHistoryEntry),
+  comesBack: Schema.NullOr(NoteComesBack),
+  /** How many days the user put this note off, the last of them `skippedOn`. */
+  skips: NonNegativeInt,
+  skippedOn: Schema.NullOr(NoteDay),
+  /** A job is waiting on this note. */
+  blocks: Schema.Boolean,
+  /** The thread working on it, kept once closed so the ticket can still link there. */
+  picked: Schema.NullOr(Schema.Struct({ threadId: ThreadId })),
+  /** What closing it produced, for the user to try. */
+  built: Schema.NullOr(Schema.Struct({ url: TrimmedNonEmptyString, label: TrimmedNonEmptyString })),
+  created: IsoDateTime,
+  updated: IsoDateTime,
+  closedAt: Schema.NullOr(IsoDateTime),
+});
+export type Note = typeof Note.Type;
+
+export const NoteRow = Schema.Struct({
+  key: Note.fields.key,
+  title: Note.fields.title,
+  status: Note.fields.status,
+  someday: Note.fields.someday,
+  filling: Note.fields.filling,
+  repository: Note.fields.repository,
+  source: Note.fields.source,
+  comesBack: Note.fields.comesBack,
+  blocks: Note.fields.blocks,
+  created: Note.fields.created,
+  closedAt: Note.fields.closedAt,
+});
+export type NoteRow = typeof NoteRow.Type;
+
+export const NoteAddInput = Schema.Struct({
+  /** Not trimmed: these are the user's words. Blank only makes sense beside an attachment. */
+  said: Schema.String.check(Schema.isMaxLength(65_536)),
+  /** Marks the note as one a job is waiting on. */
+  flag: Schema.Boolean,
+  threadId: Schema.optional(ThreadId),
+  messageId: Schema.optional(MessageId),
+  repository: IssueCreateInput.fields.repository,
+  attachmentIds: IssueCreateInput.fields.attachmentIds,
+  attachmentNames: IssueCreateInput.fields.attachmentNames,
+});
+export type NoteAddInput = typeof NoteAddInput.Type;
+
+export const NoteKeyInput = Schema.Struct({ key: NoteKey });
+export type NoteKeyInput = typeof NoteKeyInput.Type;
+
+export const NotesListInput = Schema.Struct({
+  tab: Schema.Literals(["open", "closed", "someday"]),
+  today: NoteDay,
+  cursor: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
+});
+export type NotesListInput = typeof NotesListInput.Type;
+
+export const NotesListResult = Schema.Struct({
+  rows: Schema.Array(NoteRow),
+  /** Sent back as `cursor` for the next page; null on the last one. */
+  nextCursor: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type NotesListResult = typeof NotesListResult.Type;
+
+export const NoteStartInput = Schema.Struct({
+  key: NoteKey,
+  /** Where to start the thread when the note's repository does not settle it. */
+  projectId: Schema.optional(ProjectId),
+});
+export type NoteStartInput = typeof NoteStartInput.Type;
+
+export const NoteSetStatusInput = Schema.Struct({ key: NoteKey, status: NoteStatus });
+export type NoteSetStatusInput = typeof NoteSetStatusInput.Type;
+
+export const NoteLaterInput = Schema.Struct({ key: NoteKey, today: NoteDay });
+export type NoteLaterInput = typeof NoteLaterInput.Type;
+
+export const NoteComesBackInput = Schema.Struct({
+  key: NoteKey,
+  /** Null clears it. */
+  comesBack: Schema.NullOr(NoteComesBack),
+});
+export type NoteComesBackInput = typeof NoteComesBackInput.Type;
+
+export const NoteAnswerInput = Schema.Struct({
+  key: NoteKey,
+  /** The question as the client showed it, so an answer to a replaced question is refused. */
+  question: NoteAsk.fields.question,
+  /** The picked answer's `label`. */
+  answer: NoteLine,
+});
+export type NoteAnswerInput = typeof NoteAnswerInput.Type;
+
+export const NotesFiveInput = Schema.Struct({ today: NoteDay });
+export type NotesFiveInput = typeof NotesFiveInput.Type;
+
+export class NoteError extends Schema.TaggedError<NoteError>()("NoteError", {
+  reason: Schema.Literals(["not_found", "invalid", "failed", "start_failed"]),
+  /** Shown to the user and logged, so it never quotes a note. */
+  detail: TrimmedNonEmptyString,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
