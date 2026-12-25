@@ -77,10 +77,10 @@ const gadgets = ProjectId.make("acme-gadgets");
 const builder = ThreadId.make("widget-work");
 const elsewhere = ThreadId.make("gadget-talk");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "main-model" };
-const light = { instanceId: ProviderInstanceId.make("codex"), model: "light-model" };
-const codex: ServerProvider = {
+const light = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "light-model" };
+const claude: ServerProvider = {
   instanceId: light.instanceId,
-  driver: ProviderDriverKind.make("codex"),
+  driver: ProviderDriverKind.make("claudeAgent"),
   enabled: true,
   installed: true,
   version: null,
@@ -385,7 +385,7 @@ const setup = Effect.fn("setup")(function* (
         {} as unknown as GitWorkflow.GitWorkflowService["Service"],
       ),
       Layer.succeed(ProviderRegistry.ProviderRegistry, {
-        getProviders: Effect.succeed([codex]),
+        getProviders: Effect.succeed([claude]),
       } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
       Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
       ServerSettings.layerTest({ threadRecapModelSelection: light }),

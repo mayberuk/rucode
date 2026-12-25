@@ -85,7 +85,7 @@ const setup = Effect.fn("setup")(function* (
     readonly archiveFails?: boolean;
   } = {},
 ) {
-  const model = options.model ?? light.codex;
+  const model = options.model ?? light.claude;
   const launches: ThreadLaunch.ThreadLaunchInput[] = [];
   const waits: ThreadManagement.ThreadManagementWaitInput[] = [];
   /** What was done to the helper thread, in order. */
@@ -209,10 +209,9 @@ const layer = Layer.provideMerge(
 
 it.layer(layer)("NoteRepeatTry", (it) => {
   it.effect.each([
-    { model: light.codex, result: "seen" },
-    { model: light.codex, result: "not-seen" },
-    { model: light.codex, result: "could-not-try" },
     { model: light.claude, result: "seen" },
+    { model: light.claude, result: "not-seen" },
+    { model: light.claude, result: "could-not-try" },
   ] as const)(
     "asks one helper on $model.model, returns its $result and archives it",
     ({ model, result }) =>
@@ -248,6 +247,15 @@ it.layer(layer)("NoteRepeatTry", (it) => {
         ]);
         expect(app.acts).toEqual([{ "thread.archive": launch?.threadId }]);
       }),
+  );
+
+  it.effect("launches no helper on Codex and counts it as could-not-try", () =>
+    Effect.gen(function* () {
+      const app = yield* setup({ model: light.codex, ending: answers("not-seen") });
+      expect(yield* app.run()).toBe("could-not-try");
+      expect(app.launches).toEqual([]);
+      expect(app.acts).toEqual([]);
+    }),
   );
 
   it.effect("fences what to look for and the report as data, whatever they contain", () =>

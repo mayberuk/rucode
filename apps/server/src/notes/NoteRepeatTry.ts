@@ -83,7 +83,7 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
 
-  /** Null when it ended without an answer, or asked for something nobody is there to give. */
+  /** Null when there is no answer: none was given, or no helper could be asked. */
   const ask = Effect.fn("NoteRepeatTry.ask")(function* (
     helper: { readonly id: string; readonly threadId: ThreadId },
     { projectId, tryIt, report }: Parameters<NoteRepeatTry["Service"]["run"]>[0],
@@ -91,13 +91,20 @@ const make = Effect.gen(function* () {
     const { id, threadId } = helper;
     const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, projectId);
     const messageId = MessageId.make(id);
+    const registered = yield* providers.getProviders;
+    const modelSelection = resolveThreadRecapModelSelection(settings, registered);
+    // Codex asks approval just to read a file here, which would end the try at once.
+    const isCodex = registered.some(
+      ({ instanceId, driver }) => instanceId === modelSelection.instanceId && driver === "codex",
+    );
+    if (isCodex) return null;
     const { projection } = yield* launches.launch({
       commandId: CommandId.make(id),
       threadId,
       projectId,
       title: "Looking for a fault reported again",
       titleRenamed: true,
-      modelSelection: resolveThreadRecapModelSelection(settings, yield* providers.getProviders),
+      modelSelection,
       // Plan mode alone does not hold a Full access agent back from every write.
       runtimeMode: "approval-required",
       interactionMode: "plan",
