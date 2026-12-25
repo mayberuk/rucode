@@ -5475,7 +5475,13 @@ it.effect("dispatchInstruction.preview answers from the service the server compo
     );
     yield* fs.chmod(command, 0o755);
     const services = layerDispatchInstructions.pipe(
-      Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      // A preview reads no thread.
+      Layer.provide(
+        Layer.succeed(
+          ThreadManagement.ThreadManagementService,
+          {} as ThreadManagement.ThreadManagementService["Service"],
+        ),
+      ),
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(HostProcess.HomeDirectory, home),
