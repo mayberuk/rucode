@@ -690,6 +690,13 @@ it.layer(layer)("NoteActions", (it) => {
       }),
     );
 
+    it.effect("limits a note to one start by itself in 24 hours, and all notes to 3", () =>
+      Effect.sync(() => {
+        expect(NoteActions.NOTE_AUTO_RESTART_PER_NOTE_HOURS).toBe(24);
+        expect(NoteActions.NOTE_AUTO_RESTARTS_PER_DAY).toBe(3);
+      }),
+    );
+
     it.effect.each([
       { name: "holds the report just inside 24 hours", hours: 24, lessMs: 1, starts: false },
       { name: "starts again after 24 hours", hours: 24, lessMs: 0, starts: true },
