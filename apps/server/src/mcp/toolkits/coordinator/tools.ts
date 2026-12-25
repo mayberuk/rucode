@@ -176,7 +176,7 @@ const SetHoldTool = visibleTo(
   Tool.make("coordinator_set_hold", {
     ...shared,
     description:
-      "Hold a thread until a time, with a reason, so it raises no wakes meanwhile; or clear the hold. A thread you oversee may hold only itself.",
+      "Hold a thread until a time, with a reason, so it raises no wakes; or clear the hold. An overseen thread may hold only itself.",
     parameters: SetHoldParameters,
     success: SetHoldResult,
   }),
@@ -241,7 +241,7 @@ const RecordCreationTool = visibleTo(
   Tool.make("coordinator_record_creation", {
     ...shared,
     description:
-      "Record a branch, worktree or folder you created, so it counts as yours to delete later. A thread you oversee records its own too.",
+      "Record a branch, worktree or folder you created, so it counts as yours to delete later. Overseen threads record theirs too.",
     parameters: RecordCreationParameters,
     success: RecordCreationResult,
   }),
@@ -279,7 +279,7 @@ const StandingOrderTool = visibleTo(
   Tool.make("coordinator_standing_order", {
     ...shared,
     description:
-      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. A warning in the result names any order threads no longer see. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
+      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. To mark a rule of theirs already recorded without it, retire it and add it again. A warning in the result names any order threads no longer see. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
     parameters: StandingOrderParameters,
     success: StandingOrderResult,
   }),
@@ -291,7 +291,7 @@ const StandingOrderTool = visibleTo(
 const ReadStandingOrdersTool = visibleTo(
   Tool.make("coordinator_read_standing_orders", {
     ...shared,
-    description: "Read all your standing orders, including any your turn context left out.",
+    description: "Your standing orders.",
     success: ReadStandingOrdersResult,
   }),
   McpInvocationContext.visibleToThreads,
@@ -316,7 +316,7 @@ const AttachEvidenceTool = visibleTo(
   Tool.make("coordinator_attach_evidence", {
     ...shared,
     description:
-      "As an evidence helper, attach what you found, each item with its source, to the call you were started for. Say noWorkToolEvidence when you had no work tool to check with.",
+      "As an evidence helper, attach your findings, each with its source, to the call you were started for. Set noWorkToolEvidence if you had no work tool.",
     parameters: AttachEvidenceParameters,
     success: AttachEvidenceResult,
   }),

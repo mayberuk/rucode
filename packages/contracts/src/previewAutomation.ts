@@ -161,7 +161,7 @@ export const PreviewAutomationOpenInput = Schema.Struct({
   }),
   open: Schema.optional(
     Schema.Boolean.annotate({
-      description: "Show the preview to the user. Default true.",
+      description: "Show the preview to the user. Default true. False for background only.",
     }),
   ),
   show: Schema.optional(
@@ -190,7 +190,7 @@ export const BrowserNavigationTarget = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("url"),
     url: BoundedUrl.annotate({
-      description: URL_GUIDANCE,
+      description: `Website URL. ${URL_GUIDANCE}`,
     }),
   }),
   Schema.Struct({
@@ -215,7 +215,7 @@ export type BrowserNavigationTarget = typeof BrowserNavigationTarget.Type;
 export const PreviewAutomationNavigateInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
   url: Schema.optional(BoundedUrl).annotate({
-    description: `${URL_GUIDANCE} For public pages.`,
+    description: `Website URL. ${URL_GUIDANCE} For public pages.`,
   }),
   target: Schema.optional(BrowserNavigationTarget),
   readiness: Schema.optional(Schema.Literals(["load", "domContentLoaded", "none"])).annotate({

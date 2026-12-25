@@ -577,6 +577,8 @@ export const StandingOrder = Schema.Struct({
   codexShare: Schema.optionalKey(CodexShare),
   createdAt: IsoDateTime,
   createdBy: Schema.Literals(["person", "coordinator"]),
+  /** The coordinator says it recorded this for the person; nothing verifies it. */
+  forPerson: Schema.optionalKey(Schema.Boolean),
   retiredAt: Schema.NullOr(IsoDateTime),
 });
 export type StandingOrder = typeof StandingOrder.Type;

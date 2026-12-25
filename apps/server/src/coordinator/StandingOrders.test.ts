@@ -474,7 +474,7 @@ describe("the turn context", () => {
         lines.slice(0, -1),
         included.map((order) => `- ${order.text}`),
       );
-      assert.match(lines.at(-1)!, new RegExp(`not shown.*: ${42 - included.length}\\.`));
+      assert.match(lines.at(-1)!, new RegExp(`left out: ${42 - included.length}\\.`));
       assert.include(lines.at(-1), "coordinator_read_standing_orders");
       const listed = yield* orders.list;
       assert.deepStrictEqual(included, listed.slice(0, included.length));
@@ -524,7 +524,8 @@ describe("when standing orders do not all fit", () => {
 
       const context = yield* orders.turnContextFor(worker, overseer);
 
-      assert.strictEqual(relayed.createdBy, "person");
+      assert.strictEqual(relayed.createdBy, "coordinator");
+      assert.strictEqual(relayed.forPerson, true);
       assert.deepStrictEqual(context!.standingOrders.slice(0, 2), [relayed, own]);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -534,7 +535,10 @@ describe("when standing orders do not all fit", () => {
       const orders = yield* fill(1, person);
       const added = yield* add("Short.");
 
-      assert.strictEqual(unreachedOrdersWarning(yield* orders.list, added.id, overseer), null);
+      assert.strictEqual(
+        unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]),
+        null,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -543,7 +547,7 @@ describe("when standing orders do not all fit", () => {
       const orders = yield* fill(12, person);
       const added = yield* add(long("Late coordinator rule"), { caller: asThread });
 
-      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer)!;
+      const warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker])!;
 
       assert.include(warning, `${added.id} (the one you just set)`);
       assert.include(warning, "Late coordinator rule");
@@ -560,7 +564,7 @@ describe("when standing orders do not all fit", () => {
       let warning: string | null = null;
       for (let index = 0; warning === null && index < 12; index++) {
         added = yield* add(long(`Newer ${index}`));
-        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer);
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
       }
 
       assert.include(warning!, `${oldest.id} "Oldest rule`);
@@ -579,7 +583,7 @@ describe("when standing orders do not all fit", () => {
           text: long(`Scoped ${index}`),
           scope: { kind: "threads", threadIds: [worker] },
         });
-        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer);
+        warning = unreachedOrdersWarning(yield* orders.list, added.id, overseer, [worker]);
       }
 
       assert.include(warning!, oldest.id);

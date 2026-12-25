@@ -395,10 +395,7 @@ it.effect("delivers every order it reports as sent, and the count of those it co
     for (const order of built!.standingOrders) assert.include(text, order.text);
     const all = yield* orders.applicableTo(OVERSEEN);
     assert.isAbove(all.length, built!.standingOrders.length);
-    assert.include(
-      text,
-      `not shown for lack of room: ${all.length - built!.standingOrders.length}.`,
-    );
+    assert.include(text, `left out: ${all.length - built!.standingOrders.length}.`);
     assert.include(text, "coordinator_read_standing_orders");
     assert.isTrue(text.endsWith(RUCODE_FLAG_INSTRUCTION));
   }).pipe(

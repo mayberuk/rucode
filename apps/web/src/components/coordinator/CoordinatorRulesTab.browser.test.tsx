@@ -678,6 +678,21 @@ describe("CoordinatorRulesTab", () => {
       await expect.element(page.getByText("Set by the coordinator 09:30")).toBeVisible();
     });
 
+    it("shows an order the coordinator recorded for the person as recorded, not set by them", async () => {
+      using _arranged = arrange();
+      harness.feed = feedOf("live", {
+        rules: RULES,
+        standingOrders: [order("a", { createdBy: "coordinator", forPerson: true })],
+      });
+
+      await using _screen = await mount();
+
+      await expect
+        .element(page.getByText("Recorded for you by the coordinator 09:30"))
+        .toBeVisible();
+      expect(page.getByText("Set by you 09:30").query()).toBeNull();
+    });
+
     it("names the thread count for a scoped order, singular for one", async () => {
       using _arranged = arrange();
       harness.feed = feedOf("live", {

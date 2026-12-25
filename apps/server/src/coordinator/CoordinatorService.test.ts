@@ -29,6 +29,7 @@ import {
   type RuleId,
   type SourceHealth,
   type WakeItem,
+  type StandingOrder,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -487,6 +488,9 @@ const doubles = Layer.unwrap(
               : Effect.succeed(found);
           }),
         coordinatorThreadId: Ref.get(rig.coordinatorThread),
+        overseenThreadIds: Effect.map(Ref.get(rig.records), (records) =>
+          records.filter((entry) => entry.link.releasedAt === null).map((entry) => entry.threadId),
+        ),
         setCoordinatorThread: (threadId, writeSettings) =>
           (writeSettings ?? Effect.void).pipe(
             Effect.andThen(Ref.set(rig.coordinatorThread, threadId)),
@@ -2873,6 +2877,7 @@ const contextLayer = (
   peers: readonly (typeof remotePeer)[],
   open: CoordinatorCalls["Service"]["open"] = Effect.succeed([]),
   failProfile = false,
+  orders: typeof realOrders = realOrders,
 ) =>
   Layer.unwrap(
     TestClock.setTime(START).pipe(
@@ -2881,7 +2886,7 @@ const contextLayer = (
           Layer.provideMerge(readsLayer),
           Layer.provideMerge(
             Layer.mergeAll(
-              realOrders,
+              orders,
               Layer.mock(PeerStatusForward)({
                 report: (id, input, remote) => {
                   assert.deepStrictEqual(
@@ -3047,6 +3052,60 @@ it.effect("warns when a new standing order does not fit, and still lets a thread
       late.id,
     );
   }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("reads a thread no order scoped to another thread", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const scoped = yield* service.upsertStandingOrder(person, {
+      text: "Only for the worker.",
+      scope: { kind: "threads", threadIds: [worker] },
+    });
+    const idsFor = (threadId: ThreadId) =>
+      service
+        .readStandingOrders({ kind: "thread", threadId })
+        .pipe(Effect.map((orders) => orders.map((order) => order.id)));
+
+    assert.include(yield* idsFor(worker), scoped.id);
+    assert.notInclude(yield* idsFor(other), scoped.id);
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("gives no warning for room taken by orders of a thread nobody oversees now", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const set = (label: string, scope: StandingOrder["scope"]) =>
+      service.upsertStandingOrder(person, { text: `${label} `.padEnd(400, "x"), scope });
+    const finished: StandingOrder["scope"] = {
+      kind: "threads",
+      threadIds: [ThreadId.make("thread:finished")],
+    };
+    for (let index = 0; index < 12; index++) yield* set(`Finished ${index}`, finished);
+    const general = yield* set("General", { kind: "all-overseen" });
+
+    assert.isNull(yield* service.standingOrderWarning(general.id));
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("says so when it cannot check whether a new standing order reaches threads", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const warning = yield* service.standingOrderWarning(StandingOrderId.make("order_new"));
+
+    assert.include(warning ?? "", "order_new is saved");
+    assert.include(warning ?? "", "could not be checked");
+  }).pipe(
+    Effect.provide(
+      contextLayer(
+        [],
+        Effect.succeed([]),
+        false,
+        Layer.mock(StandingOrders)({
+          watches: Effect.succeed([]),
+          list: Effect.fail(
+            new CoordinatorError({ reason: "store_failed", detail: "orders unavailable" }),
+          ),
+        }),
+      ),
+    ),
+  ),
 );
 it.effect("keeps the role and peers when waiting calls cannot be read", () =>
   Effect.gen(function* () {

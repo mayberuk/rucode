@@ -1874,12 +1874,15 @@ const make = Effect.gen(function* () {
   const standingOrderWarning = Effect.fn("CoordinatorService.standingOrderWarning")(function* (
     id: StandingOrderId,
   ) {
-    return yield* Effect.zipWith(orders.list, overseerIdentity, (active, identity) =>
-      unreachedOrdersWarning(active, id, identity),
-    ).pipe(
+    return yield* Effect.all([orders.list, overseerIdentity, registry.overseenThreadIds]).pipe(
+      Effect.map(([active, identity, overseen]) =>
+        unreachedOrdersWarning(active, id, identity, overseen),
+      ),
       Effect.catch((error) =>
         Effect.logWarning("Failed to check which standing orders reach threads.", { error }).pipe(
-          Effect.as(null),
+          Effect.as(
+            `${id} is saved, but whether every standing order still reaches its threads could not be checked.`,
+          ),
         ),
       ),
     );

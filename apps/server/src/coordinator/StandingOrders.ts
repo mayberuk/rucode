@@ -54,7 +54,8 @@ type Overseer = { readonly name: string; readonly environmentLabel: string } & (
 const singleLine = (value: string, limit = 120) =>
   coordinatorContextText(value.replace(/\s+/g, " ").trim(), COORDINATOR_CONTEXT_MAX_BYTES - limit);
 
-const isPersons = (order: StandingOrder) => order.createdBy === "person";
+const isPersons = (order: StandingOrder) =>
+  order.createdBy === "person" || order.forPerson === true;
 /** Stable, so each side keeps the order it came in. */
 const personsFirst = (orders: ReadonlyArray<StandingOrder>) =>
   orders.toSorted((a, b) => Number(isPersons(b)) - Number(isPersons(a)));
@@ -79,7 +80,7 @@ const overseenHeader = (overseer: { readonly name: string; readonly environmentL
 const OVERSEEN_CONTEXT_MAX_BYTES = COORDINATOR_CONTEXT_MAX_BYTES - RUCODE_FLAG_RESERVE_BYTES;
 
 const leftOutNotice = (count: number) =>
-  `Standing orders not shown for lack of room: ${count}. Read every order that applies to you with coordinator_read_standing_orders.`;
+  `Standing orders left out: ${count}. See coordinator_read_standing_orders.`;
 
 function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
   const lines = orders.map((order) => coordinatorContextText(`- ${order.text}`));
@@ -104,13 +105,14 @@ export function unreachedOrdersWarning(
   orders: ReadonlyArray<StandingOrder>,
   id: StandingOrderId,
   overseer: { readonly name: string; readonly environmentLabel: string },
+  overseen: ReadonlyArray<ThreadId>,
 ) {
   const header = overseenHeader(overseer);
   const others = orders.filter((order) => order.id !== id);
-  const named = orders.flatMap(({ scope }) => (scope.kind === "threads" ? scope.threadIds : []));
   const cut = new Set<StandingOrderId>();
   // Thread-scoped orders take room only in their own threads, so each audience fits differently.
-  for (const threadId of [null, ...new Set(named)]) {
+  // Null is a thread overseen later; finished threads an order still names read nothing.
+  for (const threadId of [null, ...overseen]) {
     const leftOut = (from: ReadonlyArray<StandingOrder>) => {
       const applicable = applicableOrders(from, threadId);
       return applicable.slice(fitOrders(header, applicable).included.length);
@@ -318,10 +320,8 @@ const make = Effect.gen(function* () {
         scope: input.scope,
         ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
         createdAt: now,
-        createdBy:
-          caller.kind === "person" || input.forPerson === true
-            ? ("person" as const)
-            : ("coordinator" as const),
+        createdBy: caller.kind === "person" ? ("person" as const) : ("coordinator" as const),
+        ...(caller.kind !== "person" && input.forPerson === true ? { forPerson: true } : {}),
         retiredAt: null,
       }),
       onSome: ({ body: current }) => ({
