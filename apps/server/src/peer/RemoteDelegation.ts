@@ -254,7 +254,9 @@ const make = Effect.gen(function* () {
       readonly inheritedInstanceId: ProviderInstanceId;
     },
   ) {
-    const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {});
+    const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {
+      includeDisabled: true,
+    });
     if (requested.providerInstanceId !== undefined) {
       const named = providers.find(
         (provider) => provider.providerInstanceId === requested.providerInstanceId,
