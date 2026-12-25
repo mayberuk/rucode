@@ -176,6 +176,7 @@ describe("NoteCaptureDialog", () => {
     await using _screen = await openDialog();
 
     await expect.element(noteField()).toHaveFocus();
+    await expect.element(noteField()).toHaveAttribute("maxlength", "65536");
     expect(dialog().getByRole("textbox").elements()).toHaveLength(1);
     expect(dialog().getByRole("combobox").elements()).toHaveLength(0);
     await expect.element(saveButton()).toBeDisabled();

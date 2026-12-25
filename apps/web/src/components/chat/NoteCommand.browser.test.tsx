@@ -1,4 +1,4 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   NodeId,
   NoteError,
@@ -83,10 +83,13 @@ function fakeNotes(
   thread: FakeThread | null,
   answer: (input: NoteAddInput) => Effect.Effect<Note, NoteError> = (input) =>
     Effect.succeed(savedNote(input)),
+  otherThreads: ReadonlyArray<FakeThread> = [],
 ) {
   appAtomRegistry.reset();
   const added: NoteAddInput[] = [];
-  const environment = installFakeEnvironment(thread ? [thread] : [], { acceptCommands: true });
+  const environment = installFakeEnvironment(thread ? [thread, ...otherThreads] : [], {
+    acceptCommands: true,
+  });
   const rpc = answerRpc(WS_METHODS.notesAdd, (input: NoteAddInput) => {
     added.push(input);
     return answer(input);
@@ -303,6 +306,25 @@ it("saves an attached image with the words and not the reference to it", async (
   expect(sentCommands()).toEqual([]);
 });
 
+it("keeps the draft and the image when the image cannot be uploaded", async () => {
+  using _uploads = fakeUploads();
+  using _status = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(500);
+  const thread = threadWithHistory("note-upload-failed", 1);
+  using notes = fakeNotes(thread);
+  await using _app = await openThread(thread);
+  await paste(png());
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+
+  await type("/note the button is cut off");
+  await send();
+
+  await expect.element(page.getByText("Note not saved", { exact: true })).toBeVisible();
+  expect(editorText()).toContain("/note the button is cut off");
+  await expect.element(page.getByRole("img", { name: "shot.png" }).first()).toBeVisible();
+  expect(notes.added).toEqual([]);
+  expect(sentCommands()).toEqual([]);
+});
+
 it("saves from a draft chat without a link", async () => {
   using notes = fakeNotes(null);
   const draftId = DraftId.make("draft-note");
@@ -324,10 +346,13 @@ it("saves from a draft chat without a link", async () => {
   expect(sentCommands()).toEqual([]);
 });
 
-it("keeps the draft and shows why the server refused it", async () => {
+it("keeps a refused draft, shows why, and saves it when sent again", async () => {
   const thread = threadWithHistory("note-refused", 1);
-  using _notes = fakeNotes(thread, () =>
-    Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
+  let refuse = true;
+  using notes = fakeNotes(thread, (input) =>
+    refuse
+      ? Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." }))
+      : Effect.succeed(savedNote(input)),
   );
   await using _app = await openThread(thread);
 
@@ -336,6 +361,51 @@ it("keeps the draft and shows why the server refused it", async () => {
 
   await expect.element(page.getByText("The disk is full.")).toBeVisible();
   expect(editorText()).toBe("/note do not lose me");
+
+  refuse = false;
+  await send();
+
+  await expect.element(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(editorText()).toBe("");
+  expect(notes.added).toHaveLength(2);
+  expect(notes.added[1]).toEqual(notes.added[0]);
+});
+
+it("puts words the draft no longer holds back into the thread left when saving fails", async () => {
+  const thread = threadWithHistory("note-left", 1);
+  const other = threadWithHistory("note-left-other", 1);
+  const answered = Promise.withResolvers<void>();
+  using notes = fakeNotes(
+    thread,
+    () =>
+      Effect.promise(() => answered.promise).pipe(
+        Effect.andThen(
+          Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
+        ),
+      ),
+    [other],
+  );
+  await using app = await openThread(thread);
+  await type("/note said on the way out");
+  await send();
+  await vi.waitFor(() => expect(notes.added).toHaveLength(1));
+
+  await act(() =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: other.id },
+    }),
+  );
+  await expect.element(page.getByText(`${other.id}: question 0`).first()).toBeVisible();
+  const left = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  await act(() => useComposerDraftStore.getState().setPrompt(left, "written since"));
+  answered.resolve();
+
+  await expect.element(page.getByText("The disk is full.")).toBeVisible();
+  expect(useComposerDraftStore.getState().getComposerDraft(left)?.prompt).toBe(
+    "/note said on the way out written since",
+  );
+  expect(editorText()).toBe("");
 });
 
 it("keeps the draft and says it may be saved when the server never answers", async () => {
