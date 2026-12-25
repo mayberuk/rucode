@@ -9216,7 +9216,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : [
                   {
                     type: "text",
-                    text: `<system-reminder>RuCode kept these background tasks running across a restart: ${running.join("; ")}. A "stopped" notice about any of them is wrong.</system-reminder>`,
+                    text: `<system-reminder>RuCode checked just now, after a restart, and these background tasks are still running: ${running.join("; ")}. A "stopped" notice about any of them appears only because Claude Code lost track of them at the restart. Treat and report them as running until a later notice says they ended.</system-reminder>`,
                   },
                 ],
             reservation,
