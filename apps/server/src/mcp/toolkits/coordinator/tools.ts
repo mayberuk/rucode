@@ -291,8 +291,7 @@ const StandingOrderTool = visibleTo(
 const ReadStandingOrdersTool = visibleTo(
   Tool.make("coordinator_read_standing_orders", {
     ...shared,
-    description:
-      "Read every standing order that applies to this thread. Use it when your turn context says some are not shown.",
+    description: "Read all your standing orders, including any your turn context left out.",
     success: ReadStandingOrdersResult,
   }),
   McpInvocationContext.visibleToThreads,
