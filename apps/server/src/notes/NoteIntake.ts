@@ -61,8 +61,8 @@ export class NoteIntake extends Context.Service<
         readonly trusted?: boolean;
       },
     ) => Effect.Effect<Note, NoteError>;
-    /** Queues a note that still needs its write-up, at most once an hour. */
-    readonly requestFill: (key: string) => Effect.Effect<void>;
+    /** Queues a note that still needs its write-up, at most once an hour; true while it waits. */
+    readonly requestFill: (key: string) => Effect.Effect<boolean>;
     /** Keys of new notes that seem to report a fault a Closed note was about. */
     readonly subscribeRepeats: Effect.Effect<Stream.Stream<string>, never, Scope.Scope>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
@@ -365,11 +365,14 @@ const make = Effect.gen(function* () {
   });
 
   const requestFill = Effect.fn("NoteIntake.requestFill")(function* (key: string) {
+    if (saved.has(key) || backlog.has(key)) return true;
     const last = attemptedAt.get(key);
     const now = yield* Clock.currentTimeMillis;
-    if (last !== undefined && now - last < RETRY_INTERVAL_MS) return;
+    if (last !== undefined && now - last < RETRY_INTERVAL_MS) return false;
     const note = yield* notes.get(key).pipe(Effect.option);
-    if (Option.isSome(note) && wantsWriteUp(note.value)) yield* enqueue(backlog, key);
+    if (Option.isNone(note) || !wantsWriteUp(note.value)) return false;
+    yield* enqueue(backlog, key);
+    return true;
   });
 
   const readThread = Effect.fnUntraced(

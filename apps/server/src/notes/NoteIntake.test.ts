@@ -904,7 +904,7 @@ describe("NoteIntake", () => {
       model.answer = () => Effect.succeed(problem);
       // The hour runs from the call, a minute of which has passed.
       yield* TestClock.adjust("3539 seconds");
-      yield* intake.requestFill(added.key);
+      assert.isFalse(yield* intake.requestFill(added.key));
       const other = yield* intake.add({ said: "other thing", flag: false, by: "user" });
       yield* filled(other.key);
       assert.deepStrictEqual(
@@ -912,7 +912,7 @@ describe("NoteIntake", () => {
         ["it broke", "other thing"],
       );
       yield* TestClock.adjust("1 second");
-      yield* intake.requestFill(added.key);
+      assert.isTrue(yield* intake.requestFill(added.key));
 
       assert.deepInclude(yield* filled(added.key), { said: "it broke", writeUp: problemLines });
       assert.strictEqual(calls.length, 3);

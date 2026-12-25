@@ -3801,14 +3801,18 @@ export const layerWsRpc = (
           [WS_METHODS.notesList]: (input) =>
             noteActions.list(input).pipe(
               // A note saved while no model could write it up gets another try once someone looks.
-              Effect.tap(({ rows }) =>
+              Effect.flatMap((list) =>
                 currentSession.scopes.includes(AuthSourceControlWriteScope)
-                  ? Effect.forEach(
-                      rows.filter((row) => row.status === "open" && !row.filling),
-                      (row) => noteIntake.requestFill(row.key),
-                      { discard: true },
-                    )
-                  : Effect.void,
+                  ? Effect.forEach(list.rows, (row) =>
+                      row.status === "open" && !row.filling
+                        ? noteIntake
+                            .requestFill(row.key)
+                            .pipe(
+                              Effect.map((queued) => (queued ? { ...row, filling: true } : row)),
+                            )
+                        : Effect.succeed(row),
+                    ).pipe(Effect.map((rows) => ({ ...list, rows })))
+                  : Effect.succeed(list),
               ),
             ),
           [WS_METHODS.notesGet]: (input) => noteActions.get(input),

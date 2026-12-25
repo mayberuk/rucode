@@ -5202,7 +5202,7 @@ it.effect(
       const added: unknown[] = [];
       const noteServices = Layer.merge(
         Layer.succeed(NoteIntake.NoteIntake, {
-          requestFill: (key: string) => Effect.sync(() => void asked.push(key)),
+          requestFill: (key: string) => Effect.sync(() => asked.push(key) > 0),
           add: (input: unknown) =>
             Effect.suspend(() => {
               added.push(input);
@@ -5244,10 +5244,11 @@ it.effect(
       assert.deepEqual(asked, []);
 
       const client = yield* connect(AuthOrchestrationReadScope, AuthSourceControlWriteScope);
-      assert.deepEqual(
-        yield* client[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }),
-        listed,
-      );
+      // The queued note is reported as being filled, so the page keeps refreshing.
+      assert.deepEqual(yield* client[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }), {
+        ...listed,
+        rows: [{ ...listed.rows[0]!, filling: true }, ...listed.rows.slice(1)],
+      });
       assert.deepEqual(asked, ["waiting"]);
       yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
       assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
