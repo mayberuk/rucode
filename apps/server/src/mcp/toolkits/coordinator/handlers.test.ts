@@ -18,6 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { requireRole } from "./callerRole.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -190,7 +191,7 @@ const makeHarness = (script: Script = {}) => {
     Layer.provide(liveThreadsLayer),
     Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
   );
-  return { calls, sends, layer: toolkit.pipe(Layer.provide(service)) };
+  return { calls, sends, service, layer: toolkit.pipe(Layer.provide(service)) };
 };
 
 const withHarness = <A, E>(
@@ -198,6 +199,7 @@ const withHarness = <A, E>(
   body: (harness: {
     readonly calls: ReadonlyArray<Call>;
     readonly sends: ReadonlyArray<OrchestratorMcpThreadSendInput>;
+    readonly service: Layer.Layer<CoordinatorService.CoordinatorService>;
   }) => Effect.Effect<A, E, McpServer.McpServer>,
 ) =>
   Effect.suspend(() => {
@@ -290,7 +292,7 @@ const toolNames = Object.keys(minimalArgs) as ReadonlyArray<keyof typeof minimal
 
 const overseenTools = new Set(["coordinator_report_status", "coordinator_attach_evidence"]);
 const eitherTools = new Set(["coordinator_set_hold", "coordinator_record_creation"]);
-// Offered to every real thread, because a live session's tool list cannot change when the
+// Offered to every top-level thread, because a live session's tool list cannot change when the
 // thread is put under a coordinator; the call itself still needs the overseen role.
 const offeredToAnyThread = new Set(["coordinator_report_status"]);
 const allowedCallers = (name: string): ReadonlyArray<keyof typeof callers> =>
@@ -718,6 +720,63 @@ it.effect("lists only the tools the caller's role allows", () =>
     expect(yield* visibleTools(callers.coordinatorSubagent)).toEqual([]);
     expect(yield* visibleTools(callers.outsideClient)).toEqual([]);
   }),
+);
+
+const delegated = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
+  ...threadScope(threadId, undefined, true),
+  overseenDelegate: true,
+});
+
+it.effect("lets an overseen delegated thread report under its own id and nothing else", () =>
+  withHarness({}, ({ calls, service }) =>
+    Effect.gen(function* () {
+      for (const threadId of [overseenThread, otherThread]) {
+        const scope = delegated(threadId);
+        expect(yield* visibleTools(scope)).toEqual(["coordinator_report_status"]);
+        const result = yield* call(
+          "coordinator_report_status",
+          minimalArgs.coordinator_report_status,
+          scope,
+        );
+        expect(declaredFailure(result)).toMatchObject(reached);
+      }
+      expect(calls.map(([method, caller, reported]) => [method, caller, reported])).toEqual(
+        [overseenThread, otherThread].map((threadId) => [
+          "reportStatus",
+          { kind: "thread", threadId },
+          threadId,
+        ]),
+      );
+
+      // Called past discovery, so the role check alone has to refuse.
+      for (const role of ["coordinator", "overseen", "coordinator-or-overseen"] as const) {
+        const error = yield* Effect.flip(
+          requireRole(role).pipe(
+            Effect.provideService(
+              McpInvocationContext.McpInvocationContext,
+              delegated(overseenThread),
+            ),
+            Effect.provide(service),
+          ),
+        );
+        expect(error.reason, role).toBe("grant_refused");
+      }
+    }),
+  ),
+);
+
+it.effect("refuses a status report from a delegated thread that lost its oversight link", () =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const result = yield* call(
+        "coordinator_report_status",
+        minimalArgs.coordinator_report_status,
+        delegated(strangerThread),
+      );
+      expect(declaredFailure(result)).toMatchObject({ reason: "grant_refused" });
+      expect(calls).toEqual([]);
+    }),
+  ),
 );
 
 it.effect(

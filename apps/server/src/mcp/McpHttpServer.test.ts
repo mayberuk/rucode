@@ -1745,6 +1745,7 @@ const CoordinatorProbeReading = Schema.Struct({
     overseenOnly: Schema.Boolean,
     coordinatorOrOverseen: Schema.Boolean,
   }),
+  reportsStatus: Schema.Boolean,
 });
 
 const coordinatorProbe = Toolkit.make(
@@ -1792,6 +1793,8 @@ const withCoordinatorProbe = <A, E>(
           "lookupFails",
           "subagent",
           "subagentOverseen",
+          "subagentPlain",
+          "subagentRemote",
           ...outsideTokens,
         ].map((token): [string, McpInvocationContext.McpInvocationScope] => [
           token,
@@ -1853,6 +1856,7 @@ const withCoordinatorProbe = <A, E>(
                       overseenOnly: McpInvocationContext.overseenOnly(),
                       coordinatorOrOverseen: McpInvocationContext.coordinatorOrOverseen(),
                     },
+                    reportsStatus: McpInvocationContext.visibleToThreads(),
                   })),
                 ),
               ),
@@ -1908,6 +1912,18 @@ const withCoordinatorProbe = <A, E>(
             title === undefined ? null : { threadId: ThreadId.make("thread-coordinator"), title },
           );
         },
+        remoteOversightOf: (id) =>
+          Effect.succeed(
+            id === "thread-subagentRemote"
+              ? {
+                  environmentId: EnvironmentId.make("work"),
+                  coordinatorName: "Work",
+                  matchedBy: "scope",
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                  releasedAt: null,
+                }
+              : null,
+          ),
       });
 
       const httpClient = yield* HttpClient.HttpClient;
@@ -2076,6 +2092,7 @@ it.effect("gives no role to a linked client that reports a coordinator as its se
         role: "none",
         sender: "thread-coordinator",
         visible: allHidden,
+        reportsStatus: false,
       });
     }),
   ),
@@ -2094,6 +2111,29 @@ it.effect("keeps coordinator tools hidden from a subagent on the scope /mcp deli
 
       expect((yield* yield* open("coordinator")).visible.coordinatorOnly).toBe(true);
       expect((yield* yield* open("overseen")).visible.overseenOnly).toBe(true);
+    }),
+  ),
+);
+
+it.effect("offers status reporting to a delegated thread only while it is overseen", () =>
+  withCoordinatorProbe(true, ({ world, open }) =>
+    Effect.gen(function* () {
+      const offered: Record<string, boolean> = {};
+      for (const token of ["subagent", "subagentPlain", "subagentOverseen", "subagentRemote"]) {
+        offered[token] = (yield* yield* open(token)).reportsStatus;
+      }
+      expect(offered).toEqual({
+        subagent: false,
+        subagentPlain: false,
+        subagentOverseen: true,
+        subagentRemote: true,
+      });
+
+      const call = yield* open("subagentPlain");
+      world.overseen.set("thread-subagentPlain", "Coordinator");
+      expect((yield* call).reportsStatus).toBe(true);
+      world.overseen.delete("thread-subagentPlain");
+      expect((yield* call).reportsStatus).toBe(false);
     }),
   ),
 );

@@ -384,6 +384,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.logDebug("coordinator role lookup failed", { cause }).pipe(Effect.as(undefined)),
           ),
         );
+  const remotelyOverseen = (threadId: ThreadId): Effect.Effect<boolean> =>
+    Option.isNone(coordinator)
+      ? Effect.succeed(false)
+      : coordinator.value.remoteOversightOf(threadId).pipe(
+          Effect.map((remote) => remote !== null),
+          Effect.catchCause((cause) =>
+            Effect.logDebug("remote oversight lookup failed", { cause }).pipe(Effect.as(false)),
+          ),
+        );
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -512,6 +521,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const coordinatorRole =
       limited.thread === undefined ? undefined : yield* coordinatorRoleOf(limited.thread.threadId);
+    const overseenDelegate =
+      limited.thread?.subagent === true &&
+      (coordinatorRole === "overseen" ||
+        (coordinatorRole === undefined && (yield* remotelyOverseen(limited.thread.threadId))));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -526,6 +539,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(coordinatorRole === undefined ? {} : { coordinatorRole }),
+      ...(overseenDelegate ? { overseenDelegate } : {}),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
