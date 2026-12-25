@@ -246,7 +246,6 @@
   "apps/server/src/mcp/toolkits/issues/notes.test.ts",
   "apps/server/src/mcp/toolkits/slack/handlers.test.ts",
   "apps/server/src/mcp/toolkits/usage/usageToolAnswer.test.ts",
-  "apps/server/src/notes/SettledThreadNotes.test.ts",
   "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts",
   "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.jarvis.test.ts",
   "apps/server/src/orchestration-v2/AdoptedBackgroundWork.test.ts",

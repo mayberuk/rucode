@@ -89,6 +89,8 @@ export const NoteAttachment = Schema.Struct({
 });
 export type NoteAttachment = typeof NoteAttachment.Type;
 
+const NoteBuilt = Schema.Struct({ url: TrimmedNonEmptyString, label: TrimmedNonEmptyString });
+
 export const Note = Schema.Struct({
   key: NoteKey,
   title: TrimmedNonEmptyString,
@@ -119,18 +121,22 @@ export const Note = Schema.Struct({
   /** The note that holds this one's words, which leaves this one out of every list. */
   joined: Schema.NullOr(NoteKey),
   /**
-   * The Closed note this one seems to report again. `checking` until the check ends; `unclear`
-   * is any answer but the same fault, and is final.
+   * The Closed note this one seems to report again. `checking` until the check ends. `unclear`
+   * (any answer but the same fault) and `held-twice` (the same fault, whose fix already failed
+   * once today) are final, and leave this a note of its own.
    */
   repeatOf: Schema.NullOr(
-    Schema.Struct({ key: NoteKey, state: Schema.Literals(["checking", "same", "unclear"]) }),
+    Schema.Struct({
+      key: NoteKey,
+      state: Schema.Literals(["checking", "same", "unclear", "held-twice"]),
+    }),
   ),
   /** Set while this note is worked on again because of the report `key` names. */
   brokeAgain: Schema.NullOr(Schema.Struct({ key: NoteKey, at: IsoDateTime })),
   /** The thread working on it, kept once closed so the ticket can still link there. */
   picked: Schema.NullOr(Schema.Struct({ threadId: ThreadId })),
   /** What closing it produced, for the user to try. */
-  built: Schema.NullOr(Schema.Struct({ url: TrimmedNonEmptyString, label: TrimmedNonEmptyString })),
+  built: Schema.NullOr(NoteBuilt),
   created: IsoDateTime,
   updated: IsoDateTime,
   closedAt: Schema.NullOr(IsoDateTime),
@@ -150,6 +156,8 @@ export const NoteRow = Schema.Struct({
   built: Note.fields.built,
   checking: Schema.Boolean,
   brokeAgain: Schema.Boolean,
+  /** Reports a fault whose fix failed twice within a day, so it waits for the user. */
+  heldTwice: Schema.Boolean,
   created: Note.fields.created,
   closedAt: Note.fields.closedAt,
 });
@@ -196,7 +204,10 @@ export type NoteStartInput = typeof NoteStartInput.Type;
 export const NoteSetStatusInput = Schema.Struct({
   key: NoteKey,
   status: NoteStatus,
+  /** The thread working on it. Picked up needs one. */
   threadId: Schema.optional(ThreadId),
+  /** What fixed it, only with Closed. A fault that comes back starts by itself only if it has one. */
+  built: Schema.optional(NoteBuilt),
 });
 export type NoteSetStatusInput = typeof NoteSetStatusInput.Type;
 

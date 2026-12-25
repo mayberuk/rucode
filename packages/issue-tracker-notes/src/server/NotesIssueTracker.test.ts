@@ -1608,6 +1608,44 @@ describe("NotesIssueTracker", () => {
       }),
     );
 
+    it.effect.each(["held-twice", "unclear"] as const)(
+      "keeps a report %s on disk until it is started, and again when that start fails",
+      (state) =>
+        Effect.gen(function* () {
+          const { tracker } = setup();
+          const { notes: store } = yield* tracker;
+          const { key } = yield* store.add(DRAFT);
+          const repeatOf = { key: "2026-11-01-fixed", state };
+          yield* store.update(key, () => ({ repeatOf }));
+          // A second tracker over the same folder has read nothing yet, like a restarted server.
+          const { notes: restarted } = yield* tracker;
+          const held = yield* restarted.update(key, () => ({ title: "Fix the login" }));
+          expect(held.repeatOf).toEqual(repeatOf);
+
+          const picked = { threadId: ThreadId.make("thread-2") };
+          const started = yield* store.update(key, () => ({ status: "picked-up", picked }));
+          expect(started.repeatOf).toBeNull();
+          const undone = yield* store.update(key, () => ({
+            status: "open",
+            cause: "start-failed",
+            repeatOf,
+          }));
+          expect(undone).toEqual(held);
+        }),
+    );
+
+    it.effect("closes with what fixed it in one write", () =>
+      Effect.gen(function* () {
+        const { tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        const built = { url: "https://github.com/acme/app/pull/95", label: "#95" };
+        yield* store.update(key, () => ({ status: "closed", built }));
+        const { notes: restarted } = yield* tracker;
+        expect(yield* restarted.get(key)).toMatchObject({ status: "closed", built });
+      }),
+    );
+
     it.effect("saves new words exactly, with their link and files", () =>
       Effect.gen(function* () {
         const { root, notes, tracker } = setup();

@@ -312,7 +312,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as SettledThreadNotes from "./notes/SettledThreadNotes.ts";
+import * as NoteCompletion from "./notes/NoteCompletion.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -804,11 +804,16 @@ const layerThreadSettlementWorker = Layer.effectDiscard(
   ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService), Layer.provide(ProjectionStoreV2.layer));
 
-const layerSettledThreadNotesWorker = Layer.effectDiscard(
-  SettledThreadNotes.make.pipe(Effect.flatMap((service) => service.start())),
+const layerNoteCompletionWorker = Layer.effectDiscard(
+  NoteCompletion.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(
   Layer.provide(
-    Layer.mergeAll(layerIssueService, ProjectionStoreV2.layer, RuntimeLayer.layerEventSink),
+    Layer.mergeAll(
+      IssueTrackerRegistry.layer,
+      layerPullRequestService,
+      ProjectionStoreV2.layer,
+      RuntimeLayer.layerEventSink,
+    ),
   ),
 );
 
@@ -928,7 +933,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
-  layerSettledThreadNotesWorker,
+  layerNoteCompletionWorker,
   layerIdleCompactionWorker,
   // Records account switches as they happen and answers the Usage page's reads.
   AccountSwitchLog.layer,
