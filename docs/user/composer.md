@@ -206,6 +206,7 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message. `/model` and `$` skills work on any line.
+- `/note` and `/flag` save the words after them to [Notes](./notes.md), with any attached images, and send nothing to the agent. Use `/flag` for something broken.
 - `/fork` opens a new thread with the conversation through the last completed agent reply.
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).

@@ -2877,8 +2877,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         else if (clearCommand()) props.onFreshSession?.();
         return;
       }
-      if (item.command === "side" || item.command === "btw" || item.command === "handoff") {
-        if (item.command !== "handoff" && props.sideChatDisabledReason) return;
+      if (
+        item.command === "side" ||
+        item.command === "btw" ||
+        item.command === "handoff" ||
+        item.command === "note" ||
+        item.command === "flag"
+      ) {
+        if ((item.command === "side" || item.command === "btw") && props.sideChatDisabledReason)
+          return;
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,

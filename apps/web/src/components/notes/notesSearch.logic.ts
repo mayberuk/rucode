@@ -33,7 +33,11 @@ export function notesSearchFromUrl(raw: Record<string, unknown>): NotesSearch {
   };
 }
 
-export function noteLinkOptions({ environmentId, projectId, key }: NoteLinkTarget): {
+export function noteLinkOptions({
+  environmentId,
+  projectId,
+  key,
+}: Pick<NoteLinkTarget, "environmentId" | "key"> & Pick<NotesSearch, "projectId">): {
   readonly to: "/notes";
   readonly search: NotesSearch;
 } {

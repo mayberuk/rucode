@@ -76,6 +76,8 @@ const SECRET_COMMAND_DESCRIPTION = msg("Add a key or password, kept out of chat"
 const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
 const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
+const NOTE_COMMAND_DESCRIPTION = msg("Save a note");
+const FLAG_COMMAND_DESCRIPTION = msg("Flag something broken");
 const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -471,6 +473,20 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
+        {
+          id: "slash:note",
+          type: "slash-command",
+          command: "note",
+          label: "/note",
+          description: messages(NOTE_COMMAND_DESCRIPTION),
+        },
+        {
+          id: "slash:flag",
+          type: "slash-command",
+          command: "flag",
+          label: "/flag",
+          description: messages(FLAG_COMMAND_DESCRIPTION),
+        },
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
       const slashMenuSkills = getProviderSkillsForSlashMenu(
         selectedProviderSkills,
@@ -506,6 +522,9 @@ export function useComposerMenuItems({
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           item.command.name !== "fork" &&
+          // Sending these saves a note, so a provider's command of the same name cannot run.
+          item.command.name !== "note" &&
+          item.command.name !== "flag" &&
           (item.command.name !== "clear" || !freshSessionAvailable) &&
           (item.command.name !== "handoff" || !handoffAvailable),
       );
