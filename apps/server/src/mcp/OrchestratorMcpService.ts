@@ -3530,8 +3530,8 @@ const make = Effect.gen(function* () {
                 (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
                 isFavorite(model),
             });
-            // A disabled instance cannot run a task, so its models are only counted.
-            const shown = provider.enabled && enabledForCaller(provider) ? listed : [];
+            // Only global disablement hides them: a thread launched in another project may use it.
+            const shown = provider.enabled ? listed : [];
             const leftOut = omitted + listed.length - shown.length;
             return {
               providerInstanceId: provider.instanceId,

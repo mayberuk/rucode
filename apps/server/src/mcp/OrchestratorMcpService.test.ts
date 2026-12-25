@@ -2826,9 +2826,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             capabilities.providers.map((provider) => [provider.providerInstanceId, provider]),
           );
           const listedSlugs = (provider: ServerProvider) =>
-            provider.enabled && provider.instanceId !== projectDisabledInstanceId
-              ? provider.models.map((model) => model.slug)
-              : [];
+            provider.enabled ? provider.models.map((model) => model.slug) : [];
           for (const provider of providers) {
             assert.deepEqual(
               sharedModelIds(capabilities, provider.instanceId),
@@ -3064,6 +3062,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    it.effect("lists the models of an instance that only the caller's project disables", () =>
+      Effect.gen(function* () {
+        const [codex] = catalog;
+        const elsewhere = { ...codex!, instanceId: ProviderInstanceId.make("codex-elsewhere") };
+        const capabilities = yield* capabilitiesWith(undefined, [elsewhere]);
+        const listed = capabilities.providers[0]!;
+        assert.include(listed.constraints, "Provider instance is disabled.");
+        assert.isAbove(listed.models.length, 0);
+      }),
+    );
+
     const capabilitiesWith = (search?: string, providers = catalog) =>
       Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -3072,16 +3081,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         Effect.provide(
           layerOrchestratorMcp({
             settings: {
-              providerInstances: {
-                [opencodeInstanceId]: {
-                  driver: ProviderDriverKind.make("opencode"),
-                  enabled: true,
-                },
-                [ProviderInstanceId.make("claude-second")]: {
-                  driver: ProviderDriverKind.make("claudeAgent"),
-                  enabled: true,
-                },
-              },
               favorites: [
                 { provider: codexInstanceId, model: "gpt-4" },
                 { provider: opencodeInstanceId, model: "oc/m10-previous" },
@@ -3457,14 +3456,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         result: null,
       });
       const layerService = layerOrchestratorMcp({
-        settings: {
-          providerInstances: {
-            [opencodeInstanceId]: {
-              driver: ProviderDriverKind.make("opencode"),
-              enabled: true,
-            },
-          },
-        },
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
             ...real,
