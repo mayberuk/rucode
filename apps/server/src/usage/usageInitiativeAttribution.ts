@@ -85,7 +85,7 @@ function lineCwd(parts: ReadonlyArray<Uint8Array>): string | undefined {
   return transcriptLineCwd(line);
 }
 
-const scanForCwd = Effect.fnUntraced(function* (file: FileSystem.File, size: bigint) {
+const scanForCwd = Effect.fnUntraced(function* (file: FileSystem.File) {
   const chunk = new Uint8Array(CWD_CHUNK_BYTES);
   let partial: Uint8Array[] = [];
   let scanned = 0;
@@ -104,8 +104,7 @@ const scanForCwd = Effect.fnUntraced(function* (file: FileSystem.File, size: big
     // A copy, because the next read overwrites the chunk.
     if (start < read) partial.push(bytes.slice(start));
   }
-  const reachedEnd = scanned < CWD_SCAN_BYTES || size <= BigInt(CWD_SCAN_BYTES);
-  return reachedEnd && partial.length > 0 ? lineCwd(partial) : undefined;
+  return partial.length > 0 ? lineCwd(partial) : undefined;
 });
 
 const readTranscriptCwd = Effect.fn("UsageInitiativeAttribution.readTranscriptCwd")(
@@ -123,7 +122,7 @@ const readTranscriptCwd = Effect.fn("UsageInitiativeAttribution.readTranscriptCw
       return cached.cwd;
     }
     const file = yield* fs.open(transcriptPath, { flag: "r" });
-    const cwd = yield* scanForCwd(file, info.size);
+    const cwd = yield* scanForCwd(file);
     const resolved = cwd ? yield* normalize(cwd) : undefined;
     if (mtimeMs !== undefined)
       cache?.set(transcriptPath, { mtimeMs, size: info.size, cwd: resolved });
