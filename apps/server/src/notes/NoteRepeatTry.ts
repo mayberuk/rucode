@@ -37,7 +37,7 @@ export class NoteRepeatTry extends Context.Service<
   }
 >()("t3/notes/NoteRepeatTry") {}
 
-const TRY_LIMIT = Duration.minutes(6);
+const TRY_LIMIT = Duration.minutes(5);
 const REPORT_MAX_LENGTH = 6_000;
 
 const outputSchema = {
