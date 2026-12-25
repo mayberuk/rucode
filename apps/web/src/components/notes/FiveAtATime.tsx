@@ -22,12 +22,12 @@ import type { NoteReminder } from "./NoteReminderMenu";
 import { useNoteStatusLabel } from "./NoteStatusMark";
 import { NoteTicket, type NoteTicketActions } from "./NoteTicket";
 
-export interface FiveAtATimeEntry {
+interface FiveAtATimeEntry {
   readonly environmentId: EnvironmentId;
   readonly note: Note;
 }
 
-export type FiveAtATimeBatch =
+type FiveAtATimeBatch =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly retry: () => void }
   | { readonly status: "ready"; readonly notes: ReadonlyArray<FiveAtATimeEntry> };
@@ -153,11 +153,14 @@ export function FiveAtATime(props: {
     if (reducedMotion) advance();
     else setStep((current) => ({ ...current, movingOn: true }));
   };
-  const stay = (note: Note) => {
+  const stay = (note: Note, error: string | null = null) => {
     keep(note);
     busy.current = false;
-    setStep((current) => ({ ...current, pending: null }));
+    setStep((current) => ({ ...current, pending: null, error }));
   };
+  // A start can succeed and still leave the note unstarted, or answer with the note it joined.
+  const afterStart = (note: Note) =>
+    note.status === "picked-up" ? moveOn(note) : stay(note, gt`Could not start a thread`);
 
   let content;
   if (entries === null) {
@@ -266,7 +269,7 @@ export function FiveAtATime(props: {
                   className="flex-[1.4]"
                   aria-disabled={locked}
                   onClick={() =>
-                    void run("start", (signal) => props.onStart(entry, signal), moveOn)
+                    void run("start", (signal) => props.onStart(entry, signal), afterStart)
                   }
                 >
                   {gt`Start it`}
