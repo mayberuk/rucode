@@ -33,6 +33,7 @@ import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import { OrchestratorProjectionError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -90,6 +91,7 @@ const setup = Effect.fn("setup")(function* (
       input: ThreadLaunch.ThreadLaunchInput,
     ) => Effect.Effect<void, ThreadLaunch.ThreadLaunchError>;
     readonly afterLaunch?: Effect.Effect<void, ThreadLaunch.ThreadLaunchError>;
+    readonly lookupFails?: () => boolean;
     readonly interruptFails?: boolean;
     readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
     readonly folder?: (scratch: string) => string;
@@ -148,16 +150,21 @@ const setup = Effect.fn("setup")(function* (
   const getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"] = (
     id,
   ) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
+      if (options.lookupFails?.()) {
+        return Effect.fail(new OrchestratorProjectionError({ threadId: id }));
+      }
       const thread = threads.get(id);
-      return thread === undefined
-        ? null
-        : ({
-            id,
-            projectId: thread.projectId,
-            title: `Title of ${id}`,
-            deletedAt: thread.deleted ? DateTime.makeUnsafe(START) : null,
-          } as OrchestrationV2ThreadShell);
+      return Effect.succeed(
+        thread === undefined
+          ? null
+          : ({
+              id,
+              projectId: thread.projectId,
+              title: `Title of ${id}`,
+              deletedAt: thread.deleted ? DateTime.makeUnsafe(START) : null,
+            } as OrchestrationV2ThreadShell),
+      );
     });
   const interruptThread: ThreadManagement.ThreadManagementService["Service"]["interruptThread"] = (
     input,
@@ -509,6 +516,30 @@ it.layer(layer)("NoteActions", (it) => {
         const note = yield* app.actions.start({ key });
         expect(note.status).toBe("picked-up");
         expect(note.picked?.threadId).toBe(app.launches[0]?.threadId);
+      }),
+    );
+
+    it.effect("starts no second thread when a failed launch's thread cannot be looked up", () =>
+      Effect.gen(function* () {
+        let unreadable = false;
+        const app = yield* setup({
+          afterLaunch: Effect.suspend(() => {
+            unreadable = true;
+            return Effect.fail(launchFailure("Reading it failed."));
+          }),
+          lookupFails: () => unreadable,
+        });
+        const { key } = yield* app.add("Fix the widget");
+        const error = yield* Effect.flip(app.actions.start({ key }));
+        expect({ reason: error.reason, detail: error.detail }).toEqual({
+          reason: "start_failed",
+          detail: "Reading it failed.",
+        });
+        expect((yield* app.notes.get(key)).status).toBe("picked-up");
+
+        unreadable = false;
+        const note = yield* app.actions.start({ key });
+        expect(app.launches.map(({ threadId }) => threadId)).toEqual([note.picked?.threadId]);
       }),
     );
 
