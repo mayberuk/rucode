@@ -1,14 +1,19 @@
 import { useGT } from "gt-react";
 import { Fragment, useEffect, useRef } from "react";
 
+import { encodeNoteDragPayload } from "~/components/chat/composerMentionDrag";
+import { NOTES_TRACKER } from "~/components/issue/noteCapture.logic";
+import { noteChipRefFromEntry } from "~/components/issue/noteSelection.logic";
 import { NoteTitleText } from "~/components/issue/NoteTitleText";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { textDirection } from "~/textDirection";
+import { NOTE_DRAG_MIME } from "~/lib/noteContext";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { useProjects } from "~/state/entities";
 
 import { NoteStatusMark, useNoteStatusLabel } from "./NoteStatusMark";
-import { daysAfter, parseNoteDay, toNoteDay } from "./noteTicket.logic";
+import { daysAfter, noteProjectId, parseNoteDay, toNoteDay } from "./noteTicket.logic";
 import { noteId, type ListedNote } from "./useNotes";
 
 const HIGHLIGHT_MS = 1_500;
@@ -49,6 +54,19 @@ export function NoteRowItem(props: {
   const statusLabel = useNoteStatusLabel();
   const closedLabel = useClosedLabel(props.today);
   const ref = useRef<HTMLButtonElement>(null);
+  const projectId = noteProjectId(useProjects(), note.environmentId);
+  const chip =
+    projectId === undefined
+      ? null
+      : noteChipRefFromEntry({
+          environmentId: note.environmentId,
+          projectId,
+          tracker: NOTES_TRACKER,
+          host: NOTES_TRACKER,
+          scope: NOTES_TRACKER,
+          key: row.key,
+          title: row.title,
+        });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the row into view and ends its highlight on a timer
   useEffect(() => {
@@ -91,6 +109,12 @@ export function NoteRowItem(props: {
         data-note-row={noteId({ environmentId: note.environmentId, key: row.key })}
         data-arrival={arrival ?? undefined}
         aria-current={props.selected ? "true" : undefined}
+        draggable={chip !== null}
+        onDragStart={(event) => {
+          if (chip === null) return;
+          event.dataTransfer.effectAllowed = "copy";
+          event.dataTransfer.setData(NOTE_DRAG_MIME, encodeNoteDragPayload(chip));
+        }}
         onClick={props.onOpen}
         className={cn(
           "grid w-full grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 motion-reduce:transition-none sm:rounded-md sm:px-3 sm:py-2",
