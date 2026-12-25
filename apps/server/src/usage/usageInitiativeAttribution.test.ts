@@ -13,6 +13,59 @@ import {
 
 const cwdLine = (cwd: string) => `${JSON.stringify({ cwd })}\n`;
 const started = "2026-12-11T12:00:00Z";
+const CAP = 16 * 1024 * 1024;
+
+const paddingLine = (bytes: number) => `{"text":"${"x".repeat(bytes - 12)}"}\n`;
+
+// Lines recorded from real sessions, with private text removed.
+const codexMetaLine = (cwd: string) =>
+  `${JSON.stringify({
+    timestamp: "2026-12-20T22:01:45.398Z",
+    ordinal: 0,
+    type: "session_meta",
+    payload: {
+      account_scoped: true,
+      creator_user_id: "user-redacted",
+      creator_account_id: "00000000-0000-0000-0000-000000000000",
+      session_id: "01a29579-9ca0-7ff0-bbcd-a1c7e38c9e36",
+      id: "01a29579-9ca0-7ff0-bbcd-a1c7e38c9e36",
+      timestamp: "2026-12-20T22:01:44.869Z",
+      cwd,
+      runtime_workspace_roots: [cwd],
+      originator: "codex_exec",
+      cli_version: "0.177.3",
+      source: "exec",
+      thread_source: "user",
+      model_provider: "openai",
+      base_instructions: { text: "removed" },
+      history_mode: "paginated",
+      context_window: { window_id: "01a29579-9ca2-7411-8d40-c798c15b0b3f" },
+      git: { commit_hash: "2f9ae455399556612cda8f7b8a039f345dfd3ea7", repository_url: "removed" },
+    },
+  })}\n`;
+const claudePromptLine = (content: string, cwd?: string) =>
+  `${JSON.stringify({
+    parentUuid: null,
+    isSidechain: false,
+    promptId: "f7736014-2741-4e8a-bc47-e5a1497cfe42",
+    type: "user",
+    message: { role: "user", content },
+    uuid: "67b93714-1c65-40c0-8aff-239430daac59",
+    timestamp: "2026-12-20T22:06:55.358Z",
+    permissionMode: "acceptEdits",
+    promptSource: "sdk",
+    sentAtMs: 1797804415320,
+    rowSource: "local",
+    turnOrigin: "sdk",
+    turnPromptId: "f7736014-2741-4e8a-bc47-e5a1497cfe42",
+    turnPosition: { promptIndex: 0, turnIndex: 1 },
+    userType: "external",
+    entrypoint: "sdk-cli",
+    cwd,
+    sessionId: "af6b3919-3735-432f-a9fe-867487365725",
+    version: "2.1.346",
+    gitBranch: "removed",
+  })}\n`;
 
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -298,7 +351,9 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
       const second = path.join(root, "second");
       const session = yield* transcript(
         "later-line",
-        '{\n{"cwd":23}\n{"text":"a \\"cwd\\" in text"}\n' + cwdLine(first) + cwdLine(second),
+        '{\n{"cwd":"/truncated"\n{"cwd":23}\n{"text":"a \\"cwd\\" in text"}\n' +
+          cwdLine(first) +
+          cwdLine(second),
       );
 
       expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(
@@ -323,19 +378,70 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
     }),
   );
 
-  it.effect("takes a cwd ending at 64 KiB and skips a string extending one byte farther", () =>
+  it.effect("attributes a Codex step worktree by the folder in its session_meta line", () =>
+    Effect.gen(function* () {
+      const { path, temp, root, worktrees, transcript } = yield* setup;
+      const checkout = path.join(temp, "checkout");
+      yield* worktrees("codex-owner", checkout);
+      const cwd = path.join(checkout, ".claude/work/.dp-cache/worktrees/phase-executor_2--1");
+      const session = yield* transcript("codex", codexMetaLine(cwd));
+
+      expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(
+        new Map([["codex", { slug: "codex-owner", rule: "registry-worktree" }]]),
+      );
+    }),
+  );
+
+  it.effect("finds a Claude cwd that lies past a large prompt", () =>
+    Effect.gen(function* () {
+      const { path, temp, root, worktrees, transcript } = yield* setup;
+      const checkout = path.join(temp, "checkout");
+      yield* worktrees("claude-owner", checkout);
+      const filler = "x".repeat(184_000);
+      const session = yield* transcript(
+        "claude",
+        claudePromptLine(filler) + claudePromptLine(filler, checkout),
+      );
+
+      expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(
+        new Map([["claude", { slug: "claude-owner", rule: "registry-worktree" }]]),
+      );
+    }),
+  );
+
+  it.effect("reads a character split across two reads on a last line with no newline", () =>
     Effect.gen(function* () {
       const { path, root, transcript } = yield* setup;
-      const cwd = path.join(root, "at-limit");
-      const field = `{"cwd":${JSON.stringify(cwd)}`;
-      const overhead = Buffer.byteLength(`{"text":""}\n${field}`);
-      const pad = (extra: number) =>
-        `{"text":"${"é".repeat(Math.floor((65536 - overhead + extra) / 2))}${"x".repeat((65536 - overhead + extra) % 2)}"}\n`;
-      const exact = yield* transcript("exact", `${pad(0)}${field},"rest":"value"}\n`);
-      const beyond = yield* transcript("beyond", `${pad(1)}${field},"rest":"value"}\n`);
+      const beforeCharacter = `{"cwd":${JSON.stringify(`${root}${path.sep}`).slice(0, -1)}`;
+      const contents =
+        paddingLine(65_535 - Buffer.byteLength(beforeCharacter)) + `${beforeCharacter}é-dir"}`;
+      expect(Buffer.from(contents).subarray(65_535, 65_537).toString()).toBe("é");
+      const session = yield* transcript("split", contents);
 
-      expect(yield* attributeSessionsToInitiatives(root, [exact, beyond])).toEqual(
-        new Map([["exact", { slug: "at-limit", rule: "initiative-dir" }]]),
+      expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(
+        new Map([["split", { slug: "é-dir", rule: "initiative-dir" }]]),
+      );
+    }),
+  );
+
+  it.effect("takes a cwd line that ends within 16 MiB and none that ends later", () =>
+    Effect.gen(function* () {
+      const { path, root, transcript } = yield* setup;
+      const line = cwdLine(path.join(root, "at-limit"));
+      const endingAt = (end: number) => paddingLine(end - Buffer.byteLength(line)) + line;
+      const sessions = yield* Effect.all([
+        transcript("newline-last-byte", endingAt(CAP) + paddingLine(100)),
+        transcript("file-ends-at-limit", endingAt(CAP + 1).slice(0, -1)),
+        transcript("newline-one-past", endingAt(CAP + 1)),
+        transcript("starts-after", paddingLine(CAP) + line),
+      ]);
+      const match = { slug: "at-limit", rule: "initiative-dir" };
+
+      expect(yield* attributeSessionsToInitiatives(root, sessions)).toEqual(
+        new Map([
+          ["newline-last-byte", match],
+          ["file-ends-at-limit", match],
+        ]),
       );
     }),
   );
@@ -389,7 +495,7 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
     }),
   );
 
-  it.effect("keeps an empty first cwd unknown and does not use a later cwd", () =>
+  it.effect("skips an empty cwd in favour of the next one", () =>
     Effect.gen(function* () {
       const { path, root, transcript } = yield* setup;
       const session = yield* transcript(
@@ -397,7 +503,9 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
         cwdLine("") + cwdLine(path.join(root, "later")),
       );
 
-      expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(new Map());
+      expect(yield* attributeSessionsToInitiatives(root, [session])).toEqual(
+        new Map([["empty-cwd", { slug: "later", rule: "initiative-dir" }]]),
+      );
     }),
   );
 
