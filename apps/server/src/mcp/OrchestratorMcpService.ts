@@ -3479,12 +3479,7 @@ const make = Effect.gen(function* () {
         .split(/\s+/)
         .filter(Boolean);
       const now = yield* DateTime.now;
-      const listedProviders = providers.filter(
-        (provider) =>
-          input.includeDisabled === true ||
-          provider.instanceId === inherited?.instanceId ||
-          (provider.enabled && enabledForCaller(provider)),
-      );
+
       const delegateProfiles =
         parent === undefined
           ? []
@@ -3514,7 +3509,7 @@ const make = Effect.gen(function* () {
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: shareModelLists(
-          listedProviders.map((provider) => {
+          providers.map((provider) => {
             // Snapshots list instances any project enables; delegate_task checks the caller's project.
             const constraints = providerConstraints(
               enabledForCaller(provider) ? provider : { ...provider, enabled: false },
@@ -3535,11 +3530,14 @@ const make = Effect.gen(function* () {
                 (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
                 isFavorite(model),
             });
+            // A disabled instance cannot run a task, so its models are only counted.
+            const shown = provider.enabled && enabledForCaller(provider) ? listed : [];
+            const leftOut = omitted + listed.length - shown.length;
             return {
               providerInstanceId: provider.instanceId,
               driverKind: provider.driver,
               displayName: provider.displayName ?? null,
-              models: listed.map((model) => {
+              models: shown.map((model) => {
                 const options = model.capabilities?.optionDescriptors ?? [];
                 return {
                   id: model.slug,
@@ -3550,7 +3548,7 @@ const make = Effect.gen(function* () {
                   ...(isFavorite(model) ? { favorite: true as const } : {}),
                 };
               }),
-              ...(omitted === 0 ? {} : { omittedModels: omitted }),
+              ...(leftOut === 0 ? {} : { omittedModels: leftOut }),
               ...(provider.supportedRuntimeModes === undefined ||
               provider.supportedRuntimeModes.length === 0
                 ? {}

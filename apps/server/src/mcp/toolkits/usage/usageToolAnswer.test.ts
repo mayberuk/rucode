@@ -1027,6 +1027,12 @@ describe("usageToolAnswer spend", () => {
         { ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]]) },
       );
       assert.strictEqual(result.pools !== null, withPools);
+      assert.strictEqual(
+        result.hint,
+        withPools
+          ? undefined
+          : "No limit windows on a spend-only call. Omit `spend` for every pool, or pass `pool` beside it for one.",
+      );
     }),
   );
 

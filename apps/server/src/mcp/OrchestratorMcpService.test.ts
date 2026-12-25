@@ -2821,15 +2821,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const all = { includeDisabled: true };
-          const capabilities = yield* service.capabilities(scope, all);
+          const capabilities = yield* service.capabilities(scope);
           const byId = new Map(
             capabilities.providers.map((provider) => [provider.providerInstanceId, provider]),
           );
+          const listedSlugs = (provider: ServerProvider) =>
+            provider.enabled && provider.instanceId !== projectDisabledInstanceId
+              ? provider.models.map((model) => model.slug)
+              : [];
           for (const provider of providers) {
             assert.deepEqual(
               sharedModelIds(capabilities, provider.instanceId),
-              provider.models.map((model) => model.slug),
+              listedSlugs(provider),
             );
           }
 
@@ -2845,12 +2848,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               },
             ],
           }));
-          const refreshed = yield* service.capabilities(scope, all);
+          const refreshed = yield* service.capabilities(scope);
           for (const provider of providers) {
-            assert.deepEqual(
-              sharedModelIds(refreshed, provider.instanceId),
-              provider.models.map((model) => model.slug),
-            );
+            assert.deepEqual(sharedModelIds(refreshed, provider.instanceId), listedSlugs(provider));
           }
 
           for (const instanceId of [
@@ -3046,31 +3046,28 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect("lists disabled instances only when asked", () =>
+    it.effect("lists a disabled instance with its constraint and no models", () =>
       Effect.gen(function* () {
         const [codex, opencode] = catalog;
-        const providers = [codex!, { ...opencode!, enabled: false }];
-        const ids = (result: OrchestratorMcpCapabilitiesResult) =>
-          result.providers.map((provider) => provider.providerInstanceId);
-        assert.deepEqual(ids(yield* capabilitiesWith(undefined, providers)), [codexInstanceId]);
-        assert.deepEqual(
-          ids(yield* capabilitiesWith(undefined, providers, { includeDisabled: true })),
-          [codexInstanceId, opencodeInstanceId],
-        );
+        const capabilities = yield* capabilitiesWith(undefined, [
+          codex!,
+          { ...opencode!, enabled: false },
+        ]);
+        const disabled = capabilities.providers[1]!;
+        assert.strictEqual(disabled.providerInstanceId, opencodeInstanceId);
+        assert.deepEqual(disabled.constraints, ["Provider instance is disabled."]);
+        assert.isFalse(disabled.canRunChildTask);
+        assert.deepEqual(disabled.models, []);
+        // All but the one the preferences hide.
+        assert.strictEqual(disabled.omittedModels, opencode!.models.length - 1);
+        assert.isAbove(capabilities.providers[0]!.models.length, 0);
       }),
     );
 
-    const capabilitiesWith = (
-      search?: string,
-      providers = catalog,
-      input: { readonly includeDisabled?: boolean } = {},
-    ) =>
+    const capabilitiesWith = (search?: string, providers = catalog) =>
       Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.capabilities(scope, {
-          ...input,
-          ...(search === undefined ? {} : { search }),
-        });
+        return yield* service.capabilities(scope, search === undefined ? {} : { search });
       }).pipe(
         Effect.provide(
           layerOrchestratorMcp({

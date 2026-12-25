@@ -254,9 +254,7 @@ const make = Effect.gen(function* () {
       readonly inheritedInstanceId: ProviderInstanceId;
     },
   ) {
-    const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {
-      includeDisabled: true,
-    });
+    const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {});
     if (requested.providerInstanceId !== undefined) {
       const named = providers.find(
         (provider) => provider.providerInstanceId === requested.providerInstanceId,
@@ -279,7 +277,7 @@ const make = Effect.gen(function* () {
     if (chosen === undefined) {
       return yield* new OrchestratorMcpFailure({
         code: "provider_unavailable",
-        message: `No instance of driver ${requested.driverKind} there can run a child task. orchestrator_capabilities with this environmentId lists its providers, disabled ones only with includeDisabled.`,
+        message: `No instance of driver ${requested.driverKind} there can run a child task. orchestrator_capabilities with this environmentId lists its providers.`,
       });
     }
     return chosen.providerInstanceId;

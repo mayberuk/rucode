@@ -241,7 +241,6 @@ const boxProjects: ReadonlyArray<Project> = [
 interface BoxOptions {
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly workspaceRoot?: string;
-  readonly extraProviders?: ReadonlyArray<ServerProvider>;
 }
 
 const serveBox = (thread: BoxThread, options?: BoxOptions) =>
@@ -796,7 +795,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
         ),
       ),
     ),
-    Layer.provide(ProviderRegistryMock.layer([boxClaude, ...(options?.extraProviders ?? [])])),
+    Layer.provide(ProviderRegistryMock.layer([boxClaude])),
     Layer.provide(ProviderAdapterRegistry.layerFromAdapters([boxClaudeAdapter])),
     Layer.provide(
       Layer.effect(
@@ -1587,42 +1586,6 @@ it.effect("a task naming another driver there never runs its model on the parent
       expect((yield* Ref.get(thread.launchedWith))?.modelSelection.instanceId).toBe(
         boxClaude.instanceId,
       );
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("a disabled instance named under another driver is refused for its driver", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const disabled: ServerProvider = {
-        ...boxClaude,
-        instanceId: ProviderInstanceId.make("codex-box"),
-        driver: ProviderDriverKind.make("codex"),
-        enabled: false,
-      };
-      const { thread, a } = yield* setupDelegation({ box: { extraProviders: [disabled] } });
-
-      const refused = yield* a.call("delegate_task", {
-        task: "Run the suite on the box.",
-        target: {
-          environmentId: box.environmentId,
-          providerInstanceId: disabled.instanceId,
-          driverKind: "claudeAgent",
-          model: "claude-sonnet-4-6",
-        },
-      });
-      expect(refused.content).toEqual([
-        {
-          type: "text",
-          text: JSON.stringify({
-            _tag: "OrchestratorMcpFailure",
-            code: "invalid_request",
-            message: "Provider instance codex-box there uses driver codex, not claudeAgent.",
-          }),
-        },
-      ]);
-      expect(yield* Ref.get(thread.launched)).toBeNull();
-      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toEqual([]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

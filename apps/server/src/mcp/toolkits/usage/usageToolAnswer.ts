@@ -462,6 +462,11 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
             ),
           };
         }),
+    ...(spendOnly
+      ? {
+          hint: "No limit windows on a spend-only call. Omit `spend` for every pool, or pass `pool` beside it for one.",
+        }
+      : {}),
     burning: burning?.burning ?? null,
     thread,
     spend: spend?.spend ?? null,
