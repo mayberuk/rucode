@@ -54,6 +54,7 @@ const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
 const projectId = ProjectId.make("project:preferences");
 const runId = RunId.make("run:preferences");
+const decodeRestartStatus = Schema.decodeUnknownEffect(PeerRestartStatus);
 
 const seedState = (runtimeMode: RuntimeMode) =>
   Layer.effectDiscard(
@@ -873,7 +874,7 @@ it.effect("t3_environment_restart starts a wait, reports it and cancels it", () 
 it.effect("t3_environment_restart status tells a linked server's grant what it would cut off", () =>
   Effect.gen(function* () {
     const { result } = yield* callTool("t3_environment_restart", { action: "status" });
-    const read = yield* Schema.decodeUnknownEffect(PeerRestartStatus)(result);
+    const read = yield* decodeRestartStatus(result);
     expect(read.cutOff?.blockers).toEqual([busyThread]);
     expect(read.cutOff?.unreadable).toEqual(["dispatch_parts"]);
   }).pipe(Effect.provide(layerEnvironment({ unreadable: ["dispatch_parts"] }))),

@@ -29,7 +29,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -43,7 +43,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
-import { noLinkedEnvironments, OWN_ENVIRONMENT } from "./CoordinatorGrant.testkit.ts";
+import { decodeAnswer, noLinkedEnvironments, OWN_ENVIRONMENT } from "./CoordinatorGrant.testkit.ts";
 
 // Half past ten UTC is local midnight in no timezone, so a minute later is the same local day.
 const MAIN_CHECKOUT = NodePath.join(NodeOS.tmpdir(), "coordinator-test-main-checkout");
@@ -347,7 +347,7 @@ const linkedGrant = (answer: () => Answer) =>
               new OrchestratorMcpFailure({ code: "orchestration_error", message: "no link" }),
             );
           }
-          return Schema.decodeUnknownEffect(input.success)(given).pipe(Effect.orDie);
+          return decodeAnswer(input.success, given);
         },
       }),
     );

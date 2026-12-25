@@ -1255,8 +1255,11 @@ it.effect.each([
                 enforced: false,
                 read: Effect.succeed(row.hold),
               }),
-              Layer.mock(BootService.BootService)({}),
-              Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({ managed: true }),
+              Layer.mock(BootService.BootService)({ runningInsideService: false }),
+              Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({
+                managed: true,
+                protocol: undefined,
+              }),
               Layer.succeed(HostProcess.Platform, "linux"),
               ServerConfig.layerTest(process.cwd(), { prefix: "t3-restart-cut-off-" }).pipe(
                 Layer.provide(NodeServices.layer),

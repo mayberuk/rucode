@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
@@ -32,11 +32,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CoordinatorCalls, layer as callsLayer, type CallChange } from "./CoordinatorCalls.ts";
 import { CoordinatorGrant, layer as grantLayer } from "./CoordinatorGrant.ts";
-import {
-  noLinkedEnvironments,
-  OWN_ENVIRONMENT,
-  stubEnvironment,
-} from "./CoordinatorGrant.testkit.ts";
+import { decodeAnswer, noLinkedEnvironments, OWN_ENVIRONMENT } from "./CoordinatorGrant.testkit.ts";
 import { DispatchFeedIngest } from "./DispatchFeedIngest.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import * as Rules from "./WakeRules.ts";
@@ -256,10 +252,7 @@ describe("raising a call", () => {
         call: <S extends Schema.Decoder<unknown>>(input: { readonly success: S }) =>
           Effect.serviceOption(sql.transactionService).pipe(
             Effect.tap((open) => Effect.sync(() => inTransaction.push(Option.isSome(open)))),
-            Effect.andThen(
-              Schema.decodeUnknownEffect(input.success)({ cutOff: { blockers, unreadable: [] } }),
-            ),
-            Effect.orDie,
+            Effect.andThen(decodeAnswer(input.success, { cutOff: { blockers, unreadable: [] } })),
           ),
       })),
     );
