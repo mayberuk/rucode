@@ -647,6 +647,48 @@ describe("note tools", () => {
     ),
   );
 
+  const noteCli: McpInvocationContext.McpInvocationScope = {
+    ...commandLine,
+    client: { sessionId: "session-cli", label: "t3 note cli", access: "full-access" },
+  };
+
+  it.effect("does not trust a report made with no calling thread", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+
+        const { key } = yield* harness.call(
+          "create_note",
+          { said: saidWords, flag: true, threadId: THREAD_ID },
+          ["issues"],
+          noteCli,
+        );
+
+        expect((yield* harness.store.get(key)).trustedReport).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("does not trust a close made with no calling thread", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const { key } = yield* harness.call("create_note", { said: saidWords });
+
+        yield* harness.call(
+          "set_issue_state",
+          { projectId: PROJECT_ID, key, state: "Closed", fixedBy: "4f2a9c1" },
+          ["issues"],
+          noteCli,
+        );
+
+        const note = yield* harness.store.get(key);
+        expect(note.status).toBe("closed");
+        expect(note.trustedClose).toBeUndefined();
+      }),
+    ),
+  );
+
   it.effect.each(["Closed", "Done"])("stores what fixed a note moved to %s", (state) =>
     scoped(
       Effect.gen(function* () {

@@ -37,7 +37,9 @@ If you report a fault that was already fixed, RuCode first runs a short check. I
 the same fault and the check doesn't find it gone, work starts by itself and the note says
 **Started by itself**. Choose **Stop it** to stop that. A fix that fails twice doesn't start
 again, and the note says so. A report also waits for you to choose **Start it** if an agent without
-**Full access** made it, or fixed or closed the earlier note.
+**Full access** made it, or fixed or closed the earlier note. Notes saved or closed with `t3 note`
+or by an outside agent wait too, and a merged pull request counts by the access of the thread that
+fixed it, not by who merged.
 
 Choose **Five at a time** to go through open notes one by one: **Start it**, **Later** or
 **Close it**.

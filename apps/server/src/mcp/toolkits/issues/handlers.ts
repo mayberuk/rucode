@@ -51,8 +51,9 @@ interface ResolvedTarget extends IssueRef {
   readonly issue?: IssueDetail;
 }
 
+// Not `limits`: `t3 note` signs in with full access and no thread, whoever ran it.
 const callerHasFullAccess = loadCaller().pipe(
-  Effect.map(({ limits }) => limits.runtimeMode === "full-access"),
+  Effect.map(({ caller }) => caller?.runtimeMode === "full-access"),
 );
 
 /** What the tools report from a thread shell; exported so the shape is testable without a layer. */
