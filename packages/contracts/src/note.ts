@@ -132,7 +132,14 @@ export const Note = Schema.Struct({
     }),
   ),
   /** Set while this note is worked on again because of the report `key` names. */
-  brokeAgain: Schema.NullOr(Schema.Struct({ key: NoteKey, at: IsoDateTime })),
+  brokeAgain: Schema.NullOr(
+    Schema.Struct({
+      key: NoteKey,
+      at: IsoDateTime,
+      /** The `built` that did not hold, when one was recorded. */
+      earlier: Schema.optionalKey(NoteBuilt),
+    }),
+  ),
   /** The thread working on it, kept once closed so the ticket can still link there. */
   picked: Schema.NullOr(Schema.Struct({ threadId: ThreadId })),
   /** What closing it produced, for the user to try. */

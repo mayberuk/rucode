@@ -1016,7 +1016,15 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       }
       const status = STATUS_OF_STATE[wanted.value];
       yield* rewrite("setState", input.key, (note, at) =>
-        Effect.succeed(noteChanges(note, { status }, at)),
+        Effect.succeed(
+          noteChanges(
+            note,
+            status === "picked-up" && note.ticket.built !== null
+              ? { status, built: null }
+              : { status },
+            at,
+          ),
+        ),
       );
     }),
 

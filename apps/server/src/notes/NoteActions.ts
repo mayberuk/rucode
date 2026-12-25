@@ -629,6 +629,7 @@ const make = Effect.gen(function* () {
         if (note.status === "picked-up" && note.picked !== null) {
           claim.outcome = "start";
           claim.threadId = note.picked.threadId;
+          claim.built = note.brokeAgain.earlier ?? null;
         }
         return null;
       }
@@ -646,7 +647,11 @@ const make = Effect.gen(function* () {
       return {
         status: "picked-up",
         cause: "broke-again",
-        brokeAgain: { key: report.key, at: DateTime.formatIso(now) },
+        brokeAgain: {
+          key: report.key,
+          at: DateTime.formatIso(now),
+          ...(note.built === null ? {} : { earlier: note.built }),
+        },
         picked: { threadId },
       };
     });
@@ -774,6 +779,7 @@ const make = Effect.gen(function* () {
                 picked: { threadId },
                 // Someone chose this thread, so the note no longer works by itself.
                 ...(note.brokeAgain === null ? {} : { brokeAgain: null }),
+                ...(note.built === null ? {} : { built: null }),
               },
         );
       }
