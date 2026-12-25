@@ -80,7 +80,7 @@ const overseenHeader = (overseer: { readonly name: string; readonly environmentL
 const OVERSEEN_CONTEXT_MAX_BYTES = COORDINATOR_CONTEXT_MAX_BYTES - RUCODE_FLAG_RESERVE_BYTES;
 
 const leftOutNotice = (count: number) =>
-  `Standing orders left out: ${count}. coordinator_report_status returns them.`;
+  `Standing orders left out: ${count}. Your next status report returns them; do not report just to read them.`;
 
 function fitOrders(header: string, orders: ReadonlyArray<StandingOrder>) {
   const lines = orders.map((order) => coordinatorContextText(`- ${order.text}`));

@@ -101,7 +101,7 @@ Under **Settings → Coordinators and machines**:
 
 You set these. Agents can read them but can't change them.
 
-A thread sees its standing orders at the start of each turn, but only so much fits. Yours go in before the coordinator's own, newest first, including the ones the coordinator recorded for you, which **Rules** marks that way. When some are left out, the thread is told how many and gets their text when it reports its status, and the coordinator is told which order stopped fitting when it adds one.
+A thread sees its standing orders at the start of each turn, but only so much fits. Yours go in before the coordinator's own, newest first, including the ones the coordinator recorded for you, which **Rules** marks that way. When some are left out, the thread is told how many and gets their text with its next status report, and the coordinator is told which order stopped fitting when it adds one.
 
 ## Coordinators across servers
 

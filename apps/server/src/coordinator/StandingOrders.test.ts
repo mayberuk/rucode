@@ -476,7 +476,7 @@ describe("the turn context", () => {
       );
       assert.strictEqual(
         lines.at(-1),
-        `Standing orders left out: ${42 - included.length}. coordinator_report_status returns them.`,
+        `Standing orders left out: ${42 - included.length}. Your next status report returns them; do not report just to read them.`,
       );
       const listed = yield* orders.list;
       assert.deepStrictEqual(included, listed.slice(0, included.length));

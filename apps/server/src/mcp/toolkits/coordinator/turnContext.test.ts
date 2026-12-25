@@ -398,7 +398,7 @@ it.effect("delivers every order it reports as sent, and the count of those it co
     assert.isAbove(leftOut, 0);
     assert.include(
       text,
-      `Standing orders left out: ${leftOut}. coordinator_report_status returns them.`,
+      `Standing orders left out: ${leftOut}. Your next status report returns them; do not report just to read them.`,
     );
     assert.isTrue(text.endsWith(RUCODE_FLAG_INSTRUCTION));
   }).pipe(
