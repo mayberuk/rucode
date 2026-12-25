@@ -42,6 +42,7 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete"
+  | "send-instruction"
   | CoordinatorMenuId;
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
@@ -287,8 +288,16 @@ function buildOperatorMenuItems(
   state: Pick<ThreadActionMenuState, "canOperate" | "coordinator">,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (!state.canOperate || !state.coordinator) return [];
-  return buildCoordinatorMenuItems(state.coordinator, resolve);
+  if (!state.canOperate) return [];
+  return [
+    {
+      id: "send-instruction",
+      label: resolve(
+        msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
+      ),
+    },
+    ...(state.coordinator ? buildCoordinatorMenuItems(state.coordinator, resolve) : []),
+  ];
 }
 
 /** The server refuses some actions on a coordinator's thread; only Remove in Settings puts it away. */

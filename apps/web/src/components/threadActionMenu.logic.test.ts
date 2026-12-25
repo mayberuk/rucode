@@ -131,6 +131,27 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
+describe("send instruction in the thread menu", () => {
+  const ids = (state: Partial<ThreadActionMenuState>) =>
+    buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
+
+  it("offers an enabled Send instruction… to a person who can operate, whatever the thread", () => {
+    const items = buildThreadActionMenuItems(baseState);
+    expect(items[0]).toMatchObject({ id: "send-instruction", label: "Send instruction…" });
+    expect(items[0]?.disabled).toBeFalsy();
+    expect(items.filter((item) => item.id === "send-instruction")).toHaveLength(1);
+  });
+
+  it("is not offered, not even disabled, without operate permission", () => {
+    expect(ids({ canOperate: false })).not.toContain("send-instruction");
+    expect(ids({ canOperate: false, canTriage: true })).not.toContain("send-instruction");
+  });
+
+  it("needs operate to run", () => {
+    expect(threadActionRequiresOperate("send-instruction")).toBe(true);
+  });
+});
+
 describe("coordinator items in the thread menu", () => {
   const COORDINATOR_IDS: ReadonlyArray<string> = [
     "coordinate-thread",
@@ -200,15 +221,15 @@ describe("coordinator items in the thread menu", () => {
     expect(labelled({ ...unmarked, isCoordinator: true })).toEqual([]);
   });
 
-  it("leads the menu and leaves the rest of it as it was, after a separator", () => {
+  it("sits right after Send instruction and leaves the rest of the menu as it was", () => {
     const without = buildThreadActionMenuItems(baseState);
-    const [coordinate, ...rest] = buildThreadActionMenuItems({
-      ...baseState,
-      coordinator: unmarked,
-    });
-    expect(coordinate).toMatchObject({ id: "coordinate-thread" });
-    expect(coordinate?.disabled).toBeUndefined();
-    expect(rest).toEqual([{ ...without[0], separatorBefore: true }, ...without.slice(1)]);
+    const items = buildThreadActionMenuItems({ ...baseState, coordinator: unmarked });
+    expect(items.slice(0, 2).map((item) => item.id)).toEqual([
+      "send-instruction",
+      "coordinate-thread",
+    ]);
+    expect(items.slice(0, 2).map((item) => item.disabled)).toEqual([undefined, undefined]);
+    expect(items.filter((item) => !COORDINATOR_IDS.includes(item.id))).toEqual(without);
   });
 
   it("is not offered, not even disabled, without operate permission", () => {
@@ -326,7 +347,8 @@ describe("buildSidebarThreadMenuItems", () => {
       list.flatMap((item) => [item.id, ...ids(item.children ?? [])]);
 
     const items = buildSidebarThreadMenuItems({ ...sidebarState, coordinator });
-    expect(items.slice(0, 2).map((item) => [item.id, item.separatorBefore === true])).toEqual([
+    expect(items.slice(0, 3).map((item) => [item.id, item.separatorBefore === true])).toEqual([
+      ["send-instruction", false],
       ["coordinate-thread", false],
       ["pin", true],
     ]);

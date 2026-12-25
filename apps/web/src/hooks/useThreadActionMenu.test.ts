@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
+  instructionDialogs: [] as unknown[],
   primary: "primary" as string | null,
   feed: { kind: "loading" } as unknown,
   feedLookups: [] as Array<string | null>,
@@ -45,6 +46,12 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
+vi.mock("../components/chat/instruction/InstructionDialogHost", () => ({
+  openInstructionDialog: (target: unknown) => {
+    state.instructionDialogs.push(target);
+    recordEffect("send-instruction");
+  },
+}));
 vi.mock("./useContinueInTerminal", () => ({ useContinueInTerminal: () => vi.fn() }));
 vi.mock("../pluginCards/live/liveAtoms", () => ({ readThreadCliSession: () => null }));
 vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => false }));
@@ -239,6 +246,7 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.instructionDialogs = [];
   state.primary = "primary";
   state.feed = { kind: "loading" };
   state.feedLookups = [];
@@ -309,6 +317,51 @@ describe("thread menu Recap", () => {
     choice.resolve("recap");
     await state.completed.promise;
     expect(state.recapOpens).toEqual([]);
+  });
+});
+
+describe("thread menu Send instruction", () => {
+  const ids = () => state.show.mock.calls[0]![0].map((item) => item.id);
+
+  it("is offered with operate permission and left out without it", () => {
+    state.granted.add("secondary");
+    createMenu().openMenu(position);
+    expect(ids()).toContain("send-instruction");
+
+    state.show.mockClear();
+    state.granted.delete("secondary");
+    createMenu().openMenu(position);
+    expect(ids()).not.toContain("send-instruction");
+  });
+
+  it("opens the dialog for the thread, with no run", async () => {
+    state.granted.add("secondary");
+    state.show.mockResolvedValue("send-instruction");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.instructionDialogs).toStrictEqual([
+      { environmentId: "secondary", threadId: "thread", threadTitle: "Thread" },
+    ]);
+    expect(state.effects).toEqual(["send-instruction"]);
+  });
+
+  it("opens nothing when operate was revoked while the menu was open", async () => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve("send-instruction");
+    await state.completed.promise;
+    expect(state.instructionDialogs).toEqual([]);
+  });
+
+  it("runs from the palette's menu reader the same way", async () => {
+    state.granted.add("secondary");
+    const menu = createMenu().readMenu();
+    expect(menu?.items.map((item) => item.id)).toContain("send-instruction");
+    await menu?.run("send-instruction");
+    expect(state.instructionDialogs).toHaveLength(1);
   });
 });
 

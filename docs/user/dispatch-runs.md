@@ -83,6 +83,17 @@ updates while dp works.
 Hover an agent row, or move to it with the keyboard, to see what it is doing now and how many turns
 it has taken. A row with neither shows nothing extra.
 
+## Send an instruction
+
+On web and desktop, you can tell a run's driver thread to stop, wait or carry on. Choose
+**Send instruction…** in the thread's menu, enter the run's name and pick **Stop**, **Hold**,
+**Resume** or **Note**. A note needs text, and the other three can carry it too.
+
+Choose **Review** to see exactly what will be sent, then **Send instruction**. Dispatch records the
+instruction and the thread gets a message pointing to it. If dispatch refuses, the dialog says why.
+If it was recorded but not delivered, choose **Deliver again**. The dialog also lists earlier
+instructions and whether the driver accepted them.
+
 ## On the phone
 
 The Board has no phone version yet, so triage and close initiatives on a computer.

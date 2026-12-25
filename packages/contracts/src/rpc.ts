@@ -600,6 +600,15 @@ import {
   Iter8SendRoundResult,
   Iter8UpdateNoteInput,
 } from "./iter8.ts";
+import {
+  DispatchInstructionFailure,
+  DispatchInstructionGiveInput,
+  DispatchInstructionGiveResult,
+  DispatchInstructionList,
+  DispatchInstructionPreview,
+  DispatchInstructionPreviewInput,
+  DispatchInstructionSubscribeInput,
+} from "./dispatchInstruction.ts";
 import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
 import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
 import {
@@ -852,6 +861,9 @@ export const WS_METHODS = {
   pluginCardsReopenInitiative: "pluginCards.reopenInitiative",
   pluginCardsMoveBoardInitiative: "pluginCards.moveBoardInitiative",
   pluginCardsRefreshDispatchReadiness: "pluginCards.refreshDispatchReadiness",
+  dispatchInstructionPreview: "dispatchInstruction.preview",
+  dispatchInstructionGive: "dispatchInstruction.give",
+  dispatchInstructionSubscribe: "dispatchInstruction.subscribe",
   iter8SubscribeReview: "iter8.subscribeReview",
   iter8CreateNote: "iter8.createNote",
   iter8UpdateNote: "iter8.updateNote",
@@ -3253,6 +3265,25 @@ const WsPluginCardsRefreshDispatchReadinessRpc = Rpc.make(
   },
 );
 
+const WsDispatchInstructionPreviewRpc = Rpc.make(WS_METHODS.dispatchInstructionPreview, {
+  payload: DispatchInstructionPreviewInput,
+  success: DispatchInstructionPreview,
+  error: DispatchInstructionFailure,
+});
+
+const WsDispatchInstructionGiveRpc = Rpc.make(WS_METHODS.dispatchInstructionGive, {
+  payload: DispatchInstructionGiveInput,
+  success: DispatchInstructionGiveResult,
+  error: DispatchInstructionFailure,
+});
+
+const WsDispatchInstructionSubscribeRpc = Rpc.make(WS_METHODS.dispatchInstructionSubscribe, {
+  payload: DispatchInstructionSubscribeInput,
+  success: DispatchInstructionList,
+  error: DispatchInstructionFailure,
+  stream: true,
+});
+
 const Iter8ReviewRpcError = Schema.Union([Iter8ReviewError, EnvironmentAuthorizationError]);
 
 const WsIter8SubscribeReviewRpc = Rpc.make(WS_METHODS.iter8SubscribeReview, {
@@ -3524,6 +3555,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsPluginCardsReopenInitiativeRpc,
   WsPluginCardsMoveBoardInitiativeRpc,
   WsPluginCardsRefreshDispatchReadinessRpc,
+  WsDispatchInstructionPreviewRpc,
+  WsDispatchInstructionGiveRpc,
+  WsDispatchInstructionSubscribeRpc,
   WsIter8SubscribeReviewRpc,
   WsIter8CreateNoteRpc,
   WsIter8UpdateNoteRpc,

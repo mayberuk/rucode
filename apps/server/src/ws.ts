@@ -182,6 +182,7 @@ import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
+import * as DispatchInstructions from "./dispatchInstruction/DispatchInstructions.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as CoordinatorRpc from "./coordinator/CoordinatorRpc.ts";
 import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
@@ -1353,6 +1354,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "provider",
   "orchestration",
   "pluginCards",
+  "dispatchInstruction",
   "slack",
 ] as const;
 type SplitWsRpc = Extract<
@@ -3610,6 +3612,9 @@ export const layerWsRpc = (
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const dispatchInstructionHandlers = DispatchInstructions.rpcHandlers(
+          yield* Effect.serviceOption(DispatchInstructions.DispatchInstructions),
+        );
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
@@ -4231,6 +4236,7 @@ export const layerWsRpc = (
             }).pipe(Effect.andThen(pluginCards.moveBoardInitiative(input))),
           [WS_METHODS.pluginCardsRefreshDispatchReadiness]: (_input) =>
             pluginCards.refreshDispatchReadiness,
+          ...dispatchInstructionHandlers,
           [WS_METHODS.iter8SubscribeReview]: () => iter8Review.subscribe,
           [WS_METHODS.iter8CreateNote]: (input) => iter8Review.createNote(input),
           [WS_METHODS.iter8UpdateNote]: (input) => iter8Review.updateNote(input),

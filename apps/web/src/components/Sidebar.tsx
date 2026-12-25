@@ -215,6 +215,7 @@ import {
 } from "./threadActionMenu.logic";
 import { coordinatorSnapshotAtomFamily, overseeThread, releaseThread } from "../rpc/coordinator";
 import { useAtomCommand } from "../state/use-atom-command";
+import { openInstructionDialog } from "./chat/instruction/InstructionDialogHost";
 
 import { SidebarCoordinatorRow } from "./sidebar/SidebarCoordinatorRow";
 import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
@@ -3965,6 +3966,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "send-instruction":
+            openInstructionDialog({ ...threadRef, threadTitle: thread.title });
             return;
           case "coordinate-thread":
             await runCoordinatorCommand(messages(msg("Failed to coordinate thread")), () =>

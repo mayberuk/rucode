@@ -160,6 +160,7 @@ import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
 import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as SafeRestart from "./restart/SafeRestart.ts";
+import * as DispatchInstructions from "./dispatchInstruction/DispatchInstructions.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
 import * as JarvisCli from "./jarvis/JarvisCli.ts";
@@ -671,6 +672,9 @@ const layerPluginCards = PluginCards.layer.pipe(
 
 const layerInitiativeBoard = InitiativeBoard.layer.pipe(Layer.provide(ProcessRunner.layer));
 const layerRefereeReader = RefereeReader.layer.pipe(Layer.provide(ProcessRunner.layer));
+const layerDispatchInstructions = DispatchInstructions.layer.pipe(
+  Layer.provide(ProcessRunner.layer),
+);
 
 const layerRestartGuard = RestartGuard.layer.pipe(
   // Without the finder every background shell would count as work a restart cuts off.
@@ -931,6 +935,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerInitiativeBoard,
   layerRestartGuard,
   layerRefereeReader,
+  layerDispatchInstructions,
   Iter8Review.layer,
   // Its morning task and launches need the orchestration runtime merged in below.
   layerJarvisToday,

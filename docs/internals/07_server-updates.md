@@ -50,8 +50,8 @@ lives in the database or in a process the restart ends.
 | A waiting run with a pending question or approval   | A parent waiting on delegated tasks; each child counts for itself |
 | A live native subagent                              | Pull request watches                                              |
 | A running scheduled task                            | Scheduled tasks that are not running                              |
-|                                                     | A finished background shell                                       |
 | A background shell the next process would not adopt | A background shell the next process would adopt                   |
+|                                                     | A finished background shell                                       |
 
 A starting run whose start is still pending in the outbox does not block when its prompt is a
 person's own: the hold defers that start, and the next process resends it or holds it as a queued

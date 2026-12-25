@@ -25,6 +25,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { type M, useGT, useMessages, msg } from "gt-react";
 
+import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
 import {
   useCoordinatorFeed,
   useCoordinatorThreadIds,
@@ -405,6 +406,13 @@ export function useThreadActionMenu(input: {
               input: { threadId: threadRef.threadId },
             }),
           );
+          return;
+        case "send-instruction":
+          openInstructionDialog({
+            environmentId: threadRef.environmentId,
+            threadId: threadRef.threadId,
+            threadTitle: thread.title,
+          });
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
