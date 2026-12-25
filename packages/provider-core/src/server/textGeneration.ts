@@ -113,6 +113,36 @@ export interface ThreadRecapGenerationResult {
   lastReply: string;
 }
 
+export interface HandoffSummaryGenerationInput {
+  cwd: string;
+  transcript: string;
+  /** The summary written for an earlier move; `transcript` then starts where it ends. */
+  previousSummary?: string | undefined;
+  maxWords: number;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface HandoffSummaryOneTimeApproval {
+  quote: string;
+  action: string;
+  carriedOut: boolean;
+}
+
+export interface HandoffSummaryGenerationResult {
+  goal: string;
+  standingRules: ReadonlyArray<string>;
+  standingApprovals: ReadonlyArray<string>;
+  usedApprovals: ReadonlyArray<HandoffSummaryOneTimeApproval>;
+  decisions: ReadonlyArray<string>;
+  done: ReadonlyArray<string>;
+  inProgress: ReadonlyArray<string>;
+  blocked: ReadonlyArray<string>;
+  errorsAndFixes: ReadonlyArray<string>;
+  openItems: ReadonlyArray<string>;
+  nextStep: string;
+}
+
 export interface ReviewGuideStackLayer {
   readonly number: number;
   readonly title: string | null;
@@ -180,6 +210,10 @@ export interface ProviderTextGeneration {
   readonly generateThreadRecap?: (
     input: ThreadRecapGenerationInput,
   ) => Effect.Effect<ThreadRecapGenerationResult, TextGenerationError>;
+
+  readonly generateHandoffSummary?: (
+    input: HandoffSummaryGenerationInput,
+  ) => Effect.Effect<HandoffSummaryGenerationResult, TextGenerationError>;
 
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,

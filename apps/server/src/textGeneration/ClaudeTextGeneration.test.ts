@@ -8,18 +8,21 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { withTraceText } from "../testUtils/traceText.ts";
 import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as UsageService from "../usage/UsageService.ts";
@@ -80,6 +83,7 @@ function withFakeClaudeEnv<A, E, R>(
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
     instanceId?: ProviderInstanceId;
+    environment?: NodeJS.ProcessEnv | undefined;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -115,6 +119,7 @@ function withFakeClaudeEnv<A, E, R>(
         Object.entries(fakeClaudeEnv).filter(([, value]) => value !== undefined),
       ),
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
+      ...input.environment,
     };
 
     const config = decodeClaudeSettings(input.claudeConfig ?? {});
@@ -432,6 +437,88 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     },
   };
   const instanceId = ProviderInstanceId.make("claude-main");
+
+  it.effect(
+    "keeps stderr, which can repeat the conversation, out of a failed handoff summary",
+    () =>
+      withFakeClaudeEnv({ output: "", stderr: "PRIVATE", exitCode: 1 }, (textGeneration) =>
+        Effect.gen(function* () {
+          const { result, trace } = yield* textGeneration.generateHandoffSummary!({
+            cwd: process.cwd(),
+            transcript: "USER:\nPRIVATE",
+            maxWords: 100,
+            modelSelection: titleInput.modelSelection,
+          }).pipe(Effect.flip, withTraceText);
+          expect(trace).toContain("generateHandoffSummary");
+          expect(`${trace}${Cause.pretty(Cause.fail(result))}`).not.toContain("PRIVATE");
+        }),
+      ),
+  );
+
+  it.effect.each([
+    { file: "project/.claude/settings.json", settings: { model: "opus" }, writes: true },
+    {
+      file: "project/.claude/settings.json",
+      settings: { env: { ANTHROPIC_BASE_URL: "https://gateway.example" } },
+      writes: false,
+    },
+    {
+      file: "project/.claude/settings.local.json",
+      settings: { env: { CLAUDE_CODE_USE_BEDROCK: "1" } },
+      writes: false,
+    },
+    { file: "home/settings.json", settings: { apiKeyHelper: "./key.sh" }, writes: false },
+    {
+      file: "project/.claude/settings.json",
+      settings: { env: { AWS_PROFILE: "project" } },
+      environment: { CLAUDE_CODE_USE_BEDROCK: "1" },
+      writes: false,
+    },
+  ])(
+    "sends a handoff summary only where the session must go too: $file $settings",
+    ({ file, settings, environment, writes }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-summary-" });
+        const cwd = path.join(root, "project");
+        yield* fs.makeDirectory(path.join(cwd, ".claude"), { recursive: true });
+        yield* fs.makeDirectory(path.join(root, "home"));
+        yield* fs.writeFileString(path.join(root, file), JSON.stringify(settings));
+        const settingsLog = path.join(root, "called.json");
+        const summary = {
+          goal: "Ship it",
+          standingRules: [],
+          standingApprovals: [],
+          usedApprovals: [],
+          decisions: [],
+          done: [],
+          inProgress: [],
+          blocked: [],
+          errorsAndFixes: [],
+          openItems: [],
+          nextStep: "",
+        };
+        const written = yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: summary }),
+            argsMustContain: "--setting-sources  --disable-slash-commands",
+            settingsLog,
+            claudeConfig: { homePath: path.join(root, "home") },
+            environment,
+          },
+          (textGeneration) =>
+            textGeneration.generateHandoffSummary!({
+              cwd,
+              transcript: "USER:\nShip it",
+              maxWords: 100,
+              modelSelection: titleInput.modelSelection,
+            }).pipe(Effect.option),
+        );
+        expect(Option.isSome(written)).toBe(writes);
+        expect(yield* fs.exists(settingsLog)).toBe(writes);
+      }),
+  );
 
   /** Collects what a text generation hands the usage ledger. */
   function recording<A, E, R>(effect: Effect.Effect<A, E, R>) {

@@ -31,6 +31,8 @@ export type {
   PrContentGenerationResult,
   ProjectActionsGenerationInput,
   ProjectActionsGenerationResult,
+  HandoffSummaryGenerationInput,
+  HandoffSummaryGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
   ThreadRecapGenerationInput,
@@ -52,6 +54,7 @@ type TextGenerationOp =
   | "generateProjectActions"
   | "generateThreadTitle"
   | "generateThreadRecap"
+  | "generateHandoffSummary"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
 
@@ -139,7 +142,8 @@ export const make = Effect.gen(function* () {
           (instanceId, _driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              (instanceId === rejected.instanceId) === sameInstance &&
+              (!sameInstance || model !== rejected.model) &&
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
@@ -155,8 +159,20 @@ export const make = Effect.gen(function* () {
           },
           { defaultModelSelection: settings.defaultModelSelection },
         );
-      // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      if (operation === "generateHandoffSummary") {
+        // The whole conversation is in the prompt, and only the login it moves to may receive it.
+        const sameLogin = fallbackWhere(true);
+        if (sameLogin === null) {
+          return yield* new TextGenerationError({
+            operation,
+            detail: "The provider this thread moves to cannot write a handoff summary right now.",
+          });
+        }
+        selection = sameLogin;
+      } else {
+        // Another instance first; the rejected instance's other models only when none qualifies.
+        selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+      }
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
@@ -232,6 +248,21 @@ export const make = Effect.gen(function* () {
               operation: "generateThreadRecap",
               detail:
                 "This model's provider cannot write thread recaps. Choose another model for thread recaps in Settings.",
+            }),
+          ),
+      );
+    }),
+    generateHandoffSummary: Effect.fn("TextGeneration.generateHandoffSummary")(function (input) {
+      return generate(
+        "generateHandoffSummary",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) =>
+          service.generateHandoffSummary?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateHandoffSummary",
+              detail: "This model's provider cannot write handoff summaries.",
             }),
           ),
       );

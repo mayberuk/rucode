@@ -16,6 +16,7 @@ import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
+import { withTraceText } from "../testUtils/traceText.ts";
 import type * as TextGeneration from "./TextGeneration.ts";
 import * as UsageLedgerRecorder from "../usage/ledger/UsageLedgerRecorder.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
@@ -312,6 +313,23 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             });
             expect(result.title).toBe("Remove default shapes");
           }),
+      ),
+  );
+
+  it.effect(
+    "keeps stderr, which can repeat the conversation, out of a failed handoff summary",
+    () =>
+      withFakeCodexEnv({ output: "", requireArg: "PRIVATE" }, (textGeneration) =>
+        Effect.gen(function* () {
+          const { result, trace } = yield* textGeneration.generateHandoffSummary!({
+            cwd: process.cwd(),
+            transcript: "USER:\nPRIVATE",
+            maxWords: 100,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          }).pipe(Effect.flip, withTraceText);
+          expect(trace).toContain("generateHandoffSummary");
+          expect(`${trace}${Cause.pretty(Cause.fail(result))}`).not.toContain("PRIVATE");
+        }),
       ),
   );
 

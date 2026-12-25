@@ -2,6 +2,7 @@ import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   type OrchestrationV2AppThread,
   OrchestrationV2ContextHandoff,
+  type OrchestrationV2HistoricalMessage,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
@@ -483,6 +484,26 @@ function withContextSources(item: OrchestrationV2TurnItem): OrchestrationV2TurnI
   return text === item.text ? item : { ...item, text };
 }
 
+/** An item as a provider handoff carries it, or null when handoffs leave its kind out. */
+export function providerHandoffMessage(
+  item: OrchestrationV2TurnItem,
+  runsById: ReadonlyMap<RunId, OrchestrationV2Run>,
+): OrchestrationV2HistoricalMessage | null {
+  const message = historicalMessage(limitCommandOutput(withContextSources(item)));
+  if (message === null) return null;
+  const run = item.runId === null ? undefined : runsById.get(item.runId);
+  if (!run) return message;
+  const usageLimitResume =
+    run.usageLimitContinuationOfRunId !== undefined &&
+    item.type === "user_message" &&
+    item.messageId === run.userMessageId;
+  return {
+    ...message,
+    runStatus: run.status,
+    ...(usageLimitResume ? { usageLimitResume: true } : {}),
+  };
+}
+
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
   function* () {
     const observe = yield* HistoryReads.HistoryReads;
@@ -675,21 +696,8 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
           if ("skipped" in item || "unread" in item) return [];
-          const message = historicalMessage(limitCommandOutput(withContextSources(item)));
-          if (message === null) return [];
-          const run = item.runId === null ? undefined : runsById.get(item.runId);
-          if (!run) return [message];
-          const usageLimitResume =
-            run.usageLimitContinuationOfRunId !== undefined &&
-            item.type === "user_message" &&
-            item.messageId === run.userMessageId;
-          return [
-            {
-              ...message,
-              runStatus: run.status,
-              ...(usageLimitResume ? { usageLimitResume: true } : {}),
-            },
-          ];
+          const message = providerHandoffMessage(item, runsById);
+          return message === null ? [] : [message];
         }),
         coverage,
         omittedItems: unread.length,

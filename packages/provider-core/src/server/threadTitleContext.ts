@@ -26,7 +26,7 @@ const MAX_CONTEXT = 8_000;
 const MAX_MESSAGE = 2_000;
 const MIN_LATER_USER_MESSAGE = 160;
 const OMITTED = "[Earlier content truncated]\n\n";
-const TRUNCATED = "\n[Content truncated]\n";
+export const TRUNCATED = "\n[Content truncated]\n";
 
 export function limitTitleMessage(text: string, budget: number): string {
   if (text.length <= budget) return text;

@@ -7,6 +7,9 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+const CLOUD_LOGIN = "CLAUDE_CODE_USE_(?:ANTHROPIC_\\w+|BEDROCK|FOUNDRY|GATEWAY\\w*|MANTLE|VERTEX)";
+const CLOUD_LOGIN_VARIABLE = new RegExp(`^${CLOUD_LOGIN}$`, "i");
+
 // The names Claude Code reads a login, an endpoint or a cloud provider from.
 const LOGIN_VARIABLE = new RegExp(
   `^(?:${[
@@ -18,7 +21,7 @@ const LOGIN_VARIABLE = new RegExp(
     "CLAUDE_CODE_(?:ACCOUNT_UUID|API_BASE_URL|API_KEY_FILE_DESCRIPTOR|HOST_AUTH_ENV_VAR)",
     "CLAUDE_CODE_(?:HOST_CREDS_FILE|ORGANIZATION_UUID|SESSION_ACCESS_TOKEN|SESSION_IDENTITY_TOKEN)",
     "CLAUDE_CODE_(?:USER_EMAIL|WEBSOCKET_AUTH_FILE_DESCRIPTOR)",
-    "CLAUDE_CODE_USE_(?:ANTHROPIC_\\w+|BEDROCK|FOUNDRY|GATEWAY\\w*|MANTLE|VERTEX)",
+    CLOUD_LOGIN,
   ].join("|")})$`,
   "i",
 );
@@ -33,6 +36,12 @@ export const loginVariableIn = (environment: ProviderInstanceEnvironment | undef
     ({ name, value, valueRedacted }) =>
       isLoginVariable(name) && (value !== "" || valueRedacted === true),
   )?.name;
+
+/** Whether Claude Code signs in through a cloud provider, whose own variables pick the account. */
+export const usesCloudLogin = (environment: NodeJS.ProcessEnv) =>
+  Object.entries(environment).some(
+    ([name, value]) => CLOUD_LOGIN_VARIABLE.test(name) && value !== undefined && value !== "",
+  );
 
 /** The account's login and home variables, and every other variable from the launch settings. */
 export const carryLaunchEnvironment = <Variable extends { readonly name: string }>(

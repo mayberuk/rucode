@@ -585,7 +585,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
   return { prompt, outputSchema };
 }
 
-function delimiterAbsentFrom(label: string, content: string): string {
+export function delimiterAbsentFrom(label: string, content: string): string {
   let delimiter = label;
   for (let suffix = 1; content.includes(delimiter); suffix += 1) {
     delimiter = `${label} ${suffix}`;

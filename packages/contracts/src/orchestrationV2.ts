@@ -1587,6 +1587,19 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
       omittedRuns: Schema.optional(
         Schema.Array(Schema.Struct({ runId: RunId, throughOrdinal: Schema.Number })),
       ),
+      /**
+       * `written`: `summaryText` is a model's summary and `messages` holds only what goes with it.
+       * `failed`: writing one was tried once and `messages` is still the plain extract.
+       */
+      summary: Schema.optional(Schema.Literals(["written", "failed"])),
+      /** What a written summary took the place of, for a delivery that it does not fit. */
+      extract: Schema.optional(
+        Schema.Struct({
+          messages: Schema.Array(OrchestrationV2HistoricalMessage),
+          omittedItems: NonNegativeInt,
+          omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
+        }),
+      ),
     }),
   ),
   delivery: Schema.optional(

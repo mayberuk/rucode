@@ -18,6 +18,7 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
 
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -39,10 +40,15 @@ import {
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
+  claudeLocalSettingsDirectory,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
-import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
+import {
+  readClaudeUserSettings,
+  resolveClaudeConfigDirPath,
+} from "../provider/Drivers/ClaudeSkills.ts";
+import { loginSettingInText, usesCloudLogin } from "../provider/launchSettings.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -217,7 +223,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
 
   const encodeJsonForOperation = (
-    operation: TextGenerationOperations.Operation,
+    operation: keyof ProviderTextGeneration,
     value: unknown,
     detail: string,
   ): Effect.Effect<string, TextGenerationError> =>
@@ -270,7 +276,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     modelSelection,
     investigate,
     attachments,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
+  }: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
     S["DecodingServices"] | Scope.Scope
@@ -278,7 +284,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
     const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
     const workingDirectory =
-      operation === "generateThreadTitle" || operation === "generateThreadRecap"
+      operation === "generateThreadTitle" ||
+      operation === "generateThreadRecap" ||
+      operation === "generateHandoffSummary"
         ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
             Effect.as(titleDirectory),
             Effect.mapError((cause) =>
@@ -415,7 +423,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(investigate || operation === "generateHandoffSummary"
+            ? ["--setting-sources", ""]
+            : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -560,10 +570,69 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     return generated;
   });
 
-  return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
+  /**
+   * Whether a settings file could sign the session in elsewhere. Which files a session loads
+   * depends on its launch arguments and policy, so any of them counts. With a cloud login, a
+   * project's AWS_PROFILE or the like is enough, so no file can rule it out.
+   */
+  const settingsMayChooseLogin = Effect.fn("ClaudeTextGeneration.settingsMayChooseLogin")(
+    function* (cwd: string) {
+      if (usesCloudLogin(claudeEnvironment)) return true;
+      const home = yield* resolveClaudeConfigDirPath(claudeSettings, claudeEnvironment, cwd);
+      const root = yield* claudeLocalSettingsDirectory(cwd);
+      const files = new Set(
+        [home, path.join(cwd, ".claude"), path.join(root, ".claude")].flatMap((directory) => [
+          path.join(directory, "settings.json"),
+          path.join(directory, "settings.local.json"),
+        ]),
+      );
+      const launch = yield* readClaudeLaunchArgSettings({
+        settings: claudeSettings,
+        cwd,
+        fileSystem,
+        path,
+      }).pipe(Effect.flatMap((settings) => encodeJsonString(settings ?? {})));
+      const texts = yield* Effect.forEach(files, (file) =>
+        fileSystem.readFileString(file).pipe(
+          Effect.catchTags({
+            PlatformError: (error) =>
+              error.reason._tag === "NotFound" ? Effect.succeed("") : Effect.fail(error),
+          }),
+        ),
+      );
+      return [launch, ...texts].some((text) => {
+        const setting = loginSettingInText(text);
+        // Claude Code may read a file that strict JSON parsing cannot.
+        return Option.isNone(setting) ? text.trim() !== "" : setting.value !== undefined;
+      });
+    },
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
   );
+
+  const run = <S extends Schema.Top>(
+    request: TextGenerationOperations.Request<S, keyof ProviderTextGeneration>,
+  ) => Effect.scoped(runClaudeJson(request));
+  return {
+    ...TextGenerationOperations.fromRunner("ClaudeTextGeneration", run, {
+      enforcesOutputSchema: true,
+    }),
+    generateHandoffSummary: TextGenerationOperations.handoffSummaryFromRunner(
+      "ClaudeTextGeneration",
+      (request) =>
+        settingsMayChooseLogin(request.cwd).pipe(
+          Effect.orElseSucceed(() => true),
+          Effect.flatMap((elsewhere) =>
+            elsewhere
+              ? Effect.fail(
+                  new TextGenerationError({
+                    operation: request.operation,
+                    detail: "A settings file may sign this session in elsewhere.",
+                  }),
+                )
+              : run(request),
+          ),
+        ),
+    ),
+  };
 });
