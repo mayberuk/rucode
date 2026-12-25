@@ -8,7 +8,7 @@ import { withoutWebhookUrlToken } from "../../../scheduledTasks/webhookUrlToken.
 
 type Entry = OrchestratorMcpThreadOutline["entries"][number];
 
-export const THREAD_OUTLINE_MAX_CHARS = 10_000;
+const THREAD_OUTLINE_MAX_CHARS = 10_000;
 export const THREAD_OUTLINE_NOTE =
   "Open an entry: view `messages`, `afterPosition` = its `position` (or `answerPosition`) - 1.";
 const ENTRY_TEXT_CHARS = 120;
