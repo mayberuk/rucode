@@ -123,7 +123,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
+      readonly command: "side" | "btw" | "note" | "flag" | "clear" | "fork" | "usage" | "secret";
       readonly label: string;
       readonly description: string;
     }
@@ -299,7 +299,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
+    command: "side" | "btw" | "note" | "flag" | "clear" | "fork" | "usage" | "secret",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -325,6 +325,12 @@ function slashItems(input: {
   if (input.atPromptStart && input.local.offersFreshSession) {
     local("clear", resolve(msg("Start a fresh session")));
   }
+  // A note links to its thread, so a new chat has nothing to offer it for.
+  const offersNotes = input.atPromptStart && input.hasThread;
+  if (offersNotes) {
+    local("note", resolve(msg("Save a note")));
+    local("flag", resolve(msg("Flag something broken")));
+  }
   if (input.atPromptStart && input.provider) {
     const commands = getProviderSlashCommandsForSlashMenu(
       resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
@@ -335,6 +341,7 @@ function slashItems(input: {
       if (!foldSearchText(command.name).includes(query)) continue;
       if (command.name.toLowerCase() === "fork") continue;
       if (command.name === "clear" && input.local.offersFreshSession) continue;
+      if ((command.name === "note" || command.name === "flag") && offersNotes) continue;
       // Opens the Usage tab; sent as text, the provider would not know it.
       if (command.name === USAGE_LIMITS_COMMAND.name) {
         if (input.local.offersUsageLimits) local("usage", command.description ?? "");
@@ -474,7 +481,7 @@ function modelItems(
 function replacementFor(item: CommandItem): string {
   switch (item.type) {
     case "command":
-      return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
+      return ["side", "btw", "note", "flag"].includes(item.command) ? `/${item.command} ` : "";
     case "thread":
     case "environment":
     case "pull-request":

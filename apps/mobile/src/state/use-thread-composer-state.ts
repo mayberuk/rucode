@@ -110,6 +110,13 @@ import {
   parseHandoffCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
+import {
+  readNoteCommand,
+  saveNote,
+  savedNoteNotice,
+  savedNoteNoticeAtom,
+} from "../features/threads/noteCommand";
+import { describeUnsavedNote, noteEnvironment } from "./notes";
 import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
@@ -269,6 +276,8 @@ export function useThreadComposerState(input: {
   const [isSavingQueuedEdit, setIsSavingQueuedEdit] = useState(false);
   const savingQueuedEditRef = useRef(false);
   const startingSideChatRef = useRef(false);
+  const addNote = useAtomCommand(noteEnvironment.add, { reportFailure: false });
+  const savingNoteThreadsRef = useRef(new Set<string>());
 
   const selectedThreadKey = selectedThreadShell
     ? scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id)
@@ -565,6 +574,16 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    // The edit would send the command to the agent as the message's text.
+    if (readNoteCommand(text)) {
+      Dialog.alert(
+        resolve(msg("Queued message not updated")),
+        resolve(
+          msg`A queued message can't be saved as a note. Remove ${{ note: "/note" }} or ${{ flag: "/flag" }} to save it.`,
+        ),
+      );
+      return;
+    }
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
@@ -722,6 +741,58 @@ export function useThreadComposerState(input: {
     const contextBlockReason = composerContextSendBlockReason(draft.context, resolve);
     if (contextBlockReason) {
       Dialog.alert(resolve(msg("Too much context")), contextBlockReason);
+      return null;
+    }
+
+    // As with `/side` below, a redirect's text answers its approval.
+    const noteCommand = beforeDispatch === undefined ? readNoteCommand(text) : null;
+    if (noteCommand) {
+      if (savingNoteThreadsRef.current.has(threadKey)) return null;
+      savingNoteThreadsRef.current.add(threadKey);
+      const { environmentId, id: threadId } = thread;
+      const outcome = await saveNote({
+        command: noteCommand,
+        threadId,
+        messages: selectedThreadMessages,
+        connected: selectedEnvironmentRuntime?.connectionState === "connected",
+        attachments,
+        upload: async () => {
+          const prepared = await Effect.runPromise(
+            prepareTurnAttachments({
+              environmentId,
+              attachments,
+              supportsImageUploads: true,
+              uploadAttachment: (attachment) =>
+                uploadComposerAttachmentShared(environmentId, attachment),
+            }),
+          );
+          return prepared.status === "ready" ? prepared.pendingAttachmentIds : null;
+        },
+        add: (note) => addNote({ environmentId, input: note }),
+      });
+      const m = await getMessages();
+      savingNoteThreadsRef.current.delete(threadKey);
+      const problem = describeUnsavedNote(outcome, noteCommand, m);
+      if (problem) Dialog.alert(problem.title, problem.detail);
+      if (outcome._tag !== "Saved") return null;
+      // Words typed while it was saving are not in the note, so they stay.
+      const current = getComposerDraftSnapshot(threadKey);
+      if (
+        current.text === draft.text &&
+        JSON.stringify(current.context) === JSON.stringify(draft.context) &&
+        current.attachments.length === attachments.length &&
+        current.attachments.every((attachment, index) => attachment.id === attachments[index]?.id)
+      ) {
+        clearComposerDraftContent(threadKey, { deferAttachmentCleanup: true });
+        scheduleUnusedComposerAttachmentCleanup(attachments);
+      }
+      appAtomRegistry.set(
+        savedNoteNoticeAtom,
+        savedNoteNotice(
+          threadKey,
+          m(noteCommand.flag ? msg("Saved to notes. Not sent to the agent.") : msg("Saved")),
+        ),
+      );
       return null;
     }
 

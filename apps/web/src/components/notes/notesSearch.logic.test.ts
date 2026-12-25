@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 
-import { isSelectedNote, noteLinkOptions, notesSearchFromUrl } from "./notesSearch.logic";
+import { noteLinkOptions, notesSearchFromUrl, openNoteOf } from "./notesSearch.logic";
 
 const note: NoteChipRef = {
   environmentId: EnvironmentId.make("laptop"),
@@ -16,14 +16,15 @@ const note: NoteChipRef = {
 };
 
 const noSearch = {
-  q: undefined,
+  tab: undefined,
+  five: undefined,
   environmentId: undefined,
   projectId: undefined,
   key: undefined,
 };
 
 describe("notesSearchFromUrl", () => {
-  it("supplies all four own keys even when the URL has no params", () => {
+  it("supplies every own key even when the URL has no params", () => {
     expect(notesSearchFromUrl({})).toStrictEqual(noSearch);
   });
 
@@ -31,11 +32,11 @@ describe("notesSearchFromUrl", () => {
     { label: "empty strings", value: "" },
     { label: "whitespace", value: " \t\n " },
     { label: "null", value: null },
-    { label: "booleans", value: true },
+    { label: "booleans", value: false },
     { label: "arrays", value: ["widgets"] },
     { label: "objects", value: { key: "42" } },
   ])("replaces $label with own undefined keys", ({ value }) => {
-    const raw = { q: value, environmentId: value, projectId: value, key: value };
+    const raw = { tab: value, five: value, environmentId: value, projectId: value, key: value };
 
     expect(notesSearchFromUrl(raw)).toStrictEqual(noSearch);
   });
@@ -43,7 +44,6 @@ describe("notesSearchFromUrl", () => {
   it("trims each param and ignores unrelated URL fields", () => {
     expect(
       notesSearchFromUrl({
-        q: "  widget preview  ",
         environmentId: " laptop ",
         projectId: " widgets ",
         key: " 42 ",
@@ -51,7 +51,8 @@ describe("notesSearchFromUrl", () => {
         scope: "notes",
       }),
     ).toStrictEqual({
-      q: "widget preview",
+      tab: undefined,
+      five: undefined,
       environmentId: "laptop",
       projectId: "widgets",
       key: "42",
@@ -77,8 +78,13 @@ describe("notesSearchFromUrl", () => {
     const padded = ` ${value} `;
 
     expect(
-      notesSearchFromUrl({ q: padded, environmentId: padded, projectId: padded, key: padded }),
-    ).toStrictEqual({ q: expected, environmentId: expected, projectId: expected, key: expected });
+      notesSearchFromUrl({ environmentId: padded, projectId: padded, key: padded }),
+    ).toStrictEqual({
+      ...noSearch,
+      environmentId: expected,
+      projectId: expected,
+      key: expected,
+    });
   });
 
   it.each([
@@ -87,55 +93,62 @@ describe("notesSearchFromUrl", () => {
     { value: -1, expected: "-1" },
   ])("reads the bare number $value as a string in every param", ({ value, expected }) => {
     expect(
-      notesSearchFromUrl({ q: value, environmentId: value, projectId: value, key: value }),
-    ).toStrictEqual({ q: expected, environmentId: expected, projectId: expected, key: expected });
+      notesSearchFromUrl({ environmentId: value, projectId: value, key: value }),
+    ).toStrictEqual({
+      ...noSearch,
+      environmentId: expected,
+      projectId: expected,
+      key: expected,
+    });
+  });
+
+  it.each(["open", "closed", "someday"])("reads the %s tab", (tab) => {
+    expect(notesSearchFromUrl({ tab })).toStrictEqual({ ...noSearch, tab });
+  });
+
+  it.each(["Open", "done", "picked-up", 1])("falls back from %j, which is no tab", (tab) => {
+    expect(notesSearchFromUrl({ tab })).toStrictEqual(noSearch);
+  });
+
+  it.each([
+    { five: true, expected: true },
+    { five: 1, expected: true },
+    { five: false, expected: undefined },
+    { five: 5, expected: undefined },
+    { five: "yes", expected: undefined },
+  ])("reads five=$five as $expected", ({ five, expected }) => {
+    expect(notesSearchFromUrl({ five })).toStrictEqual({ ...noSearch, five: expected });
+  });
+
+  it("drops the search text of an old address", () => {
+    expect(notesSearchFromUrl({ q: "widget preview" })).toStrictEqual(noSearch);
   });
 });
 
 describe("noteLinkOptions", () => {
-  it("opens the full chip on /notes and clears the list query", () => {
+  it("opens the full chip on /notes, in the list itself", () => {
     expect(noteLinkOptions(note)).toStrictEqual({
       to: "/notes",
-      search: { q: undefined, environmentId: "laptop", projectId: "widgets", key: "42" },
+      search: { ...noSearch, environmentId: "laptop", projectId: "widgets", key: "42" },
     });
   });
 });
 
-describe("isSelectedNote", () => {
-  const selection = { q: "preview", environmentId: "laptop", projectId: "widgets", key: 42 };
+describe("openNoteOf", () => {
+  const address = { environmentId: "laptop", projectId: "widgets", key: 42 };
 
-  it.each([
-    { missing: ["environmentId"] },
-    { missing: ["projectId"] },
-    { missing: ["key"] },
-    { missing: ["environmentId", "projectId"] },
-    { missing: ["environmentId", "key"] },
-    { missing: ["projectId", "key"] },
-  ])("selects nothing without $missing", ({ missing }) => {
-    const raw: Record<string, unknown> = { ...selection };
-    for (const field of missing) delete raw[field];
-
-    expect(isSelectedNote(notesSearchFromUrl(raw), note)).toBe(false);
+  it("names the note by environment and key, with or without the project of an old link", () => {
+    expect(openNoteOf(notesSearchFromUrl(address))).toStrictEqual({
+      environmentId: "laptop",
+      key: "42",
+    });
+    expect(openNoteOf(notesSearchFromUrl({ ...address, projectId: undefined }))).toStrictEqual({
+      environmentId: "laptop",
+      key: "42",
+    });
   });
 
-  it("selects nothing when the URL contains only a query", () => {
-    expect(isSelectedNote(notesSearchFromUrl({ q: "preview" }), note)).toBe(false);
-  });
-
-  it.each([
-    { field: "environmentId", value: "remote" },
-    { field: "key", value: 43 },
-  ])("selects nothing when only $field differs", ({ field, value }) => {
-    expect(isSelectedNote(notesSearchFromUrl({ ...selection, [field]: value }), note)).toBe(false);
-  });
-
-  it("selects the note by environment and key when the link came from another project", () => {
-    expect(isSelectedNote(notesSearchFromUrl({ ...selection, projectId: "gadgets" }), note)).toBe(
-      true,
-    );
-  });
-
-  it("selects the match regardless of the query", () => {
-    expect(isSelectedNote(notesSearchFromUrl(selection), note)).toBe(true);
+  it.each(["environmentId", "key"])("names no note without its %s", (field) => {
+    expect(openNoteOf(notesSearchFromUrl({ ...address, [field]: undefined }))).toBeNull();
   });
 });

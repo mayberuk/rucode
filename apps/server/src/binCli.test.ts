@@ -58,3 +58,13 @@ it.effect("runCliWith renders full subcommand help for `t3 --help true service`"
     assert.include(output, "status");
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
+
+it.effect("`t3 note add --help` needs no server and names --thread and --flag", () =>
+  Effect.gen(function* () {
+    yield* runCliWith(["note", "add", "--help"], { version: "0.0.0" });
+    const output = (yield* TestConsole.logLines).map(String).join("\n");
+
+    assert.include(output, "--thread");
+    assert.include(output, "--flag");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);

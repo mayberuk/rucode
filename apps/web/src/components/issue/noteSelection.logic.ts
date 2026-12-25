@@ -1,14 +1,6 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentId,
-  IssueListState,
-  IssueState,
-  ProjectId,
-  ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, IssueState, ProjectId } from "@t3tools/contracts";
 
-import type { DraftId } from "~/composerDraftStore";
-import { type NoteChipRef, noteChecklistDraft, noteContextId } from "~/lib/noteContext";
+import type { NoteChipRef } from "~/lib/noteContext";
 
 import { NOTES_TRACKER } from "./noteCapture.logic";
 
@@ -36,51 +28,6 @@ export function noteChipRefFromEntry(entry: {
   };
 }
 
-/**
- * Ticked notes, kept with the list they were ticked in: a list under other filters is another
- * list, so its first tick starts over and a read of the old one finds nothing. That drops the
- * selection without an effect to clear it.
- */
-export interface NoteSelection {
-  readonly listKey: string;
-  readonly ids: ReadonlySet<string>;
-}
-
-export const EMPTY_NOTE_SELECTION: NoteSelection = { listKey: "", ids: new Set() };
-
-export function toggleNoteSelection(
-  selection: NoteSelection,
-  listKey: string,
-  note: NoteChipRef,
-): NoteSelection {
-  const ids = new Set(selection.listKey === listKey ? selection.ids : []);
-  const id = noteContextId(note);
-  if (!ids.delete(id)) ids.add(id);
-  return { listKey, ids };
-}
-
-export function isNoteSelected(
-  selection: NoteSelection,
-  listKey: string,
-  note: NoteChipRef,
-): boolean {
-  return selection.listKey === listKey && selection.ids.has(noteContextId(note));
-}
-
-/** In the order of `rows`, however the ticks were made; a ticked note no longer listed is left out. */
-export function selectedNotes(
-  selection: NoteSelection,
-  listKey: string,
-  rows: ReadonlyArray<NoteChipRef>,
-): ReadonlyArray<NoteChipRef> {
-  if (selection.listKey !== listKey) return [];
-  return rows.filter((note) => selection.ids.has(noteContextId(note)));
-}
-
-export function canStartNoteThread(selected: ReadonlyArray<NoteChipRef>): boolean {
-  return selected.length > 0;
-}
-
 export type Settled<A> =
   | { readonly status: "ok"; readonly value: A }
   | { readonly status: "failed"; readonly error: unknown }
@@ -105,49 +52,6 @@ export async function settleWithin<A>(
   } finally {
     clearTimeout(timer);
   }
-}
-
-export type StartNoteThreadOutcome =
-  | { readonly status: "started" }
-  | { readonly status: "no-notes" }
-  | { readonly status: "mixed-environments" }
-  | { readonly status: "no-project" }
-  | { readonly status: "failed"; readonly error: unknown }
-  | { readonly status: "timed-out" };
-
-/**
- * Opens a new-thread draft whose text is one checklist line per note, in the order given, then
- * attaches each note's chip to it. The chips are what the send reads and links. The send refuses
- * a note from another environment, so the draft opens on the notes' environment (in `projectRef`
- * when it is there, else in the first note's project) and notes from several open nothing.
- */
-export async function startThreadWithNotes(input: {
-  readonly notes: ReadonlyArray<NoteChipRef>;
-  readonly projectRef: ScopedProjectRef | null;
-  readonly newThread: (
-    projectRef: ScopedProjectRef,
-    options: { readonly prompt: string },
-  ) => Promise<{ readonly draftId: DraftId } | null>;
-  readonly addNotes: (draftId: DraftId, notes: ReadonlyArray<NoteChipRef>) => void;
-  readonly deadlineMs?: number;
-}): Promise<StartNoteThreadOutcome> {
-  const [first] = input.notes;
-  if (first === undefined) return { status: "no-notes" };
-  if (input.notes.some((note) => note.environmentId !== first.environmentId)) {
-    return { status: "mixed-environments" };
-  }
-  if (input.projectRef === null) return { status: "no-project" };
-  const projectRef =
-    input.projectRef.environmentId === first.environmentId
-      ? input.projectRef
-      : scopeProjectRef(first.environmentId, first.projectId);
-  const draft = noteChecklistDraft(input.notes);
-  const settled = await settleWithin(async () => {
-    const started = await input.newThread(projectRef, { prompt: draft.text });
-    if (started === null) throw new Error("The new thread could not be opened.");
-    input.addNotes(started.draftId, draft.notes);
-  }, input.deadlineMs ?? NOTE_ACTION_DEADLINE_MS);
-  return settled.status === "ok" ? { status: "started" } : settled;
 }
 
 export interface NoteStateChoice {
@@ -191,23 +95,4 @@ export function groupNotesByRepository<Row extends { readonly repository?: strin
       .map(([repository, group]): RepositoryGroup<Row> => ({ repository, rows: group })),
     ...(unnamed.length > 0 ? [{ repository: null, rows: unnamed }] : []),
   ];
-}
-
-export type NoteEmptyReason = "search" | "filtered" | "empty";
-
-/** Why a notes list shows no rows, so an empty folder is not reported as a filter's doing. */
-export function noteEmptyReason(input: {
-  readonly query: string;
-  readonly status: IssueListState;
-  readonly involvement: string;
-  readonly labels: ReadonlyArray<string>;
-  readonly assignee: string | undefined;
-}): NoteEmptyReason {
-  if (input.query.length > 0) return "search";
-  return input.status !== "all" ||
-    input.involvement !== "all" ||
-    input.labels.length > 0 ||
-    input.assignee !== undefined
-    ? "filtered"
-    : "empty";
 }

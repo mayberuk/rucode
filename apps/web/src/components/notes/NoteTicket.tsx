@@ -13,7 +13,7 @@ import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrls } from "~/assets/assetUrls";
-import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button, InlineButton } from "~/components/ui/button";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -44,6 +44,9 @@ export interface NoteTicketActions {
 
 const HIGHLIGHT_MS = 1_000;
 const NOTES_TRACKER = IssueTrackerKind.make("notes");
+
+/** The buttons that only show something, which never set `pending`. */
+const OPENING: ReadonlyArray<NoteButton> = ["openThread", "openBuilt"];
 
 const labelClassName = "mb-1 font-medium text-muted-foreground text-xs";
 
@@ -77,8 +80,12 @@ export function NoteTicket(props: {
   afterChoices: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   /** Replaces the status buttons. */
   footer?: ReactNode;
+  /** A way out of `error`, beside it. */
+  errorAction?: ReactNode;
+  /** This client may read notes but not change them. */
+  readOnly?: boolean;
 }) {
-  const { note, environmentId, actions } = props;
+  const { note, environmentId, actions, readOnly = false } = props;
   const gt = useGT();
   const statusLabel = useNoteStatusLabel();
   const formatDate = useNoteDate();
@@ -135,7 +142,10 @@ export function NoteTicket(props: {
     openBuilt: gt`Try it`,
     reopen: gt`Reopen`,
   };
-  const buttons = props.footer === undefined ? noteButtons(note) : [];
+  const buttons =
+    props.footer === undefined
+      ? noteButtons(note).filter((button) => !readOnly || OPENING.includes(button))
+      : [];
 
   return (
     <article className="flex h-full min-h-0 flex-col text-foreground">
@@ -151,6 +161,9 @@ export function NoteTicket(props: {
             {note.status === "picked-up" && note.brokeAgain !== null ? (
               <span className="text-muted-foreground">{gt`Started by itself`}</span>
             ) : null}
+            {note.status === "open" && note.repeatOf?.state === "held-twice" ? (
+              <span className="text-muted-foreground">{gt`The fix didn't hold twice`}</span>
+            ) : null}
           </span>
           {note.status === "picked-up" && workThread ? (
             <Button variant="secondary" size="sm-multiline" onClick={() => actions.openThread()}>
@@ -164,7 +177,7 @@ export function NoteTicket(props: {
               {built.label}
             </Badge>
           ) : null}
-          {note.status === "open" && !note.filling ? (
+          {note.status === "open" && !note.filling && !readOnly ? (
             <NoteReminderMenu
               key={note.key}
               comesBack={note.comesBack}
@@ -248,7 +261,7 @@ export function NoteTicket(props: {
             </div>
           ) : null}
 
-          {ask !== null && !note.filling && note.status !== "closed" ? (
+          {ask !== null && !note.filling && note.status !== "closed" && !readOnly ? (
             <NoteAnswers
               ask={ask}
               disabledAnswer={
@@ -294,6 +307,7 @@ export function NoteTicket(props: {
             {props.error === null ? null : (
               <Alert variant="error" size="compact">
                 <AlertDescription>{props.error}</AlertDescription>
+                {props.errorAction ? <AlertAction>{props.errorAction}</AlertAction> : null}
               </Alert>
             )}
             {props.footer ?? (
@@ -306,8 +320,7 @@ export function NoteTicket(props: {
                     className={index === 0 ? "flex-[1.4]" : "flex-1"}
                     disabled={busyButton === button}
                     onClick={() => {
-                      // Opening something never sets `pending`.
-                      if (button !== "openThread" && button !== "openBuilt") press(button);
+                      if (!OPENING.includes(button)) press(button);
                       actions[button]();
                     }}
                   >

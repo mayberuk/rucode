@@ -227,6 +227,36 @@ it("follows the selected command across edits only while it remains eligible", a
   act(() => root.unmount());
 });
 
+it.each(["note", "flag"])("inserts /%s and a space", async (command) => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const onChangeDraftMessage = vi.fn();
+  let menu: ReturnType<typeof useComposerCommandMenu> | undefined;
+  function Probe() {
+    menu = useComposerCommandMenu({
+      draftMessage: `/${command.slice(0, 2)}`,
+      ownerKey: "draft",
+      environmentId: null,
+      projectCwd: null,
+      selectedProviderStatus: null,
+      hasThread: true,
+      hasCompactableConversation: false,
+      onChangeDraftMessage,
+      onOpenModelPicker: vi.fn(),
+    });
+    return null;
+  }
+
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe />));
+  const item = menu?.items.find((candidate) => candidate.id === `cmd:${command}`);
+  if (!menu || !item) throw new Error(`Expected /${command} in the slash menu`);
+  const { onSelect } = menu;
+  await act(async () => onSelect(item));
+
+  expect(onChangeDraftMessage.mock.calls).toEqual([[`/${command} `]]);
+  act(() => root.unmount());
+});
+
 it("gates visible thread shell subscriptions until @ is typed and reflects live opens.score ranking", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const environmentId = EnvironmentId.make("env-1");

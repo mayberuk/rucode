@@ -1,758 +1,790 @@
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { IssueListTarget } from "@t3tools/client-runtime/state/issues";
 import {
   EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
+  NoteError,
   ThreadId,
-  type IssueListResult,
+  WS_METHODS,
+  type Note,
+  type NoteAddInput,
+  type NoteKeyInput,
+  type NoteRow,
+  type NoteSetStatusInput,
+  type NotesListInput,
+  type NoteStartInput,
 } from "@t3tools/contracts";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { noteTab } from "@t3tools/shared/noteList";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
-import { NOTE_DRAG_MIME } from "~/lib/noteContext";
-import { makeThreadFixture } from "~/test-fixtures";
-import type { Thread } from "~/types";
-import { act, render } from "../../../test/render";
+import "~/index.css";
 
-import type { NotesSearch } from "./notesSearch.logic";
+import {
+  answerRpc,
+  dropConnection,
+  ENVIRONMENT_ID,
+  installFakeDriver,
+  installFakeEnvironment,
+  PROJECT_ID,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { act, clickWithFakeTimers, fakeTimers } from "../../../test/render";
 
-const environmentId = EnvironmentId.make("env-notes");
-const projectId = ProjectId.make("project-notes");
-const NO_SEARCH: NotesSearch = {
-  q: undefined,
-  environmentId: undefined,
-  projectId: undefined,
-  key: undefined,
-};
-// Local wall-clock times, so the calendar day of each fixture holds in any time zone.
-const NOW = new Date(2026, 11, 1, 15, 0);
+await installFakeDriver();
+const { openApp } = await import("../../../test/openApp");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { linkNoteToThread } = await import("~/state/notes");
+const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
 
-const state = vi.hoisted(() => ({
-  navigate: vi.fn(),
-  registry: null as unknown as AtomRegistry.AtomRegistry,
-  listPending: false,
-  listError: null as string | null,
-  issuesSupported: true,
-  retry: vi.fn(),
-  refresh: vi.fn(),
-  openCapture: vi.fn(),
-  targets: [] as ReadonlyArray<IssueListTarget>,
-  serverConfigs: new Map<string, unknown>(),
-  threads: [] as ReadonlyArray<Thread>,
-  nowMinute: "",
-}));
-// Kept alive: a value set before the page mounts must survive until it reads it.
-const searchAtom = Atom.make<NotesSearch>(NO_SEARCH).pipe(Atom.keepAlive);
-const answers = Atom.make<ReadonlyArray<readonly [EnvironmentId, IssueListResult]>>([]).pipe(
-  Atom.keepAlive,
-);
-const canWrite = Atom.make(true);
+const WORK = ThreadId.make("thread-work");
+const NOW = new Date(2026, 11, 25, 12);
+const daysAgo = (days: number) => new Date(2026, 11, 25 - days, 9).toISOString();
 
-vi.mock(import("@tanstack/react-router"), async (original) => ({
-  ...(await original()),
-  useNavigate: (() => state.navigate) as never,
-  useSearch: (() => useAtomValue(searchAtom)) as never,
-}));
-vi.mock(import("~/state/server"), async (original) => {
-  const { Atom } = await import("effect/reactivity");
-  return {
-    ...(await original()),
-    primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS) as never,
-  };
-});
-vi.mock(import("~/state/environments"), async (original) => ({
-  ...(await original()),
-  useEnvironments: (() => ({
-    environments: [
-      {
-        environmentId: "env-notes",
-        label: "Local",
-        connection: { phase: "connected" },
-        entry: { target: { _tag: "PrimaryConnectionTarget" } },
-        serverConfig: {
-          environment: { platform: { os: "linux", arch: "x64" }, capabilities: { issues: true } },
-          settings: { mcpGatewayEnabled: false, disabledAgentMcpServers: [], mcpServers: {} },
-        },
-      },
-    ],
-  })) as never,
-  useIssuesSupported: () => state.issuesSupported,
-}));
-vi.mock(import("~/state/entities"), async (original) => ({
-  ...(await original()),
-  useProjects: () => [],
-  useServerConfigs: (() => state.serverConfigs) as never,
-  useQuietThreadShells: (() => state.threads) as never,
-}));
-vi.mock(import("~/hooks/useNowMinute"), () => ({
-  useNowMinute: () => state.nowMinute,
-}));
-vi.mock(import("~/components/issue/NoteCaptureDialog"), async (original) => ({
-  ...(await original()),
-  openNoteCapture: state.openCapture as never,
-}));
-// Stands in for the server: a listing with a query answers only the notes whose title has it.
-vi.mock(import("~/state/issues"), async (original) => {
-  const { issueEnvironment, ...actual } = await original();
-  return {
-    ...actual,
-    issueEnvironment: {
-      ...issueEnvironment,
-      create: { ...issueEnvironment.create, permissionAtom: () => canWrite },
-      setState: { ...issueEnvironment.setState, permissionAtom: () => canWrite },
-    },
-    useIssueList: (targets) => {
-      state.targets = targets;
-      const all = useAtomValue(answers);
-      const query = targets[0]?.input.query?.toLowerCase();
-      return {
-        answers:
-          query === undefined
-            ? all
-            : all.map(([id, answer]) => [
-                id,
-                {
-                  ...answer,
-                  entries: answer.entries.filter((entry) =>
-                    entry.title.toLowerCase().includes(query),
-                  ),
-                },
-              ]),
-        readAnswers: () => state.registry.get(answers),
-        isPending: state.listPending,
-        awaitingFirstAnswer: state.listPending,
-        error: state.listError,
-        refresh: state.refresh,
-        reload: () => {},
-        retry: state.retry,
-      };
-    },
-  };
+const sourceIn = (threadTitle: string): Note["source"] => ({
+  threadId: ThreadId.make("thread-said"),
+  messageId: null,
+  threadTitle,
+  at: daysAgo(1),
+  by: "user",
 });
 
-vi.mock(import("./NoteEditorPane"), () => ({
-  NoteEditorPane: ((props: { noteKey: string; onClose: () => void }) => (
-    <>
-      <article>{props.noteKey}</article>
-      <button type="button" onClick={props.onClose}>
-        Back to notes
-      </button>
-    </>
-  )) as never,
-}));
-
-import { openCommandPalette } from "~/commandPaletteBus";
-import { CommandPalette } from "~/components/CommandPalette";
-import { NotesPage } from "./NotesPage";
-
-async function setup(search: Partial<NotesSearch> = {}) {
-  state.navigate.mockReset();
-  state.navigate.mockImplementation((options: { search?: NotesSearch }) => {
-    if (options.search) state.registry.set(searchAtom, options.search);
-  });
-  state.listPending = false;
-  state.listError = null;
-  state.issuesSupported = true;
-  state.retry.mockReset();
-  state.refresh.mockReset();
-  state.openCapture.mockReset();
-  state.targets = [];
-  state.serverConfigs = new Map();
-  state.threads = [];
-  state.nowMinute = NOW.toISOString().slice(0, 16);
-  const registry = AtomRegistry.make();
-  state.registry = registry;
-  registry.set(searchAtom, { ...NO_SEARCH, ...search });
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  // The note pane sits beside the list from the `md` breakpoint up.
-  await page.viewport(1280, 800);
+function makeNote(key: string, fields: Partial<Note> = {}): Note {
   return {
-    registry,
-    show: (list: IssueListResult) => registry.set(answers, [[environmentId, list]]),
-    ui: () => (
-      <RegistryContext value={registry}>
-        <NotesPage />
-      </RegistryContext>
-    ),
-    render: () =>
-      render(
-        <RegistryContext value={registry}>
-          <NotesPage />
-        </RegistryContext>,
-      ),
-    async [Symbol.asyncDispose]() {
-      registry.dispose();
-      await page.viewport(viewport.width, viewport.height);
-    },
+    key,
+    title: `Title of ${key}`,
+    said: `words of ${key}`,
+    body: "",
+    status: "open",
+    someday: false,
+    filling: false,
+    repository: null,
+    attachments: [],
+    source: sourceIn("Deep study"),
+    also: [],
+    writeUp: null,
+    ask: null,
+    history: [{ at: daysAgo(1), event: "opened" }],
+    comesBack: null,
+    skips: 0,
+    skippedOn: null,
+    flag: false,
+    blocks: null,
+    joined: null,
+    repeatOf: null,
+    brokeAgain: null,
+    picked: null,
+    built: null,
+    created: daysAgo(1),
+    updated: daysAgo(1),
+    closedAt: null,
+    ...fields,
   };
 }
 
-function note(
-  key: string,
-  title: string,
-  createdAt: Date,
-  extra: {
-    readonly repository?: string;
-    readonly closed?: boolean;
-    readonly inProgress?: boolean;
-    readonly attachmentCount?: number;
-  } = {},
-): IssueListResult["entries"][number] {
-  return {
-    tracker: IssueTrackerKind.make("notes"),
+const rowOf = (note: Note): NoteRow => ({
+  key: note.key,
+  title: note.title,
+  status: note.status,
+  someday: note.someday,
+  filling: note.filling,
+  repository: note.repository,
+  source: note.source,
+  comesBack: note.comesBack,
+  blocks: note.blocks,
+  built: note.built,
+  checking: note.repeatOf?.state === "checking",
+  brokeAgain: note.brokeAgain !== null,
+  heldTwice: note.repeatOf?.state === "held-twice",
+  created: note.created,
+  closedAt: note.closedAt,
+});
+
+const notFound = (key: string) =>
+  Effect.fail(new NoteError({ reason: "not_found", detail: `No note ${key}.` }));
+
+/** A server that keeps notes, answering what the page asks and refusing what it should not ask. */
+async function openNotes(
+  path: string,
+  notes: ReadonlyArray<Note>,
+  options: { readonly width?: number; readonly beforeOpen?: () => Promise<Disposable> } = {},
+) {
+  await using stack = new AsyncDisposableStack();
+  vi.setSystemTime(NOW);
+  stack.defer(() => void vi.useRealTimers());
+  await page.viewport(options.width ?? 1280, 800);
+  appAtomRegistry.reset();
+  stack.defer(() => {
+    appAtomRegistry.set(noteDraftAtom, { text: "", error: null });
+    appAtomRegistry.reset();
+  });
+
+  const held = new Map(notes.map((note) => [note.key, note]));
+  const calls = {
+    list: [] as NotesListInput[],
+    add: [] as NoteAddInput[],
+    start: [] as NoteStartInput[],
+    stop: [] as NoteKeyInput[],
+    setStatus: [] as NoteSetStatusInput[],
+  };
+  const change = (key: string, fields: Partial<Note>) => {
+    const note = { ...held.get(key)!, ...fields };
+    held.set(key, note);
+    return note;
+  };
+  const onKey = (key: string, answer: (note: Note) => Note) => {
+    const note = held.get(key);
+    return note === undefined ? notFound(key) : Effect.succeed(answer(note));
+  };
+
+  // The switch the fake environment reads to say it takes notes.
+  const linked = {
+    tracker: "notes" as never,
     host: "notes",
     scope: "notes",
-    key,
-    displayKey: key,
-    title,
-    url: `file:///notes/${key}.md`,
-    projectId,
-    projectTitle: "rucode",
-    state: extra.closed
-      ? { category: "closed", name: "Done" }
-      : extra.inProgress
-        ? { category: "open", name: "In progress" }
-        : { category: "open", name: "Open" },
-    createdAt: createdAt.toISOString(),
-    updatedAt: createdAt.toISOString(),
-    closedAt: null,
-    author: null,
-    assignees: [],
-    labels: [],
-    commentCount: 0,
-    ...(extra.repository === undefined ? {} : { repository: extra.repository }),
-    ...(extra.attachmentCount === undefined ? {} : { attachmentCount: extra.attachmentCount }),
+    key: "linked",
+    projectId: PROJECT_ID,
+    displayKey: "linked",
+    title: "Linked",
+    url: "https://notes.invalid/linked",
+    source: "manual" as const,
+    linkedAt: daysAgo(3),
   };
-}
-
-function notesPage(
-  entries: IssueListResult["entries"],
-  errors: IssueListResult["errors"] = [],
-): IssueListResult {
-  return {
-    viewers: {},
-    trackers: [
-      {
-        tracker: IssueTrackerKind.make("notes"),
-        host: "notes",
-        projectCount: 1,
-        configured: true,
-        capabilities: null,
-        detail: null,
-      },
-    ],
-    errors,
-    entries,
-    nextCursors: {},
-  };
-}
-
-const at = (day: number, month: number, hour: number) => new Date(2026, month, day, hour, 0);
-const shipRelease = note("2026-12-01-ship", "Ship the release notes", at(1, 11, 9), {
-  repository: "mayberuk/rucode",
-});
-const callBank = note("2026-12-01-bank", "Call the bank", at(1, 11, 10));
-const flakyTest = note("2026-12-01-flaky", "Fix the flaky login test", at(1, 11, 11), {
-  repository: "acme/widgets",
-  inProgress: true,
-});
-const doneToday = note("2026-12-01-done", "Rename the build job", at(1, 11, 12), {
-  repository: "acme/widgets",
-  closed: true,
-});
-const roadmap = note("2026-11-30-roadmap", "Draft the roadmap", at(30, 10, 10), {
-  repository: "mayberuk/rucode",
-});
-const oldIdea = note("2026-11-27-idea", "Try a darker sidebar", at(27, 10, 10));
-
-const rowFor = (title: string) => page.getByRole("button", { name: new RegExp(`^${title}`) });
-const sectionLabels = (container: HTMLElement) =>
-  [...container.querySelectorAll("section")].map((section) => section.getAttribute("aria-label"));
-const groupLabels = (section: Element) =>
-  [...section.querySelectorAll('[role="group"]')].map((group) => group.getAttribute("aria-label"));
-
-describe("NotesPage list", () => {
-  it("groups notes by day, newest first, then by repository with the unnamed last", async () => {
-    await using notes = await setup();
-    // Newest first, as the server lists them.
-    notes.show(notesPage([doneToday, flakyTest, callBank, shipRelease, roadmap, oldIdea]));
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByText("Ship the release notes")).toBeVisible();
-    const labels = sectionLabels(screen.container);
-    expect(labels.slice(0, 2)).toEqual(["Today", "Yesterday"]);
-    expect(labels[2]).toMatch(/Nov 27/);
-    expect(labels).toHaveLength(3);
-
-    const [today, yesterday, earlier] = [...screen.container.querySelectorAll("section")];
-    expect(groupLabels(today!)).toEqual(["acme/widgets", "mayberuk/rucode", "No repository"]);
-    expect(groupLabels(yesterday!)).toEqual(["mayberuk/rucode"]);
-    expect(groupLabels(earlier!)).toEqual(["No repository"]);
-
-    const widgets = screen.getByRole("group", { name: "acme/widgets" });
-    await expect.element(widgets.getByText("Fix the flaky login test")).toBeVisible();
-    expect(widgets.getByText("Rename the build job").query()).toBeNull();
-    expect(today!.querySelector('[role="group"] h3')?.textContent).toMatch(/acme\/widgets\s*1$/);
-    expect(today!.querySelector("button[aria-expanded]")?.getAttribute("aria-label")).toBe(
-      "Done · 1",
-    );
-    expect(yesterday!.querySelector("button[aria-expanded]")).toBeNull();
-  });
-
-  it("orders a repository's notes oldest first and draws open apart from in progress", async () => {
-    await using notes = await setup();
-    const later = note("2026-12-01-later", "Write the changelog", at(1, 11, 14), {
-      repository: "mayberuk/rucode",
-    });
-    notes.show(notesPage([later, shipRelease, flakyTest]));
-    await using screen = await notes.render();
-
-    const group = screen.getByRole("group", { name: "mayberuk/rucode" });
-    await expect.element(group.getByText("Write the changelog")).toBeVisible();
-    const titles = group
-      .getByRole("button", { name: /^(Ship the release notes|Write the changelog)$/ })
-      .elements()
-      .map((row) => row.textContent);
-    expect(titles).toEqual(["Ship the release notes", "Write the changelog"]);
-    await expect
-      .element(
-        screen
-          .getByRole("button", { name: "Mark done: Ship the release notes" })
-          .getByRole("img", { name: "Open" }),
-      )
-      .toBeInTheDocument();
-    await expect
-      .element(
-        screen
-          .getByRole("button", { name: "Mark done: Fix the flaky login test" })
-          .getByRole("img", { name: "In progress" }),
-      )
-      .toBeInTheDocument();
-  });
-
-  it("draws open, in progress and done with three different glyphs", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([doneToday, flakyTest, shipRelease]));
-    await using screen = await notes.render();
-
-    const glyphOf = (name: string) =>
-      [...screen.getByRole("img", { name }).element().classList].filter((token) =>
-        token.startsWith("lucide-"),
-      );
-    await screen.getByRole("button", { name: "Done · 1" }).click();
-    await expect.element(screen.getByRole("img", { name: "Done" })).toBeInTheDocument();
-    expect(glyphOf("Open")).toEqual(["lucide-circle"]);
-    expect(glyphOf("In progress")).toEqual(["lucide-circle-dot"]);
-    expect(glyphOf("Done")).toEqual(["lucide-circle-check"]);
-  });
-
-  it("shows the image count and the most recent open thread a note is linked to", async () => {
-    await using notes = await setup();
-    const withFiles = note("2026-12-01-files", "Sketch the settings layout", at(1, 11, 9), {
-      attachmentCount: 2,
-    });
-    const plain = note("2026-12-01-plain", "Water the plants", at(1, 11, 10), {
-      attachmentCount: 0,
-    });
-    const link = {
-      tracker: IssueTrackerKind.make("notes"),
-      host: "notes",
-      scope: "notes",
-      key: withFiles.key,
-      projectId,
-      url: withFiles.url,
-      source: "manual" as const,
-      linkedAt: "2026-12-01T09:30:00.000Z",
-      displayKey: withFiles.key,
-      title: withFiles.title,
-    };
-    const thread = (id: string, title: string, updatedAt: string, archivedAt: string | null) =>
-      makeThreadFixture({
-        environmentId,
-        projectId,
-        id: ThreadId.make(id),
-        title,
-        updatedAt,
-        archivedAt,
-        issues: [link],
+  stack.use(
+    installFakeEnvironment(
+      [{ ...threadWithHistory(WORK, 1), title: "Fix question count", issues: [linked as never] }],
+      { acceptCommands: true },
+    ),
+  );
+  const answers: Record<string, (input: never) => unknown> = {
+    [WS_METHODS.notesList]: (input: NotesListInput) => {
+      calls.list.push(input);
+      if (input.today !== "2026-12-25") return Effect.die(`today was ${input.today}`);
+      const all = [...held.values()].filter((note) => note.joined === null);
+      return Effect.succeed({
+        rows: all.filter((note) => noteTab(note) === input.tab).map(rowOf),
+        nextCursor: null,
+        pickedUp: all
+          .filter((note) => note.status === "picked-up")
+          .map(({ key, title }) => ({ key, title })),
       });
-    state.threads = [
-      thread("older", "Sketch first pass", "2026-12-01T09:40:00.000Z", null),
-      thread("latest", "Settings layout pass", "2026-12-01T10:40:00.000Z", null),
-      thread(
-        "archived",
-        "Archived attempt",
-        "2026-12-01T11:40:00.000Z",
-        "2026-12-01T12:00:00.000Z",
+    },
+    [WS_METHODS.notesGet]: ({ key }: NoteKeyInput) => onKey(key, (note) => note),
+    [WS_METHODS.notesAdd]: (input: NoteAddInput) => {
+      calls.add.push(input);
+      const note = makeNote("added", {
+        title: input.said,
+        said: input.said,
+        filling: true,
+        source: null,
+        created: NOW.toISOString(),
+      });
+      held.set(note.key, note);
+      return Effect.succeed(note);
+    },
+    [WS_METHODS.notesStart]: (input: NoteStartInput) => {
+      calls.start.push(input);
+      return onKey(input.key, () =>
+        change(input.key, { status: "picked-up", picked: { threadId: WORK } }),
+      );
+    },
+    [WS_METHODS.notesStop]: (input: NoteKeyInput) => {
+      calls.stop.push(input);
+      return onKey(input.key, () =>
+        change(input.key, { status: "open", picked: null, brokeAgain: null }),
+      );
+    },
+    [WS_METHODS.notesSetStatus]: (input: NoteSetStatusInput) => {
+      calls.setStatus.push(input);
+      return onKey(input.key, () =>
+        change(input.key, {
+          status: input.status,
+          closedAt: input.status === "closed" ? NOW.toISOString() : null,
+        }),
+      );
+    },
+  };
+  for (const [method, handler] of Object.entries(answers)) stack.use(answerRpc(method, handler));
+  if (options.beforeOpen) stack.use(await options.beforeOpen());
+
+  const screen = stack.use(await openApp(path));
+  const owned = stack.move();
+  return {
+    router: screen.router,
+    calls,
+    change,
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+const row = (key: string) =>
+  document.querySelector<HTMLElement>(
+    `[data-note-row="${noteId({ environmentId: ENVIRONMENT_ID, key })}"]`,
+  );
+const rowTexts = () =>
+  [...document.querySelectorAll("[data-note-row]")].map((node) => {
+    const meta = node.querySelector("[data-note-meta]")!.textContent;
+    return [node.textContent!.slice(0, -meta.length), meta];
+  });
+const title = (key: string) => page.getByText(`Title of ${key}`, { exact: true });
+const ticket = () => page.getByRole("article");
+const ticketHeading = (name: string) => ticket().getByRole("heading", { level: 2, name });
+const addLine = () => page.getByRole("textbox", { name: "Add a note" });
+const noteAddress = (key: string) =>
+  `/notes?environmentId=${ENVIRONMENT_ID}&projectId=${PROJECT_ID}&key=${key}`;
+
+/** Stands still until `pass`, which the page's own re-reading of an unfinished note waits for. */
+const stillTimers = () => fakeTimers({ now: NOW });
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+async function add(words: string) {
+  await addLine().fill(words);
+  await userEvent.keyboard("{Enter}");
+}
+
+describe("the list", () => {
+  it("shows Picked up first, then blocking, then newest, each with one line of status", async () => {
+    await using _notes = await openNotes("/notes", [
+      makeNote("older", { created: daysAgo(5), source: null }),
+      makeNote("newest", { created: daysAgo(0) }),
+      makeNote("blocking", { created: daysAgo(9), blocks: "Recap 2" }),
+      makeNote("working", {
+        created: daysAgo(8),
+        status: "picked-up",
+        picked: { threadId: WORK },
+      }),
+      makeNote("again", {
+        created: daysAgo(7),
+        status: "picked-up",
+        picked: { threadId: WORK },
+        brokeAgain: { key: "report", at: daysAgo(0) },
+      }),
+      makeNote("twice", {
+        created: daysAgo(6),
+        repeatOf: { key: "fixed", state: "held-twice" },
+      }),
+      makeNote("done", { status: "closed", closedAt: daysAgo(1) }),
+      makeNote("one-day", { someday: true }),
+    ]);
+
+    await expect.element(title("newest")).toBeVisible();
+    expect(rowTexts()).toEqual([
+      ["Title of again", "Picked up · Started by itself"],
+      ["Title of working", "Picked up · Deep study"],
+      ["Title of blocking", "Open · Deep study · Blocks Recap 2"],
+      ["Title of newest", "Open · Deep study"],
+      ["Title of older", "Open"],
+      ["Title of twice", "Open · The fix didn't hold twice"],
+    ]);
+    expect(document.querySelectorAll('[data-page="notes"]')).toHaveLength(1);
+    await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("moves between tabs with the arrow keys and orders Closed by when each closed", async () => {
+    await using notes = await openNotes("/notes", [
+      makeNote("waiting"),
+      makeNote("long-ago", { status: "closed", created: daysAgo(1), closedAt: daysAgo(20) }),
+      makeNote("built", {
+        status: "closed",
+        created: daysAgo(30),
+        closedAt: daysAgo(1),
+        built: { url: "https://github.com/acme/widgets/pull/95", label: "#95" },
+      }),
+      makeNote("just-now", { status: "closed", created: daysAgo(40), closedAt: daysAgo(0) }),
+    ]);
+    await expect.element(title("waiting")).toBeVisible();
+
+    await act(() => page.getByRole("tab", { name: "Open", exact: true }).element().focus());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(title("built")).toBeVisible();
+    expect(rowTexts()).toEqual([
+      ["Title of just-now", "Closed today · Deep study"],
+      ["Title of built", "Closed yesterday · #95"],
+      ["Title of long-ago", "Closed Dec 5 · Deep study"],
+    ]);
+    expect(notes.router.state.location.search).toMatchObject({ tab: "closed" });
+
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    expect(document.activeElement).toBe(page.getByRole("tab", { name: "Someday" }).element());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(title("waiting")).toBeVisible();
+  });
+
+  it("shows placeholder rows while loading", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")], {
+      beforeOpen: async () => answerRpc(WS_METHODS.notesList, () => Effect.never),
+    });
+
+    await expect.element(page.getByRole("status", { name: "Loading notes" })).toBeVisible();
+    await expect.element(page.getByText("Nothing here", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("reads the next page when the end of the list is reached", async () => {
+    const cursors: Array<string | undefined> = [];
+    const pageOf = (keys: ReadonlyArray<string>, nextCursor: string | null) =>
+      Effect.succeed({
+        rows: keys.map((key, index) => rowOf(makeNote(key, { created: daysAgo(index) }))),
+        nextCursor,
+        pickedUp: [],
+      });
+    await using _notes = await openNotes("/notes", [], {
+      beforeOpen: async () =>
+        answerRpc(WS_METHODS.notesList, ({ cursor }: NotesListInput) => {
+          cursors.push(cursor);
+          return cursor === undefined ? pageOf(["first"], "after-first") : pageOf(["second"], null);
+        }),
+    });
+
+    await expect.element(title("second")).toBeInTheDocument();
+    await expect.element(title("first")).toBeVisible();
+    expect(cursors).toEqual([undefined, "after-first"]);
+  });
+
+  it("holds back what sorts after an environment's last loaded note", () => {
+    const listing = (environmentId: string, keys: Record<string, number>, hasMore: boolean) => ({
+      environmentId: EnvironmentId.make(environmentId),
+      rows: Object.entries(keys).map(([key, age]) =>
+        rowOf(makeNote(key, { created: daysAgo(age) })),
       ),
-    ];
-    notes.show(notesPage([plain, withFiles]));
-    await using screen = await notes.render();
-
-    const row = rowFor("Sketch the settings layout");
-    await expect.element(row).toBeVisible();
-    expect(row.element().textContent).toContain("2 images");
-    expect(row.element().textContent).toContain("In thread: Settings layout pass");
-    expect(row.element().querySelectorAll('[data-slot="note-row-meta"]')).toHaveLength(1);
-    const plainRow = rowFor("Water the plants").element();
-    expect(plainRow.textContent).toBe("Water the plants");
-    expect(plainRow.querySelector('[data-slot="note-row-meta"]')).toBeNull();
-    expect(screen.container.textContent).not.toContain("Archived attempt");
-  });
-
-  it("lists a note titled by its generated id as Untitled note, never the id", async () => {
-    const generated = "2026-12-01-ab12cd34";
-    await using notes = await setup();
-    notes.show(notesPage([note(generated, generated, at(1, 11, 9))]));
-    await using screen = await notes.render();
-
-    await expect.element(rowFor("Untitled note")).toBeVisible();
-    expect(screen.container.textContent).not.toContain(generated);
-    await expect
-      .element(page.getByRole("checkbox", { name: "Select Untitled note" }))
-      .toBeInTheDocument();
-  });
-
-  it("puts a clicked note in the URL and marks its row selected", async () => {
-    await using notes = await setup({ q: "the" });
-    notes.show(notesPage([callBank, shipRelease]));
-    await using screen = await notes.render();
-
-    await act(() => (rowFor("Call the bank").element() as HTMLElement).click());
-
-    expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/notes",
-      search: { q: "the", environmentId, projectId, key: callBank.key },
-      replace: true,
+      hasMore,
     });
-    await expect.element(rowFor("Call the bank")).toHaveAttribute("aria-current", "true");
-    expect(rowFor("Ship the release notes").element().getAttribute("aria-current")).toBeNull();
-    await expect.element(screen.getByRole("article")).toHaveTextContent(callBank.key);
-  });
-
-  it("selects the note the URL names when the page opens", async () => {
-    await using notes = await setup({ environmentId, projectId, key: shipRelease.key });
-    notes.show(notesPage([callBank, shipRelease]));
-    await using screen = await notes.render();
-
-    await expect.element(rowFor("Ship the release notes")).toHaveAttribute("aria-current", "true");
-    expect(rowFor("Call the bank").element().getAttribute("aria-current")).toBeNull();
-    await expect.element(screen.getByRole("article")).toHaveTextContent(shipRelease.key);
-  });
-
-  it("leaves the list where it is when a clicked row is already fully visible", async () => {
-    const many = Array.from({ length: 40 }, (_, index) =>
-      note(
-        `2026-12-01-note${String(index).padStart(4, "0")}`,
-        `Filler note ${index}`,
-        new Date(NOW.getTime() - index * 60_000),
-      ),
-    );
-    await using notes = await setup();
-    notes.show(notesPage(many));
-    await using _screen = await notes.render();
-
-    const scroller = document.scrollingElement!;
-    scroller.scrollTop = 200;
-    const scrollTop = scroller.scrollTop;
-    expect(scrollTop).toBeGreaterThan(0);
-    const nearTop = [...document.querySelectorAll<HTMLElement>("[data-note-row]")].find(
-      (row) => row.getBoundingClientRect().top >= 8,
-    )!;
-
-    const button = [...nearTop.querySelectorAll("button")].find((candidate) =>
-      candidate.textContent?.startsWith("Filler note"),
-    )!;
-    await act(() => button.click());
-    await vi.waitFor(() => expect(button.getAttribute("aria-current")).toBe("true"));
-
-    expect(scroller.scrollTop).toBe(scrollTop);
-  });
-
-  it("hands a named note the list does not show to the pane, which says it is gone", async () => {
-    await using notes = await setup({ environmentId, projectId, key: "2026-12-01-gone" });
-    notes.show(notesPage([callBank]));
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByRole("article")).toHaveTextContent("2026-12-01-gone");
-    expect(screen.getByText("Select a note").query()).toBeNull();
-    expect(rowFor("Call the bank").element().getAttribute("aria-current")).toBeNull();
-
-    await act(() =>
-      (screen.getByRole("button", { name: "Back to notes" }).element() as HTMLElement).click(),
-    );
-    expect(state.navigate).toHaveBeenLastCalledWith({
-      to: "/notes",
-      search: { q: undefined, environmentId: undefined, projectId: undefined, key: undefined },
-      replace: true,
-    });
-  });
-
-  it("asks to select a note while none is named, with the New note action", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([callBank]));
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByText("Select a note")).toBeVisible();
-    expect(screen.getByRole("article").query()).toBeNull();
-
-    await act(() =>
-      (screen.getByRole("button", { name: "New note" }).nth(1).element() as HTMLElement).click(),
-    );
-    expect(state.openCapture).toHaveBeenCalledOnce();
-  });
-
-  it("lists every note of each environment, newest created, with the search as the query", async () => {
-    await using notes = await setup({ q: "release" });
-    notes.show(notesPage([shipRelease]));
-    await using _screen = await notes.render();
-
-    expect(state.targets).toEqual([
-      {
-        environmentId,
-        input: { state: "all", host: "notes", sort: "created", limit: 200, query: "release" },
-      },
-    ]);
-  });
-
-  it("sends no query while the search is empty", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([shipRelease]));
-    await using _screen = await notes.render();
-
-    expect(state.targets.map((target) => target.input)).toEqual([
-      { state: "all", host: "notes", sort: "created", limit: 200 },
-    ]);
-  });
-
-  it("carries the note on a drag from its row", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([callBank]));
-    await using _screen = await notes.render();
-    const dataTransfer = new DataTransfer();
-
-    await act(() => {
-      rowFor("Call the bank")
-        .element()
-        .dispatchEvent(new DragEvent("dragstart", { dataTransfer, bubbles: true }));
-    });
-
-    expect(JSON.parse(dataTransfer.getData(NOTE_DRAG_MIME))).toMatchObject({
-      environmentId,
-      projectId,
-      tracker: "notes",
-      host: "notes",
-      scope: "notes",
-      key: callBank.key,
-      title: "Call the bank",
-    });
-  });
-
-  it("opens the quick note from the header", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([callBank]));
-    await using screen = await notes.render();
-
-    await act(() =>
-      (screen.getByRole("button", { name: "New note" }).nth(0).element() as HTMLElement).click(),
-    );
-    expect(state.openCapture).toHaveBeenCalledOnce();
-  });
-});
-
-describe("NotesPage states", () => {
-  it("shows skeleton rows while loading, then the grouped notes", async () => {
-    await using notes = await setup();
-    state.listPending = true;
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByRole("status", { name: "Loading notes" })).toBeInTheDocument();
-    expect(screen.getByText("Call the bank").query()).toBeNull();
-
-    state.listPending = false;
-    await act(() => notes.show(notesPage([callBank])));
-
-    await expect.element(screen.getByText("Call the bank")).toBeVisible();
-    await expect.element(screen.getByRole("region", { name: "Today" })).toBeVisible();
-    expect(screen.getByRole("status").query()).toBeNull();
-  });
-
-  it("keeps the listed notes through a refresh, and offers Retry when it fails", async () => {
-    await using notes = await setup();
-    notes.show(notesPage([callBank]));
-    await using screen = await notes.render();
-    await expect.element(screen.getByText("Call the bank")).toBeVisible();
-
-    state.listPending = true;
-    await screen.rerender(notes.ui());
-    await expect.element(screen.getByText("Call the bank")).toBeVisible();
-    expect(screen.getByRole("status").query()).toBeNull();
-
-    state.listPending = false;
-    state.listError = "The server did not answer.";
-    await screen.rerender(notes.ui());
-    const notice = screen.getByRole("alert");
-    await expect.element(notice).toBeVisible();
-    expect(notice.element().textContent).toContain("The server did not answer.");
-    await expect.element(screen.getByText("Call the bank")).toBeVisible();
-    await act(() =>
-      (notice.getByRole("button", { name: "Retry" }).element() as HTMLElement).click(),
-    );
-    expect(state.retry).toHaveBeenCalledOnce();
-  });
-
-  it("names the empty folder and offers New note and a way to Settings", async () => {
-    await using notes = await setup();
-    state.serverConfigs = new Map([
-      [environmentId, { settings: { notesDirectory: "/home/someone/my notes" } }],
-    ]);
-    notes.show(notesPage([]));
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByText("No notes yet")).toBeVisible();
-    await expect.element(screen.getByText("/home/someone/my notes", { exact: true })).toBeVisible();
-    await act(() =>
-      (
-        screen
-          .getByRole("button", { name: "New note", exact: true })
-          .nth(1)
-          .element() as HTMLElement
-      ).click(),
-    );
-    expect(state.openCapture).toHaveBeenCalledOnce();
-    await act(() =>
-      (screen.getByRole("button", { name: "Change in Settings" }).element() as HTMLElement).click(),
-    );
-    expect(state.navigate).toHaveBeenCalledWith({ to: "/settings/source-control" });
-  });
-
-  it("says no notes match a search, and Clear search brings the whole list back", async () => {
-    await using notes = await setup({ q: "zebra" });
-    notes.show(notesPage([callBank, shipRelease]));
-    await using screen = await notes.render();
-
-    await expect.element(screen.getByText("No notes match “zebra”")).toBeVisible();
-    expect(screen.getByText("No notes yet").query()).toBeNull();
-    await act(() =>
-      (screen.getByRole("button", { name: "Clear search" }).element() as HTMLElement).click(),
-    );
-
-    expect(state.navigate).toHaveBeenCalledWith({
-      to: "/notes",
-      search: { ...NO_SEARCH, q: undefined },
-      replace: true,
-    });
-    await expect.element(screen.getByText("Call the bank")).toBeVisible();
-    await expect.element(screen.getByText("Ship the release notes")).toBeVisible();
-  });
-
-  it("shows an unreadable folder's error with its path, a Retry that reloads, and a way to Settings", async () => {
-    await using notes = await setup();
-    state.serverConfigs = new Map([
-      [environmentId, { settings: { notesDirectory: "/home/someone/my notes" } }],
-    ]);
-    notes.show(
-      notesPage(
-        [],
+    const keys = (hasMore: boolean) =>
+      mergeNotes(
         [
-          {
-            projectId,
-            projectTitle: "rucode",
-            message: "EACCES: permission denied, scandir '/home/someone/my notes'",
-          },
+          listing("laptop", { today: 0, "two-days": 2 }, hasMore),
+          listing("server", { yesterday: 1, "ten-days": 10 }, false),
         ],
-      ),
-    );
-    await using screen = await notes.render();
+        "open",
+        "2026-12-25",
+      ).map(({ environmentId, row }) => [environmentId, row.key]);
 
-    await expect.element(screen.getByText(/EACCES: permission denied/)).toBeVisible();
-    await expect.element(screen.getByText("/home/someone/my notes", { exact: true })).toBeVisible();
-    expect(screen.getByText("No notes yet").query()).toBeNull();
-    await act(() =>
-      (screen.getByRole("button", { name: "Retry" }).element() as HTMLElement).click(),
-    );
-    expect(state.refresh).toHaveBeenCalledOnce();
-    await act(() =>
-      (screen.getByRole("button", { name: "Change in Settings" }).element() as HTMLElement).click(),
-    );
-    expect(state.navigate).toHaveBeenCalledWith({ to: "/settings/source-control" });
+    const loaded = [
+      ["laptop", "today"],
+      ["server", "yesterday"],
+      ["laptop", "two-days"],
+    ];
+    expect(keys(true)).toEqual(loaded);
+    expect(keys(false)).toEqual([...loaded, ["server", "ten-days"]]);
   });
 
-  it("shows a listing that failed before any answer with a Retry", async () => {
-    await using notes = await setup();
-    state.listError = "Connection lost";
-    await using screen = await notes.render();
+  it("says why notes could not be read, and Try again brings them", async () => {
+    let failing = true;
+    await using _notes = await openNotes("/notes", [], {
+      beforeOpen: async () =>
+        answerRpc(WS_METHODS.notesList, () =>
+          failing
+            ? Effect.fail(new NoteError({ reason: "failed", detail: "The folder is locked." }))
+            : Effect.succeed({
+                rows: [rowOf(makeNote("waiting"))],
+                nextCursor: null,
+                pickedUp: [],
+              }),
+        ),
+    });
 
-    await expect.element(screen.getByText("Connection lost")).toBeVisible();
-    await act(() =>
-      (screen.getByRole("button", { name: "Retry" }).element() as HTMLElement).click(),
-    );
-    expect(state.retry).toHaveBeenCalledOnce();
+    await expect.element(page.getByText("Could not load notes", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("The folder is locked.")).toBeVisible();
+    failing = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect.element(title("waiting")).toBeVisible();
+    await expect.element(page.getByText("The folder is locked.")).not.toBeInTheDocument();
   });
 
-  it("says notes need a connected environment when none supports issues", async () => {
-    await using notes = await setup();
-    state.issuesSupported = false;
-    notes.show(notesPage([callBank]));
-    await using screen = await notes.render();
+  it("keeps the rows it has when a later read fails", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
 
-    await expect.element(screen.getByText(/Notes need a connected environment/)).toBeVisible();
-    expect(screen.getByText("Call the bank").query()).toBeNull();
-    expect(screen.getByRole("searchbox").query()).toBeNull();
-    expect(state.targets).toEqual([]);
+    {
+      using _failing = answerRpc(WS_METHODS.notesList, () =>
+        Effect.fail(new NoteError({ reason: "failed", detail: "The folder is locked." })),
+      );
+      await add("one more");
+      await expect.element(page.getByText("The folder is locked.")).toBeVisible();
+      await expect.element(title("waiting")).toBeVisible();
+    }
+    notes.change("added", { filling: false });
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect.element(page.getByText("The folder is locked.")).not.toBeInTheDocument();
+    await expect.element(title("waiting")).toBeVisible();
+  });
+
+  it("offers Open Environments when no server is connected", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")], {
+      beforeOpen: dropConnection,
+    });
+
+    await expect.element(page.getByText("Notes unavailable", { exact: true })).toBeVisible();
+    expect(page.getByText("Open Environments").element().closest("a")?.pathname).toBe(
+      "/settings/connections",
+    );
+    await expect.element(page.getByRole("button", { name: "Five at a time" })).toBeDisabled();
+  });
+
+  it("keeps its rows and a line being written when the connection is lost", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
+    await addLine().fill("half a thought");
+
+    using _lost = await act(() => dropConnection());
+
+    await expect.element(page.getByText("Not connected", { exact: true })).toBeVisible();
+    await expect.element(title("waiting")).toBeVisible();
+    await expect.element(addLine()).toHaveValue("half a thought");
+    await expect.element(page.getByRole("button", { name: "Add note" })).toBeDisabled();
   });
 });
 
-describe("Open notes in the command palette", () => {
-  it("opens /notes with nothing selected and no search", async () => {
-    await using notes = await setup();
-    await using _screen = await render(
-      <RegistryContext value={notes.registry}>
-        <CommandPalette>{null}</CommandPalette>
-      </RegistryContext>,
+describe("adding a line", () => {
+  it("shows it at once in his words, then with its tidy title", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
+
+    using _timers = stillTimers();
+    await add("the sidebar  flickers");
+    await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
+    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Open · Filling in"]);
+    expect(notes.calls.add).toEqual([{ said: "the sidebar  flickers", flag: false }]);
+    await expect.element(addLine()).toHaveValue("");
+
+    notes.change("added", { title: "Sidebar flickers", filling: false });
+    await pass(2_000);
+    await expect.element(page.getByText("Sidebar flickers", { exact: true })).toBeVisible();
+    expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Open"]);
+  });
+
+  it("comes back to Open when it was written on another tab", async () => {
+    await using _notes = await openNotes("/notes?tab=someday", [makeNote("waiting")]);
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+
+    await add("the sidebar flickers");
+
+    await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("tab", { name: "Open", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
+  });
+
+  it("gives its place to the older note it repeats", async () => {
+    await using notes = await openNotes("/notes", [makeNote("older", { created: daysAgo(9) })]);
+    await expect.element(title("older")).toBeVisible();
+    using _timers = stillTimers();
+    await add("said before");
+    await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
+
+    notes.change("added", { filling: false, joined: "older" });
+    await pass(2_000);
+
+    expect(rowTexts()).toEqual([["Title of older", "Open · Deep study"]]);
+    expect(row("older")!.dataset.arrival).toBe("joined");
+    await pass(1_500);
+    expect(row("older")!.hasAttribute("data-arrival")).toBe(false);
+  });
+
+  it("puts his words back with the reason when they could not be saved", async () => {
+    await using _notes = await openNotes("/notes", []);
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    using _refusal = answerRpc(WS_METHODS.notesAdd, () =>
+      Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
     );
 
-    openCommandPalette({ query: "open notes" });
-    await page.getByRole("option", { name: "Open notes", exact: true }).click();
+    await add("do not lose me");
+
+    await expect.element(page.getByText("The disk is full.")).toBeVisible();
+    await expect.element(addLine()).toHaveValue("do not lose me");
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+  });
+
+  it("keeps his words and reads the list again when the server never says", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
+    using _silence = answerRpc(WS_METHODS.notesAdd, () => Effect.never);
+    await addLine().fill("maybe saved");
+    const before = notes.calls.list.length;
+    {
+      using _timers = stillTimers();
+      await clickWithFakeTimers(page.getByRole("button", { name: "Add note" }));
+      expect(notes.calls.list).toHaveLength(before);
+      await pass(30_000);
+    }
+
+    await expect
+      .element(page.getByText("The server did not answer. The note may already be saved."))
+      .toBeVisible();
+    await expect.element(addLine()).toHaveValue("maybe saved");
+    await vi.waitFor(() => expect(notes.calls.list.length).toBeGreaterThan(before));
+  });
+});
+
+describe("a ticket", () => {
+  it("covers the list on a phone, and Back returns to its row", async () => {
+    await using notes = await openNotes("/notes", [makeNote("first"), makeNote("second")], {
+      width: 390,
+    });
+    await title("second").click();
+    await expect.element(ticketHeading("Title of second")).toHaveFocus();
+
+    const pane = page.getByRole("region", { name: "Note", exact: true }).element();
+    expect(pane.getBoundingClientRect().width).toBe(390);
+    expect(row("second")!.closest("[inert]")).not.toBeNull();
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect.element(ticket()).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement).toBe(row("second")));
+
+    await title("first").click();
+    await expect.element(ticketHeading("Title of first")).toBeVisible();
+    await act(() => notes.router.history.back());
+    await expect.element(ticket()).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement).toBe(row("first")));
+  });
+
+  it("stands beside the list on a laptop, and Escape returns to its row", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("first"), makeNote("second")]);
+    await title("first").click();
+    await expect.element(ticketHeading("Title of first")).toBeVisible();
+
+    const pane = page.getByRole("region", { name: "Note", exact: true }).element();
+    expect(pane.getBoundingClientRect().width).toBe(448);
+    expect(row("second")!.getBoundingClientRect().right).toBeLessThanOrEqual(
+      pane.getBoundingClientRect().left,
+    );
+    await title("second").click();
+    await expect.element(ticketHeading("Title of second")).toBeVisible();
+    expect(row("second")!.getAttribute("aria-current")).toBe("true");
+    expect(row("first")!.hasAttribute("aria-current")).toBe(false);
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(ticket()).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(document.activeElement).toBe(row("second")));
+  });
+
+  it("changes in place when it is started, and the row with it", async () => {
+    await using notes = await openNotes("/notes", [
+      makeNote("twice", { repeatOf: { key: "fixed", state: "held-twice" } }),
+    ]);
+    await title("twice").click();
+    await expect.element(ticket().getByText("The fix didn't hold twice")).toBeVisible();
+
+    await ticket().getByRole("button", { name: "Start it" }).click();
+
+    await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
+    await expect.element(ticket().getByRole("button", { name: "Open the thread" })).toHaveFocus();
+    expect(notes.calls.start).toEqual([{ key: "twice" }]);
+    await vi.waitFor(() =>
+      expect(rowTexts()).toEqual([["Title of twice", "Picked up · Deep study"]]),
+    );
+  });
+
+  it("returns a note that started by itself to Open with Stop it", async () => {
+    await using notes = await openNotes("/notes", [
+      makeNote("again", {
+        status: "picked-up",
+        picked: { threadId: WORK },
+        brokeAgain: { key: "report", at: daysAgo(0) },
+      }),
+    ]);
+    await title("again").click();
+    await expect.element(ticket().getByText("Started by itself", { exact: true })).toBeVisible();
+
+    await ticket().getByRole("button", { name: "Stop it" }).click();
+
+    await expect.element(ticket().getByText("Open", { exact: true })).toBeVisible();
+    await expect.element(ticket().getByRole("button", { name: "Start it" })).toBeVisible();
+    expect(notes.calls.stop).toEqual([{ key: "again" }]);
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Open · Deep study"]]));
+  });
+
+  it("offers the projects when the server cannot tell where to start", async () => {
+    await using notes = await openNotes("/notes", [makeNote("nowhere")]);
+    const asked: NoteStartInput[] = [];
+    using _start = answerRpc(WS_METHODS.notesStart, (input: NoteStartInput) => {
+      asked.push(input);
+      return input.projectId === undefined
+        ? Effect.fail(
+            new NoteError({
+              reason: "start_failed",
+              detail: "No project was found for this note.",
+            }),
+          )
+        : Effect.succeed(
+            notes.change("nowhere", { status: "picked-up", picked: { threadId: WORK } }),
+          );
+    });
+    await title("nowhere").click();
+    await ticket().getByRole("button", { name: "Start it" }).click();
+    await expect.element(ticket().getByText("No project was found for this note.")).toBeVisible();
+
+    await ticket().getByRole("button", { name: "Choose a project" }).click();
+    await page.getByRole("menuitem", { name: "render" }).click();
+
+    await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
+    expect(asked).toEqual([{ key: "nowhere" }, { key: "nowhere", projectId: PROJECT_ID }]);
+  });
+
+  it("goes back to the status it had with Undo after closing", async () => {
+    await using notes = await openNotes("/notes?tab=someday", [
+      makeNote("one-day", { someday: true }),
+    ]);
+    await title("one-day").click();
+    await expect.element(ticketHeading("Title of one-day")).toBeVisible();
+    const undo = page.getByRole("button", { name: "Undo" });
+
+    await ticket().getByRole("button", { name: "Close it" }).click();
+    await expect.element(undo).toBeVisible();
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await undo.click();
 
     await vi.waitFor(() =>
-      expect(state.navigate).toHaveBeenCalledWith({ to: "/notes", search: NO_SEARCH }),
+      expect(rowTexts()).toEqual([["Title of one-day", "Someday · Deep study"]]),
     );
+    expect(notes.calls.setStatus).toEqual([
+      { key: "one-day", status: "closed" },
+      { key: "one-day", status: "open" },
+    ]);
+  });
+
+  it("offers Undo for 6 seconds, then stays Closed", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
+    await title("waiting").click();
+    await expect.element(ticketHeading("Title of waiting")).toBeVisible();
+    const undo = page.getByRole("button", { name: "Undo" });
+
+    using _timers = stillTimers();
+    await clickWithFakeTimers(ticket().getByRole("button", { name: "Close it" }));
+    await pass(0);
+    await expect.element(ticket().getByRole("button", { name: "Reopen" })).toBeVisible();
+    await pass(5_900);
+    expect(undo.query()).not.toBeNull();
+    await pass(1_000);
+    await expect.element(undo).not.toBeInTheDocument();
+    expect(notes.calls.setStatus).toEqual([{ key: "waiting", status: "closed" }]);
+  });
+
+  it("turns into the older note when its report joins that one, and so does its row", async () => {
+    await using notes = await openNotes(
+      "/notes",
+      [
+        makeNote("report", { repeatOf: { key: "fixed", state: "checking" } }),
+        makeNote("fixed", { status: "closed", closedAt: daysAgo(2), created: daysAgo(9) }),
+      ],
+      { beforeOpen: async () => stillTimers() },
+    );
+    await title("report").click();
+    await expect.element(ticketHeading("Title of report")).toBeVisible();
+    expect(rowTexts()).toEqual([["Title of report", "Open · Deep study"]]);
+
+    notes.change("fixed", {
+      status: "picked-up",
+      closedAt: null,
+      picked: { threadId: WORK },
+      brokeAgain: { key: "report", at: daysAgo(0) },
+    });
+    notes.change("report", { repeatOf: { key: "fixed", state: "same" }, joined: "fixed" });
+    await pass(2_000);
+
+    await expect.element(ticketHeading("Title of fixed")).toBeVisible();
+    expect(row("fixed")!.dataset.arrival).toBe("joined-later");
+    expect(rowTexts()).toEqual([["Title of fixed", "Picked up · Started by itself"]]);
+    expect(row("fixed")!.getAttribute("aria-current")).toBe("true");
   });
 });
 
-describe("NotesPage selection from the address bar", () => {
-  it("marks the row of a note named by a link from another project, and scrolls it into view", async () => {
-    const many = Array.from({ length: 40 }, (_, index) =>
-      note(
-        `2026-12-01-note${String(index).padStart(4, "0")}`,
-        `Filler note ${index}`,
-        new Date(NOW.getTime() - index * 60_000),
-      ),
-    );
-    const target = many[30]!;
-    await using notes = await setup({
-      environmentId,
-      projectId: ProjectId.make("another-project"),
-      key: target.key,
-    });
-    notes.show(notesPage(many));
-    await using _screen = await notes.render();
+describe("a link", () => {
+  it("opens the note it names, from any tab", async () => {
+    await using _notes = await openNotes(noteAddress("done"), [
+      makeNote("waiting"),
+      makeNote("done", { status: "closed", closedAt: daysAgo(1) }),
+    ]);
 
-    const row = rowFor("Filler note 30");
-    await expect.element(row).toHaveAttribute("aria-current", "true");
-    const list = row.element().closest(".overflow-y-auto")!;
-    const margin = 8;
-    await vi.waitFor(() => {
-      const rowRect = row.element().closest("li")!.getBoundingClientRect();
-      const listRect = list.getBoundingClientRect();
-      const visibleTop = Math.max(listRect.top, 0);
-      const visibleBottom = Math.min(listRect.bottom, window.innerHeight);
-      expect(rowRect.top).toBeGreaterThanOrEqual(visibleTop + margin);
-      expect(rowRect.bottom).toBeLessThanOrEqual(visibleBottom - margin);
+    await expect.element(ticketHeading("Title of done")).toBeVisible();
+    await expect.element(title("waiting")).toBeVisible();
+  });
+
+  it("opens the note that holds the words of a joined one", async () => {
+    await using _notes = await openNotes(noteAddress("repeat"), [
+      makeNote("repeat", { joined: "older" }),
+      makeNote("older"),
+    ]);
+
+    await expect.element(ticketHeading("Title of older")).toBeVisible();
+    await vi.waitFor(() => expect(row("older")?.getAttribute("aria-current")).toBe("true"));
+  });
+
+  it.each([
+    ["a note that is not there", noteAddress("gone")],
+    ["an environment that is not there", "/notes?environmentId=elsewhere&projectId=p&key=gone"],
+  ])("shows the list and says the note was not found for %s", async (_label, address) => {
+    await using _notes = await openNotes(address, [makeNote("waiting")]);
+
+    await expect.element(page.getByText("Note not found", { exact: true })).toBeVisible();
+    await expect.element(title("waiting")).toBeVisible();
+    await expect.element(ticket()).not.toBeInTheDocument();
+  });
+});
+
+describe("Five at a time", () => {
+  it("opens from its button and comes back to the list", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
+    using _five = answerRpc(WS_METHODS.notesFive, () => Effect.succeed([makeNote("waiting")]));
+    await expect.element(title("waiting")).toBeVisible();
+
+    await page.getByRole("button", { name: "Five at a time" }).click();
+    await expect.element(page.getByText("1 of 1", { exact: true })).toBeVisible();
+    expect(notes.router.state.location.search).toMatchObject({ five: true });
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(title("waiting")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Five at a time" })).toHaveFocus();
+    expect(notes.router.state.location.pathname).toBe("/notes");
+  });
+});
+
+describe("a note sent into a chat", () => {
+  const send = (key: string) =>
+    linkNoteToThread({
+      note: {
+        environmentId: ENVIRONMENT_ID,
+        projectId: PROJECT_ID,
+        tracker: "notes",
+        host: "notes",
+        scope: "notes",
+        key,
+        title: `Title of ${key}`,
+      },
+      threadId: WORK,
+      projectId: PROJECT_ID,
+      url: `https://notes.invalid/${key}`,
+      displayKey: key,
+      title: `Title of ${key}`,
     });
+  it("is Picked up with that chat when it was Open", async () => {
+    await using notes = await openNotes("/notes", [
+      makeNote("waiting"),
+      makeNote("done", { status: "closed", closedAt: daysAgo(1) }),
+    ]);
+    await expect.element(title("waiting")).toBeVisible();
+
+    await send("done");
+    await send("waiting");
+
+    await vi.waitFor(() =>
+      expect(rowTexts()).toEqual([["Title of waiting", "Picked up · Deep study"]]),
+    );
+    expect(notes.calls.setStatus).toEqual([
+      { key: "waiting", status: "picked-up", threadId: WORK },
+    ]);
+  });
+
+  it("is still sent when its status cannot be changed", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("waiting")]);
+    await expect.element(title("waiting")).toBeVisible();
+    const refused = Promise.withResolvers<void>();
+    using _refusal = answerRpc(WS_METHODS.notesSetStatus, () => {
+      refused.resolve();
+      return Effect.fail(new NoteError({ reason: "failed", detail: "The folder is locked." }));
+    });
+
+    await expect(send("waiting")).resolves.toBeUndefined();
+    await refused.promise;
+    await expect.element(title("waiting")).toBeVisible();
   });
 });

@@ -181,6 +181,7 @@ const ListNotesResult = Schema.Struct({
       someday: Note.fields.someday,
       flag: Note.fields.flag,
       built: Note.fields.built,
+      created: Note.fields.created,
       closedAt: Note.fields.closedAt,
       repeatOf: Note.fields.repeatOf,
       startedByItself: Schema.Boolean,

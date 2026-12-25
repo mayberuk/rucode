@@ -8,7 +8,9 @@ import {
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
@@ -30,6 +32,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   type ComposerContextRecord,
+  ISSUE_CREATE_MAX_ATTACHMENTS,
   type OrchestrationMessageContext,
   type OrchestrationV2PromptSuggestion,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -81,6 +84,14 @@ import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
+import {
+  NOTE_NOTICE_MS,
+  type NoteCommand,
+  type NoteSaveOutcome,
+  readNoteCommand,
+  saveNote,
+} from "../../../../mobile/src/features/threads/noteCommand.ts";
+import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
@@ -150,7 +161,12 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { environmentThreadShells, sendMessage, turnOffPlanMode } from "../../state/threads.ts";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  sendMessage,
+  turnOffPlanMode,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -162,7 +178,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { showAlert } from "../../ui/uikit.ts";
+import { showAlert, showToast } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
 import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
 import { confirmSecurePaste, storePastedKeys } from "./composerSecret.ts";
@@ -203,10 +219,56 @@ import {
   FOLLOW_UP_ACTION_SUBTITLE,
 } from "./sendPresentation.ts";
 import { resolveComposerSendPresentation } from "./sendPresentation.ts";
-import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
+
+const noteEnvironment = createNoteEnvironmentAtoms(connectionAtomRuntime);
+
+/** The alert for a note that stayed in the composer; null when there is nothing to say. */
+function describeUnsavedNote(
+  outcome: NoteSaveOutcome,
+  command: NoteCommand,
+  m: MessageResolver,
+): { readonly title: string; readonly detail: string } | null {
+  const notSaved = (detail: string) => ({ title: m(msg("Note not saved")), detail });
+  switch (outcome._tag) {
+    case "Saved":
+    case "Abandoned":
+      return null;
+    case "MissingWords":
+      return {
+        title: m(command.flag ? msg("Flag something broken") : msg("Save a note")),
+        detail: m(
+          msg`Type the words after ${{ command: command.flag ? "/flag" : "/note" }}, then send it.`,
+        ),
+      };
+    case "OtherContext":
+      return notSaved(
+        m(msg("Notes take only words and files. Remove the other context and send it again.")),
+      );
+    case "TooManyAttachments":
+      return notSaved(
+        m(
+          msg`Remove attachments until there are at most ${{ max: ISSUE_CREATE_MAX_ATTACHMENTS }}.`,
+        ),
+      );
+    case "NotConnected":
+      return notSaved(m(msg("Connect to the server, then send it again.")));
+    case "ServerTooOld":
+      return notSaved(
+        m(msg`Update this environment's ${{ product: "RuCode" }} server to save notes.`),
+      );
+    case "OutcomeUnknown":
+      return {
+        title: m(msg("Note not confirmed")),
+        detail: m(msg("Could not confirm the note was saved. It may already be in your notes.")),
+      };
+    case "Failed":
+      return notSaved(errorDisplayMessage(outcome.error, m) ?? m(msg("Could not save the note.")));
+  }
+}
 
 // apps/mobile's composer: a 44 pt row in a pill (48 pt on phone, 62 pt / r31 on iPad split).
 const BUTTON = 44;
@@ -1231,6 +1293,64 @@ export const Composer = memo(function Composer(props: {
         "Queued message not updated",
         "A queued message can't move to a side chat. Remove /side or /btw to save it.",
       );
+      return;
+    }
+    // The edit would send the command to the agent as the message's text.
+    if (queuedEdit !== null && readNoteCommand(text)) {
+      void showAlert(
+        m(msg("Queued message not updated")),
+        m(
+          msg`A queued message can't be saved as a note. Remove ${{ note: "/note" }} or ${{ flag: "/flag" }} to save it.`,
+        ),
+      );
+      return;
+    }
+    const note = threadCommand ? readNoteCommand(text) : null;
+    if (note) {
+      const outcome = await saveNote({
+        command: note,
+        threadId: props.threadRef.threadId,
+        messages: appAtomRegistry.get(environmentThreadDetails.threadAtom(props.threadRef))
+          ?.projection.messages,
+        connected,
+        attachments: sending,
+        upload: async () => {
+          setUploading(true);
+          const uploaded = await uploadAttachmentsForSend(environmentId, sending);
+          setUploading(false);
+          if (uploaded._tag === "Failed") throw new Error(uploaded.message);
+          return uploaded.references.map((reference) => reference.id);
+        },
+        add: (input) =>
+          runAtomCommand(
+            appAtomRegistry,
+            noteEnvironment.add,
+            { environmentId, input },
+            { reportFailure: false },
+          ),
+      });
+      const problem = describeUnsavedNote(outcome, note, m);
+      if (problem) void showAlert(problem.title, problem.detail);
+      if (outcome._tag !== "Saved") return;
+      // Words typed while it was saving are not in the note, so they stay.
+      const current = readDraftAttachments(draftKey);
+      if (
+        readComposerDraft(draftKey).text === typed &&
+        current.length === sending.length &&
+        current.every((attachment, index) => attachment.id === sending[index]?.id)
+      ) {
+        clearDraft();
+        for (const attachment of sending) {
+          removeDraftAttachment(draftKey, environmentId, attachment.id);
+        }
+      }
+      const dismiss = showToast({
+        message: m(note.flag ? msg("Saved to notes. Not sent to the agent.") : msg("Saved")),
+        actionTitle: "",
+        onAction: () => {},
+        onDismiss: () => {},
+      });
+      setTimeout(dismiss, NOTE_NOTICE_MS);
       return;
     }
     if (local.offersUsageLimits && sending.length === 0 && isUsageLimitsCommand(text)) {

@@ -299,6 +299,7 @@ const make = Effect.gen(function* () {
               someday: note.someday,
               flag: note.flag,
               built: note.built,
+              created: note.created,
               closedAt: note.closedAt,
               repeatOf: note.repeatOf,
               startedByItself: note.brokeAgain !== null,

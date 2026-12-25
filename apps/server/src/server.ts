@@ -315,6 +315,8 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as NoteCompletion from "./notes/NoteCompletion.ts";
+import * as NoteRepeats from "./notes/NoteRepeats.ts";
+import * as NoteRepeatTry from "./notes/NoteRepeatTry.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -824,6 +826,11 @@ const layerNoteCompletionWorker = Layer.effectDiscard(
   ),
 );
 
+// Built with the routes below, which hold the one NoteIntake and NoteActions it has to share.
+const layerNoteRepeatsWorker = Layer.effectDiscard(
+  NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
+
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
@@ -1274,6 +1281,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Writes up notes saved just before a restart, and those saved from now on.
   Layer.effectDiscard(NoteIntake.NoteIntake.pipe(Effect.flatMap((intake) => intake.start()))),
+  layerNoteRepeatsWorker,
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),

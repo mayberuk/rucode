@@ -1,8 +1,8 @@
 import { groupNotesByRepository } from "../issue/noteSelection.logic";
 
-export type NoteDayKind = "today" | "yesterday" | "earlier";
+type NoteDayKind = "today" | "yesterday" | "earlier";
 
-export interface NoteDay {
+interface NoteDay {
   readonly kind: NoteDayKind;
   readonly date: string;
 }
@@ -13,12 +13,12 @@ export interface GroupableNote {
   readonly state: { readonly category: "open" | "closed" };
 }
 
-export interface NoteRepositoryGroup<Row> {
+interface NoteRepositoryGroup<Row> {
   readonly repository: string | null;
   readonly rows: ReadonlyArray<Row>;
 }
 
-export interface NoteDayGroup<Row> {
+interface NoteDayGroup<Row> {
   readonly day: NoteDay;
   readonly open: ReadonlyArray<NoteRepositoryGroup<Row>>;
   readonly done: ReadonlyArray<Row>;

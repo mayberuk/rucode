@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   compactModel: null as string | null,
   compactDueAt: "",
   setFreshPending: vi.fn(),
+  addNote: vi.fn(),
   clearDraft: vi.fn(),
   appendAttachments: vi.fn(),
   mergeDraft: vi.fn(),
@@ -94,6 +95,10 @@ vi.mock("react", () => ({
     typeof initial === "function" ? (initial as () => A)() : initial,
     vi.fn(),
   ],
+}));
+vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
+vi.mock("@t3tools/client-runtime/state/notes", () => ({
+  createNoteEnvironmentAtoms: () => ({ add: state.addNote }),
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 vi.mock("gt-react-native", async (importOriginal) => {
@@ -264,6 +269,7 @@ vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError:
 import { Alert } from "react-native";
 import { PlanModeNotice } from "../features/threads/PlanModeNotice";
 import { useThreadComposerState } from "./use-thread-composer-state";
+import { savedNoteNoticeAtom } from "../features/threads/noteCommand";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
 import { appAtomRegistry } from "./atom-registry";
 import {
@@ -904,6 +910,129 @@ describe("mobile task permissions", () => {
       environmentId: "secondary",
       input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
     });
+  });
+});
+
+describe("mobile /note and /flag", () => {
+  beforeEach(() => {
+    state.grantedEnvironments.add("secondary");
+    appAtomRegistry.set(savedNoteNoticeAtom, null);
+  });
+
+  const holdSave = () => {
+    let answer!: (result: unknown) => void;
+    state.addNote.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    return (result: unknown) => answer(result);
+  };
+
+  it.each([
+    ["/note fix it", false, "Saved"],
+    ["/flag fix it", true, "Saved to notes. Not sent to the agent."],
+  ])("keeps %s until the server accepts it, then says so", async (text, flag, notice) => {
+    state.draft.text = text;
+    const answer = holdSave();
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const sent = composer.onSendMessage();
+    expect(await composer.onSendMessage()).toBeNull();
+    expect(state.addNote.mock.calls).toEqual([
+      [{ environmentId: "secondary", input: { said: "fix it", flag, threadId: "thread" } }],
+    ]);
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    answer(AsyncResult.success(null));
+    expect(await sent).toBeNull();
+    expect(state.clearDraft).toHaveBeenCalledTimes(1);
+    expect(appAtomRegistry.get(savedNoteNoticeAtom)?.message).toBe(notice);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft and shows why the server refused", async () => {
+    state.draft.text = "/note fix it";
+    state.addNote.mockResolvedValue(
+      AsyncResult.failure(Cause.fail(new Error("The disk is full."))),
+    );
+    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    expect(vi.mocked(Alert.alert).mock.calls[0]?.slice(0, 2)).toEqual([
+      "Note not saved",
+      "The disk is full.",
+    ]);
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(appAtomRegistry.get(savedNoteNoticeAtom)).toBeNull();
+  });
+
+  it.each([
+    {
+      when: "there are no words",
+      text: "/flag",
+      connectionState: "connected",
+      cause: null,
+      alert: ["Flag something broken", "Type the words after /flag, then send it."],
+    },
+    {
+      when: "the server is not connected",
+      text: "/note fix it",
+      connectionState: "disconnected",
+      cause: null,
+      alert: ["Note not saved", "Connect to the server, then send it again."],
+    },
+    {
+      when: "the server is too old",
+      text: "/note fix it",
+      connectionState: "connected",
+      cause: Cause.die("Unknown request tag: notes.add"),
+      alert: ["Note not saved", "Update this environment's RuCode server to save notes."],
+    },
+    {
+      when: "the outcome is unknown",
+      text: "/note fix it",
+      connectionState: "connected",
+      cause: Cause.die("connection lost"),
+      alert: [
+        "Note not confirmed",
+        "Could not confirm the note was saved. It may already be in your notes.",
+      ],
+    },
+  ])("keeps the draft and says so when $when", async ({ text, connectionState, cause, alert }) => {
+    state.draft.text = text;
+    state.connectionState = connectionState;
+    if (cause) state.addNote.mockResolvedValue(AsyncResult.failure(cause));
+    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    expect(vi.mocked(Alert.alert).mock.calls.map((call) => call.slice(0, 2))).toEqual([alert]);
+    expect(state.addNote).toHaveBeenCalledTimes(cause ? 1 : 0);
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("keeps words typed while the note was saving", async () => {
+    state.draft.text = "/note fix it";
+    const answer = holdSave();
+    const sent = useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    state.draft = { ...state.draft, text: "/note fix it and the footer" };
+    answer(AsyncResult.success(null));
+    await sent;
+    expect(state.clearDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses to save /note as a queued message's text", async () => {
+    state.draft.text = "/note fix it";
+    state.queuedEdit = { runId: RunId.make("run") } as QueuedRunEdit;
+    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage();
+    expect(vi.mocked(Alert.alert).mock.calls[0]?.slice(0, 2)).toEqual([
+      "Queued message not updated",
+      "A queued message can't be saved as a note. Remove /note or /flag to save it.",
+    ]);
+    expect(state.editQueuedRun).not.toHaveBeenCalled();
+    expect(state.addNote).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
+  });
+
+  it("answers a pending approval with the text instead of saving it", async () => {
+    state.draft.text = "/note fix it";
+    const reply = vi.fn(async () => "responded" as const);
+    await useThreadComposerState(NO_SIDE_CHATS).onSendMessage(undefined, reply);
+    expect(reply).toHaveBeenCalledWith("/note fix it", false);
+    expect(state.addNote).not.toHaveBeenCalled();
   });
 });
 

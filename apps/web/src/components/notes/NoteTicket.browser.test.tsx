@@ -310,6 +310,47 @@ describe("NoteTicket", () => {
     expect(button("Stop it").elements()).toHaveLength(0);
   });
 
+  it("says the fix didn't hold twice beside Start it, only while that report waits", async () => {
+    const actions = makeActions();
+    const line = text("The fix didn't hold twice");
+    const waiting = makeNote({ repeatOf: { key: "fixed", state: "held-twice" } });
+    await using screen = await mount(ticket(waiting, actions));
+    await expect.element(line).toBeVisible();
+    await expect.element(button("Start it")).toBeVisible();
+
+    await screen.rerender(ticket({ ...waiting, status: "picked-up" }, actions));
+    expect(line.elements()).toHaveLength(0);
+    await screen.rerender(
+      ticket(makeNote({ repeatOf: { key: "fixed", state: "checking" } }), actions),
+    );
+    expect(line.elements()).toHaveLength(0);
+  });
+
+  it("keeps what only opens something when he may not change notes", async () => {
+    const readOnly = { readOnly: true };
+    await using screen = await mount(ticket(makeNote({ ask }), makeActions(), readOnly));
+    await expect.element(button("Deep study")).toBeVisible();
+    for (const name of ["Start it", "Close it", "Remind me", "Home screen"]) {
+      expect(button(name).elements()).toHaveLength(0);
+    }
+
+    await screen.rerender(ticket(brokeAgain, makeActions(), readOnly));
+    await expect.element(button("Open the thread")).toBeVisible();
+    expect(button("Stop it").elements()).toHaveLength(0);
+  });
+
+  it("shows a way out beside the failure", async () => {
+    await using _screen = await mount(
+      ticket(makeNote(), makeActions(), {
+        error: "No project was found for this note.",
+        errorAction: <button type="button">Choose a project</button>,
+      }),
+    );
+    const alert = page.getByRole("alert");
+    await expect.element(alert.getByText("No project was found for this note.")).toBeVisible();
+    await expect.element(alert.getByRole("button", { name: "Choose a project" })).toBeVisible();
+  });
+
   it("ticks the Done when lines only for a closed note with something built", async () => {
     const actions = makeActions();
     const built = { url: "https://example.test/97", label: "#97" };
