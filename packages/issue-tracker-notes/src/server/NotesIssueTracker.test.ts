@@ -1759,7 +1759,7 @@ describe("NotesIssueTracker", () => {
       Effect.gen(function* () {
         let stopped: string | null = null;
         const { tracker } = setup({
-          random: randomSpelling(0, 1),
+          random: randomSpelling(0, 1, 2),
           fileSystem: (node) => ({
             ...node,
             rename: (from, to) =>
@@ -1785,11 +1785,30 @@ describe("NotesIssueTracker", () => {
           old.key,
           repeat.key,
         ]);
+        expect((yield* store.get(old.key)).also).toEqual([entry(repeat)]);
 
         stopped = null;
+        const third = yield* store.add({ ...DRAFT, said: "third" });
+        yield* store.join(third.key, repeat.key);
         yield* store.join(repeat.key, old.key);
-        expect((yield* store.get(old.key)).also).toEqual([entry(repeat)]);
+        expect((yield* store.get(old.key)).also).toEqual([entry(repeat), entry(third)]);
         expect((yield* store.list).map((note) => note.key)).toEqual([old.key]);
+      }),
+    );
+
+    it.effect("refuses to join a joined repeat into an unrelated note, and writes nothing", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup({ random: randomSpelling(0, 1, 2) });
+        const { notes: store } = yield* tracker;
+        const repeat = yield* store.add(DRAFT);
+        const old = yield* store.add(DRAFT);
+        const unrelated = yield* store.add(DRAFT);
+        yield* store.join(repeat.key, old.key);
+        const texts = () => [repeat, old, unrelated].map((note) => readNote(notes, note.key));
+        const before = texts();
+        const refused = yield* store.join(repeat.key, unrelated.key).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "NoteError", reason: "invalid" });
+        expect(texts()).toEqual(before);
       }),
     );
 

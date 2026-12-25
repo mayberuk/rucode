@@ -350,6 +350,39 @@ describe("noteChanges", () => {
     expect(readNoteTicket(parse(undone)).history).toEqual([{ at: CREATED, event: "opened" }]);
   });
 
+  it("undoes a start without touching the history entries a person typed", () => {
+    const text = [
+      "---",
+      "title: T",
+      "state: open",
+      "ticket:",
+      "  history:",
+      "    # from the phone",
+      `    - { at: ${CREATED}, event: opened }`,
+      `    - { at: ${CREATED}, event: called }`,
+      "    - { at: last tuesday, event: closed }",
+      "---",
+      "",
+    ].join("\n");
+    const before = stored(text);
+    const started = stored(
+      rewriteNote(before.doc, noteChanges(before, { status: "picked-up" }, NOW)),
+    );
+    expect(readNoteTicket(started.doc).history.map((entry) => entry.event)).toEqual([
+      "opened",
+      "picked-up",
+    ]);
+    const undone = rewriteNote(
+      started.doc,
+      noteChanges(started, { status: "open", cause: "start-failed" }, NOW),
+    );
+    expect(undone).toContain("# from the phone");
+    expect(undone).toContain("event: called");
+    expect(undone).toContain("at: last tuesday");
+    expect(undone).not.toContain("picked-up");
+    expect(readNoteTicket(parse(undone)).history).toEqual([{ at: CREATED, event: "opened" }]);
+  });
+
   it("adds a repeat after the entries a person broke or commented, and replaces a shorter list", () => {
     const first = { key: "a", text: "one", source: null, at: CREATED };
     const second = {
