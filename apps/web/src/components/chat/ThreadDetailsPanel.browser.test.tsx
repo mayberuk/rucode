@@ -48,7 +48,6 @@ const state = vi.hoisted(() => {
     usageNow: "",
     connectionPhase: "connected",
     relationshipShells: [] as OrchestrationV2ThreadShell[],
-    pair: null as { pair: { lifecycle: string; seats: [] }; role: string } | null,
     coordinatorHome: null as {
       environmentId: string;
       coordinatorThreadId: string;
@@ -68,13 +67,6 @@ const state = vi.hoisted(() => {
 vi.mock(import("~/hooks/useNowMinute"), async () => {
   const { useSyncExternalStore } = await import("react");
   return { useNowMinute: () => useSyncExternalStore(state.subscribe, () => state.usageNow) };
-});
-
-vi.mock(import("./pair/pairState"), async (importOriginal) => {
-  return {
-    ...(await importOriginal()),
-    usePairForThread: (() => state.pair) as never,
-  };
 });
 
 // Its gauges need a live host sample; this file asks only whether the panel shows the block.
@@ -370,7 +362,6 @@ function setup(input: {
   state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
   state.relationshipShells = [];
-  state.pair = null;
   state.coordinatorHome = null;
   state.statusAtom = input.repo
     ? Atom.make(
@@ -1060,34 +1051,24 @@ function setupInitiative(
   };
 }
 
-const pairOf = (lifecycle: string) => ({
-  pair: { lifecycle, seats: [] as [] },
-  role: "planner",
-});
 const machineLoadShown = () => shownBlockIds().includes("machineLoad");
 
 const machineLoadThreads = [
-  ["an unpaired thread", null, threadRef.environmentId],
-  ["a thread with a running pair", pairOf("running"), threadRef.environmentId],
-  ["an unpaired thread in another environment", null, EnvironmentId.make("other")],
+  ["a thread", threadRef.environmentId],
+  ["a thread in another environment", EnvironmentId.make("other")],
 ] as const;
 
-it.each(machineLoadThreads)(
-  "shows Machine load by default on %s",
-  async (_name, pair, environmentId) => {
-    using fixture = setupInitiative();
-    state.pair = pair;
-    await using _screen = await render(fixture.panel(undefined, environmentId));
-    await expect.element(page.getByText("Machine load gauges")).toBeVisible();
-    expect(machineLoadShown()).toBe(true);
-  },
-);
+it.each(machineLoadThreads)("shows Machine load by default on %s", async (_name, environmentId) => {
+  using fixture = setupInitiative();
+  await using _screen = await render(fixture.panel(undefined, environmentId));
+  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
+  expect(machineLoadShown()).toBe(true);
+});
 
 it.each(machineLoadThreads)(
   "keeps Machine load hidden on %s when the saved choice is off",
-  async (_name, pair, environmentId) => {
+  async (_name, environmentId) => {
     using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: false } });
-    state.pair = pair;
     await using _screen = await render(fixture.panel(undefined, environmentId));
     await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
     expect(machineLoadShown()).toBe(false);
@@ -1095,16 +1076,8 @@ it.each(machineLoadThreads)(
   },
 );
 
-it("keeps Machine load on after the pair stops when the person turned it on", async () => {
-  using fixture = setupInitiative(undefined, { threadDetailsItems: { machineLoad: true } });
-  state.pair = pairOf("stopped");
-  await using _screen = await render(fixture.panel());
-  await expect.element(page.getByText("Machine load gauges")).toBeVisible();
-});
-
 it("stores turning Machine load off and clears the saved choice when restored from Settings", async () => {
   using fixture = setupInitiative();
-  state.pair = pairOf("running");
   await using screen = await render(
     <>
       {fixture.panel()}

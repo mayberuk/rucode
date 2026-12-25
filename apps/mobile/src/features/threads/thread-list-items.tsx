@@ -50,7 +50,6 @@ import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
-import { runStatus, runTitle, type RunStatus } from "@t3tools/client-runtime/runs/presentation";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
   type M,
@@ -124,7 +123,6 @@ import {
   type ThreadPrPresentation,
 } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
-import { useRunForThread, useRunViewContext, type RunForThread } from "../runs/useEnvironmentRuns";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
@@ -165,7 +163,6 @@ import {
 import {
   threadListRowAccessibilityLabel,
   threadListShowMoreAccessibilityLabel,
-  runRowNeedsAttention,
 } from "./threadList";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldFadeThreadRow } from "./thread-row-emphasis";
@@ -1522,70 +1519,7 @@ type ThreadListRowProps = {
   readonly preview?: boolean;
 };
 
-interface RunRowView {
-  readonly title: string;
-  readonly statusText: string;
-  readonly needsAttention: boolean;
-}
-
-function runStatusText(gt: ReturnType<typeof useGT>, status: RunStatus): string {
-  const label = (() => {
-    switch (status.kind) {
-      case "running":
-        return gt`Running`;
-      case "needs-you":
-        return gt`Waiting on you`;
-      case "degraded":
-        return gt`Degraded`;
-      case "maintenance":
-        return gt`Maintenance`;
-      case "rate-limited":
-        return gt`Rate-limited`;
-      case "offline":
-        return gt`Offline`;
-      case "reconnecting":
-        return gt`Reconnecting`;
-      case "done":
-        return gt`Done`;
-      case "closed":
-        return gt`Closed`;
-    }
-  })();
-  if (status.flagCount === 0) return label;
-  const count = status.flagCount;
-  const flags = gt`${plural({ count }, { one: "1 flag", other: part`${{ count }} flags` })}`;
-  return gt`${{ status: label }} · ${{ flags }}`;
-}
-
-function ThreadListRunRow(
-  props: ThreadListRowProps & { readonly match: Extract<RunForThread, { kind: "run" }> },
-) {
-  const { match, ...rowProps } = props;
-  const gt = useGT();
-  const context = useRunViewContext(rowProps.thread.environmentId, match.live);
-  const status = runStatus(match.run, context);
-  return (
-    <ThreadListRowBody
-      {...rowProps}
-      run={{
-        title: runTitle(match.run, match.live),
-        statusText: runStatusText(gt, status),
-        needsAttention: runRowNeedsAttention(status.kind),
-      }}
-    />
-  );
-}
-
-/** Reads the run before the row body so a plain thread does not subscribe to run view state. */
 export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowProps) {
-  const match = useRunForThread(props.preview ? null : props.thread.environmentId, props.thread.id);
-  if (match.kind !== "run") return <ThreadListRowBody {...props} run={null} />;
-  return <ThreadListRunRow {...props} match={match} />;
-});
-
-const ThreadListRowBody = memo(function ThreadListRowBody(
-  props: ThreadListRowProps & { readonly run: RunRowView | null },
-) {
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
   const gt = useGT();
@@ -1691,7 +1625,7 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
   // Busy rows already fade, and rows that ask for something or wait to send stay clear.
   const syncDimmed = syncing && status === "ready" && !pendingSync;
   const isRegeneratingTitle = thread.titleRegeneration != null;
-  const rowTitle = props.run?.title ?? thread.title;
+  const rowTitle = thread.title;
   const pendingLabel = gt({ context: "thread waiting to sync with its environment" })`Pending`;
   const timeLabel = pendingSync ? pendingLabel : props.timeLabel;
   const { snoozeWakeLabelText } = props;
@@ -1725,13 +1659,10 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
     },
     m,
   );
-  const runAccessibilityLabel = props.run
-    ? gt`Run, ${{ title: props.run.title }}, ${{ status: props.run.statusText }}`
-    : baseAccessibilityLabel;
   const rowAccessibilityLabel =
     hostPressure === null
-      ? runAccessibilityLabel
-      : `${runAccessibilityLabel}, ${hostPressure.title}`;
+      ? baseAccessibilityLabel
+      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -2447,15 +2378,14 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
         : null,
     environmentLabel: props.environmentLabel,
     environmentMachine: props.environmentMachine,
-    agents:
-      providerInstance && !props.run
-        ? {
-            instance: providerInstance,
-            iconUrl: providerIconUrl,
-            nameLabel: providerNameLabel,
-            earlier: providerStack.slice(0, -1),
-          }
-        : null,
+    agents: providerInstance
+      ? {
+          instance: providerInstance,
+          iconUrl: providerIconUrl,
+          nameLabel: providerNameLabel,
+          earlier: providerStack.slice(0, -1),
+        }
+      : null,
     subagents: thread.runningSubagentCount ?? 0,
     timeLabel,
     metrics,
@@ -2475,22 +2405,8 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure || props.run);
-  const statusNode = props.run ? (
-    <Text
-      className={cn(
-        "text-xs font-t3-bold",
-        selected
-          ? selectedThreadRowColors.foregroundClassName
-          : props.run.needsAttention
-            ? "text-warning-foreground"
-            : rowAppearance.tertiaryForegroundClassName,
-      )}
-      numberOfLines={1}
-    >
-      {props.run.statusText}
-    </Text>
-  ) : pendingSync ? (
+  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+  const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
     <ThreadRowStatus
@@ -2579,18 +2495,6 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
         hasTopTrailing ? (
           <>
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-            {props.run ? (
-              <SymbolView
-                name="person.2"
-                size={14}
-                tintColorClassName={
-                  selected
-                    ? selectedThreadRowColors.mutedIconTintClassName
-                    : rowAppearance.tertiaryIconTintClassName
-                }
-                type="monochrome"
-              />
-            ) : null}
             {pinnedRow ? (
               <SymbolView
                 name="pin"
@@ -2844,7 +2748,7 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
             >
               {rowTitle}
             </Text>
-            {!inFolder && providerNameLabel && !props.run ? (
+            {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(
                   "text-xs",
@@ -2891,7 +2795,7 @@ const ThreadListRowBody = memo(function ThreadListRowBody(
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent, m)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {(inFolder || props.run) && statusNode ? (
+          {inFolder && statusNode ? (
             fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (

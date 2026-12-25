@@ -18,7 +18,6 @@ const input = { slug, reason: `Superseded by "rework's plan" $(exit 23)` };
 const droppedAt = "2026-11-28T20:00:00.000Z";
 const showCall = "initiative\tshow\trelease-cleanup\t--json\n";
 const closeCall = `initiative\tclose\trelease-cleanup\t--dropped\t${input.reason}\n`;
-const pairCall = "pair\tstatus\trelease-cleanup\t--json\n";
 
 interface Reply {
   readonly stdout: string;
@@ -35,12 +34,7 @@ const initiative = (closed: boolean, initiativeSlug = slug): Reply => ({
   }),
 });
 
-const pairStatus = (pairs: unknown): Reply => ({
-  stdout: JSON.stringify({ v: 1, type: "pair-status", pairs }),
-});
-
 const closed = { stdout: "Initiative closed.\n" };
-const noPair = pairStatus(null);
 
 const setup = Effect.fn("InitiativeDropTest.setup")(function* (
   replies: ReadonlyArray<Reply>,
@@ -97,38 +91,30 @@ it.layer(services)("initiative drop", (it) => {
     () =>
       Effect.gen(function* () {
         const invocations: Array<ProcessRunner.ProcessRunInput> = [];
-        const { drop, calls, home } = yield* setup([initiative(false), closed, noPair], {
-          beforeRun: (request) =>
-            Effect.sync(() => invocations.push(request)).pipe(
-              Effect.andThen(
-                request.args[0] === "pair"
-                  ? TestClock.setTime(Date.parse(droppedAt) + 1000)
-                  : Effect.void,
-              ),
-            ),
+        const { drop, calls, home } = yield* setup([initiative(false), closed], {
+          beforeRun: (request) => Effect.sync(() => void invocations.push(request)),
           afterRun: ({ args }) =>
             args[1] === "close" ? TestClock.setTime(Date.parse(droppedAt)) : Effect.void,
         });
         yield* TestClock.setTime(Date.parse(droppedAt) - 1000);
 
         expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: false });
-        expect(yield* calls).toBe(showCall + closeCall + pairCall);
+        expect(yield* calls).toBe(showCall + closeCall);
         expect(
           invocations.map(({ args, cwd, timeout }) => [args, cwd, Duration.toMillis(timeout!)]),
         ).toEqual([
           [["initiative", "show", slug, "--json"], home, 15_000],
           [["initiative", "close", slug, "--dropped", input.reason], home, 60_000],
-          [["pair", "status", slug, "--json"], home, 15_000],
         ]);
       }),
   );
 
   it.effect.each(["x", "x".repeat(500)])("accepts a reason of length %s", (reason) =>
     Effect.gen(function* () {
-      const { drop, calls } = yield* setup([initiative(false), closed, pairStatus([])]);
+      const { drop, calls } = yield* setup([initiative(false), closed]);
       expect(yield* drop({ slug, reason })).toEqual({ slug, droppedAt, pairOpen: false });
       expect(yield* calls).toBe(
-        showCall + `initiative\tclose\trelease-cleanup\t--dropped\t${reason}\n` + pairCall,
+        showCall + `initiative\tclose\trelease-cleanup\t--dropped\t${reason}\n`,
       );
     }),
   );
@@ -139,7 +125,7 @@ it.layer(services)("initiative drop", (it) => {
     { name: "501 characters", reason: "x".repeat(501) },
   ])("refuses a reason of $name before calling dp", ({ reason }) =>
     Effect.gen(function* () {
-      const { drop, calls } = yield* setup([initiative(false), closed, noPair]);
+      const { drop, calls } = yield* setup([initiative(false), closed]);
       expect(yield* Effect.flip(drop({ slug, reason }))).toMatchObject({
         reason: "message-refused",
       });
@@ -158,10 +144,10 @@ it.layer(services)("initiative drop", (it) => {
 
   it.effect("checks dp again after a successful drop and refuses a later duplicate", () =>
     Effect.gen(function* () {
-      const { drop, calls } = yield* setup([initiative(false), closed, noPair, initiative(true)]);
+      const { drop, calls } = yield* setup([initiative(false), closed, initiative(true)]);
       expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: false });
       expect(yield* Effect.flip(drop(input))).toMatchObject({ reason: "initiative-closed" });
-      expect(yield* calls).toBe(showCall + closeCall + pairCall + showCall);
+      expect(yield* calls).toBe(showCall + closeCall + showCall);
     }),
   );
 
@@ -224,11 +210,11 @@ it.layer(services)("initiative drop", (it) => {
     { name: "a numeric slug", stdout: '{"initiative":{"slug":1},"closed":false}' },
   ])("refuses to close after reading $name from initiative show", ({ stdout }) =>
     Effect.gen(function* () {
-      const { drop, calls } = yield* setup([{ stdout }, initiative(false), closed, noPair]);
+      const { drop, calls } = yield* setup([{ stdout }, initiative(false), closed]);
       expect(yield* Effect.flip(drop(input))).toMatchObject({ reason: "dp-failed" });
       expect(yield* calls).toBe(showCall);
       expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: false });
-      expect(yield* calls).toBe(showCall + showCall + closeCall + pairCall);
+      expect(yield* calls).toBe(showCall + showCall + closeCall);
     }),
   );
 
@@ -243,7 +229,6 @@ it.layer(services)("initiative drop", (it) => {
         },
         initiative(false),
         closed,
-        noPair,
       ]);
       expect(yield* Effect.flip(drop(input))).toMatchObject({
         reason: "dp-failed",
@@ -251,7 +236,7 @@ it.layer(services)("initiative drop", (it) => {
       });
       expect(yield* calls).toBe(showCall + closeCall);
       expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: false });
-      expect(yield* calls).toBe(showCall + closeCall + showCall + closeCall + pairCall);
+      expect(yield* calls).toBe(showCall + closeCall + showCall + closeCall);
     }),
   );
 
@@ -259,7 +244,7 @@ it.layer(services)("initiative drop", (it) => {
     Effect.gen(function* () {
       const atCommand = yield* Deferred.make<void>();
       const finishCommand = yield* Deferred.make<void>();
-      const { drop, calls } = yield* setup([initiative(false), closed, noPair], {
+      const { drop, calls } = yield* setup([initiative(false), closed], {
         beforeRun: ({ args }) =>
           args[1] === verb
             ? Deferred.succeed(atCommand, undefined).pipe(
@@ -275,43 +260,41 @@ it.layer(services)("initiative drop", (it) => {
       expect(yield* Effect.flip(drop(input))).toMatchObject({ reason: "drop-in-progress" });
       yield* Deferred.succeed(finishCommand, undefined);
       expect(yield* Fiber.join(first)).toEqual({ slug, droppedAt, pairOpen: false });
-      expect(yield* calls).toBe(showCall + closeCall + pairCall);
+      expect(yield* calls).toBe(showCall + closeCall);
     }),
   );
 
-  it.effect("allows another slug while the first drop is reading pair status", () =>
+  it.effect("allows another slug while the first drop is closing", () =>
     Effect.gen(function* () {
-      const atPair = yield* Deferred.make<void>();
-      const finishPair = yield* Deferred.make<void>();
+      const atClose = yield* Deferred.make<void>();
+      const finishClose = yield* Deferred.make<void>();
       const otherSlug = "other";
       const { drop, calls } = yield* setup(
-        [initiative(false), closed, initiative(false, otherSlug), closed, noPair, noPair],
+        [initiative(false), initiative(false, otherSlug), closed, closed],
         {
           beforeRun: ({ args }) =>
-            args[0] === "pair" && args[2] === slug
-              ? Deferred.succeed(atPair, undefined).pipe(
-                  Effect.flatMap((first) => (first ? Deferred.await(finishPair) : Effect.void)),
+            args[1] === "close" && args[2] === slug
+              ? Deferred.succeed(atClose, undefined).pipe(
+                  Effect.flatMap((first) => (first ? Deferred.await(finishClose) : Effect.void)),
                 )
               : Effect.void,
         },
       );
       const first = yield* Effect.forkChild(drop(input));
-      yield* Effect.raceFirst(Deferred.await(atPair), Fiber.join(first));
+      yield* Effect.raceFirst(Deferred.await(atClose), Fiber.join(first));
       expect(yield* Effect.flip(drop(input))).toMatchObject({ reason: "drop-in-progress" });
       expect(yield* drop({ slug: otherSlug, reason: "Later" })).toEqual({
         slug: otherSlug,
         droppedAt,
         pairOpen: false,
       });
-      yield* Deferred.succeed(finishPair, undefined);
+      yield* Deferred.succeed(finishClose, undefined);
       expect(yield* Fiber.join(first)).toEqual({ slug, droppedAt, pairOpen: false });
       expect(yield* calls).toBe(
         showCall +
-          closeCall +
           "initiative\tshow\tother\t--json\n" +
           "initiative\tclose\tother\t--dropped\tLater\n" +
-          "pair\tstatus\tother\t--json\n" +
-          pairCall,
+          closeCall,
       );
     }),
   );
@@ -319,7 +302,7 @@ it.layer(services)("initiative drop", (it) => {
   it.effect("releases the claim when the first drop is interrupted before its write", () =>
     Effect.gen(function* () {
       const atFirstClose = yield* Deferred.make<void>();
-      const { drop, calls } = yield* setup([initiative(false), initiative(false), closed, noPair], {
+      const { drop, calls } = yield* setup([initiative(false), initiative(false), closed], {
         beforeRun: ({ args }) =>
           args[1] === "close"
             ? Deferred.succeed(atFirstClose, undefined).pipe(
@@ -331,72 +314,7 @@ it.layer(services)("initiative drop", (it) => {
       yield* Effect.raceFirst(Deferred.await(atFirstClose), Fiber.join(first));
       yield* Fiber.interrupt(first);
       expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: false });
-      expect(yield* calls).toBe(showCall + showCall + closeCall + pairCall);
-    }),
-  );
-
-  it.effect.each([
-    { state: "running", pairOpen: true },
-    { state: "degraded", pairOpen: true },
-    { state: "maintenance", pairOpen: true },
-    { state: "closing", pairOpen: true },
-    { state: "closed", pairOpen: false },
-  ])("reports pairOpen $pairOpen for a $state pair", ({ state, pairOpen }) =>
-    Effect.gen(function* () {
-      const { drop, calls } = yield* setup([
-        initiative(false),
-        closed,
-        pairStatus([{ initiative: slug, state, admission: "closed" }]),
-      ]);
-      expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen });
-      expect(yield* calls).toBe(showCall + closeCall + pairCall);
-    }),
-  );
-
-  it.effect.each([
-    { targetState: "running", otherState: "closed", pairOpen: true },
-    { targetState: "closed", otherState: "running", pairOpen: false },
-  ])("selects the target pair in state $targetState", ({ targetState, otherState, pairOpen }) =>
-    Effect.gen(function* () {
-      const { drop, calls } = yield* setup([
-        initiative(false),
-        closed,
-        pairStatus([
-          { initiative: "other", state: otherState },
-          { initiative: slug, state: targetState },
-        ]),
-      ]);
-      expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen });
-      expect(yield* calls).toBe(showCall + closeCall + pairCall);
-    }),
-  );
-
-  it.effect.each([
-    {
-      name: "a command error",
-      reply: { stdout: noPair.stdout, stderr: "dp: cannot read pairs\n", code: 2 },
-    },
-    {
-      name: "a pair_not_found exit",
-      reply: { stdout: "", stderr: "dp: no pair record\nERROR_CODE=pair_not_found\n", code: 2 },
-    },
-    { name: "malformed JSON", reply: { stdout: "{" } },
-    {
-      name: "an incompatible envelope",
-      reply: { stdout: '{"v":2,"type":"pair-status","pairs":[]}' },
-    },
-    {
-      name: "the wrong envelope type",
-      reply: { stdout: '{"v":1,"type":"pair-digest","pairs":[]}' },
-    },
-    { name: "a missing pair list", reply: { stdout: '{"v":1,"type":"pair-status"}' } },
-    { name: "a malformed record", reply: pairStatus([{ initiative: slug, state: "unknown" }]) },
-    { name: "an unrelated record", reply: pairStatus([{ initiative: "other", state: "closed" }]) },
-  ])("warns when the post-close pair read returns $name", ({ reply }) =>
-    Effect.gen(function* () {
-      const { drop, calls } = yield* setup([initiative(false), closed, reply]);
-      expect(yield* drop(input)).toEqual({ slug, droppedAt, pairOpen: true });
-      expect(yield* calls).toBe(showCall + closeCall + pairCall);
+      expect(yield* calls).toBe(showCall + showCall + closeCall);
     }),
   );
 });

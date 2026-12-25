@@ -10,18 +10,12 @@ import {
   resolveThreadLastVisitedAt,
   sidebarStatusCountsAsWaiting,
 } from "../components/Sidebar.logic";
-import {
-  readDispatchPairWaitingThreadKeys,
-  type PairWaitingKind,
-} from "../components/chat/pair/pairState";
 import { readDispatchDecisionThreadKeys } from "../pluginCards/live/liveAtoms";
 
 export interface WaitingContext {
   readonly localLastVisitedAt: string | undefined;
   /** Read from the live dispatch attention of the thread's environment when omitted. */
   readonly decisionThreadKeys?: ReadonlySet<string>;
-  /** Read from the pair snapshot of the thread's environment when omitted. */
-  readonly pairWaitingThreadKeys?: ReadonlyMap<string, PairWaitingKind>;
 }
 
 /**
@@ -31,8 +25,6 @@ export interface WaitingContext {
 export function isThreadWaiting(thread: EnvironmentThreadShell, context: WaitingContext): boolean {
   const decisionThreadKeys =
     context.decisionThreadKeys ?? readDispatchDecisionThreadKeys([thread.environmentId]);
-  const pairWaitingThreadKeys =
-    context.pairWaitingThreadKeys ?? readDispatchPairWaitingThreadKeys([thread.environmentId]);
   return sidebarStatusCountsAsWaiting(
     resolveSidebarRowStatus({
       ...thread,
@@ -40,7 +32,6 @@ export function isThreadWaiting(thread: EnvironmentThreadShell, context: Waiting
       runtime: thread.runtime ?? null,
       lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, context.localLastVisitedAt),
       hasDispatchDecision: decisionThreadKeys.has(threadShellKey(thread)),
-      pairWaiting: pairWaitingThreadKeys.get(threadShellKey(thread)) ?? null,
     }),
   );
 }

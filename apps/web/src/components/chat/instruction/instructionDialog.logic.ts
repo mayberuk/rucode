@@ -4,7 +4,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  DispatchPairRpcError,
+  DispatchInstructionFailure,
   type DispatchInstructionEntry,
   type DispatchInstructionGiveInput,
   type DispatchInstructionGiveResult,
@@ -77,11 +77,11 @@ const NAMED_REFUSALS: ReadonlySet<string> = new Set<RefusalKind>([
 
 const isNamedRefusal = (slug: string): slug is RefusalKind => NAMED_REFUSALS.has(slug);
 
-const isServerRefusal = Schema.is(DispatchPairRpcError);
+const isServerRefusal = Schema.is(DispatchInstructionFailure);
 
-function refusalFrom(error: DispatchPairRpcError): InstructionRefusal {
+function refusalFrom(error: DispatchInstructionFailure): InstructionRefusal {
   const { message } = error;
-  if (error._tag === "DispatchPairError") {
+  if (error._tag === "DispatchInstructionRpcError") {
     if (error.reason === "dp-missing" || error.reason === "dp-incompatible") {
       return { kind: error.reason, message };
     }

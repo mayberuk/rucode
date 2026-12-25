@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as DesktopAppUpdate from "./DesktopAppUpdate.ts";

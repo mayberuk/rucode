@@ -8,7 +8,6 @@ import {
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type PluginRun,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -292,7 +291,6 @@ describe("buildBoardLanes", () => {
         activityAt: 0,
         closedAt: null,
         outcome: null,
-        run: null,
         waitingDecisions: 0,
         checkout: "/acme/worktrees/checkout",
         repoRoots: ["/acme"],
@@ -486,16 +484,7 @@ describe("buildBoardCards", () => {
 
   const placed = board(placement("checkout"));
 
-  it("counts merged and failing parts and takes the pair from the matching run", () => {
-    const run = {
-      slug: "checkout",
-      state: "degraded",
-      flags: [
-        { kind: "heartbeat-late", raw: "heartbeat-late-12m" },
-        { kind: "other", raw: "pair-degraded-driver-gone" },
-      ],
-    } as unknown as PluginRun;
-    const other = { slug: "billing", state: "running", flags: [] } as unknown as PluginRun;
+  it("counts merged parts and carries the initiative's running count and checkout", () => {
     const cards = cardsFor({
       initiatives: [
         initiative({
@@ -511,7 +500,6 @@ describe("buildBoardCards", () => {
         }),
       ],
       decisions: [decision({ waitsOnPerson: true })],
-      runs: [other, run],
       board: placed,
     });
 
@@ -522,11 +510,8 @@ describe("buildBoardCards", () => {
         activityAt: ago(1),
         partsMerged: 2,
         partsTotal: 4,
-        partsFailing: 1,
         waitingDecisions: 1,
         running: 1,
-        pairState: "degraded",
-        pairFlags: ["heartbeat-late-12m", "pair-degraded-driver-gone"],
         checkout: "/work/checkout",
         repoRoots: ["/work/checkout"],
         closed: null,
@@ -535,23 +520,17 @@ describe("buildBoardCards", () => {
     ]);
   });
 
-  it("has no pair, no failing parts and the slug as title when nothing says otherwise", () => {
+  it("falls back to the slug as title when nothing says otherwise", () => {
     const cards = cardsFor({
       initiatives: [initiative({ title: null, lastLedgerEventAt: null })],
       board: placed,
     });
-    expect(cards).toMatchObject([
-      { title: "checkout", activityAt: null, partsFailing: 0, pairState: null, pairFlags: [] },
-    ]);
+    expect(cards).toMatchObject([{ title: "checkout", activityAt: null }]);
   });
 
-  it("keeps the matching pair of an offline card, which is not interactive", () => {
-    const run = { slug: "checkout", state: "running", flags: [] } as unknown as PluginRun;
-    const cards = cardsFor(
-      { initiatives: [initiative()], runs: [run], board: placed },
-      { online: false },
-    );
-    expect(cards).toMatchObject([{ interactive: false, pairState: "running" }]);
+  it("makes an offline card non-interactive", () => {
+    const cards = cardsFor({ initiatives: [initiative()], board: placed }, { online: false });
+    expect(cards).toMatchObject([{ interactive: false }]);
   });
 
   it("carries the closed record of a Done card and follows the machine being online", () => {
@@ -569,9 +548,7 @@ describe("buildBoardCards", () => {
         activityAt: ago(1),
         partsMerged: 0,
         partsTotal: 0,
-        partsFailing: 0,
         running: 0,
-        pairState: null,
         interactive: true,
         closed: {
           slug: "billing",

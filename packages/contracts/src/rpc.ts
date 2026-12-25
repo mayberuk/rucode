@@ -582,8 +582,6 @@ import {
   PluginInitiativeBoardInput,
   PluginInitiativeDropInput,
   PluginInitiativeDropResult,
-  PluginPairCloseInput,
-  PluginPairCloseResult,
   PluginInitiativeCloseInput,
   PluginInitiativeCloseResult,
   PluginInitiativeReopenInput,
@@ -591,38 +589,8 @@ import {
   PluginBoardMoveInput,
   PluginBoardMoveResult,
   PluginLiveState,
-  PluginRunMessageRef,
-  PluginRunSendInput,
-  PluginRunSendResult,
-  PluginRunSessionsInput,
-  PluginRunSessionsPage,
   PluginThreadCards,
 } from "./pluginCards.ts";
-import {
-  DispatchInstructionGiveInput,
-  DispatchInstructionGiveResult,
-  DispatchInstructionList,
-  DispatchInstructionPreview,
-  DispatchInstructionPreviewInput,
-  DispatchInstructionSubscribeInput,
-  DispatchPairActionResult,
-  DispatchPairAnswerDecisionInput,
-  DispatchPairDeclineInput,
-  DispatchPairPackInput,
-  DispatchPairPackResult,
-  DispatchPairRaiseCeilingInput,
-  DispatchPairReleaseInput,
-  DispatchPairReleaseResult,
-  DispatchPairRpcError,
-  DispatchPairSetNotNowInput,
-  DispatchPairSetSupervisionInput,
-  DispatchPairSlugInput,
-  DispatchPairSnapshot,
-  DispatchPairStartInput,
-  DispatchPairStopInput,
-  DispatchPairUnpackInput,
-  DispatchPairUnpackResult,
-} from "./dispatchPair.ts";
 import {
   Iter8CreateNoteInput,
   Iter8DeleteNoteInput,
@@ -632,6 +600,15 @@ import {
   Iter8SendRoundResult,
   Iter8UpdateNoteInput,
 } from "./iter8.ts";
+import {
+  DispatchInstructionFailure,
+  DispatchInstructionGiveInput,
+  DispatchInstructionGiveResult,
+  DispatchInstructionList,
+  DispatchInstructionPreview,
+  DispatchInstructionPreviewInput,
+  DispatchInstructionSubscribeInput,
+} from "./dispatchInstruction.ts";
 import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
 import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
 import {
@@ -879,33 +856,14 @@ export const WS_METHODS = {
   pluginCardsRunAction: "pluginCards.runAction",
   pluginCardsReadAsset: "pluginCards.readAsset",
   pluginCardsReadBranchPlan: "pluginCards.readBranchPlan",
-  pluginCardsSendRunMessage: "pluginCards.sendRunMessage",
-  pluginCardsCancelRunMessage: "pluginCards.cancelRunMessage",
-  pluginCardsRetryRunMessage: "pluginCards.retryRunMessage",
   pluginCardsDropInitiative: "pluginCards.dropInitiative",
-  pluginCardsClosePair: "pluginCards.closePair",
   pluginCardsCloseInitiative: "pluginCards.closeInitiative",
   pluginCardsReopenInitiative: "pluginCards.reopenInitiative",
   pluginCardsMoveBoardInitiative: "pluginCards.moveBoardInitiative",
   pluginCardsRefreshDispatchReadiness: "pluginCards.refreshDispatchReadiness",
-  pluginCardsListRunSessions: "pluginCards.listRunSessions",
-  dispatchPairSubscribe: "dispatchPair.subscribe",
-  dispatchPairAuthorize: "dispatchPair.authorize",
-  dispatchPairDecline: "dispatchPair.decline",
-  dispatchPairSetNotNow: "dispatchPair.setNotNow",
-  dispatchPairStart: "dispatchPair.start",
-  dispatchPairSetSupervision: "dispatchPair.setSupervision",
-  dispatchPairCheckIn: "dispatchPair.checkIn",
-  dispatchPairStop: "dispatchPair.stop",
-  dispatchPairSettle: "dispatchPair.settle",
-  dispatchPairRaiseCeiling: "dispatchPair.raiseCeiling",
-  dispatchPairAnswerDecision: "dispatchPair.answerDecision",
-  dispatchPairPackInitiative: "dispatchPair.packInitiative",
-  dispatchPairUnpackInitiative: "dispatchPair.unpackInitiative",
-  dispatchPairReleaseInitiative: "dispatchPair.releaseInitiative",
-  dispatchPairPreviewInstruction: "dispatchPair.previewInstruction",
-  dispatchPairGiveInstruction: "dispatchPair.giveInstruction",
-  dispatchPairSubscribeInstructions: "dispatchPair.subscribeInstructions",
+  dispatchInstructionPreview: "dispatchInstruction.preview",
+  dispatchInstructionGive: "dispatchInstruction.give",
+  dispatchInstructionSubscribe: "dispatchInstruction.subscribe",
   iter8SubscribeReview: "iter8.subscribeReview",
   iter8CreateNote: "iter8.createNote",
   iter8UpdateNote: "iter8.updateNote",
@@ -3274,32 +3232,9 @@ const WsPluginCardsReadBranchPlanRpc = Rpc.make(WS_METHODS.pluginCardsReadBranch
   error: PluginCardsRpcError,
 });
 
-const WsPluginCardsSendRunMessageRpc = Rpc.make(WS_METHODS.pluginCardsSendRunMessage, {
-  payload: PluginRunSendInput,
-  success: PluginRunSendResult,
-  error: PluginCardsRpcError,
-});
-
-const WsPluginCardsCancelRunMessageRpc = Rpc.make(WS_METHODS.pluginCardsCancelRunMessage, {
-  payload: PluginRunMessageRef,
-  error: PluginCardsRpcError,
-});
-
-const WsPluginCardsRetryRunMessageRpc = Rpc.make(WS_METHODS.pluginCardsRetryRunMessage, {
-  payload: PluginRunMessageRef,
-  success: PluginRunSendResult,
-  error: PluginCardsRpcError,
-});
-
 const WsPluginCardsDropInitiativeRpc = Rpc.make(WS_METHODS.pluginCardsDropInitiative, {
   payload: PluginInitiativeDropInput,
   success: PluginInitiativeDropResult,
-  error: PluginCardsRpcError,
-});
-
-const WsPluginCardsClosePairRpc = Rpc.make(WS_METHODS.pluginCardsClosePair, {
-  payload: PluginPairCloseInput,
-  success: PluginPairCloseResult,
   error: PluginCardsRpcError,
 });
 
@@ -3330,118 +3265,24 @@ const WsPluginCardsRefreshDispatchReadinessRpc = Rpc.make(
   },
 );
 
-const WsPluginCardsListRunSessionsRpc = Rpc.make(WS_METHODS.pluginCardsListRunSessions, {
-  payload: PluginRunSessionsInput,
-  success: PluginRunSessionsPage,
-  error: PluginCardsRpcError,
-});
-
-const WsDispatchPairSubscribeRpc = Rpc.make(WS_METHODS.dispatchPairSubscribe, {
-  payload: Schema.Struct({}),
-  success: DispatchPairSnapshot,
-  error: DispatchPairRpcError,
-  stream: true,
-});
-
-const WsDispatchPairAuthorizeRpc = Rpc.make(WS_METHODS.dispatchPairAuthorize, {
-  payload: DispatchPairSlugInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairDeclineRpc = Rpc.make(WS_METHODS.dispatchPairDecline, {
-  payload: DispatchPairDeclineInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairSetNotNowRpc = Rpc.make(WS_METHODS.dispatchPairSetNotNow, {
-  payload: DispatchPairSetNotNowInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairStartRpc = Rpc.make(WS_METHODS.dispatchPairStart, {
-  payload: DispatchPairStartInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairSetSupervisionRpc = Rpc.make(WS_METHODS.dispatchPairSetSupervision, {
-  payload: DispatchPairSetSupervisionInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairCheckInRpc = Rpc.make(WS_METHODS.dispatchPairCheckIn, {
-  payload: DispatchPairSlugInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairStopRpc = Rpc.make(WS_METHODS.dispatchPairStop, {
-  payload: DispatchPairStopInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairSettleRpc = Rpc.make(WS_METHODS.dispatchPairSettle, {
-  payload: DispatchPairSlugInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairRaiseCeilingRpc = Rpc.make(WS_METHODS.dispatchPairRaiseCeiling, {
-  payload: DispatchPairRaiseCeilingInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairAnswerDecisionRpc = Rpc.make(WS_METHODS.dispatchPairAnswerDecision, {
-  payload: DispatchPairAnswerDecisionInput,
-  success: DispatchPairActionResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairPackInitiativeRpc = Rpc.make(WS_METHODS.dispatchPairPackInitiative, {
-  payload: DispatchPairPackInput,
-  success: DispatchPairPackResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairUnpackInitiativeRpc = Rpc.make(WS_METHODS.dispatchPairUnpackInitiative, {
-  payload: DispatchPairUnpackInput,
-  success: DispatchPairUnpackResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairReleaseInitiativeRpc = Rpc.make(WS_METHODS.dispatchPairReleaseInitiative, {
-  payload: DispatchPairReleaseInput,
-  success: DispatchPairReleaseResult,
-  error: DispatchPairRpcError,
-});
-
-const WsDispatchPairPreviewInstructionRpc = Rpc.make(WS_METHODS.dispatchPairPreviewInstruction, {
+const WsDispatchInstructionPreviewRpc = Rpc.make(WS_METHODS.dispatchInstructionPreview, {
   payload: DispatchInstructionPreviewInput,
   success: DispatchInstructionPreview,
-  error: DispatchPairRpcError,
+  error: DispatchInstructionFailure,
 });
 
-const WsDispatchPairGiveInstructionRpc = Rpc.make(WS_METHODS.dispatchPairGiveInstruction, {
+const WsDispatchInstructionGiveRpc = Rpc.make(WS_METHODS.dispatchInstructionGive, {
   payload: DispatchInstructionGiveInput,
   success: DispatchInstructionGiveResult,
-  error: DispatchPairRpcError,
+  error: DispatchInstructionFailure,
 });
 
-const WsDispatchPairSubscribeInstructionsRpc = Rpc.make(
-  WS_METHODS.dispatchPairSubscribeInstructions,
-  {
-    payload: DispatchInstructionSubscribeInput,
-    success: DispatchInstructionList,
-    error: DispatchPairRpcError,
-    stream: true,
-  },
-);
+const WsDispatchInstructionSubscribeRpc = Rpc.make(WS_METHODS.dispatchInstructionSubscribe, {
+  payload: DispatchInstructionSubscribeInput,
+  success: DispatchInstructionList,
+  error: DispatchInstructionFailure,
+  stream: true,
+});
 
 const Iter8ReviewRpcError = Schema.Union([Iter8ReviewError, EnvironmentAuthorizationError]);
 
@@ -3709,33 +3550,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsPluginCardsRunActionRpc,
   WsPluginCardsReadAssetRpc,
   WsPluginCardsReadBranchPlanRpc,
-  WsPluginCardsSendRunMessageRpc,
-  WsPluginCardsCancelRunMessageRpc,
-  WsPluginCardsRetryRunMessageRpc,
   WsPluginCardsDropInitiativeRpc,
-  WsPluginCardsClosePairRpc,
   WsPluginCardsCloseInitiativeRpc,
   WsPluginCardsReopenInitiativeRpc,
   WsPluginCardsMoveBoardInitiativeRpc,
   WsPluginCardsRefreshDispatchReadinessRpc,
-  WsPluginCardsListRunSessionsRpc,
-  WsDispatchPairSubscribeRpc,
-  WsDispatchPairAuthorizeRpc,
-  WsDispatchPairDeclineRpc,
-  WsDispatchPairSetNotNowRpc,
-  WsDispatchPairStartRpc,
-  WsDispatchPairSetSupervisionRpc,
-  WsDispatchPairCheckInRpc,
-  WsDispatchPairStopRpc,
-  WsDispatchPairSettleRpc,
-  WsDispatchPairRaiseCeilingRpc,
-  WsDispatchPairAnswerDecisionRpc,
-  WsDispatchPairPackInitiativeRpc,
-  WsDispatchPairUnpackInitiativeRpc,
-  WsDispatchPairReleaseInitiativeRpc,
-  WsDispatchPairPreviewInstructionRpc,
-  WsDispatchPairGiveInstructionRpc,
-  WsDispatchPairSubscribeInstructionsRpc,
+  WsDispatchInstructionPreviewRpc,
+  WsDispatchInstructionGiveRpc,
+  WsDispatchInstructionSubscribeRpc,
   WsIter8SubscribeReviewRpc,
   WsIter8CreateNoteRpc,
   WsIter8UpdateNoteRpc,

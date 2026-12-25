@@ -1,6 +1,6 @@
 # Mobile notifications
 
-Get push alerts, Live Activities, and home-screen widgets on iOS and Android when agents finish, fail, or need your approval or input, or when a [dispatch run](./dispatch-runs.md) needs you or degrades.
+Get push alerts, Live Activities, and home-screen widgets on iOS and Android when agents finish, fail, or need your approval or input.
 
 ## Prerequisites
 

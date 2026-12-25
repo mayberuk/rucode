@@ -182,9 +182,7 @@ import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
-import * as DispatchPairActions from "./dispatchPair/DispatchPairActions.ts";
-import * as DispatchPairBridge from "./dispatchPair/DispatchPairBridge.ts";
-import * as DispatchPairStore from "./dispatchPair/DispatchPairStore.ts";
+import * as DispatchInstructions from "./dispatchInstruction/DispatchInstructions.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as CoordinatorRpc from "./coordinator/CoordinatorRpc.ts";
 import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
@@ -1356,7 +1354,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "provider",
   "orchestration",
   "pluginCards",
-  "dispatchPair",
+  "dispatchInstruction",
   "slack",
 ] as const;
 type SplitWsRpc = Extract<
@@ -3614,19 +3612,9 @@ export const layerWsRpc = (
           yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const dispatchPairHandlers = DispatchPairBridge.rpcHandlers({
-          bridge: yield* Effect.serviceOption(DispatchPairBridge.DispatchPairBridge),
-          actions: yield* Effect.serviceOption(DispatchPairActions.DispatchPairActions),
-          store: yield* Effect.serviceOption(DispatchPairStore.DispatchPairStore),
-          actor: serverAuth.listClientSessions(currentSessionId).pipe(
-            Effect.map((sessions) => sessions.find((session) => session.current)?.client),
-            Effect.orElseSucceed(() => undefined),
-            Effect.map((client) => ({
-              subject: currentSession.subject,
-              label: EnvironmentAuth.clientSessionLabel(client),
-            })),
-          ),
-        });
+        const dispatchInstructionHandlers = DispatchInstructions.rpcHandlers(
+          yield* Effect.serviceOption(DispatchInstructions.DispatchInstructions),
+        );
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
@@ -4230,25 +4218,9 @@ export const layerWsRpc = (
           [WS_METHODS.pluginCardsRunAction]: (input) => pluginCards.runAction(input),
           [WS_METHODS.pluginCardsReadAsset]: (input) => pluginCards.readAsset(input),
           [WS_METHODS.pluginCardsReadBranchPlan]: (input) => pluginCards.readBranchPlan(input),
-          [WS_METHODS.pluginCardsSendRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.sendRunMessage(input)),
-            ),
-          [WS_METHODS.pluginCardsCancelRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.cancelRunMessage(input)),
-            ),
-          [WS_METHODS.pluginCardsRetryRunMessage]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.retryRunMessage(input)),
-            ),
           [WS_METHODS.pluginCardsDropInitiative]: (input) =>
             Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
               Effect.andThen(pluginCards.dropInitiative(input)),
-            ),
-          [WS_METHODS.pluginCardsClosePair]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.closePair(input)),
             ),
           [WS_METHODS.pluginCardsCloseInitiative]: (input) =>
             Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
@@ -4264,11 +4236,7 @@ export const layerWsRpc = (
             }).pipe(Effect.andThen(pluginCards.moveBoardInitiative(input))),
           [WS_METHODS.pluginCardsRefreshDispatchReadiness]: (_input) =>
             pluginCards.refreshDispatchReadiness,
-          [WS_METHODS.pluginCardsListRunSessions]: (input) =>
-            Effect.annotateCurrentSpan({ "dispatch.initiative_slug": input.slug }).pipe(
-              Effect.andThen(pluginCards.listRunSessions(input)),
-            ),
-          ...dispatchPairHandlers,
+          ...dispatchInstructionHandlers,
           [WS_METHODS.iter8SubscribeReview]: () => iter8Review.subscribe,
           [WS_METHODS.iter8CreateNote]: (input) => iter8Review.createNote(input),
           [WS_METHODS.iter8UpdateNote]: (input) => iter8Review.updateNote(input),

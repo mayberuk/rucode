@@ -40,8 +40,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
-import * as DispatchPairState from "../dispatchPair/DispatchPairState.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -952,14 +951,6 @@ it.effect.each([
           RestartGuard.layer.pipe(
             Layer.provide(
               Layer.mergeAll(
-                Layer.mock(DispatchPairState.DispatchPairState)({
-                  latest: Effect.succeed(null),
-                  read: Effect.succeed({
-                    snapshot: { status: "ready", detail: "", pairs: [] },
-                    pending: [],
-                    entries: [],
-                  }),
-                }),
                 Layer.mock(ServerEnvironment.ServerEnvironment)({
                   getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
                 }),

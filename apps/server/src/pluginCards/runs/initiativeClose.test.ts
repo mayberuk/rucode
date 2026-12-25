@@ -1,18 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { PluginDispatchReadiness, PluginInitiativeCloseInput } from "@t3tools/contracts";
+import type { PluginInitiativeCloseInput } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { makeInitiativeClose } from "./initiativeClose.ts";
-import { makePairClose } from "./pairClose.ts";
 
 const services = Layer.provideMerge(ProcessRunner.layer, NodeServices.layer);
 const slug = "release-cleanup";
@@ -21,18 +19,6 @@ const checkout = "/work/release";
 const closedAt = "2026-11-30T12:00:00.000Z";
 
 const showCall = `initiative\tshow\t${slug}\t--json`;
-const statusCall = `pair\tstatus\t${slug}\t--json`;
-const pairCloseCall = [
-  "pair",
-  "close",
-  slug,
-  "--abandon",
-  `--reason=${note}`,
-  "--operator=rucode",
-  `--confirm=pair close --abandon ${slug}`,
-  "--json",
-].join("\t");
-
 const input = (fields: Partial<PluginInitiativeCloseInput> = {}): PluginInitiativeCloseInput => ({
   slug,
   outcome: "unverified",
@@ -40,15 +26,6 @@ const input = (fields: Partial<PluginInitiativeCloseInput> = {}): PluginInitiati
   dir: null,
   ...fields,
 });
-
-const readiness: PluginDispatchReadiness = {
-  checkedAt: closedAt,
-  dp: { status: "ok", path: "/bin/dp", version: "0.83.0", minimumVersion: "0.81.0", detail: null },
-  tmux: { available: true, version: null, reason: null },
-  claude: { found: true, version: null },
-  messaging: { usable: true, reason: null },
-  steering: { available: false, reason: null },
-};
 
 const setup = Effect.fn("InitiativeCloseTest.setup")(function* (
   options: {
@@ -106,8 +83,6 @@ const setup = Effect.fn("InitiativeCloseTest.setup")(function* (
         PATH: `${bin}:/usr/bin:/bin`,
         FAKE_DP_DIR: dir,
         DISPATCH_INITIATIVES_ROOT: root,
-        FAKE_DP_PAIR: "none",
-        FAKE_DP_PAIR_CLOSE: "closed",
         FAKE_DP_CLOSE: "success",
         ...options.dp,
       }),
@@ -128,10 +103,7 @@ const setup = Effect.fn("InitiativeCloseTest.setup")(function* (
           ),
       }),
     );
-  const pairClose = yield* provide(
-    makePairClose({ readiness: { current: Effect.succeed(readiness), changes: Stream.empty } }),
-  );
-  const { close } = yield* provide(makeInitiativeClose({ pairClose }));
+  const { close } = yield* provide(makeInitiativeClose());
   const calls = Effect.gen(function* () {
     return (yield* fs.exists(`${dir}/calls.log`))
       ? (yield* fs.readFileString(`${dir}/calls.log`)).split("\n").filter((line) => line !== "")
@@ -142,7 +114,7 @@ const setup = Effect.fn("InitiativeCloseTest.setup")(function* (
 
 it.layer(services)("initiative close", (it) => {
   it.effect.each(["verified", "unverified", "dropped"] as const)(
-    "closes a %s initiative with no pair and returns the outcome and close time",
+    "closes a %s initiative and returns the outcome and close time",
     (outcome) =>
       Effect.gen(function* () {
         const { close, calls } = yield* setup();
@@ -154,59 +126,7 @@ it.layer(services)("initiative close", (it) => {
         });
         expect(yield* calls).toEqual([
           showCall,
-          statusCall,
           `initiative\tclose\t${slug}\t--${outcome}=${note}`,
-        ]);
-      }),
-  );
-
-  it.effect("treats dp's pair_not_found as no pair", () =>
-    Effect.gen(function* () {
-      const { close, calls } = yield* setup({ dp: { FAKE_DP_PAIR: "not_found" } });
-      expect((yield* close(input())).pair).toBe("none");
-      expect(yield* calls).toEqual([
-        showCall,
-        statusCall,
-        `initiative\tclose\t${slug}\t--unverified=${note}`,
-      ]);
-    }),
-  );
-
-  it.effect.each(["running", "degraded", "maintenance"])(
-    "abandons a %s pair with the note only after dp accepted the initiative close",
-    (state) =>
-      Effect.gen(function* () {
-        const { close, calls } = yield* setup({
-          dp: { FAKE_DP_PAIR: state },
-          pairRecordDir: checkout,
-        });
-        expect(yield* close(input({ dir: checkout }))).toEqual({
-          slug,
-          outcome: "unverified",
-          closedAt,
-          pair: "closed",
-        });
-        expect(yield* calls).toEqual([
-          showCall,
-          statusCall,
-          `initiative\tclose\t${slug}\t--unverified=${note}\t--dir=${checkout}`,
-          pairCloseCall,
-        ]);
-      }),
-  );
-
-  it.effect.each(["consult_missing", "design_sweep_open"])(
-    "leaves an open pair alone when dp refuses the close with %s",
-    (refusal) =>
-      Effect.gen(function* () {
-        const { close, calls } = yield* setup({
-          dp: { FAKE_DP_PAIR: "running", FAKE_DP_CLOSE: refusal },
-        });
-        yield* Effect.flip(close(input()));
-        expect(yield* calls).toEqual([
-          showCall,
-          statusCall,
-          `initiative\tclose\t${slug}\t--unverified=${note}`,
         ]);
       }),
   );
@@ -216,7 +136,7 @@ it.layer(services)("initiative close", (it) => {
     () =>
       Effect.gen(function* () {
         const { close } = yield* setup({
-          dp: { FAKE_DP_PAIR: "running", FAKE_DP_CLOSE: "design_sweep_open" },
+          dp: { FAKE_DP_CLOSE: "design_sweep_open" },
         });
         const error = yield* Effect.flip(close(input()));
         expect(error.reason).toBe("close-refused");
@@ -226,50 +146,7 @@ it.layer(services)("initiative close", (it) => {
       }),
   );
 
-  it.effect("reports the close, not an error, when the pair cannot be abandoned afterwards", () =>
-    Effect.gen(function* () {
-      const { close, calls } = yield* setup({
-        dp: { FAKE_DP_PAIR: "running", FAKE_DP_PAIR_CLOSE: "refused" },
-      });
-      expect(yield* close(input())).toEqual({
-        slug,
-        outcome: "unverified",
-        closedAt,
-        pair: "open",
-      });
-      expect(yield* calls).toEqual([
-        showCall,
-        statusCall,
-        `initiative\tclose\t${slug}\t--unverified=${note}`,
-        pairCloseCall,
-      ]);
-    }),
-  );
-
-  it.effect(
-    "refuses a note over 500 characters before changing anything while a pair is open",
-    () =>
-      Effect.gen(function* () {
-        const longNote = "x".repeat(501);
-        const { close, calls } = yield* setup({ dp: { FAKE_DP_PAIR: "running" } });
-        const error = yield* Effect.flip(close(input({ note: longNote })));
-        expect(error.reason).toBe("close-refused");
-        expect(error.detail).toContain("500");
-        expect(error.detail).toContain("501");
-        expect(yield* calls).toEqual([showCall, statusCall]);
-      }),
-  );
-
-  it.effect("accepts a note of exactly 500 characters while a pair is open", () =>
-    Effect.gen(function* () {
-      const edge = "x".repeat(500);
-      const { close, calls } = yield* setup({ dp: { FAKE_DP_PAIR: "running" } });
-      expect((yield* close(input({ note: edge }))).pair).toBe("closed");
-      expect((yield* calls).at(-2)).toBe(`initiative\tclose\t${slug}\t--unverified=${edge}`);
-    }),
-  );
-
-  it.effect("passes the full note to dp when no pair needs it as a reason", () =>
+  it.effect("passes a note longer than 500 characters to dp in full", () =>
     Effect.gen(function* () {
       const longNote = "y".repeat(700);
       const { close, calls } = yield* setup();
@@ -290,19 +167,16 @@ it.layer(services)("initiative close", (it) => {
       }),
   );
 
-  it.effect(
-    "marks a dp timeout during the close as an unknown outcome and leaves the pair alone",
-    () =>
-      Effect.gen(function* () {
-        const { close, calls } = yield* setup({
-          dp: { FAKE_DP_PAIR: "running" },
-          timeOutOn: ({ args }) => args[0] === "initiative" && args[1] === "close",
-        });
-        expect(yield* Effect.flip(close(input()))).toMatchObject({
-          reason: "close-outcome-unknown",
-        });
-        expect(yield* calls).toEqual([showCall, statusCall]);
-      }),
+  it.effect("marks a dp timeout during the close as an unknown outcome", () =>
+    Effect.gen(function* () {
+      const { close, calls } = yield* setup({
+        timeOutOn: ({ args }) => args[0] === "initiative" && args[1] === "close",
+      });
+      expect(yield* Effect.flip(close(input()))).toMatchObject({
+        reason: "close-outcome-unknown",
+      });
+      expect(yield* calls).toEqual([showCall]);
+    }),
   );
 
   it.effect("keeps a timeout of a read-only dp call a plain failure", () =>
@@ -311,28 +185,6 @@ it.layer(services)("initiative close", (it) => {
         timeOutOn: ({ args }) => args[0] === "initiative" && args[1] === "show",
       });
       expect(yield* Effect.flip(close(input()))).toMatchObject({ reason: "dp-failed" });
-    }),
-  );
-
-  it.effect.each(["closing", "closed"] as const)(
-    "leaves a %s pair alone and reports its state",
-    (state) =>
-      Effect.gen(function* () {
-        const { close, calls } = yield* setup({ dp: { FAKE_DP_PAIR: state } });
-        expect((yield* close(input())).pair).toBe(state);
-        expect(yield* calls).toEqual([
-          showCall,
-          statusCall,
-          `initiative\tclose\t${slug}\t--unverified=${note}`,
-        ]);
-      }),
-  );
-
-  it.effect("stops before the initiative close when the pair status cannot be read", () =>
-    Effect.gen(function* () {
-      const { close, calls } = yield* setup({ dp: { FAKE_DP_PAIR: "haunted" } });
-      expect(yield* Effect.flip(close(input()))).toMatchObject({ reason: "dp-incompatible" });
-      expect(yield* calls).toEqual([showCall, statusCall]);
     }),
   );
 
@@ -463,11 +315,7 @@ it.layer(services)("initiative close", (it) => {
       });
       yield* Deferred.succeed(finishClose, undefined);
       expect((yield* Fiber.join(first)).outcome).toBe("unverified");
-      expect(yield* calls).toEqual([
-        showCall,
-        statusCall,
-        `initiative\tclose\t${slug}\t--unverified=${note}`,
-      ]);
+      expect(yield* calls).toEqual([showCall, `initiative\tclose\t${slug}\t--unverified=${note}`]);
       // The claim is released once the first close settles.
       expect((yield* close(input())).outcome).toBe("unverified");
     }),

@@ -60,7 +60,7 @@ import {
   PencilIcon,
   LinkIcon,
 } from "lucide-react";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
@@ -126,9 +126,6 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { usePairRoleLabel } from "./pair/pairCopy";
-import { type SupervisorNoteView, useSupervisorNote } from "./pair/pairState";
-import { SupervisorNoteStatus } from "./pair/SupervisorNoteStatus";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -438,29 +435,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         </>
       ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
         <AutomationMessageRow row={row} note={note} />
-      ) : row.message.senderThreadId === undefined || row.message.linkedSender !== undefined ? (
-        <UserTimelineRow row={row} supervisor={null} note={note} />
       ) : (
-        <SupervisorAwareRow row={row} senderThreadId={row.message.senderThreadId} note={note} />
+        <UserTimelineRow row={row} note={note} />
       )}
     </>
   );
-}
-
-// Split out so the pair subscription is only read for messages another thread sent.
-function SupervisorAwareRow(props: {
-  readonly row: Extract<TimelineRow, { kind: "message" }>;
-  readonly senderThreadId: ThreadId;
-  readonly note: ReactNode;
-}) {
-  const ctx = use(TimelineRowCtx);
-  const supervisor = useSupervisorNote({
-    environmentId: ctx.activeThreadEnvironmentId,
-    threadId: ctx.threadRef?.threadId,
-    senderThreadId: props.senderThreadId,
-    messageId: props.row.message.id,
-  });
-  return <UserTimelineRow row={props.row} supervisor={supervisor} note={props.note} />;
 }
 
 /**
@@ -702,16 +681,13 @@ export function FoldedMessageHeader(props: {
 
 function UserTimelineRow({
   row,
-  supervisor,
   note,
 }: {
   row: Extract<TimelineRow, { kind: "message" }>;
-  supervisor: SupervisorNoteView | null;
   note: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const supervisorLabel = usePairRoleLabel()("supervisor");
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
@@ -747,14 +723,9 @@ function UserTimelineRow({
   const userMessage = resolveUserMessagePresentation(row.message);
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
-  const author =
-    supervisor !== null
-      ? supervisorLabel
-      : userMessage.attribution === "t3code"
-        ? "RuCode"
-        : ownerAuthor;
+  const author = userMessage.attribution === "t3code" ? "RuCode" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent" && supervisor === null;
+  const folded = userMessage.attribution === "agent";
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
@@ -1242,7 +1213,6 @@ function UserTimelineRow({
     <div
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
-      data-supervisor-note={supervisor === null ? undefined : "true"}
     >
       {userMessage.attribution === "t3code" ? (
         <p
@@ -1258,11 +1228,7 @@ function UserTimelineRow({
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      {supervisor?.readState != null ? (
-        <SupervisorNoteStatus state={supervisor.readState} />
-      ) : (
-        <UserMessageDeliveryMarker row={row} />
-      )}
+      <UserMessageDeliveryMarker row={row} />
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
@@ -1292,7 +1258,7 @@ function UserTimelineRow({
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
             : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
-          !folded && supervisor === null && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
         data-user-message-bubble=""
@@ -1307,17 +1273,6 @@ function UserTimelineRow({
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
-        {supervisor !== null ? (
-          <div className="flex items-center gap-1.5 px-3 pt-2 text-sm">
-            <MessagesSquareIcon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
-            <InlineButton
-              onClick={() => ctx.onOpenThread(supervisor.supervisorThreadId)}
-              tone="muted"
-            >
-              {supervisorLabel}
-            </InlineButton>
-          </div>
-        ) : null}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1342,7 +1297,6 @@ function UserTimelineRow({
               dir={markdownProseDirection(resolvedContext.text)}
               className={cn(
                 folded && "px-3 pb-3",
-                supervisor !== null && "px-3 pt-1 pb-3",
                 folded && !ctx.findActive && "max-h-96 overflow-auto",
               )}
             >

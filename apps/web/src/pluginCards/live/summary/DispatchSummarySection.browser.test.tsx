@@ -117,9 +117,7 @@ it("renders the empty attention message alongside each allowance row and all cou
   expect(screen.getByText("account-b · Usage unknown", { exact: true }).element()).toBeVisible();
   expect(screen.getByText(/Runs out/).elements()).toHaveLength(0);
   expect(
-    screen
-      .getByText("0 waiting on you · 2 open pairs · 3 running · 4 queued", { exact: true })
-      .element(),
+    screen.getByText("0 waiting on you · 3 running · 4 queued", { exact: true }).element(),
   ).toBeVisible();
   expect(screen.getByText("Updated 2m ago", { exact: true }).element()).toBeVisible();
 });

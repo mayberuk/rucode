@@ -22,7 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
-import * as RestartGuard from "../../../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../../../restart/RestartGuard.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -217,13 +217,17 @@ const RestartBlockers = Schema.Array(
       "subagent",
       "background_shell",
       "scheduled_task",
+      // Not produced here; an older linked server's answer still decodes through this.
       "dispatch_part",
     ]),
     threadId: Schema.NullOr(ThreadId),
     title: Schema.NullOr(Schema.String),
   }),
 );
-const RestartSources = Schema.Array(Schema.Literals(RestartGuard.restartSources));
+// `dispatch_parts` is not produced here; an older linked server's answer still decodes through it.
+const RestartSources = Schema.Array(
+  Schema.Literals([...RestartGuard.restartSources, "dispatch_parts"]),
+);
 const EnvironmentRestartTool = Tool.make("t3_environment_restart", {
   ...shared,
   dependencies: [...shared.dependencies, SafeRestart.SafeRestart],

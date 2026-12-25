@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 import { use, type ComponentProps } from "react";
 
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
@@ -26,7 +26,7 @@ import {
 } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { useAgentModelCatalog } from "../agentModels.logic";
@@ -86,19 +86,10 @@ function StatusSlot({
       );
     default: {
       const { icon: Icon, className } = BOARD_CARD_STATUS_LOOK[status.kind];
-      const label =
-        status.kind === "working"
-          ? status.sinceMs === null
-            ? gt({ context: "initiative status" })`Working`
-            : gt({ context: "initiative status" })`Working ${{ duration: age(status.sinceMs) }}`
-          : {
-              input: gt({ context: "initiative status: needs user input" })`Input`,
-              decision: gt({ context: "initiative status: decision waiting" })`Decision`,
-              ceiling: gt({ context: "initiative status: spend ceiling reached" })`Paused`,
-              failed: gt({ context: "initiative status" })`Failed`,
-              stuck: gt({ context: "initiative status" })`Stuck`,
-              offline: gt({ context: "initiative status: machine offline" })`Offline`,
-            }[status.kind];
+      const label = {
+        decision: gt({ context: "initiative status: decision waiting" })`Decision`,
+        offline: gt({ context: "initiative status: machine offline" })`Offline`,
+      }[status.kind];
       return (
         <span
           className={cn(
@@ -115,31 +106,12 @@ function StatusSlot({
 }
 
 function SpendItem({ card }: { readonly card: BoardLaneCard }) {
-  const gt = useGT();
   const spend = boardCardSpend(card);
-  const amount = (usd: number, estimated: boolean) =>
-    `${estimated ? "~" : ""}${formatWholeUsd(usd)}`;
   switch (spend.kind) {
     case "none":
       return null;
     case "total":
-      return <>{amount(spend.usd, spend.estimated)}</>;
-    case "of":
-      return (
-        <span
-          className={cn("inline-flex items-center gap-1", spend.near && "text-warning-foreground")}
-        >
-          {spend.near ? <TriangleAlertIcon aria-hidden className="size-3" /> : null}
-          {gt`${{ spent: amount(spend.usd, spend.estimated) }} of ${{ ceiling: formatWholeUsd(spend.ceilingUsd) }}`}
-        </span>
-      );
-    case "ceiling-reached":
-      return (
-        <span className="inline-flex items-center gap-1 text-warning-foreground">
-          <TriangleAlertIcon aria-hidden className="size-3" />
-          {gt`${{ ceiling: formatWholeUsd(spend.ceilingUsd) }} ceiling reached`}
-        </span>
-      );
+      return <>{`${spend.estimated ? "~" : ""}${formatWholeUsd(spend.usd)}`}</>;
   }
 }
 
@@ -172,7 +144,8 @@ function ReopenMenuItem({ card }: { readonly card: BoardLaneCard }) {
   const gt = useGT();
   const requestReopen = use(ReopenInitiativeRequestContext);
   const { environmentId, slug, title, online } = card;
-  const allowed = useAtomValue(runsAtoms.reopenInitiative.permissionAtom(environmentId)) === true;
+  const allowed =
+    useAtomValue(pluginCardsAtoms.reopenInitiative.permissionAtom(environmentId)) === true;
   return (
     <MenuItem
       disabled={!online || !allowed || requestReopen === null}
@@ -215,9 +188,9 @@ export function BoardCard({
   const catalog = useAgentModelCatalog(card.environmentId);
   const agentsLine = boardCardAgentsLine(card, catalog, messages);
   const canMove =
-    useAtomValue(runsAtoms.moveBoardInitiative.permissionAtom(card.environmentId)) === true;
+    useAtomValue(pluginCardsAtoms.moveBoardInitiative.permissionAtom(card.environmentId)) === true;
   const canClose =
-    useAtomValue(runsAtoms.closeInitiative.permissionAtom(card.environmentId)) === true;
+    useAtomValue(pluginCardsAtoms.closeInitiative.permissionAtom(card.environmentId)) === true;
   const writable = card.online && board !== undefined && board.unreadable === undefined;
   const open = card.lane !== "done" && !held;
   const actions: BoardLaneCardActions = {

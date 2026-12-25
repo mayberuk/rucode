@@ -26,9 +26,6 @@ import { useRouter } from "@tanstack/react-router";
 import { type M, useGT, useMessages, msg } from "gt-react";
 
 import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
-import { usePairForThread } from "../components/chat/pair/pairState";
-import { pairActions } from "../components/chat/pair/pairView.logic";
-import { usePairActions } from "../components/chat/pair/usePairActions";
 import {
   useCoordinatorFeed,
   useCoordinatorThreadIds,
@@ -39,7 +36,6 @@ import {
   canMarkLatestRunUnread,
   coordinatorMenuState,
   isThreadTriageAction,
-  pairActionOfMenuId,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
@@ -136,8 +132,6 @@ export function useThreadActionMenu(input: {
   const coordinatorCommandOptions = { reportFailure: false };
   const oversee = useAtomCommand(overseeThread, coordinatorCommandOptions);
   const release = useAtomCommand(releaseThread, coordinatorCommandOptions);
-  const pairEntry = usePairForThread(threadRef?.environmentId ?? null, threadRef?.threadId ?? null);
-  const pairControls = usePairActions(threadRef?.environmentId ?? null, pairEntry?.pair ?? null);
   const gt = useGT();
   const continueInTerminal = useContinueInTerminal();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -181,15 +175,6 @@ export function useThreadActionMenu(input: {
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
-        pair:
-          pairEntry === null
-            ? null
-            : {
-                slug: pairEntry.pair.initiative,
-                actions: pairActions(pairEntry.pair).filter((item) =>
-                  pairControls.allowed(item.id),
-                ),
-              },
         coordinator:
           coordinatorThreadIds.get(threadRef.environmentId) === threadRef.threadId
             ? { isCoordinator: true, isCoordinated: false, available: false }
@@ -264,11 +249,6 @@ export function useThreadActionMenu(input: {
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result), m);
         }
-        return;
-      }
-      const pairAction = pairActionOfMenuId(action);
-      if (pairAction !== null) {
-        await pairControls.run(pairAction);
         return;
       }
       if (action.startsWith("group:")) {
@@ -432,7 +412,6 @@ export function useThreadActionMenu(input: {
             environmentId: threadRef.environmentId,
             threadId: threadRef.threadId,
             threadTitle: thread.title,
-            ...(pairEntry === null ? {} : { slug: pairEntry.pair.initiative }),
           });
           return;
         case "turn-into-project": {

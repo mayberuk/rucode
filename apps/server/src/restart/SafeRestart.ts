@@ -17,8 +17,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as BootService from "../cloud/bootService.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
+import * as RestartGuard from "./RestartGuard.ts";
 
 const refusalMessages = {
   "desktop-app-hosted":
@@ -34,8 +34,6 @@ const refusalMessages = {
     "A restart on this account needs a valid launch fence, but the fence has expired. Renew the fence with dp fence, then try again.",
   "fence-unreadable":
     "A restart on this account needs a valid launch fence, but the fence record cannot be read. Check the fence with dp fence, then try again.",
-  "dp-too-old":
-    "The installed dp is too old to report running dispatch parts, so it would never be safe to restart. Update the dispatch plugin, then try again.",
   "stored-work":
     "A restart on this account also needs no stored work, which does not clear while launches are refused. Delete the queued messages, or open the fence with dp fence and let them run (send any that are held), and stop the pull request watches. Then close the fence and try again.",
 } as const;
@@ -50,7 +48,6 @@ class SafeRestartRefused extends Schema.TaggedError<SafeRestartRefused>()("SafeR
     "fence-open",
     "fence-stale",
     "fence-unreadable",
-    "dp-too-old",
     "stored-work",
   ]),
   stored: Schema.optionalKey(
@@ -293,9 +290,6 @@ const make = Effect.gen(function* () {
           stored: { queuedRuns, heldRuns, pullRequestWatches },
         });
       }
-    }
-    if (yield* restartGuard.dpTooOld) {
-      return yield* new SafeRestartRefused({ reason: "dp-too-old" });
     }
     const held = yield* Deferred.make<void>();
     const firstRead = yield* Deferred.make<void>();

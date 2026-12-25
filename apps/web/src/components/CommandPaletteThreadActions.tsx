@@ -1,10 +1,8 @@
 import type { ContextMenuItem, ScopedThreadRef } from "@t3tools/contracts";
 import {
   ArchiveIcon,
-  CalendarClockIcon,
   CheckIcon,
   CircleCheckIcon,
-  CircleStopIcon,
   ClockIcon,
   CopyIcon,
   FolderIcon,
@@ -19,10 +17,8 @@ import {
   MessageSquarePlusIcon,
   MonitorUpIcon,
   OrbitIcon,
-  PauseIcon,
   PinIcon,
   PinOffIcon,
-  PlayIcon,
   RefreshCwIcon,
   ScrollTextIcon,
   SquareArrowDownLeftIcon,
@@ -40,7 +36,6 @@ import {
 } from "./CommandPalette.logic";
 import {
   isCoordinatorMenuId,
-  pairActionOfMenuId,
   THREAD_ACTION_SHORTCUTS,
   type ThreadActionMenuId,
 } from "./threadActionMenu.logic";
@@ -49,9 +44,7 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
-  "calendar-clock": CalendarClockIcon,
   "circle-check": CircleCheckIcon,
-  "circle-stop": CircleStopIcon,
   clock: ClockIcon,
   copy: CopyIcon,
   folder: FolderIcon,
@@ -63,10 +56,8 @@ const ICONS: Record<string, LucideIcon> = {
   "message-square-plus": MessageSquarePlusIcon,
   "monitor-up": MonitorUpIcon,
   orbit: OrbitIcon,
-  pause: PauseIcon,
   pin: PinIcon,
   "pin-off": PinOffIcon,
-  play: PlayIcon,
   "refresh-cw": RefreshCwIcon,
   "scroll-text": ScrollTextIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
@@ -102,10 +93,8 @@ export function useCommandPaletteThreadActions(input: {
     const Icon = item.icon ? ICONS[item.icon] : undefined;
     const shared = {
       value: `thread-action:${item.id}`,
-      // "Check in now" never says pair, and searching for the pair should find its controls.
       searchTerms: [
         ...(SEARCH_TERMS[item.id] ?? []),
-        ...(pairActionOfMenuId(item.id) === null ? [] : ["pair"]),
         ...(isCoordinatorMenuId(item.id) ? ["coordinator"] : []),
       ],
       title: item.label,

@@ -7,7 +7,7 @@ import { act, render } from "../../../../test/render";
 import { InstructionDialogHost, openInstructionDialog } from "./InstructionDialogHost";
 
 const environmentId = EnvironmentId.make("devbox-env");
-const driver = ThreadId.make("thread:dp-pair:checkout:driver");
+const driver = ThreadId.make("thread:checkout:driver");
 const other = ThreadId.make("thread:other");
 
 const state = vi.hoisted(() => ({
@@ -89,7 +89,7 @@ describe("InstructionDialogHost", () => {
     const dialog = shown(screen);
     expect(dialog?.dataset).toMatchObject({
       environment: "devbox-env",
-      thread: "thread:dp-pair:checkout:driver",
+      thread: "thread:checkout:driver",
       title: "Checkout driver",
       slug: "checkout",
     });

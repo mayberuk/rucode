@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import type { CloseSubmitOutcome } from "./closeInitiative.logic";
@@ -23,7 +23,9 @@ const isPluginCardError = Schema.is(PluginCardError);
 export function useCloseInitiative(
   environmentId: EnvironmentId,
 ): (input: PluginInitiativeCloseInput) => Promise<CloseSubmitOutcome> {
-  const closeInitiative = useAtomCommand(runsAtoms.closeInitiative, { reportFailure: false });
+  const closeInitiative = useAtomCommand(pluginCardsAtoms.closeInitiative, {
+    reportFailure: false,
+  });
   return async (input) => {
     const result = await closeInitiative({ environmentId, input });
     if (result._tag === "Success") return { type: "closed", result: result.value };

@@ -128,11 +128,9 @@ const inputs = (overrides: Partial<InitiativeBoardInputs> = {}): InitiativeBoard
   slug: "alpha",
   state: state(),
   registry: null,
-  ceilingUsd: null,
   records: new Map(),
   openDecisions: [],
   parts: [],
-  seats: [],
   costKeys: new Map(),
   complete: false,
   ...overrides,
@@ -455,7 +453,7 @@ describe("waves", () => {
 });
 
 describe("agents", () => {
-  it("reports a running reviewer and driver, and counts five distinct runs by model", () => {
+  it("reports a running reviewer and counts three distinct runs by model", () => {
     const reviewer = executor({
       id: "review-1",
       kind: "review-thread",
@@ -477,18 +475,14 @@ describe("agents", () => {
         costKeys: new Map([
           ["part-a", ["review-thread:review-1|1|1795255200", "fixer:fix-1|1|1795255200"]],
         ]),
-        seats: [{ role: "driver", model: "sonnet", incarnations: 2, open: true }],
         complete: true,
       }),
     );
 
     expect(board.agents).toEqual({
-      running: [
-        { engine: "claude", model: "sonnet", role: "driver", part: null },
-        { engine: "codex", model: "gpt-6.2-sol", role: "reviewer", part: "part-a" },
-      ],
+      running: [{ engine: "codex", model: "gpt-6.2-sol", role: "reviewer", part: "part-a" }],
       soFar: {
-        runs: 5,
+        runs: 3,
         byModel: [
           {
             engine: "codex",
@@ -496,16 +490,12 @@ describe("agents", () => {
             runs: 1,
             roles: [{ role: "reviewer", runs: 1 }],
           },
-          { engine: "claude", model: "sonnet", runs: 1, roles: [{ role: "driver", runs: 1 }] },
           { engine: "codex", model: null, runs: 1, roles: [{ role: "executor", runs: 1 }] },
           {
             engine: null,
             model: null,
-            runs: 2,
-            roles: [
-              { role: "driver", runs: 1 },
-              { role: "fixer", runs: 1 },
-            ],
+            runs: 1,
+            roles: [{ role: "fixer", runs: 1 }],
           },
         ],
         complete: true,
@@ -1065,12 +1055,11 @@ describe("part times", () => {
 });
 
 describe("initiative totals", () => {
-  it("takes title, start and spend from the ledger, registry and ceiling", () => {
+  it("takes title, start and spend from the ledger and registry", () => {
     const board = buildInitiativeBoard(
       inputs({
         state: state({ parts: [ledgerPart("part-a", 1, "gate-pass")] }),
         registry: registry({ reportedCostUsd: 14.2, totalCostState: "estimated" }),
-        ceilingUsd: 60,
       }),
     );
 
@@ -1078,13 +1067,13 @@ describe("initiative totals", () => {
     expect(board.title).toBe("Alpha rollout");
     expect(board.closed).toBe(false);
     expect(board.startedAt).toBe("2026-11-20T08:00:00Z");
-    expect(board.spend).toEqual({ usd: 14.2, state: "estimated", ceilingUsd: 60 });
+    expect(board.spend).toEqual({ usd: 14.2, state: "estimated", ceilingUsd: null });
   });
 
   it("reports unknown spend and no start without a registry entry", () => {
-    const board = buildInitiativeBoard(inputs({ ceilingUsd: 25 }));
+    const board = buildInitiativeBoard(inputs());
 
-    expect(board.spend).toEqual({ usd: null, state: "unknown", ceilingUsd: 25 });
+    expect(board.spend).toEqual({ usd: null, state: "unknown", ceilingUsd: null });
     expect(board.startedAt).toBeNull();
   });
 });

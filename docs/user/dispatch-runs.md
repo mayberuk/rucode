@@ -1,8 +1,6 @@
-# The Board and dispatch runs
+# The Board
 
-The Board is where you follow, triage and close the initiatives dispatch is working on. Each
-initiative has a run: a driver and supervisor pair. The driver does the work. The supervisor checks
-in on it, asks you when a decision is yours, and wraps up near the budget.
+The Board is where you follow, triage and close the initiatives dispatch is working on.
 
 ## The Board
 
@@ -26,10 +24,9 @@ Drag cards to put them in the order you want. To move a card with the keyboard, 
 menu and choose **Move to**. If the Board changed elsewhere while you were moving a card, RuCode
 shows the latest placement. You can try the move again.
 
-A card moves to **Now** when its pair starts. It moves to **Done** when you close or drop the
-initiative, wherever you do it, and returns to its previous column when you reopen it. The
-**Moved itself** line shows where a card came from only when the move was triggered outside the
-Board.
+A card moves to **Done** when you close or drop the initiative, wherever you do it, and returns to
+its previous column when you reopen it. The **Moved itself** line shows where a card came from only
+when the move was triggered outside the Board.
 
 In a narrow window, columns out of view fold into a row of column names with card counts. Select
 a name to scroll to that column.
@@ -46,8 +43,7 @@ merged and a suggested way to close it, which is the quickest way to clear out o
 
 **Done** means the initiative is closed. When you drag a card to **Done**, RuCode opens the close
 dialog. Choose **Cancel** to put the card back in its previous column. You can also choose
-**Close…** or **Drop…** from the card's actions menu. If the initiative's run is still open,
-RuCode ends it first.
+**Close…** or **Drop…** from the card's actions menu.
 
 - Choose **Verified** if the result was used and write the evidence.
 - Choose **Unverified** if the work finished and the result hasn't been used yet. Write the reason.
@@ -66,29 +62,6 @@ least three words. A dropped initiative skips the review check on its own.
 If RuCode can't confirm whether dispatch closed it, the card moves only when dispatch records the
 close, so check the Board before trying again. If the initiative's checkout changed while the
 dialog was open, close the dialog and review the refreshed card.
-
-## Watch a run
-
-On web and desktop, open the driver or supervisor's thread. The bar above the conversation shows
-the run's status and how much it has spent against its budget.
-In a wide window the status card floats at the top right of the chat. In a narrow one, select the
-status badge to open it. The card also lists flags and the supervisor's last check-in.
-
-The status says what the run needs from you:
-
-- **Running** is normal. A count such as "2 flags" means dispatch raised something worth a look.
-- **Waiting on you** means a decision is yours. The status card shows the supervisor's question
-  and a **Reply** button that quotes it in the composer.
-- **Rate-limited** means Claude's usage window on that environment is spent. The run can't answer
-  until the window resets. The status shows the reset time when it is known.
-- **Degraded** means the run reported a problem. **Done** and **Closed** mean it has ended.
-- **Offline** and **Reconnecting** mean RuCode cannot reach the environment. The run is shown dimmed
-  as it was last seen, and it may have moved on. Choose **Retry now** in the banner above the
-  composer to reconnect.
-
-Flags are short notes such as a question for you, a late check-in, a driver that is waiting, or
-spend near the budget. The budget is a target: the supervisor wraps up near it, but nothing stops
-the run at that point. A "~" before an amount means the spend is an estimate.
 
 ## Follow a wave in the chat
 
@@ -110,32 +83,17 @@ updates while dp works.
 Hover an agent row, or move to it with the keyboard, to see what it is doing now and how many turns
 it has taken. A row with neither shows nothing extra.
 
-## Steer a run
+## Send an instruction
 
-The Run page no longer sends messages to terminal-hosted pairs. Earlier queued messages show as
-**Failed**. For a terminal-hosted pair, use **Open in terminal** to copy the command for attaching
-to the session. If you started the pair from a RuCode chat, open its **Driver** or **Supervisor**
-thread and send your message there.
+On web and desktop, you can tell a run's driver thread to stop, wait or carry on. Choose
+**Send instruction…** in the thread's menu, enter the run's name and pick **Stop**, **Hold**,
+**Resume** or **Note**. A note needs text, and the other three can carry it too.
 
-The Run page composer reports that steering is unavailable. It also shows when the pair is
-closed, the environment is offline, dispatch is missing, too old or unreadable, or Claude is
-signed out.
-
-To end a run and keep its initiative open, choose **Close pair…** from the menu above its
-conversation. You can include a reason. Dispatch can close a finished pair once the driver has
-written its done file and all parts are recorded as merged.
+Choose **Review** to see exactly what will be sent, then **Send instruction**. Dispatch records the
+instruction and the thread gets a message pointing to it. If dispatch refuses, the dialog says why.
+If it was recorded but not delivered, choose **Deliver again**. The dialog also lists earlier
+instructions and whether the driver accepted them.
 
 ## On the phone
 
-The Board has no phone version yet, so triage and close initiatives on a computer. A run's own page
-is on the phone.
-
-Open a run's driver or supervisor thread and its Run page opens first. It shows the same status,
-flags, budget and **Waiting on you** questions with **Reply**. A **Driver** and **Supervisor
-check-ins** switch shows each session's activity. The **Open run** button in a thread's header
-leads back to the page. Earlier messages are still listed there.
-
-Use a computer to close a pair, take over a session, or open it in a terminal.
-
-When a run needs a decision or degrades, your phone gets an alert if
-[mobile notifications](mobile-notifications.md) are on. Tap it to open the run.
+The Board has no phone version yet, so triage and close initiatives on a computer.

@@ -95,9 +95,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeProjectClones
   | typeof WS_METHODS.pluginCardsSubscribeThread
   | typeof WS_METHODS.pluginCardsSubscribeLive
+  | typeof WS_METHODS.dispatchInstructionSubscribe
   | typeof WS_METHODS.pluginCardsSubscribeInitiative
-  | typeof WS_METHODS.dispatchPairSubscribe
-  | typeof WS_METHODS.dispatchPairSubscribeInstructions
   | typeof WS_METHODS.iter8SubscribeReview
   | typeof WS_METHODS.jarvisSubscribeToday
   | typeof WS_METHODS.coordinatorSubscribe

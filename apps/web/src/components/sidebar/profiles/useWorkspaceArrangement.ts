@@ -63,7 +63,6 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../../state/use-orchestration-command";
 import { useThreadSelectionStore } from "../../../threadSelectionStore";
 import { useUiStateStore } from "../../../uiStateStore";
-import type { PairWaitingKind } from "../../chat/pair/pairState";
 import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
 import { coordinatorHomesAtom } from "../../coordinator/useCoordinator";
 import {
@@ -72,7 +71,6 @@ import {
   resolveThreadLastVisitedAt,
   type SidebarSection,
   useSnoozeWakeClock,
-  withoutNestedPairSeats,
 } from "../../Sidebar.logic";
 import { joinMenuGroups } from "../../threadActionMenu.logic";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
@@ -93,8 +91,6 @@ interface WorkspaceArrangementInput {
   readonly coordinatorThreadIds: ReadonlyMap<EnvironmentId, ThreadId>;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly decisionThreadKeys: ReadonlySet<string>;
-  readonly pairWaitingKeys: ReadonlyMap<string, PairWaitingKind>;
-  readonly pairSeatKeys: ReadonlySet<string>;
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly contentRef: RefObject<HTMLElement | null>;
   readonly routeReveal: SidebarRouteReveal;
@@ -744,7 +740,7 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
   readonly item: ProfileSwitcherItem;
   readonly arrangement: WorkspaceArrangement;
 }> {
-  const { profiles, lostLogins, listStates, pairSeatKeys, records } = input;
+  const { profiles, lostLogins, listStates, records } = input;
   if (profiles.length === 0) return [];
   const now = new Date().toISOString();
   const all = [
@@ -773,7 +769,7 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
     delegatedUnderParent: input.delegatedUnderParent,
   });
   const partition = partitionThreadList({
-    threads: withoutNestedPairSeats(split.visibleThreads, pairSeatKeys),
+    threads: split.visibleThreads,
     now,
     delegatedUnderParent: input.delegatedUnderParent,
     workingShelfEnabled: true,
@@ -813,7 +809,6 @@ function arrangeWorkspaces(input: ArrangeWorkspacesInput): ReadonlyArray<{
           input.lastVisitedAtById[key],
         ),
         hasDispatchDecision: decisionRowKeys.has(key),
-        pairWaiting: input.pairWaitingKeys.get(key) ?? null,
       }),
       record: record !== undefined && isOpenRecord(record) ? record : null,
     });

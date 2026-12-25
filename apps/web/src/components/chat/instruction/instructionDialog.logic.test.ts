@@ -1,5 +1,5 @@
 import {
-  DispatchPairError,
+  DispatchInstructionRpcError,
   EnvironmentAuthorizationError,
   ThreadId,
   type DispatchInstruction,
@@ -27,15 +27,14 @@ import {
   type InstructionState,
 } from "./instructionDialog.logic";
 
-const thread = ThreadId.make("thread:dp-pair:checkout:driver");
+const thread = ThreadId.make("thread:checkout:driver");
 const requestId = "rq-0a1b2c3d";
-const confirm = "give stop to thread:dp-pair:checkout:driver on checkout as biruk";
+const confirm = "give stop to thread:checkout:driver on checkout as biruk";
 
 const preview: DispatchInstructionPreview = {
   confirm,
   digest: "sha256:abc",
   account: "biruk",
-  pair: "native",
 };
 
 const instruction = (id: string, givenAt: string): DispatchInstruction => ({
@@ -50,7 +49,6 @@ const instruction = (id: string, givenAt: string): DispatchInstruction => ({
   requestId,
   operator: "rucode",
   confirm,
-  pair: "native",
   givenAt,
 });
 
@@ -72,8 +70,17 @@ const entry = (id: string, givenAt: string): DispatchInstructionEntry => ({
   problem: "",
 });
 
-const refusalError = (reason: DispatchPairError["reason"], dpCode: string, dpReason: string) =>
-  new DispatchPairError({ reason, dpCode, dpReason, message: `dp said ${dpCode}/${dpReason}` });
+const refusalError = (
+  reason: DispatchInstructionRpcError["reason"],
+  dpCode: string,
+  dpReason: string,
+) =>
+  new DispatchInstructionRpcError({
+    reason,
+    dpCode,
+    dpReason,
+    message: `dp said ${dpCode}/${dpReason}`,
+  });
 
 const start = (draft: Partial<InstructionDraft> = {}): InstructionState => {
   const state = initialInstructionState({ requestId, slug: "checkout" });

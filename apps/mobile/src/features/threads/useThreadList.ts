@@ -21,7 +21,7 @@ import {
   type ThreadListMessageMatches,
   type ThreadListProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
-import { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -29,8 +29,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
-import { useRunsByEnvironment } from "../runs/useEnvironmentRuns";
-import { foldRunThreads, resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
+import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
 
 /**
@@ -190,21 +189,8 @@ export function useThreadList(input: {
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const { threads: listedThreads, workingShelfEnabled, projectFolders = null } = input;
+  const { threads, workingShelfEnabled, projectFolders = null } = input;
   const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
-  // The run subscriptions depend on environment membership, which changes less often than rows.
-  const environmentKey = JSON.stringify(
-    [...new Set(listedThreads.map((thread) => thread.environmentId))].sort(),
-  );
-  const environmentIds = useMemo(
-    () => (JSON.parse(environmentKey) as string[]).map((id) => EnvironmentId.make(id)),
-    [environmentKey],
-  );
-  const runsByEnvironment = useRunsByEnvironment(environmentIds);
-  const threads = useMemo(
-    () => foldRunThreads(listedThreads, runsByEnvironment),
-    [listedThreads, runsByEnvironment],
-  );
   const layoutTime = useMemo(
     () => threadListLayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],

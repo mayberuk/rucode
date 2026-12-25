@@ -10,7 +10,7 @@ import { CommandPaletteContent } from "~/components/CommandPaletteContent";
 import { CommandPaletteResults } from "~/components/CommandPaletteResults";
 import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import type { BoardLaneCard } from "./boardList.logic";
@@ -22,7 +22,7 @@ const addableEnvironmentsAtom = Atom.family((key: string) => {
       new Set(
         environmentIds.filter(
           (environmentId) =>
-            get(runsAtoms.moveBoardInitiative.permissionAtom(environmentId)) === true,
+            get(pluginCardsAtoms.moveBoardInitiative.permissionAtom(environmentId)) === true,
         ),
       ),
   );

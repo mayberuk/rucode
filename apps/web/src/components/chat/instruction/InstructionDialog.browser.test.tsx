@@ -2,7 +2,7 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import {
-  DispatchPairError,
+  DispatchInstructionRpcError,
   EnvironmentId,
   ThreadId,
   type DispatchInstruction,
@@ -20,9 +20,9 @@ import { act, render } from "../../../../test/render";
 import { InstructionDialog } from "./InstructionDialog";
 
 const environmentId = EnvironmentId.make("devbox-env");
-const driver = ThreadId.make("thread:dp-pair:checkout:driver");
+const driver = ThreadId.make("thread:checkout:driver");
 const slug = "checkout";
-const confirm = "Give stop to thread:dp-pair:checkout:driver of run checkout as biruk";
+const confirm = "Give stop to thread:checkout:driver of run checkout as biruk";
 
 const state = vi.hoisted(() => ({
   permission: undefined as unknown,
@@ -31,10 +31,10 @@ const state = vi.hoisted(() => ({
   subscriptions: [] as unknown[],
 }));
 
-vi.mock("../pair/pairState", () => ({
-  dispatchPairAtoms: {
-    previewInstruction: { label: "previewInstruction" },
-    giveInstruction: { label: "giveInstruction", permissionAtom: () => state.permission },
+vi.mock("./instructionState", () => ({
+  dispatchInstructionAtoms: {
+    preview: { label: "previewInstruction" },
+    give: { label: "giveInstruction", permissionAtom: () => state.permission },
     instructions: (target: unknown) => {
       state.subscriptions.push(target);
       return state.list;
@@ -55,7 +55,6 @@ const preview: DispatchInstructionPreview = {
   confirm,
   digest: "sha256:0f",
   account: "biruk",
-  pair: "native",
 };
 
 const instruction = (
@@ -71,7 +70,6 @@ const instruction = (
   requestId: "rq-earlier",
   operator: "rucode",
   confirm,
-  pair: "native",
   givenAt: "2026-12-12T10:00:00.000Z",
   ...overrides,
 });
@@ -117,9 +115,14 @@ const given = (
   deliveryMessage,
 });
 
-const refusal = (reason: DispatchPairError["reason"], dpCode: string, dpReason: string) =>
+const refusal = (reason: DispatchInstructionRpcError["reason"], dpCode: string, dpReason: string) =>
   AsyncResult.fail(
-    new DispatchPairError({ reason, dpCode, dpReason, message: `dp said ${dpCode}/${dpReason}` }),
+    new DispatchInstructionRpcError({
+      reason,
+      dpCode,
+      dpReason,
+      message: `dp said ${dpCode}/${dpReason}`,
+    }),
   );
 
 function deferred<A>() {

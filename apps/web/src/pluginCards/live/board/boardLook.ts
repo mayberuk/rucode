@@ -15,12 +15,9 @@ import {
   CircleXIcon,
   ClockIcon,
   FileTextIcon,
-  MessageCircleQuestionIcon,
-  PauseIcon,
   ShieldCheckIcon,
   ShieldEllipsisIcon,
   SignpostIcon,
-  TriangleAlertIcon,
   UnplugIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -76,13 +73,8 @@ export const PHASE_SEGMENT_CLASS: Readonly<Record<PluginStepState, string>> = {
 export const BOARD_CARD_STATUS_LOOK: Readonly<
   Record<Exclude<BoardCardStatus["kind"], "closed" | "idle" | "age">, BoardLook>
 > = {
-  working: { icon: CircleDashedIcon, className: "text-info-foreground" },
-  input: { icon: MessageCircleQuestionIcon, className: "text-indigo-600 dark:text-indigo-300" },
   decision: { icon: SignpostIcon, className: "text-warning-foreground" },
-  failed: { icon: CircleAlertIcon, className: "text-error-foreground" },
-  stuck: { icon: TriangleAlertIcon, className: "text-warning-foreground" },
   offline: { icon: UnplugIcon, className: "text-muted-foreground" },
-  ceiling: { icon: PauseIcon, className: "text-muted-foreground" },
 };
 
 export function useBoardLaneLabels(): Readonly<Record<PluginBoardLane, string>> {

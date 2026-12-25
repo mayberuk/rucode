@@ -25,7 +25,7 @@ const DpSummaryJson = Schema.Struct({
   hub: Schema.Struct({ machine: Schema.String, account: Schema.String }),
   attention: Schema.NullOr(Schema.Array(PluginSummaryAttention)),
   needs_you: UnprojectedRows,
-  pairs: UnprojectedRows,
+  pairs: Schema.optionalKey(UnprojectedRows),
   work: Schema.NullOr(
     Schema.Array(Schema.Struct({ running: UnprojectedRows, queued: UnprojectedRows })),
   ),
@@ -101,7 +101,7 @@ export function toPluginSummary(
     })),
     counts: {
       needsYou: doc.needs_you?.length ?? 0,
-      openPairs: doc.pairs?.length ?? 0,
+      openPairs: 0,
       running,
       queued,
     },

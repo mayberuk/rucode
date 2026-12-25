@@ -1,6 +1,6 @@
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { formatUsd } from "@t3tools/shared/usageFormat";
-import { useGT, useLocale, useMessages, num, plural, part } from "gt-react";
+import { useGT, useLocale, useMessages, num } from "gt-react";
 import { useId } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -122,7 +122,7 @@ export function DispatchSummarySection({
         </div>
       ) : null}
       <p className="text-xs text-muted-foreground tabular-nums">
-        {gt`${{ needsYou: counts.needsYou }} waiting on you · ${plural({ openPairs: counts.openPairs }, { one: part`${{ openPairs: counts.openPairs }} open pair`, other: part`${{ openPairs: counts.openPairs }} open pairs` })} · ${{ running: counts.running }} running · ${{ queued: counts.queued }} queued`}
+        {gt`${{ needsYou: counts.needsYou }} waiting on you · ${{ running: counts.running }} running · ${{ queued: counts.queued }} queued`}
       </p>
     </section>
   );

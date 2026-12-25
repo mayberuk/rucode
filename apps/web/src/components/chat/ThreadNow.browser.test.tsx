@@ -27,25 +27,8 @@ const lines = (container: HTMLElement) => [
   ...container.querySelectorAll<HTMLElement>("[data-thread-now-line]"),
 ];
 
-describe("ThreadNow pair line", () => {
-  it("wraps a long question at a narrow width and keeps its options inside the line", async () => {
-    await using screen = await render(<div style={{ width: 280 }}>{view({ pair: item() })}</div>);
-
-    const [line] = lines(screen.container);
-    const title = [...line!.children].find((child) => child.textContent === QUESTION)!;
-    const style = getComputedStyle(title);
-    expect(style.whiteSpace).toBe("normal");
-    expect(style.textOverflow).not.toBe("ellipsis");
-    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-    expect(title.getBoundingClientRect().height).toBeGreaterThan(2 * parseFloat(style.lineHeight));
-
-    const lineRight = line!.getBoundingClientRect().right;
-    for (const button of line!.querySelectorAll("button")) {
-      expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(lineRight);
-    }
-  });
-
-  it("still truncates the other lines to one", async () => {
+describe("ThreadNow lines", () => {
+  it("truncates each line to one", async () => {
     await using screen = await render(
       <div style={{ width: 280 }}>{view({ work: item(), goal: item() })}</div>,
     );
@@ -60,27 +43,17 @@ describe("ThreadNow pair line", () => {
 });
 
 describe("ThreadNow announcements", () => {
-  it("announces attention and a pair line that needs the person as alerts", async () => {
+  it("announces attention as an alert and leaves other lines unannounced", async () => {
     await using screen = await render(
       view({
         attention: item({ id: "attention" }),
-        pair: item({ id: "pair", needsPerson: true }),
+        work: item({ id: "work" }),
+        goal: item({ id: "goal" }),
       }),
     );
 
     expect(lines(screen.container).map((line) => line.getAttribute("role"))).toEqual([
       "alert",
-      "alert",
-    ]);
-  });
-
-  it("gives a pair line that needs no one a status role, and leaves other lines unannounced", async () => {
-    await using screen = await render(
-      view({ pair: item({ id: "pair" }), work: item({ id: "work" }), goal: item({ id: "goal" }) }),
-    );
-
-    expect(lines(screen.container).map((line) => line.getAttribute("role"))).toEqual([
-      "status",
       null,
       null,
     ]);

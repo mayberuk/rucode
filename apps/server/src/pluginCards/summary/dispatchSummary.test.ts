@@ -29,7 +29,7 @@ const unknownCommand = { stdout: "", stderr: "ERROR_CODE=unknown_command\n", cod
 const failed = { stdout: "", stderr: "ERROR_CODE=arg_error\n", code: 1 };
 
 const replyAt = (at: string) => JSON.stringify({ ...document, generated_at: at });
-const changed = JSON.stringify({ ...document, pairs: [] });
+const changed = JSON.stringify({ ...document, needs_you: [] });
 
 const projectionInput = {
   ...document,
@@ -102,7 +102,7 @@ describe("dp summary projection", () => {
           command: null,
         },
       ],
-      counts: { needsYou: 1, openPairs: 2, running: 3, queued: 4 },
+      counts: { needsYou: 1, openPairs: 0, running: 3, queued: 4 },
       machines: [
         { machine: "devbox", account: "biruk", reachable: true, stale: false, error: null },
         {
@@ -365,6 +365,17 @@ it.layer(NodeServices.layer)("dispatch summary polling", (it) => {
       yield* TestClock.adjust("1 minute");
       expect(yield* Queue.size(source.changes)).toBe(1);
       expect(yield* source.current).toMatchObject({ generatedAt, counts: { openPairs: 0 } });
+    }),
+  );
+
+  it.effect("reads a summary without a pairs list and reports no open pairs", () =>
+    Effect.gen(function* () {
+      const { pairs: _, ...withoutPairs } = document;
+      const h = yield* setup([JSON.stringify(withoutPairs)]);
+      const source = yield* h.start();
+      expect(yield* source.current).toMatchObject({
+        counts: { needsYou: 1, openPairs: 0, running: 3, queued: 4 },
+      });
     }),
   );
 

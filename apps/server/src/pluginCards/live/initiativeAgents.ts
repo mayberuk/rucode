@@ -7,14 +7,6 @@ import type {
 
 import type { DispatchLiveChild, DispatchLivePart } from "../sources/dispatchWaveSnapshot.ts";
 
-export interface AgentSeat {
-  readonly role: "driver" | "supervisor";
-  readonly model: string | null;
-  readonly incarnations: number;
-  readonly open: boolean;
-}
-
-const SEAT_ENGINE = "claude";
 const ROLE_ORDER: ReadonlyArray<PluginAgentRole> = [
   "driver",
   "supervisor",
@@ -54,21 +46,9 @@ export const childRunKey = (child: DispatchLiveChild): string | null => {
     : `${child.kind}:${child.id}|${child.attempt}|${Math.floor(started / 1000)}`;
 };
 
-const seatRun = (seat: AgentSeat): PluginAgentRun => ({
-  engine: SEAT_ENGINE,
-  model: orNull(seat.model),
-  role: seat.role,
-  part: null,
-});
-
-const bySeatOrder = (left: AgentSeat, right: AgentSeat) =>
-  ROLE_ORDER.indexOf(left.role) - ROLE_ORDER.indexOf(right.role);
-
 export const runningAgents = (input: {
   readonly parts: ReadonlyArray<DispatchLivePart>;
-  readonly seats: ReadonlyArray<AgentSeat>;
 }): ReadonlyArray<PluginAgentRun> => {
-  const seats = input.seats.filter((seat) => seat.open).toSorted(bySeatOrder);
   const children = input.parts
     .flatMap((entry) =>
       entry.children
@@ -80,15 +60,12 @@ export const runningAgents = (input: {
         PART_ORDER.compare(left.part, right.part) ||
         PART_ORDER.compare(left.child.id, right.child.id),
     );
-  return [
-    ...seats.map(seatRun),
-    ...children.map(({ part, child }) => ({
-      engine: orNull(child.engine),
-      model: orNull(child.model),
-      role: agentRole(child.kind),
-      part,
-    })),
-  ];
+  return children.map(({ part, child }) => ({
+    engine: orNull(child.engine),
+    model: orNull(child.model),
+    role: agentRole(child.kind),
+    part,
+  }));
 };
 
 interface TallyBuilder {
@@ -117,7 +94,6 @@ const compareTallies = (left: PluginAgentTally, right: PluginAgentTally) =>
 export const agentRunsSoFar = (input: {
   readonly parts: ReadonlyArray<DispatchLivePart>;
   readonly costKeys: ReadonlyMap<string, ReadonlyArray<string>>;
-  readonly seats: ReadonlyArray<AgentSeat>;
   readonly complete: boolean;
 }): PluginAgentRunsSoFar => {
   const tallies = new Map<string, TallyBuilder>();
@@ -154,17 +130,6 @@ export const agentRunsSoFar = (input: {
       add(null, null, agentRole(colon === -1 ? key : key.slice(0, colon)), 1);
     }
   }
-  for (const seat of input.seats) {
-    const incarnations = Math.max(0, Math.trunc(seat.incarnations));
-    const model = orNull(seat.model);
-    if (model === null) {
-      add(null, null, seat.role, incarnations);
-    } else {
-      add(SEAT_ENGINE, model, seat.role, Math.min(1, incarnations));
-      add(null, null, seat.role, incarnations - 1);
-    }
-  }
-
   const byModel = [...tallies.values()]
     .map((tally): PluginAgentTally => ({
       engine: tally.engine,

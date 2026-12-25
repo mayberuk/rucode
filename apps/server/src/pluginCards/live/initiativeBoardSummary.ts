@@ -28,7 +28,7 @@ import {
   summaryOf,
 } from "../sources/dispatchWaveSnapshot.ts";
 import { spendOf } from "./dispatchLiveSummary.ts";
-import { type AgentSeat, agentRunsSoFar, runningAgents } from "./initiativeAgents.ts";
+import { agentRunsSoFar, runningAgents } from "./initiativeAgents.ts";
 
 export interface PartRecords {
   readonly branch: string | null;
@@ -52,13 +52,11 @@ export interface InitiativeBoardInputs {
   readonly slug: string;
   readonly state: DispatchInitiativeState;
   readonly registry: DispatchLiveInitiative | null;
-  readonly ceilingUsd: number | null;
   /** Keyed by part id. */
   readonly records: ReadonlyMap<string, PartRecords>;
   /** Already filtered to this initiative. */
   readonly openDecisions: ReadonlyArray<DispatchDecisionRecord>;
   readonly parts: ReadonlyArray<DispatchLivePart>;
-  readonly seats: ReadonlyArray<AgentSeat>;
   readonly costKeys: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly complete: boolean;
 }
@@ -408,7 +406,7 @@ export function buildInitiativeBoard(
     parts: { settled: allParts.filter(isSettled).length, total: allParts.length },
     spend: {
       ...(registry === null ? { usd: null, state: "unknown" as const } : spendOf(registry)),
-      ceilingUsd: inputs.ceilingUsd,
+      ceilingUsd: null,
     },
     agents: { running: runningAgents(inputs), soFar: agentRunsSoFar(inputs) },
     currentWave: plan.current,

@@ -131,20 +131,17 @@
     "./state/connectMcpApproval": "./src/state/connectMcpApproval.ts",
     "./state/peerPairingCode": "./src/state/peerPairingCode.ts",
     "./state/preview": "./src/state/preview.ts",
+    "./state/pluginCards": "./src/state/pluginCards.ts",
+    "./state/dispatch-instruction": {
+      "types": "./src/state/dispatchInstruction.ts",
+      "default": "./src/state/dispatchInstruction.ts"
+    },
     "./state/projects": "./src/state/projects.ts",
     "./state/provider-instance-display": "./src/state/providerInstanceDisplay.ts",
     "./state/issues": "./src/state/issues.ts",
     "./state/slack": {
       "types": "./src/state/slack.ts",
       "default": "./src/state/slack.ts"
-    },
-    "./runs/presentation": {
-      "types": "./src/runs/presentation.ts",
-      "default": "./src/runs/presentation.ts"
-    },
-    "./runs/state": {
-      "types": "./src/runs/state.ts",
-      "default": "./src/runs/state.ts"
     },
     "./state/pull-requests": "./src/state/pullRequests.ts",
     "./state/project-grouping": "./src/state/projectGrouping.ts",
@@ -164,10 +161,6 @@
       "default": "./src/state/referee.ts"
     },
     "./state/server": "./src/state/server.ts",
-    "./state/dispatch-pair": {
-      "types": "./src/state/dispatchPair.ts",
-      "default": "./src/state/dispatchPair.ts"
-    },
     "./state/outdatedServerUpdate": "./src/state/outdatedServerUpdate.ts",
     "./state/session": "./src/state/session.ts",
     "./state/usage-access": "./src/state/usageAccess.ts",

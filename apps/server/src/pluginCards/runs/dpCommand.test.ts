@@ -5,16 +5,17 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import {
   compareDpVersions,
+  decodeVersionedDpJson,
   dpErrorCode,
   type DpJsonRead,
   locateDp,
   runDpJson,
 } from "./dpCommand.ts";
-import { decodePairStatus } from "./pairStatus.ts";
 
 const FAKE_DP = `${import.meta.dirname}/fixtures/fake-dp.sh`;
 
@@ -86,16 +87,16 @@ it.layer(services)("runDpJson", (it) => {
       const dir = yield* tempDir("t3-fake-dp-");
       const read = yield* withFakeDpDir(
         dir,
-        runDpJson(FAKE_DP, ["pair", "status", "--all", "--json"], decodePairStatus),
+        runDpJson(FAKE_DP, ["tab", "caps", "--json"], (stdout) =>
+          decodeVersionedDpJson(
+            stdout,
+            "tab-caps",
+            Schema.Struct({ available: Schema.Boolean, session_name: Schema.String }),
+          ),
+        ),
       );
-      expect(read.kind).toBe("ok");
-      expect(read.kind === "ok" ? read.value.map((record) => record.slug) : []).toEqual([
-        "alpha-refactor",
-        "beta-cleanup",
-        "gamma-docs",
-        "delta-sweep",
-      ]);
-      expect(yield* fs.readFileString(`${dir}/calls.log`)).toBe("pair\tstatus\t--all\t--json\n");
+      expect(read).toEqual({ kind: "ok", value: { available: true, session_name: "main" } });
+      expect(yield* fs.readFileString(`${dir}/calls.log`)).toBe("tab\tcaps\t--json\n");
     }),
   );
 
@@ -107,17 +108,17 @@ it.layer(services)("runDpJson", (it) => {
       yield* fs.writeFileString(`${dir}/1.out`, "");
       yield* fs.writeFileString(
         `${dir}/1.err`,
-        "dp: no pair record for nope\nERROR_CODE=pair_not_found\n",
+        "dp: initiative nope does not exist\nERROR_CODE=not_found\n",
       );
       yield* fs.writeFileString(`${dir}/1.code`, "2\n");
       const read = yield* withFakeDpDir(
         dir,
-        runDpJson(FAKE_DP, ["pair", "status", "nope", "--json"], asText),
+        runDpJson(FAKE_DP, ["initiative", "show", "nope", "--json"], asText),
       );
       expect(read).toEqual({
         kind: "failed",
-        detail: "dp: no pair record for nope",
-        code: "pair_not_found",
+        detail: "dp: initiative nope does not exist",
+        code: "not_found",
         exitCode: 2,
       });
       expect((yield* fs.readFileString(`${dir}/next`)).trim()).toBe("2");
@@ -162,7 +163,7 @@ it.each([
 
 it.each([
   ["the last ERROR_CODE line", "ERROR_CODE=first\ndp: failed\nERROR_CODE=second\n", "second"],
-  ["a line padded with spaces", "  ERROR_CODE=pair_not_found  \n", "pair_not_found"],
+  ["a line padded with spaces", "  ERROR_CODE=not_found  \n", "not_found"],
   ["no ERROR_CODE line", "dp: something broke\n", null],
   ["empty stderr", "", null],
 ] as const)("dpErrorCode reads %s", (_, stderr, expected) => {

@@ -1,12 +1,10 @@
 import {
   consultSkipReasonIsValid,
   initiativeCloseArgs,
-  pairCloseArgs,
   type PluginCardError,
   type PluginInitiativeCloseInput,
   type PluginInitiativeCloseResult,
   type PluginInitiativeOutcome,
-  type PluginLiveInitiative,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
@@ -17,7 +15,6 @@ export interface CloseDialogTarget {
   readonly kind: "done" | "dropped";
   readonly suggested: PluginInitiativeOutcome | null;
   readonly checkout: string | null;
-  readonly pairOpen: boolean;
   readonly interactive: boolean;
 }
 
@@ -25,15 +22,6 @@ export type CloseSubmitOutcome =
   | { readonly type: "closed"; readonly result: PluginInitiativeCloseResult }
   | { readonly type: "error"; readonly error: PluginCardError }
   | { readonly type: "unknown" };
-
-export function initiativeReadyToClose(initiative: PluginLiveInitiative | null): boolean {
-  return (
-    initiative !== null &&
-    !initiative.closed &&
-    initiative.parts.length > 0 &&
-    initiative.parts.every((part) => part.status === "merged")
-  );
-}
 
 const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
 
@@ -43,25 +31,8 @@ export function quoteShellArg(arg: string): string {
 
 const dpLine = (args: ReadonlyArray<string>) => ["dp", ...args.map(quoteShellArg)].join(" ");
 
-/** The pair is abandoned rather than closed normally: a normal close needs a DONE file RuCode cannot see. */
-export function closeCommandLines(
-  input: PluginInitiativeCloseInput,
-  pairOpen: boolean,
-): ReadonlyArray<string> {
-  return [
-    ...(pairOpen
-      ? [
-          dpLine(
-            pairCloseArgs({
-              slug: input.slug,
-              abandon: true,
-              ...(input.note.trim() === "" ? {} : { reason: input.note }),
-            }),
-          ),
-        ]
-      : []),
-    initiativeCloseLine(input),
-  ];
+export function closeCommandLines(input: PluginInitiativeCloseInput): ReadonlyArray<string> {
+  return [initiativeCloseLine(input)];
 }
 
 function initiativeCloseLine(input: PluginInitiativeCloseInput): string {

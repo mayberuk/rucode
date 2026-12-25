@@ -91,7 +91,7 @@ function CloseDialogBody({
   const [state, dispatch] = useReducer(closeReducer, target, initialCloseState);
 
   const input = closeInput(target, state);
-  const lines = closeCommandLines(input, target.pairOpen);
+  const lines = closeCommandLines(input);
   const confirmEnabled = canConfirm(target, state);
   const notice = closeNotice(state);
   const submitting = state.phase.tag === "submitting";
@@ -204,9 +204,7 @@ function CloseDialogBody({
           </p>
         )}
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">
-            {lines.length > 1 ? gt`These commands will run, in order` : gt`This command will run`}
-          </span>
+          <span className="text-xs text-muted-foreground">{gt`This command will run`}</span>
           <pre
             tabIndex={0}
             className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs"

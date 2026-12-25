@@ -32,7 +32,6 @@ import {
   boardTarget,
   closeDialogTarget,
   dispatchMissing,
-  pairHealth,
   reviewCards,
   reviewCloseKind,
   failedCheckCount,
@@ -756,11 +755,8 @@ function boardCard(overrides: Partial<BoardCard> = {}): BoardCard {
     activityAt: "2026-11-20T09:00:00Z",
     partsMerged: 1,
     partsTotal: 3,
-    partsFailing: 0,
     waitingDecisions: 0,
     running: 0,
-    pairState: null,
-    pairFlags: [],
     checkout: "/home/dev/acme/.worktrees/checkout",
     repoRoots: ["/home/dev/acme"],
     closed: null,
@@ -794,7 +790,6 @@ function laneCard(overrides: Partial<BoardLaneCard> = {}): BoardLaneCard {
     movedItselfFrom: null,
     closedAt: null,
     outcome: null,
-    run: null,
     waitingDecisions: 0,
     initiativeSpendUsd: null,
     agentsRunning: [],
@@ -947,23 +942,6 @@ describe("boardDropAction", () => {
   });
 });
 
-describe("pairHealth", () => {
-  it.each([
-    [null, [], null],
-    ["closed", ["heartbeat-late-12m"], null],
-    ["closing", ["pair-degraded-watch-missing"], "closing"],
-    ["degraded", [], "degraded"],
-    ["running", ["pair-degraded-arm-missing"], "degraded"],
-    ["maintenance", [], "maintenance"],
-    ["maintenance", ["heartbeat-late-3m"], "maintenance"],
-    ["running", ["heartbeat-late-7m"], "late"],
-    ["running", ["needs-person"], "healthy"],
-    ["running", [], "healthy"],
-  ] as const)("a %s pair with flags %j reads %s", (state, flags, expected) => {
-    expect(pairHealth(state, flags)).toBe(expected);
-  });
-});
-
 describe("boardCardActions", () => {
   const board: PluginBoardState = { revision: 4, placements: [], quietAfterDays: 7 };
   const allowed = { card: boardCard(), board, canMove: true, canClose: true };
@@ -1005,7 +983,6 @@ describe("closeDialogTarget", () => {
       kind: "done",
       suggested: null,
       checkout: "/home/dev/acme/.worktrees/checkout",
-      pairOpen: false,
       interactive: true,
     });
   });
@@ -1023,19 +1000,6 @@ describe("closeDialogTarget", () => {
   it("suggests Unverified once every part merged", () => {
     const merged = boardCard({ partsMerged: 3, partsTotal: 3 });
     expect(closeDialogTarget(merged, "done", null, true).suggested).toBe("unverified");
-  });
-
-  it.each([
-    ["running", true],
-    ["degraded", true],
-    ["maintenance", true],
-    ["closing", false],
-    ["closed", false],
-    [null, false],
-  ] as const)("treats a %s pair as open=%s", (pairState, expected) => {
-    expect(closeDialogTarget(boardCard({ pairState }), "dropped", null, false).pairOpen).toBe(
-      expected,
-    );
   });
 });
 

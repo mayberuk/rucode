@@ -166,7 +166,6 @@ export const summarizeInitiative = (
     readonly ledger: LedgerActivity | null;
     readonly checkout: string | null;
     readonly agents: PluginInitiativeAgents;
-    readonly ceilingUsd: number | null;
   },
 ): PluginLiveInitiative => {
   const parts = state?.parts ?? [];
@@ -193,7 +192,7 @@ export const summarizeInitiative = (
     openDecisions: options.openDecisions,
     spend: {
       ...(entry === null ? { usd: null, state: "unknown" as const } : spendOf(entry)),
-      ceilingUsd: options.ceilingUsd,
+      ceilingUsd: null,
     },
     ...(closed ? {} : { agents: options.agents }),
     orchestratorThreadId: options.orchestratorThreadId,

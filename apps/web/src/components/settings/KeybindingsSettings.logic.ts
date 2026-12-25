@@ -32,6 +32,12 @@ import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { isMacPlatform } from "../../lib/utils";
 import { METRIC_OPTIONS, WINDOW_OPTIONS } from "../usage/usageShortcuts";
 
+// Contracts still declare these so a server's config decodes, but nothing here handles them.
+const UNHANDLED_COMMANDS: ReadonlySet<KeybindingCommand> = new Set(["seat.previous", "seat.next"]);
+export const LISTED_KEYBINDING_COMMANDS = STATIC_KEYBINDING_COMMANDS.filter(
+  (command) => !UNHANDLED_COMMANDS.has(command),
+);
+
 // Rank every usage command; mixing rank and alphabetical comparisons makes order input-dependent.
 const usageCommandOrder = new Map<KeybindingCommand, number>(
   [
@@ -387,6 +393,7 @@ export function buildKeybindingRows(
   }
   const rowsById = new Map<string, KeybindingRow>();
   for (const [index, binding] of keybindings.entries()) {
+    if (UNHANDLED_COMMANDS.has(binding.command)) continue;
     const defaultBinding = defaultBindingForBinding(binding, keybindings);
     const key = shortcutToKeybindingInput(binding.shortcut);
     const when = whenAstToExpression(binding.whenAst);
@@ -411,7 +418,7 @@ export function buildKeybindingRows(
   }
   // List commands with no shortcut so search finds them and they can be assigned in place.
   const boundCommands = new Set(keybindings.map((binding) => binding.command));
-  for (const command of STATIC_KEYBINDING_COMMANDS) {
+  for (const command of LISTED_KEYBINDING_COMMANDS) {
     if (boundCommands.has(command)) continue;
     const id = keybindingRowId(command, "", "");
     rowsById.set(id, {
@@ -587,8 +594,9 @@ export function buildKeybindingCommandOptions(
   keybindings: ResolvedKeybindingsConfig,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<KeybindingCommandOption> {
-  const commands = new Set<KeybindingCommand>(STATIC_KEYBINDING_COMMANDS);
+  const commands = new Set<KeybindingCommand>(LISTED_KEYBINDING_COMMANDS);
   for (const binding of keybindings) {
+    if (UNHANDLED_COMMANDS.has(binding.command)) continue;
     commands.add(binding.command);
   }
   const labels = new Map<KeybindingCommand, string>();
@@ -700,8 +708,6 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.attachNote": msg("Composer: Attach note"),
   "board.open": msg("Board: Open"),
   "thread.nextWaiting": msg("Thread: Next Waiting"),
-  "seat.previous": msg("Pair: Previous seat"),
-  "seat.next": msg("Pair: Next seat"),
   "prefix.start": msg("Prefix: Start"),
 };
 

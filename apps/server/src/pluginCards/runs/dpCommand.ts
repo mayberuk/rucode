@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as ProcessRunner from "../../processRunner.ts";
 
 /**
- * The first dp release whose pair, tab and catalog JSON this server reads.
+ * The first dp release whose tab and catalog JSON this server reads.
  * @public
  */
 export const DP_MIN_VERSION = "0.81.0";

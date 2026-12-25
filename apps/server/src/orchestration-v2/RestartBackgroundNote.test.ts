@@ -820,7 +820,7 @@ const withThreadId = (projection: OrchestrationV2ThreadProjection, id: string) =
 const seatThreadId = "thread:dp-pair:dpi-0123456789abcdef0123456789abcdef01234567";
 const lookalikeThreadIds = ["thread:dp-pair-notes", "thread:restart:dp-pair:x"];
 
-it("never restarts a dispatch pair seat, which dp's reconcile restarts with its own context", () => {
+it("never restarts a leftover dispatch pair seat", () => {
   assert.isUndefined(restartContinuationRun(withThreadId(makeProjection(), seatThreadId), now));
   for (const id of lookalikeThreadIds)
     assert.equal(restartContinuationRun(withThreadId(makeProjection(), id), now)?.id, runId, id);

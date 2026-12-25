@@ -9,7 +9,6 @@ import {
   type PluginBoardState,
   type PluginInitiativeCloseInput,
   type PluginLiveState,
-  type PluginRunPairState,
 } from "@t3tools/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, plural, part } from "gt-react";
@@ -45,7 +44,7 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { useProjects } from "~/state/entities";
 import {
   useConnectedEnvironmentIds,
@@ -358,12 +357,6 @@ function BoardCloseDialog({
   );
 }
 
-const OPEN_PAIR_STATES: ReadonlySet<PluginRunPairState> = new Set([
-  "running",
-  "degraded",
-  "maintenance",
-]);
-
 function laneCloseTarget(
   card: BoardLaneCard,
   kind: CloseDialogTarget["kind"],
@@ -377,7 +370,6 @@ function laneCloseTarget(
     kind,
     suggested: suggestedOutcome(card),
     checkout: card.checkout,
-    pairOpen: card.run !== null && OPEN_PAIR_STATES.has(card.run.state),
     interactive,
   };
 }
@@ -410,7 +402,7 @@ function BoardKanbanScreen({
   const machines = useEnvironmentMachines();
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00Z`);
-  const moveBoardInitiative = useAtomCommand(runsAtoms.moveBoardInitiative, {
+  const moveBoardInitiative = useAtomCommand(pluginCardsAtoms.moveBoardInitiative, {
     reportFailure: false,
   });
   const [enqueueMove] = useState(createBoardMoveQueue);

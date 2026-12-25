@@ -44,15 +44,6 @@ function openInitiatives(state: PluginLiveState | null): ReadonlyArray<PluginLiv
   return state === null ? [] : state.initiatives.filter((initiative) => !initiative.closed);
 }
 
-export function liveInitiative(
-  state: PluginLiveState | null,
-  slug: string,
-): PluginLiveInitiative | null {
-  return (
-    state?.initiatives.find((initiative) => initiative.slug === slug && !initiative.closed) ?? null
-  );
-}
-
 export function initiativeNeedsYou(
   board: PluginInitiativeBoard,
   state: PluginLiveState | null,

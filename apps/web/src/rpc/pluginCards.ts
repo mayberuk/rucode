@@ -1,3 +1,4 @@
+import { createPluginCardsEnvironmentAtoms } from "@t3tools/client-runtime/state/pluginCards";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -5,7 +6,6 @@ import {
 import { WS_METHODS } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { runsAtoms } from "./runs";
 
 export const pluginThreadCardsAtomFamily = createEnvironmentRpcSubscriptionAtomFamily(
   connectionAtomRuntime,
@@ -15,8 +15,9 @@ export const pluginThreadCardsAtomFamily = createEnvironmentRpcSubscriptionAtomF
   },
 );
 
-// The Run UI reads runs from this same family, so each environment keeps one live subscription.
-export const pluginLiveStateAtomFamily = runsAtoms.liveStateAtomFamily;
+export const pluginCardsAtoms = createPluginCardsEnvironmentAtoms(connectionAtomRuntime);
+
+export const pluginLiveStateAtomFamily = pluginCardsAtoms.liveStateAtomFamily;
 
 export const pluginInitiativeBoardAtomFamily = createEnvironmentRpcSubscriptionAtomFamily(
   connectionAtomRuntime,

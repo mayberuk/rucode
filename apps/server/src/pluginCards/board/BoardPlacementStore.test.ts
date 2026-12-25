@@ -424,7 +424,7 @@ it.layer(NodeServices.layer)("BoardPlacementStore", (it) => {
         }
         const reconciled = yield* store.reconcile({
           now: MOVED_AT,
-          open: [{ slug: "alpha", startedFromChat: true, pairOpen: true }],
+          open: [{ slug: "alpha", startedFromChat: true }],
           closed: [],
         });
         expect(reconciled.unreadable).toBe(read.unreadable);
@@ -504,7 +504,7 @@ it.layer(NodeServices.layer)("BoardPlacementStore", (it) => {
         yield* store.edit({ edit: { kind: "add", slug: "alpha" }, expectedRevision: 1 });
         yield* store.reconcile({
           now: MOVED_AT,
-          open: [{ slug: "beta", startedFromChat: true, pairOpen: false }],
+          open: [{ slug: "beta", startedFromChat: true }],
           closed: [{ slug: "alpha", outcome: "verified", closedAt: MOVED_AT }],
         });
         yield* Effect.yieldNow;
@@ -523,8 +523,8 @@ it.layer(NodeServices.layer)("BoardPlacementStore", (it) => {
         const observed = {
           now: MOVED_AT,
           open: [
-            { slug: "alpha", startedFromChat: false, pairOpen: false },
-            { slug: "beta", startedFromChat: false, pairOpen: false },
+            { slug: "alpha", startedFromChat: false },
+            { slug: "beta", startedFromChat: false },
           ],
           closed: [{ slug: "gamma", outcome: "dropped" as const, closedAt: MOVED_AT }],
         };

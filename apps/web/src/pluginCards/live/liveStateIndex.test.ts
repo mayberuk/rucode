@@ -23,7 +23,6 @@ import {
   initiativeMemberActivity,
   initiativeMetrics,
   initiativeNeedsYou,
-  liveInitiative,
 } from "./liveStateIndex";
 
 const t = (id: string) => ThreadId.make(id);
@@ -81,20 +80,6 @@ function part(id: string, threadIds: string[], wave = 1) {
 
 const spendValue = (usd: number | null, state: PluginLiveInitiative["spend"]["state"]) =>
   initiativeMetrics(initiative({ spend: { usd, state } })).find((m) => m.label === "Spend")!;
-
-it("liveInitiative finds the open initiative with the requested slug", () => {
-  const alpha = initiative();
-  const state = live({ initiatives: [initiative({ slug: "beta" }), alpha] });
-  expect(liveInitiative(state, "alpha")).toBe(alpha);
-});
-
-it.each([
-  ["a closed match", live({ initiatives: [initiative({ closed: true })] }), "alpha"],
-  ["an empty slug", live({ initiatives: [initiative()] }), ""],
-  ["missing live state", null, "alpha"],
-] as const)("liveInitiative returns null for %s", (_name, state, slug) => {
-  expect(liveInitiative(state, slug)).toBeNull();
-});
 
 const openDecision: PluginInitiativeDecision = {
   cardId: "dispatch.decision:alpha",

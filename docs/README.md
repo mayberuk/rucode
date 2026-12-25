@@ -17,7 +17,7 @@ New to RuCode? Start with the **[User Guide & Index](./user/README.md)** for how
 - [Terminal](./user/terminal.md) · [Visual replies & MCP apps](./user/html-renders.md) · [SnapShots](./user/snap-shot.md) · [Voice input](./user/voice-input.md)
 - [Workflows](./user/workflows.md) · [Text generation models](./user/text-generation.md) · [Prompt links](./user/prompt-links.md) · [MCP servers and skills](./user/tools.md)
 - [Activity log](./user/activity-log.md) · [Appearance and themes](./user/appearance.md) · [Keybindings](./user/keybindings.md) · [Keyboard focus](./user/keyboard-focus.md)
-- [Dispatch runs](./user/dispatch-runs.md) · [Slack](./user/slack.md)
+- [The Board](./user/dispatch-runs.md) · [Slack](./user/slack.md)
 
 ### Remote, security & operations
 

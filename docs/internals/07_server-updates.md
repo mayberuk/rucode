@@ -50,22 +50,14 @@ lives in the database or in a process the restart ends.
 | A waiting run with a pending question or approval   | A parent waiting on delegated tasks; each child counts for itself |
 | A live native subagent                              | Pull request watches                                              |
 | A running scheduled task                            | Scheduled tasks that are not running                              |
-| A running dispatch part                             | A finished background shell                                       |
 | A background shell the next process would not adopt | A background shell the next process would adopt                   |
-
-A running dispatch part blocks because the server cannot prove that the part's process outlives it,
-and stopping one midway loses real work. Loosen this only with evidence. A closed pair (stopped,
-settled or declined) keeps its last part count and is ignored. A restart is called safe only on a
-fresh read of `dp`; while something else blocks, the list shows the cached pass, which can be a
-minute old.
+|                                                     | A finished background shell                                       |
 
 A starting run whose start is still pending in the outbox does not block when its prompt is a
 person's own: the hold defers that start, and the next process resends it or holds it as a queued
 message. Any other pending start blocks, because the next process may drop it unsent.
 
-Work that cannot be read counts as blocking. The status names the sources that cannot be read. A
-`dp` that does not know the pair commands cannot report parts and is refused at request time, since
-no wait for it could end. The log
+Work that cannot be read counts as blocking. The status names the sources that cannot be read. The log
 records the hold being taken, how it ended with counts by kind of blocker, and a source's
 readability only when it changes.
 

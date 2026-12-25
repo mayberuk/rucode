@@ -16,7 +16,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 
 import { quoteShellArg } from "./closeInitiative.logic";
 import { useReopenInitiative, type ReopenInitiativeTarget } from "./useReopenInitiative";
@@ -43,7 +43,7 @@ export function ReopenInitiativeDialog({
   >(null);
   const inFlight = useRef(false);
   const allowed =
-    useAtomValue(runsAtoms.reopenInitiative.permissionAtom(target.environmentId)) === true;
+    useAtomValue(pluginCardsAtoms.reopenInitiative.permissionAtom(target.environmentId)) === true;
   const submit = useReopenInitiative(target.environmentId);
   const input = {
     slug: target.slug,

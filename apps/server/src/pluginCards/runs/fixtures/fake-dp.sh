@@ -3,15 +3,6 @@
 # calls.log, and replays scripted outcomes <n>.out, <n>.err and <n>.code while next names one.
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
-# The digest verb writes digest-state.json, so nothing that reads runs may reach it. This is checked
-# before any scripted reply so that a reply meant for another verb cannot hide the call.
-forbid_digest() {
-  if [ "$1 $2" = "pair digest" ]; then
-    printf 'dp: pair digest must not be called by tests of the runs view\nERROR_CODE=forbidden\n' >&2
-    exit 64
-  fi
-}
-
 if [ -n "${FAKE_DP_DIR:-}" ]; then
   tab=$(printf '\t')
   line=""
@@ -21,7 +12,6 @@ if [ -n "${FAKE_DP_DIR:-}" ]; then
     sep=$tab
   done
   printf '%s\n' "$line" >>"$FAKE_DP_DIR/calls.log"
-  forbid_digest "$@"
 
   if [ -f "$FAKE_DP_DIR/next" ]; then
     n=$(cat "$FAKE_DP_DIR/next")
@@ -41,38 +31,9 @@ if [ -n "${FAKE_DP_DIR:-}" ]; then
   fi
 fi
 
-forbid_digest "$@"
-
 # Unscripted close flow outcomes, with dp's real exit codes: FAKE_DP_INITIATIVE (open, closed or
-# missing), FAKE_DP_PAIR (none, not_found or a pair state), FAKE_DP_PAIR_CLOSE (closed or refused)
-# and FAKE_DP_CLOSE (success, consult_missing or design_sweep_open).
+# missing) and FAKE_DP_CLOSE (success, consult_missing or design_sweep_open).
 case "$1 $2" in
-  "pair status")
-    case "${FAKE_DP_PAIR:-}" in
-      '') cat "$here/pair-status.json" ;;
-      none) printf '%s\n' '{"v":1,"type":"pair-status","pairs":null}' ;;
-      not_found)
-        printf 'dp: no pair record for %s\nERROR_CODE=pair_not_found\n' "$3" >&2
-        exit 2
-        ;;
-      *) printf '{"v":1,"type":"pair-status","pairs":[{"initiative":"%s","state":"%s"}]}\n' "$3" "$FAKE_DP_PAIR" ;;
-    esac
-    ;;
-  "pair close")
-    case "${FAKE_DP_PAIR_CLOSE:-}" in
-      closed)
-        printf '{"v":1,"type":"pair-close","ok":true,"record":{"initiative":"%s","state":"closed","roles":{"supervisor":{"session_id":"","incarnation":1}}},"next":[]}\n' "$3"
-        ;;
-      refused)
-        printf 'dp: pair %s refused to close: supervisor lease held\nERROR_CODE=pair_refused\n' "$3" >&2
-        exit 21
-        ;;
-      *)
-        printf 'dp: unknown command: %s\nERROR_CODE=usage\n' "$*" >&2
-        exit 2
-        ;;
-    esac
-    ;;
   "initiative close")
     case "${FAKE_DP_CLOSE:-}" in
       success) printf 'Initiative %s closed.\n' "$3" ;;

@@ -26,11 +26,9 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-profiles/status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
-import { isDispatchPairSeatThreadId } from "@t3tools/contracts";
 import * as React from "react";
 import { type M, mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
-import type { PairWaitingKind } from "./chat/pair/pairState";
 import {
   isAtomCommandInterrupted,
   type AtomCommandResult,
@@ -859,89 +857,6 @@ export async function deleteSelectedThreadEntries<
   return { deletedThreadKeys, firstFailure };
 }
 
-type SeatRequestFields = Partial<
-  Pick<
-    SidebarThreadSummary,
-    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
-  >
->;
-
-function seatPendingRequest(seat: SeatRequestFields) {
-  if (seat.hasPendingApprovals === true || seat.pendingSubagentRequest === "approval") {
-    return "approval" as const;
-  }
-  if (seat.hasPendingUserInput === true || seat.pendingSubagentRequest === "user_input") {
-    return "user_input" as const;
-  }
-  return null;
-}
-
-/**
- * Drops the pair seats the sidebar draws under their planner: seats the snapshot knows
- * (`knownSeatKeys`, scoped thread keys) whose planner row is listed. Any other seat stays a row.
- * A dropped seat's approval or answer request passes to its planner's row, as a subagent's does.
- */
-export function withoutNestedPairSeats<
-  T extends Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage"> & SeatRequestFields,
->(threads: readonly T[], knownSeatKeys: ReadonlySet<string>): T[] {
-  if (knownSeatKeys.size === 0) return [...threads];
-  const keyOf = (environmentId: T["environmentId"], threadId: T["id"]) =>
-    scopedThreadKey(scopeThreadRef(environmentId, threadId));
-  const listedKeys = new Set(threads.map((thread) => keyOf(thread.environmentId, thread.id)));
-  const plannerRequests = new Map<string, "approval" | "user_input">();
-  const rows = threads.filter((thread) => {
-    const parentThreadId = thread.lineage.parentThreadId;
-    if (
-      parentThreadId === null ||
-      !isDispatchPairSeatThreadId(thread.id) ||
-      !knownSeatKeys.has(keyOf(thread.environmentId, thread.id))
-    ) {
-      return true;
-    }
-    const plannerKey = keyOf(thread.environmentId, parentThreadId);
-    if (!listedKeys.has(plannerKey)) return true;
-    const request = seatPendingRequest(thread);
-    if (request !== null && plannerRequests.get(plannerKey) !== "approval") {
-      plannerRequests.set(plannerKey, request);
-    }
-    return false;
-  });
-  if (plannerRequests.size === 0) return rows;
-  return rows.map((thread) => {
-    const inherited = plannerRequests.get(keyOf(thread.environmentId, thread.id));
-    const own = thread.pendingSubagentRequest ?? null;
-    if (inherited === undefined || own === "approval") return thread;
-    const next = inherited === "approval" ? inherited : (own ?? inherited);
-    return next === own ? thread : { ...thread, pendingSubagentRequest: next };
-  });
-}
-
-/**
- * The row that stands for an open thread: a pair seat drawn under its planner is represented by
- * the planner's row, as a subagent is by its parent's. A seat whose planner is gone or archived
- * keeps its own row.
- */
-export function resolveNestedPairSeatPlanner(
-  ref: ScopedThreadRef,
-  threads: readonly Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage" | "archivedAt">[],
-  knownSeatKeys: ReadonlySet<string>,
-): ScopedThreadRef {
-  if (!knownSeatKeys.has(scopedThreadKey(ref)) || !isDispatchPairSeatThreadId(ref.threadId)) {
-    return ref;
-  }
-  const seat = threads.find(
-    (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
-  );
-  const plannerId = seat?.lineage.parentThreadId ?? null;
-  if (plannerId === null) return ref;
-  const planner = threads.find(
-    (thread) => thread.environmentId === ref.environmentId && thread.id === plannerId,
-  );
-  return planner !== undefined && planner.archivedAt === null
-    ? scopeThreadRef(ref.environmentId, plannerId)
-    : ref;
-}
-
 export function buildBulkTitleRegenerationContextMenuItem(
   input: {
     supportedCount: number;
@@ -1252,32 +1167,25 @@ export function shouldRecedeSidebarThread(input: {
 type SidebarThreadStatusInput = Omit<ThreadListStatusInput, "remoteWorking"> & {
   readonly remoteWorking?: ThreadListStatusInput["remoteWorking"];
   readonly hasDispatchDecision?: boolean;
-  readonly pairWaiting?: PairWaitingKind | null;
 };
 
-function sidebarStatusWithPair<T extends SidebarThreadStatusInput>(thread: T) {
-  return {
-    ...thread,
-    remoteWorking: thread.remoteWorking ?? false,
-    hasPendingUserInput: thread.hasPendingUserInput || thread.pairWaiting === "input",
-  };
+function sidebarStatusInput<T extends SidebarThreadStatusInput>(thread: T) {
+  return { ...thread, remoteWorking: thread.remoteWorking ?? false };
 }
 
 function resolveDispatchDecision(thread: SidebarThreadStatusInput, status: ThreadListStatus) {
   if (status === "approval" || status === "input" || status === "action") return status;
-  return thread.hasDispatchDecision === true || thread.pairWaiting === "decision"
-    ? ("decision" as const)
-    : status;
+  return thread.hasDispatchDecision === true ? ("decision" as const) : status;
 }
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  return resolveDispatchDecision(thread, resolveThreadListStatus(sidebarStatusWithPair(thread)));
+  return resolveDispatchDecision(thread, resolveThreadListStatus(sidebarStatusInput(thread)));
 }
 
 export function resolveSidebarRowStatus(
   thread: ThreadUnseenCompletionInput & SidebarThreadStatusInput,
 ): SidebarThreadStatus {
-  return resolveDispatchDecision(thread, resolveThreadListRowStatus(sidebarStatusWithPair(thread)));
+  return resolveDispatchDecision(thread, resolveThreadListRowStatus(sidebarStatusInput(thread)));
 }
 
 /** What the window title says the open thread is doing, in the words its announcer uses. */

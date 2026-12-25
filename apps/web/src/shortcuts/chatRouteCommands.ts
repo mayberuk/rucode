@@ -5,17 +5,13 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { dispatchPairForThread } from "@t3tools/client-runtime/state/dispatch-pair";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult } from "effect/reactivity";
 import { msg, mSource, type M } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
-import { dispatchPairAtoms } from "../components/chat/pair/pairState";
-import { nextSeatThreadId } from "../components/chat/pair/pairView.logic";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
@@ -180,27 +176,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     );
   };
 
-  // Outside a pair the key passes through, so a custom binding on the same chord still works.
-  const cycleSeat =
-    (direction: 1 | -1): CommandHandler =>
-    (event) => {
-      const threadRef = readRouteThreadRef();
-      if (!threadRef) return false;
-      const snapshot = appAtomRegistry.get(
-        dispatchPairAtoms.snapshot({ environmentId: threadRef.environmentId, input: {} }),
-      );
-      if (!AsyncResult.isSuccess(snapshot)) return false;
-      const found = dispatchPairForThread(snapshot.value, threadRef.threadId);
-      const nextThreadId =
-        found === null ? null : nextSeatThreadId(found.pair, threadRef.threadId, direction);
-      if (nextThreadId === null) return false;
-      claim(event);
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(threadRef.environmentId, nextThreadId)),
-      });
-    };
-
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
@@ -223,8 +198,6 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         void scratch.startScratchThread(environmentId);
       },
       "thread.nextWaiting": jumpToNextWaiting,
-      "seat.previous": cycleSeat(-1),
-      "seat.next": cycleSeat(1),
       "chat.new": (event) => {
         const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
           useUiStateStore.getState();

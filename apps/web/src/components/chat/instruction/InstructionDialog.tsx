@@ -29,7 +29,7 @@ import { Label } from "../../ui/label";
 import { Spinner } from "../../ui/spinner";
 import { Textarea } from "../../ui/textarea";
 import { Toggle, ToggleGroup } from "../../ui/toggle-group";
-import { dispatchPairAtoms } from "../pair/pairState";
+import { dispatchInstructionAtoms } from "./instructionState";
 import {
   INSTRUCTION_KINDS,
   INSTRUCTION_TEXT_MAX_BYTES,
@@ -68,11 +68,11 @@ export function InstructionDialog(props: {
   const textId = useId();
   const textHintId = useId();
   const permitted =
-    useAtomValue(dispatchPairAtoms.giveInstruction.permissionAtom(environmentId)) === true;
-  const previewInstruction = useAtomCommand(dispatchPairAtoms.previewInstruction, {
+    useAtomValue(dispatchInstructionAtoms.give.permissionAtom(environmentId)) === true;
+  const previewInstruction = useAtomCommand(dispatchInstructionAtoms.preview, {
     reportFailure: false,
   });
-  const giveInstruction = useAtomCommand(dispatchPairAtoms.giveInstruction, {
+  const giveInstruction = useAtomCommand(dispatchInstructionAtoms.give, {
     reportFailure: false,
   });
   const [state, setState] = useState<InstructionState>(() =>
@@ -86,7 +86,7 @@ export function InstructionDialog(props: {
   const listResult = useAtomValue(
     subscribedSlug === null || !isInstructionSlug(subscribedSlug)
       ? noInstructions
-      : dispatchPairAtoms.instructions({
+      : dispatchInstructionAtoms.instructions({
           environmentId,
           input: { slug: subscribedSlug, threadId },
         }),

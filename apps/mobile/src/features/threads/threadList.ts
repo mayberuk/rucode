@@ -7,12 +7,7 @@ import {
   resolveSnoozePresets,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  isLeftToCoordinator,
-  type CoordinatedThreadFields,
-} from "@t3tools/client-runtime/state/threads";
-import type { RunStatusKind } from "@t3tools/client-runtime/runs/presentation";
-import type { EnvironmentId, PluginRun, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { mSource, msg, part as gtPart, plural } from "gt-react-native";
 
@@ -104,87 +99,4 @@ export function threadListRowAccessibilityLabel(
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/**
- * A run's role threads share one row, so a run with several supervisor incarnations is not
- * listed once per incarnation. A thread left to a coordinator has no row to share, so it stands
- * for the run only when every role thread is. Returns `threads` itself when nothing folds, to keep
- * the list's identity for memoised layout.
- */
-export function foldRunThreads<
-  T extends CoordinatedThreadFields & {
-    readonly environmentId: EnvironmentId;
-    readonly id: ThreadId;
-    readonly updatedAt: string;
-  },
->(
-  threads: ReadonlyArray<T>,
-  runsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<PluginRun>>,
-): ReadonlyArray<T> {
-  const presentByEnvironment = new Map<EnvironmentId, Map<ThreadId, T>>();
-  for (const thread of threads) {
-    if ((runsByEnvironment.get(thread.environmentId)?.length ?? 0) === 0) continue;
-    const present = presentByEnvironment.get(thread.environmentId) ?? new Map<ThreadId, T>();
-    present.set(thread.id, thread);
-    presentByEnvironment.set(thread.environmentId, present);
-  }
-
-  const folded = new Map<EnvironmentId, Set<ThreadId>>();
-  const representatives = new Map<EnvironmentId, Set<ThreadId>>();
-  for (const [environmentId, present] of presentByEnvironment) {
-    const dropped = new Set<ThreadId>();
-    const kept = new Set<ThreadId>();
-    for (const { roles } of runsByEnvironment.get(environmentId) ?? []) {
-      const { driver, supervisor } = roles;
-      const roleThreads = new Set([...driver.threadIds, ...supervisor.threadIds]);
-      for (const current of [supervisor.threadId, driver.threadId]) {
-        if (current !== null) roleThreads.add(current);
-      }
-      const listed = [...roleThreads].filter((threadId) => {
-        const thread = present.get(threadId);
-        return thread !== undefined && !isLeftToCoordinator(thread);
-      });
-      const candidates = listed.length > 0 ? new Set(listed) : roleThreads;
-      let representative =
-        [supervisor.threadId, driver.threadId].find(
-          (current) => current !== null && present.has(current) && candidates.has(current),
-        ) ?? null;
-      if (representative === null) {
-        let newestAt = -1;
-        for (const threadId of candidates) {
-          const thread = present.get(threadId);
-          if (thread === undefined) continue;
-          const timestamp = Date.parse(thread.updatedAt);
-          const updatedAt = Number.isNaN(timestamp) ? 0 : timestamp;
-          if (updatedAt > newestAt) {
-            newestAt = updatedAt;
-            representative = threadId;
-          }
-        }
-      }
-      if (representative === null) continue;
-      kept.add(representative);
-      for (const threadId of roleThreads) {
-        if (threadId !== representative && present.has(threadId)) dropped.add(threadId);
-      }
-    }
-    folded.set(environmentId, dropped);
-    representatives.set(environmentId, kept);
-  }
-
-  const result = threads.filter((thread) => {
-    const dropped = folded.get(thread.environmentId);
-    return (
-      dropped === undefined ||
-      !dropped.has(thread.id) ||
-      representatives.get(thread.environmentId)?.has(thread.id) === true
-    );
-  });
-  return result.length === threads.length ? threads : result;
-}
-
-/** Run states the thread list colours like a thread that needs attention. */
-export function runRowNeedsAttention(kind: RunStatusKind): boolean {
-  return kind === "needs-you" || kind === "degraded" || kind === "rate-limited";
 }

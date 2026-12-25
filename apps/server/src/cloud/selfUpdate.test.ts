@@ -3,10 +3,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  EventId,
   type LaunchFenceHold,
   type ManagedPolicyDocument,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -25,10 +34,13 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { layerServerSelfUpdate } from "../server.ts";
 import { UptimeHistory } from "./alwaysOn.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_CONTEXT_ENV, SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
@@ -209,7 +221,6 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
               : Effect.succeed(options.work),
           protectedWork: options.protectedWork ?? RestartGuard.idle.protectedWork,
           restartBlockers: RestartGuard.idle.restartBlockers,
-          dpTooOld: RestartGuard.idle.dpTooOld,
         });
   const secrets = yield* ServerSecretStore.make.pipe(
     Effect.provideService(ServerConfig.ServerConfig, config),
@@ -1219,3 +1230,101 @@ it("a host crosses tracks only to a release that knows its whole database", () =
     }),
   ).toContain("Cannot confirm");
 });
+
+const addRunningTurn = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const threadId = ThreadId.make("thread:busy");
+  const runId = RunId.make("run:busy");
+  const nodeId = NodeId.make("node:busy");
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
+  yield* projections.apply({
+    id: EventId.make("event:busy:thread"),
+    type: "thread.created",
+    threadId,
+    occurredAt: now,
+    payload: {
+      createdBy: "user",
+      creationSource: "web",
+      id: threadId,
+      projectId: ProjectId.make("project:busy"),
+      title: "busy",
+      providerInstanceId,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("event:busy:run"),
+    type: "run.created",
+    threadId,
+    runId,
+    nodeId,
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId,
+    occurredAt: now,
+    payload: {
+      id: runId,
+      threadId,
+      ordinal: 1,
+      providerInstanceId,
+      modelSelection,
+      providerThreadId: null,
+      userMessageId: MessageId.make("message:busy"),
+      rootNodeId: nodeId,
+      activeAttemptId: null,
+      status: "running",
+      requestedAt: now,
+      startedAt: now,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    },
+  });
+});
+
+const layerComposedSelfUpdate = Layer.mergeAll(layerServerSelfUpdate, ProjectionStore.layer).pipe(
+  Layer.provide(SqlitePersistence.layerConfig),
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provide(
+    Layer.succeed(ServiceLauncherClient.ServiceLauncherClient, {
+      managed: true,
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      requestUpdate: () => Effect.die("a refused update must not reach the launcher"),
+      prepareTrial: () => Effect.undefined,
+    }),
+  ),
+  Layer.provide(
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("a refused update must not download")),
+    ),
+  ),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-self-update-composed-" })),
+  Layer.provide(NodeCrypto.layer),
+  Layer.provide(NodeServices.layer),
+);
+
+it.effect("the server's composed self-update refuses while a turn is running", () =>
+  Effect.gen(function* () {
+    const selfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    yield* addRunningTurn;
+    const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+    expect(error.reason).toBe("Work is running on this server.");
+    expect(error.workInProgress).toEqual({ workingThreads: 1, runningParts: 0 });
+  }).pipe(Effect.provide(layerComposedSelfUpdate)),
+);

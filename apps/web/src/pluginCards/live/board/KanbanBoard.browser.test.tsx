@@ -9,7 +9,7 @@ import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 
-import { runsAtoms } from "~/rpc/runs";
+import { pluginCardsAtoms } from "~/rpc/pluginCards";
 import { applyThemePalette, type ThemeAppearance } from "~/themePalette";
 
 import { act, render, type Screen } from "../../../../test/render";
@@ -40,7 +40,6 @@ function card(lane: PluginBoardLane, title: string, index = 0): BoardLaneCard {
     movedItselfFrom: null,
     closedAt: lane === "done" ? nowMs : null,
     outcome: lane === "done" ? "verified" : null,
-    run: null,
     waitingDecisions: 0,
     initiativeSpendUsd: null,
     agentsRunning: [],
@@ -344,7 +343,7 @@ it.each([{ side: "left" }, { side: "right" }] as const)(
   "auto-scrolls at the $side edge while a card is still held",
   async ({ side }) => {
     using _canMove = vi
-      .spyOn(runsAtoms.moveBoardInitiative, "permissionAtom")
+      .spyOn(pluginCardsAtoms.moveBoardInitiative, "permissionAtom")
       .mockReturnValue(Atom.make(true));
     await using _motion = await reducedMotion();
     await using screen = await render(board(), { container: host(716) });
@@ -393,7 +392,7 @@ it.each([{ side: "left" }, { side: "right" }] as const)(
 
 function allowMoves(): Disposable {
   const spy = vi
-    .spyOn(runsAtoms.moveBoardInitiative, "permissionAtom")
+    .spyOn(pluginCardsAtoms.moveBoardInitiative, "permissionAtom")
     .mockReturnValue(Atom.make(true));
   return { [Symbol.dispose]: () => spy.mockRestore() };
 }
