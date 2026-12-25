@@ -1,7 +1,6 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   isDeliveredProviderTurn,
-  isDispatchPairSeatThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   type MessageId,
@@ -23,6 +22,7 @@ import {
 import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
+import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 
 type Work = OrchestrationV2RestartCancelledBackgroundWork;
@@ -850,8 +850,7 @@ export function restartContinuationBlockReason(
   if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
   if (thread.settledOverride === "settled") return "settled";
-  // dp's reconcile restarts a pair seat with its context; a generic continue prompt races it.
-  if (isDispatchPairSeatThreadId(thread.id)) return "pair-seat";
+  if (isPairSeatThreadId(thread.id)) return "pair-seat";
   if (snoozeHoldsRun(thread, source, now)) return "snoozed";
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);
   if (

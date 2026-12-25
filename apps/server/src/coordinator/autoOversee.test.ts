@@ -118,20 +118,22 @@ describe("lineageReason", () => {
     );
   });
 
-  it("links a dispatch pair seat", () => {
+  it.each([
+    ["with a local coordinator", coordinator],
+    ["without a local coordinator", null],
+  ] as const)("leaves a leftover pair seat alone %s", (_, current) => {
     const seat = ThreadId.make("thread:dp-pair:coord:1:driver");
-    assert.strictEqual(lineageReason(candidate({ threadId: seat }), state()), "dispatch-pair");
+    assert.strictEqual(
+      lineageReason(candidate({ threadId: seat, parentThreadId: coordinator }), state([], current)),
+      null,
+    );
   });
 
-  it("keeps pair seats eligible for peer oversight without a local coordinator", () => {
-    const seat = ThreadId.make("thread:dp-pair:coord:1:driver");
+  it("links a thread whose id only resembles a pair seat", () => {
+    const lookalike = ThreadId.make("thread:dp-pair-notes");
     assert.strictEqual(
-      lineageReason(candidate({ threadId: seat }), state([], null)),
-      "dispatch-pair",
-    );
-    assert.strictEqual(
-      lineageReason(candidate({ parentThreadId: coordinator }), state([], null)),
-      null,
+      lineageReason(candidate({ threadId: lookalike, parentThreadId: coordinator }), state()),
+      "launched-by-coordinator",
     );
   });
 
@@ -144,6 +146,10 @@ describe("lineageReason", () => {
 
   it("links an unrelated thread for no reason", () => {
     assert.strictEqual(lineageReason(candidate({ parentThreadId: other }), state()), null);
+    assert.strictEqual(
+      lineageReason(candidate({ parentThreadId: coordinator }), state([], null)),
+      null,
+    );
   });
 });
 
@@ -193,14 +199,6 @@ describe("lineageReason ownership", () => {
     assert.strictEqual(
       lineageReason(candidate({ parentThreadId: coordinator }), state([], coordinator, null)),
       null,
-    );
-  });
-
-  it("still links a pair seat whoever created it", () => {
-    const seat = ThreadId.make("thread:dp-pair:coord:1:driver");
-    assert.strictEqual(
-      lineageReason(candidate({ threadId: seat, createdBy: "user" }), state()),
-      "dispatch-pair",
     );
   });
 });

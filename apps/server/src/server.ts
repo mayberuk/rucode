@@ -157,11 +157,6 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
-import * as DispatchPairActions from "./dispatchPair/DispatchPairActions.ts";
-import * as DispatchPairBridge from "./dispatchPair/DispatchPairBridge.ts";
-import * as DispatchPairState from "./dispatchPair/DispatchPairState.ts";
-import * as DispatchPairStore from "./dispatchPair/DispatchPairStore.ts";
-import * as IntentExecutor from "./dispatchPair/IntentExecutor.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
 import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as SafeRestart from "./restart/SafeRestart.ts";
@@ -684,15 +679,6 @@ const layerRestartGuard = RestartGuard.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
-const layerDispatchPair = DispatchPairBridge.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(DispatchPairState.layer, DispatchPairActions.layer, IntentExecutor.layer),
-  ),
-  Layer.provideMerge(DispatchPairStore.layer),
-  Layer.provide(ProcessRunner.layer),
-  Layer.provide(ProjectionStoreV2.layer),
-);
-
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
@@ -943,7 +929,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AccountSwitchLog.layer,
   layerPluginCards,
   layerInitiativeBoard,
-  layerDispatchPair,
   layerRestartGuard,
   layerRefereeReader,
   Iter8Review.layer,

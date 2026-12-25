@@ -1,6 +1,5 @@
 import * as DateTime from "effect/DateTime";
 import {
-  isDispatchPairSeatThreadId,
   type IsoDateTime,
   type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
@@ -10,6 +9,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
+import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import type { Resolution } from "./CoordinatorDirectory.ts";
 
 const DISPATCH_COMMAND =
@@ -66,7 +66,7 @@ const createdByCoordinatorEra = (candidate: OverseeCandidate, state: OverseeStat
   Date.parse(candidate.createdAt) >= Date.parse(state.coordinatorSince);
 
 /**
- * The lineage triggers: launched by the coordinator or by a thread it launched, or a pair seat.
+ * The lineage triggers: launched by the coordinator or by a thread it launched.
  * A fork never proves a launch: any caller, the person's own thread or their MCP client, can make
  * one, and the server cannot tell who asked.
  */
@@ -75,9 +75,8 @@ export function lineageReason(
   state: OverseeState,
 ): OverseenReason | null {
   const coordinator = state.coordinatorThreadId;
-  if (candidate.threadId === coordinator) return null;
-  if (isDispatchPairSeatThreadId(candidate.threadId)) return "dispatch-pair";
-  if (coordinator === null) return null;
+  if (coordinator === null || candidate.threadId === coordinator) return null;
+  if (isPairSeatThreadId(candidate.threadId)) return null;
   const launchers = createdByCoordinatorEra(candidate, state)
     ? [
         candidate.relationshipToParent === "fork" ? null : candidate.parentThreadId,

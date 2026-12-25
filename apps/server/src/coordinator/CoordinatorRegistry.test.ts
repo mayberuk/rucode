@@ -25,6 +25,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import * as CoordinatorDirectory from "./CoordinatorDirectory.ts";
 import { usageTestLayer } from "./CoordinatorUsage.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CoordinatorRegistry, layer as registryLayer } from "./CoordinatorRegistry.ts";
@@ -1021,4 +1022,46 @@ it.effect.each(["release", "mark locally"] as const)(
         }),
       );
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([
+  ["thread:remote", "dispatch-driver"],
+  ["thread:dp-pair:dpi-0123", undefined],
+] as const)("relinks %s when a peer's dispatch oversight ends", ([threadId, reason]) =>
+  Effect.gen(function* () {
+    const registry = yield* setup;
+    const id = ThreadId.make(threadId);
+    const environmentId = EnvironmentId.make("work");
+    yield* (yield* EventSink.EventSinkV2).write({ events: [threadCreated(id, null)] });
+    yield* (yield* CoordinatorStore.CoordinatorStore).putRecord({
+      kind: "remote-oversight" as const,
+      id,
+      threadId: id,
+      status: "active",
+      createdAt: START,
+      updatedAt: START,
+      body: {
+        environmentId,
+        coordinatorName: "Work",
+        matchedBy: "dispatch",
+        createdAt: START,
+        releasedAt: null,
+      },
+    });
+    yield* registry.endRemoteOversight(id, environmentId);
+    const links = yield* (yield* CoordinatorStore.CoordinatorStore).listLinks();
+    assert.strictEqual(links.find((link) => link.threadId === id)?.reason, reason);
+  }).pipe(
+    Effect.provide(
+      registryLayer.pipe(
+        Layer.provide(
+          Layer.succeed(CoordinatorDirectory.CoordinatorDirectory, {
+            peers: Effect.succeed([]),
+            resolveFor: () => Effect.succeed({ kind: "local" }),
+          }),
+        ),
+        Layer.provideMerge(infra),
+      ),
+    ),
+  ),
 );

@@ -40,7 +40,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -72,16 +71,6 @@ import {
 } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
-import * as DispatchPairActions from "../dispatchPair/DispatchPairActions.ts";
-import * as DispatchPairBridge from "../dispatchPair/DispatchPairBridge.ts";
-import * as DispatchPairStore from "../dispatchPair/DispatchPairStore.ts";
-import * as DispatchPairState from "../dispatchPair/DispatchPairState.ts";
-import * as IntentExecutor from "../dispatchPair/IntentExecutor.ts";
-import {
-  DpPairIntent,
-  type DpPairIntentsDocument,
-  type DpPairReceipt,
-} from "../dispatchPair/dpPairCli.ts";
 import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -94,7 +83,6 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -360,7 +348,6 @@ const withProfile = Effect.fnUntraced(function* <A, E, R>(
     Layer.provide(
       Layer.mergeAll(
         stores,
-        Layer.mock(DispatchPairState.DispatchPairState)({ latest: Effect.succeed(null) }),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getEnvironmentId: Effect.succeed(environmentId),
         }),
@@ -1354,7 +1341,6 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
     }),
   );
   return Layer.mergeAll(
-    IntentExecutor.layer,
     ThreadImport.layer.pipe(
       Layer.provide(NodeCrypto.layerDigest),
       Layer.provide(Layer.succeed(HostProcess.HomeDirectory, profile.root)),
@@ -1411,7 +1397,6 @@ const mcpClientScope = (linked: boolean): McpInvocationContext.McpInvocationScop
   client: { sessionId: "scratch-client", label: "Workstation", access: "full-access", linked },
 });
 
-const decodeIntent = Schema.decodeUnknownEffect(DpPairIntent);
 const mcpRefusal = { code: "invalid_request", message: refusedLaunch };
 const heldStates = ["closed", "stale", "unreadable"] as const;
 
@@ -1560,155 +1545,6 @@ it.layer(NodeServices.layer)("scratch launch fence bypass matrix", (it) => {
         expect((yield* create).threads).toMatchObject([{ runId: expect.stringMatching(/^run:/) }]);
       }),
     ),
-  );
-
-  it.effect(
-    "dispatch pair launch intent stays queued and the bridge writes one launch receipt after release",
-    () =>
-      withProfile((profile) =>
-        Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const sink = yield* EventSink.EventSinkV2;
-          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-          yield* orchestrator.dispatch(createThread());
-          const intent = yield* decodeIntent({
-            v: 1,
-            type: "pair-intent",
-            id: "rehearse.g1.1",
-            initiative: "rehearse",
-            generation: 1,
-            seq: 1,
-            at: "2026-12-10T12:00:00Z",
-            kind: "launch",
-            role: "driver",
-            payload: {
-              parent_thread_id: threadId,
-              cwd: profile.root,
-              title: "Driver",
-              provider: "claudeAgent",
-              model: "sonnet",
-              permission_mode: "bypassPermissions",
-              prompt: "Run the trial",
-              brief_path: profile.path.join(profile.root, "brief.md"),
-              incarnation: 1,
-            },
-          });
-          const pair = {
-            initiative: intent.initiative,
-            generation: intent.generation,
-            environment_id: environmentId,
-            parent_thread_id: threadId,
-            state: "running",
-            stage: "",
-            intents: [intent],
-          } satisfies DpPairIntentsDocument["pairs"][number];
-          const receipts: DpPairReceipt[] = [];
-          const runner = ProcessRunner.ProcessRunner.of({
-            run: ({ args, stdin }) =>
-              Effect.sync(() => {
-                const verb = args[1];
-                if (verb === "intents") {
-                  const [receipt] = receipts;
-                  const pairs =
-                    receipt === undefined
-                      ? [pair]
-                      : args.includes("--pending")
-                        ? []
-                        : [{ ...pair, intents: [{ ...intent, receipt }] }];
-                  return processResult(JSON.stringify({ v: 1, type: "pair-intents", pairs }));
-                }
-                if (verb === "state")
-                  return processResult(JSON.stringify({ v: 1, type: "pair-state", pairs: [] }));
-                if (verb === "receipt") {
-                  const receipt = JSON.parse(String(stdin)) as DpPairReceipt;
-                  receipts.push(receipt);
-                  return processResult(
-                    JSON.stringify({
-                      v: 1,
-                      type: "pair-receipt",
-                      ok: true,
-                      intent: receipt.intent,
-                      stage: receipt.stage,
-                      duplicate: false,
-                      state: "running",
-                    }),
-                  );
-                }
-                throw new Error(`Unexpected dp command: ${args.join(" ")}`);
-              }),
-          });
-          yield* profile.fs.writeFileString(profile.path.join(profile.root, "dp"), "", {
-            mode: 0o755,
-          });
-          yield* profile.fs.makeDirectory(profile.path.join(profile.root, ".pairs"));
-          const { tracer, next } = yield* spanCompletions("DispatchPairBridge.pass");
-          yield* profile.setFence("closed");
-
-          const services = yield* Layer.build(
-            DispatchPairBridge.layer.pipe(
-              Layer.provide(Layer.merge(DispatchPairActions.layer, DispatchPairState.layer)),
-              Layer.provide(DispatchPairStore.layerMemory),
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(ProcessRunner.ProcessRunner, runner),
-                  Layer.mock(ServerEnvironment.ServerEnvironment)({
-                    getEnvironmentId: Effect.succeed(environmentId),
-                  }),
-                  Layer.succeed(HostProcess.Environment, {
-                    ...profile.env,
-                    PATH: profile.root,
-                    DISPATCH_INITIATIVES_ROOT: profile.root,
-                  }),
-                ),
-              ),
-            ),
-          ).pipe(Effect.withTracer(tracer));
-          const bridge = yield* DispatchPairBridge.DispatchPairBridge.pipe(
-            Effect.provideContext(services),
-          );
-          const seat = ThreadId.make("thread:dp-pair:dpi-25ad64e1d8fce2a86af78467602a02893e411874");
-          const messageId = MessageId.make(
-            "message:dp-pair:dpi-25ad64e1d8fce2a86af78467602a02893e411874",
-          );
-          yield* next;
-          yield* bridge.kick;
-          yield* next;
-          expect(yield* orchestrator.getThreadShell(seat)).toBeNull();
-          expect(receipts).toEqual([]);
-          expect(yield* worker.drain()).toBe(0);
-
-          yield* profile.setFence("open");
-          yield* bridge.kick;
-          yield* next;
-          expect(receipts).toMatchObject([
-            {
-              intent: intent.id,
-              environment_id: environmentId,
-              stage: "accepted",
-              thread_id: seat,
-              message_id: messageId,
-              delivery: "started",
-            },
-          ]);
-          const started = yield* sink.stream({ threadId: seat, eventType: "run.updated" }).pipe(
-            Stream.filter(
-              ({ event }) => event.type === "run.updated" && event.payload.status === "starting",
-            ),
-            Stream.runHead,
-          );
-          expect(Option.isSome(started)).toBe(true);
-          yield* worker.drain();
-          yield* bridge.kick;
-          yield* next;
-          expect(receipts).toHaveLength(1);
-          const projection = yield* orchestrator.getThreadProjection(seat);
-          expect(projection.messages.map((message) => [message.id, message.text])).toEqual([
-            [messageId, "Run the trial"],
-          ]);
-          expect(projection.runs.map(({ status }) => status)).toEqual(["running"]);
-          expect(profile.starts).toEqual([projection.runs[0]!.id]);
-        }),
-      ),
   );
 
   it.effect.each(heldStates)(

@@ -568,10 +568,13 @@ test("keeps a link per thread, rewrites it when released and lists oldest first"
     yield* store.putLink(link("thread-2", T1));
     yield* store.putLink(link("thread-1", T0));
     yield* store.putLink({ ...link("thread-2", T1), releasedAt: T2, workdir: null });
+    const pairLink = { ...link("thread-3", T2), reason: "dispatch-pair" as const };
+    yield* store.putLink(pairLink);
 
     assert.deepEqual(yield* store.listLinks(), [
       link("thread-1", T0),
       { ...link("thread-2", T1), releasedAt: T2, workdir: null },
+      pairLink,
     ]);
   }));
 

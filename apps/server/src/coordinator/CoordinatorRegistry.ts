@@ -25,7 +25,6 @@ import {
   type StageValue,
   type StatusNeeds,
   type EnvironmentId,
-  isDispatchPairSeatThreadId,
   type ThreadId,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
@@ -49,6 +48,7 @@ import { ProjectEnrichmentService } from "../project/ProjectEnrichmentService.ts
 import { ProjectService } from "../project/ProjectService.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { UsageService } from "../usage/UsageService.ts";
+import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink } from "./autoOversee.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
@@ -1266,11 +1266,8 @@ const make = Effect.gen(function* () {
           }),
         );
         if (ended === "scope") yield* autoOversee(threadId, "launched-by-coordinator");
-        if (ended === "dispatch")
-          yield* autoOversee(
-            threadId,
-            isDispatchPairSeatThreadId(threadId) ? "dispatch-pair" : "dispatch-driver",
-          );
+        if (ended === "dispatch" && !isPairSeatThreadId(threadId))
+          yield* autoOversee(threadId, "dispatch-driver");
       },
     ),
     release: Effect.fn("CoordinatorRegistry.release")(function* (threadId) {
