@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { listLiveInitiatives } from "../pluginCards/dispatch/liveRegistry.ts";
-import { createTranscriptJsonReader } from "../project/AgentSessionJson.ts";
+import { transcriptLineCwd } from "./ledger/transcriptFacts.ts";
 
 export type InitiativeAttributionRule =
   | "pair-seat"
@@ -38,7 +38,10 @@ const PairRecord = Schema.Struct({
 });
 
 const decodePairRecord = Schema.decodeUnknownOption(Schema.fromJsonString(PairRecord));
-const CWD_SCAN_BYTES = 64 * 1024;
+// The largest of 11,855 Claude transcripts had its first cwd line end at 12.8 MB.
+const CWD_SCAN_BYTES = 16 * 1024 * 1024;
+const CWD_CHUNK_BYTES = 64 * 1024;
+const NEWLINE = 0x0a;
 const TRANSCRIPT_EXTENSION = ".jsonl";
 const WINDOWS_VOLUME = /^(?:[a-z]:[/\\]|\\\\[^/\\]+[/\\][^/\\]+[/\\])/i;
 
@@ -76,6 +79,34 @@ export type TranscriptCwdCache = Map<
   { readonly mtimeMs: number; readonly size: bigint; readonly cwd: string | undefined }
 >;
 
+function lineCwd(parts: ReadonlyArray<Uint8Array>): string | undefined {
+  const line = new TextDecoder().decode(Buffer.concat(parts));
+  if (!line.includes('"cwd"') && !line.includes("\\u")) return undefined;
+  return transcriptLineCwd(line);
+}
+
+const scanForCwd = Effect.fnUntraced(function* (file: FileSystem.File) {
+  const chunk = new Uint8Array(CWD_CHUNK_BYTES);
+  let partial: Uint8Array[] = [];
+  let scanned = 0;
+  while (scanned < CWD_SCAN_BYTES) {
+    const read = yield* file.read(chunk);
+    if (read === 0) break;
+    scanned += read;
+    const bytes = chunk.subarray(0, read);
+    let start = 0;
+    for (let end = bytes.indexOf(NEWLINE); end !== -1; end = bytes.indexOf(NEWLINE, start)) {
+      const cwd = lineCwd([...partial, bytes.subarray(start, end)]);
+      if (cwd !== undefined) return cwd;
+      partial = [];
+      start = end + 1;
+    }
+    // A copy, because the next read overwrites the chunk.
+    if (start < read) partial.push(bytes.slice(start));
+  }
+  return partial.length > 0 ? lineCwd(partial) : undefined;
+});
+
 const readTranscriptCwd = Effect.fn("UsageInitiativeAttribution.readTranscriptCwd")(
   function* (
     transcriptPath: string,
@@ -91,30 +122,7 @@ const readTranscriptCwd = Effect.fn("UsageInitiativeAttribution.readTranscriptCw
       return cached.cwd;
     }
     const file = yield* fs.open(transcriptPath, { flag: "r" });
-    const bytes = new Uint8Array(Math.min(CWD_SCAN_BYTES, Number(info.size)));
-    let offset = 0;
-    while (offset < bytes.length) {
-      const size = yield* file.read(bytes.subarray(offset));
-      if (size === 0) break;
-      offset += size;
-    }
-
-    let cwd: string | undefined;
-    for (const line of new TextDecoder().decode(bytes.subarray(0, offset)).split("\n")) {
-      if (!line.includes('"cwd"') && !line.includes("\\u")) continue;
-      const reader = createTranscriptJsonReader(
-        () => {},
-        (keys) => keys.length === 0 || (keys.length === 1 && keys[0] === "cwd"),
-        {
-          maxDepth: Infinity,
-          onTopLevelString: (key, value) => {
-            if (key === "cwd") cwd ??= value;
-          },
-        },
-      );
-      reader.write(line);
-      if (cwd !== undefined) break;
-    }
+    const cwd = yield* scanForCwd(file);
     const resolved = cwd ? yield* normalize(cwd) : undefined;
     if (mtimeMs !== undefined)
       cache?.set(transcriptPath, { mtimeMs, size: info.size, cwd: resolved });
