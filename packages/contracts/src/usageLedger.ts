@@ -440,7 +440,7 @@ export const UsageToolSpendGroup = Schema.Struct({
   label: Schema.NullOr(Schema.String),
   totals: UsageTotals,
   costSource: Schema.Literals(["providerReported", "modelPriced", "unpriced", "mixed"]),
-  /** Thread groups with delegated threads only: their requests, beside `totals`, the thread's own. */
+  /** Thread groups: delegated threads' requests, beside `totals`. Zero if none, null if unknown. */
   children: Schema.NullOr(UsageTotals),
 });
 export type UsageToolSpendGroup = typeof UsageToolSpendGroup.Type;

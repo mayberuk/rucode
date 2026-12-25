@@ -289,6 +289,7 @@ interface World {
   readonly ledger?: (query: UsageLedgerQuery) => UsageFleetRead;
   readonly shell?: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"];
   readonly children?: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly unreadable?: ReadonlyArray<string>;
   /** Threads a task delegated to a linked machine runs in; the task has no local child thread. */
   readonly remoteChildren?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly providers?: ReadonlyArray<ServerProvider>;
@@ -333,6 +334,7 @@ const world = (input: World) =>
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: input.shell ?? (() => unexpected("thread shell read")),
       listAppOwnedChildThreadIds: (threadId) => {
+        if (input.unreadable?.includes(threadId)) return Effect.fail("unreadable" as never);
         const found = input.children?.[threadId];
         return found === undefined
           ? unexpected(`children of ${threadId}`)
@@ -1028,13 +1030,14 @@ describe("usageToolAnswer spend", () => {
     }),
   );
 
-  it.effect("adds delegated threads' requests beside a thread group that has any", () =>
+  it.effect("adds delegated threads' requests beside a thread group, null when unknown", () =>
     Effect.gen(function* () {
       const result = yield* ask(
         { spend: { groupBy: "thread", range: "24h", initiative: "checkout" } },
         {
           children: { "thread-parent": ["child-1"], "thread-solo": [] },
           remoteChildren: { "thread-parent": ["child-2"] },
+          unreadable: ["thread-peer"],
           ledger: (query) => {
             if (query.filter.threadIds === undefined) {
               return fleetRead([
@@ -1044,9 +1047,10 @@ describe("usageToolAnswer spend", () => {
                     [
                       ["thread-parent", totals(9)],
                       ["thread-solo", totals(4)],
+                      ["thread-peer", totals(2)],
                       ["none", totals(1)],
                     ],
-                    totals(14, 3),
+                    totals(16, 4),
                   ),
                 ],
               ]);
@@ -1073,11 +1077,12 @@ describe("usageToolAnswer spend", () => {
         ]),
         [
           ["thread-parent", 9, false, 5, 2],
-          ["thread-solo", 4, false, null, null],
+          ["thread-solo", 4, false, 0, 0],
+          ["thread-peer", 2, false, null, null],
           ["none", 1, false, null, null],
         ],
       );
-      assert.strictEqual(result.spend!.totals.costUsd, 14);
+      assert.strictEqual(result.spend!.totals.costUsd, 16);
     }),
   );
 });

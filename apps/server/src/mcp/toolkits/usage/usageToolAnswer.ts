@@ -357,14 +357,14 @@ const spendFor = Effect.fn("usageToolAnswer.spend")(function* (
       groupBy: spend.groupBy,
       totals: result.totals,
       groups: groups.map((group): UsageToolSpendGroup => {
-        const children = delegates.get(group.key) ?? [];
+        const children = delegates.get(group.key);
         return {
           key: group.key,
           label: group.label,
           totals: group.totals,
           costSource: costSource(group.totals),
           children:
-            children.length === 0
+            children === undefined
               ? null
               : children.reduce(
                   (sum, id) => addTotals(sum, childTotals.get(id) ?? NO_TOTALS),
