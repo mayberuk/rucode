@@ -845,6 +845,7 @@ export function withMessageSenderNote(
     readonly creationSource: OrchestrationV2CreationSource;
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
     readonly senderThreadId?: ThreadId | undefined;
+    readonly delegatedTaskPrompt?: true | undefined;
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
@@ -854,7 +855,7 @@ export function withMessageSenderNote(
     agent && message.linkedSender !== undefined
       ? `[RuCode: the agent in RuCode thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
-        ? `[RuCode: the agent in RuCode thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
+        ? `[RuCode: the agent in RuCode thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${message.delegatedTaskPrompt === true ? " This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task." : ""}]`
         : message.scheduledTaskId !== undefined
           ? `[RuCode: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
@@ -1852,6 +1853,8 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   /** A message that named no model; it runs on the thread's selection at start. */
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
+  /** The task `delegate_task` gave this thread. No command carries it, so a sender cannot set it. */
+  delegatedTaskPrompt: Schema.optional(Schema.Literal(true)),
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   /**
@@ -2407,6 +2410,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       messageId: MessageId,
       scheduledTaskId: Schema.optional(ScheduledTaskId),
       senderThreadId: Schema.optional(ThreadId),
+      delegatedTaskPrompt: OrchestrationV2ConversationMessage.fields.delegatedTaskPrompt,
       linkedSender: Schema.optional(OrchestrationV2LinkedSender),
       idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
       workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
