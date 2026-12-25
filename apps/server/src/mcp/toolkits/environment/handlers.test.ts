@@ -32,7 +32,7 @@ import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as BootService from "../../../cloud/bootService.ts";
 import * as ServiceLauncherClient from "../../../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../../../config.ts";
-import * as RestartGuard from "../../../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../../../restart/RestartGuard.ts";
 import * as LaunchFence from "../../../launchFence/LaunchFence.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
@@ -871,26 +871,44 @@ it.effect("t3_environment_restart starts a wait, reports it and cancels it", () 
   }).pipe(Effect.provide(layerEnvironment())),
 );
 
+it.effect("decodes the restart status an older linked server answers with", () =>
+  Effect.gen(function* () {
+    const blockers = [{ kind: "dispatch_part", threadId: null, title: "run" }];
+    const answer = {
+      state: "waiting",
+      waitingFor: blockers,
+      unreadable: ["dispatch_parts"],
+      deadline: null,
+      serverStartedAt: "2026-12-10T11:00:00.000Z",
+      lastOutcome: null,
+      cutOff: { blockers, unreadable: ["dispatch_parts"] },
+      next: "End your turn.",
+    };
+    const { successSchema } = EnvironmentToolkit.tools.t3_environment_restart;
+    expect(yield* Schema.decodeUnknownEffect(successSchema)(answer)).toEqual(answer);
+  }),
+);
+
 it.effect("t3_environment_restart status tells a linked server's grant what it would cut off", () =>
   Effect.gen(function* () {
     const { result } = yield* callTool("t3_environment_restart", { action: "status" });
     const read = yield* decodeRestartStatus(result);
     expect(read.cutOff?.blockers).toEqual([busyThread]);
-    expect(read.cutOff?.unreadable).toEqual(["dispatch_parts"]);
-  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["dispatch_parts"] }))),
+    expect(read.cutOff?.unreadable).toEqual(["scheduled_tasks"]);
+  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["scheduled_tasks"] }))),
 );
 
 it.effect("t3_environment_restart names what it cannot read, in the status and the next step", () =>
   Effect.gen(function* () {
     expect(yield* callTool("t3_environment_restart")).toMatchObject({
       result: {
-        unreadable: ["dispatch_parts"],
+        unreadable: ["scheduled_tasks"],
         next: expect.stringMatching(
-          /^Some running work cannot be read \(dispatch_parts\), .* End your turn/,
+          /^Some running work cannot be read \(scheduled_tasks\), .* End your turn/,
         ),
       },
     });
-  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["dispatch_parts"] }))),
+  }).pipe(Effect.provide(layerEnvironment({ unreadable: ["scheduled_tasks"] }))),
 );
 
 it.effect.each([

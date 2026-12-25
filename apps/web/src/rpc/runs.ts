@@ -1,8 +1,12 @@
 import { createRunsEnvironmentAtoms } from "@t3tools/client-runtime/runs/state";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { pluginCardsAtoms } from "./pluginCards";
 
-export const runsAtoms = createRunsEnvironmentAtoms(connectionAtomRuntime);
+export const runsAtoms = {
+  ...pluginCardsAtoms,
+  ...createRunsEnvironmentAtoms(connectionAtomRuntime),
+};
 
 /** @public */
 export const sendRunMessage = runsAtoms.sendRunMessage;

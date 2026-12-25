@@ -52,7 +52,7 @@ import {
 } from "./cloud/serviceProtocol.ts";
 import * as ServerConfig from "./config.ts";
 import * as DeviceService from "./device/DeviceService.ts";
-import * as RestartGuard from "./dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";

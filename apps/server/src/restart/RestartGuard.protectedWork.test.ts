@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -18,10 +17,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as DispatchPairState from "./DispatchPairState.ts";
 import * as RestartGuard from "./RestartGuard.ts";
 
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -255,33 +252,9 @@ const addWebhookPending = Effect.fnUntraced(function* (taskId: string, state: st
   `;
 });
 
-const guardWith = (pairs: ReadonlyArray<{ environmentId: string; partsRunning: number }> = []) =>
-  RestartGuard.RestartGuard.pipe(
-    Effect.provide(
-      RestartGuard.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(DispatchPairState.DispatchPairState)({
-              latest: Effect.succeed({
-                snapshot: {
-                  status: "ready",
-                  pairs: pairs.map((pair) => ({
-                    environmentId: EnvironmentId.make(pair.environmentId),
-                    progress: { partsRunning: pair.partsRunning },
-                  })),
-                },
-              } as never),
-            }),
-            Layer.mock(ServerEnvironment.ServerEnvironment)({
-              getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
-            }),
-          ),
-        ),
-      ),
-    ),
-  );
+const restartGuard = RestartGuard.RestartGuard.pipe(Effect.provide(RestartGuard.layer));
 
-const protectedWork = guardWith().pipe(Effect.flatMap((guard) => guard.protectedWork));
+const protectedWork = restartGuard.pipe(Effect.flatMap((guard) => guard.protectedWork));
 
 const protectedWorkOver = (overrides: Partial<ProjectionStore.ProjectionStoreV2Shape>) =>
   Effect.gen(function* () {
@@ -307,18 +280,6 @@ it.effect("counts a thread that is running", () =>
     yield* addThread("busy", [{ status: "running" }]);
     const work = yield* protectedWork;
     expect(work).toEqual({ ...quiet, workingThreads: 1 });
-    expect(RestartGuard.isQuiet(work)).toBe(false);
-  }).pipe(Effect.provide(layerStore)),
-);
-
-it.effect("counts the running parts of this environment's pairs only", () =>
-  Effect.gen(function* () {
-    const guard = yield* guardWith([
-      { environmentId: "env-1", partsRunning: 2 },
-      { environmentId: "env-2", partsRunning: 5 },
-    ]);
-    const work = yield* guard.protectedWork;
-    expect(work).toEqual({ ...quiet, runningParts: 2 });
     expect(RestartGuard.isQuiet(work)).toBe(false);
   }).pipe(Effect.provide(layerStore)),
 );
@@ -545,14 +506,14 @@ it.effect("reports workInProgress as before, ignoring the other sources", () =>
     yield* addThread("queued", [{ status: "queued" }]);
     yield* addOutboxRow("pending");
     yield* addPullRequestWatch("watching", true);
-    const guard = yield* guardWith();
+    const guard = yield* restartGuard;
     expect(yield* guard.workInProgress).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerStore)),
 );
 
 it.effect("reads an unreadable store as zero work in workInProgress", () =>
   Effect.gen(function* () {
-    const guard = yield* guardWith([{ environmentId: "env-1", partsRunning: 2 }]);
+    const guard = yield* restartGuard;
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const work = yield* guard.workInProgress.pipe(
       Effect.provideService(ProjectionStore.ProjectionStoreV2, {
@@ -560,7 +521,7 @@ it.effect("reads an unreadable store as zero work in workInProgress", () =>
         getRecoveryThreadIds: unreadableStore,
       }),
     );
-    expect(work).toEqual({ workingThreads: 0, runningParts: 2 });
+    expect(work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerStore)),
 );
 

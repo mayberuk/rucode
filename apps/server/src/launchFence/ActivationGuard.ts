@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as CliError from "effect/cli/CliError";
 
 import * as ServerConfig from "../config.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import { readServiceEnvironment } from "../serviceLauncher.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";

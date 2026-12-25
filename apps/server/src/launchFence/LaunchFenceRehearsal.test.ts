@@ -82,7 +82,7 @@ import {
   type DpPairIntentsDocument,
   type DpPairReceipt,
 } from "../dispatchPair/dpPairCli.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";

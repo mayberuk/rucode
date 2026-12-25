@@ -17,10 +17,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as BootService from "../cloud/bootService.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
 import { ActivationRefusedError } from "../launchFence/ActivationGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import closedRecord from "../launchFence/testdata/records/closed.json" with { type: "json" };
+import * as RestartGuard from "./RestartGuard.ts";
 import * as SafeRestart from "./SafeRestart.ts";
 
 const STARTED_AT = "2026-12-10T11:00:00.000Z";
@@ -38,18 +38,13 @@ const shell: RestartGuard.RestartBlocker = {
   threadId: ThreadId.make("thread:build"),
   title: "Build",
 };
-const part: RestartGuard.RestartBlocker = {
-  kind: "dispatch_part",
-  threadId: null,
-  title: "Dispatch part",
-};
 
 type Blockers = Effect.Success<RestartGuard.RestartGuard["Service"]["restartBlockers"]>;
 const listed = (...blockers: ReadonlyArray<RestartGuard.RestartBlocker>): Blockers => ({
   blockers,
   unreadable: [],
 });
-const unreadable: Blockers = { blockers: [], unreadable: ["dispatch_parts"] };
+const unreadable: Blockers = { blockers: [], unreadable: ["threads"] };
 
 const idle: SafeRestart.SafeRestartStatus = {
   state: "idle",
@@ -96,7 +91,6 @@ interface Scenario {
   readonly enforced?: boolean;
   readonly fenceRecord?: string;
   readonly withoutLaunchHold?: boolean;
-  readonly dpTooOld?: boolean;
   readonly stored?: Partial<RestartGuard.ProtectedWork>;
 }
 
@@ -159,7 +153,6 @@ const withRestart = <A, E>(scenario: Scenario, body: (harness: Harness) => Effec
         Layer.succeed(RestartGuard.RestartGuard, {
           ...RestartGuard.idle,
           restartBlockers: Effect.suspend(() => blockers),
-          dpTooOld: Effect.succeed(scenario.dpTooOld ?? false),
           protectedWork: Effect.map(RestartGuard.idle.protectedWork, (work) => ({
             ...work,
             ...scenario.stored,
@@ -266,7 +259,6 @@ it.effect.each(["linux", "darwin"] as const)(
 it.effect.each([
   { name: "a thread starts one more turn", unsafe: listed(turn) },
   { name: "only a background shell is running", unsafe: listed(shell) },
-  { name: "only a dispatch part with no thread is running", unsafe: listed(part) },
   { name: "the running work cannot be read", unsafe: unreadable },
   {
     name: "only part of the running work can be read",
@@ -328,7 +320,7 @@ it.effect.each([
     blockers: { ...unreadable, blockers: [turn] },
     waitMinutes: 30,
     deadline: DEADLINE,
-    message: `${TIMED_OUT} Some running work could not be read (dispatch_parts), so the list may be incomplete.`,
+    message: `${TIMED_OUT} Some running work could not be read (threads), so the list may be incomplete.`,
   },
   {
     name: "a shorter wait was asked for",
@@ -591,13 +583,6 @@ const refusals: ReadonlyArray<{
     scenario: { withoutLaunchHold: true },
     reason: "no-launch-hold",
     message: "This server cannot refuse new launches, so it cannot restart safely.",
-  },
-  {
-    name: "dp is too old to report running parts",
-    scenario: { dpTooOld: true },
-    reason: "dp-too-old",
-    message:
-      "The installed dp is too old to report running dispatch parts, so it would never be safe to restart. Update the dispatch plugin, then try again.",
   },
   ...(
     [

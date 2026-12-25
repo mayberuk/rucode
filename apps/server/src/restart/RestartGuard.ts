@@ -1,11 +1,4 @@
-import type {
-  DispatchPairSnapshot,
-  DispatchPairSnapshotStatus,
-  EnvironmentId,
-  OrchestrationV2PendingBackgroundTask,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { OrchestrationV2PendingBackgroundTask, RunId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   derivePendingBackgroundWork,
@@ -19,7 +12,6 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import {
@@ -28,12 +20,11 @@ import {
   isUnstartedRun,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
-import * as DispatchPairState from "./DispatchPairState.ts";
-import { CLOSED_LIFECYCLES } from "./pairView.ts";
 
 /** Work this server owes or runs, counted per source; `unreadable` means a source could not be read. */
 export interface ProtectedWork {
   readonly workingThreads: number;
+  /** Always 0; older clients require it on the wire. */
   readonly runningParts: number;
   readonly queuedRuns: number;
   readonly owedWakes: number;
@@ -65,24 +56,13 @@ const noProtectedWork: ProtectedWork = {
 };
 
 export interface RestartBlocker {
-  readonly kind:
-    | "turn"
-    | "question"
-    | "subagent"
-    | "background_shell"
-    | "scheduled_task"
-    | "dispatch_part";
+  readonly kind: "turn" | "question" | "subagent" | "background_shell" | "scheduled_task";
   readonly threadId: ThreadId | null;
   readonly title: string | null;
 }
 
 /** What `restartBlockers` reads, by the name a caller sees when one of them cannot be read. */
-export const restartSources = [
-  "threads",
-  "scheduled_tasks",
-  "dispatch_parts",
-  "thread_titles",
-] as const;
+export const restartSources = ["threads", "scheduled_tasks", "thread_titles"] as const;
 
 type RestartSource = (typeof restartSources)[number];
 
@@ -107,17 +87,15 @@ export class RestartGuard extends Context.Service<
      * resumes.
      */
     readonly restartBlockers: Effect.Effect<RestartBlockers>;
-    /** The installed dp cannot report running parts, so no wait for them would ever end. */
-    readonly dpTooOld: Effect.Effect<boolean>;
   }
->()("t3/dispatchPair/RestartGuard") {}
+>()("t3/restart/RestartGuard") {}
 
 /**
  * Whether a person's unstarted prompt is as safe as a queued run. Only true while launches are
  * held: without a hold nothing defers it and it is about to run.
  */
 export const DeferPendingStarts = Context.Reference<boolean>(
-  "t3/dispatchPair/RestartGuard/DeferPendingStarts",
+  "t3/restart/RestartGuard/DeferPendingStarts",
   { defaultValue: () => true },
 );
 
@@ -125,14 +103,7 @@ export const idle: RestartGuard["Service"] = {
   workInProgress: Effect.succeed({ workingThreads: 0, runningParts: 0 }),
   protectedWork: Effect.succeed(noProtectedWork),
   restartBlockers: Effect.succeed({ blockers: [], unreadable: [] }),
-  dpTooOld: Effect.succeed(false),
 };
-
-/** A closed pair keeps its last part count, and nothing will lower it. */
-const openPairs = (snapshot: DispatchPairSnapshot | undefined, environmentId: EnvironmentId) =>
-  (snapshot?.pairs ?? []).filter(
-    (pair) => pair.environmentId === environmentId && !CLOSED_LIFECYCLES.has(pair.lifecycle),
-  );
 
 const isShellTask = (task: OrchestrationV2PendingBackgroundTask) =>
   task.kind === "command" || task.kind === "monitor";
@@ -242,8 +213,6 @@ const threadBlockerKinds = Effect.fnUntraced(function* (
 
 const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const environment = yield* ServerEnvironment.ServerEnvironment;
-  const pairState = yield* DispatchPairState.DispatchPairState;
   const sql = yield* SqlClient.SqlClient;
   const taskProcesses = yield* AdoptedBackgroundWork.TaskProcessFinder;
 
@@ -286,19 +255,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const readRunningParts = Effect.gen(function* () {
-    const environmentId = yield* environment.getEnvironmentId;
-    const pass = yield* pairState.latest;
-    return openPairs(pass?.snapshot, environmentId).reduce(
-      (sum, pair) => sum + pair.progress.partsRunning,
-      0,
-    );
-  });
-
-  const workInProgress = Effect.gen(function* () {
-    const runningParts = yield* readRunningParts;
-    return { workingThreads: yield* countWorkingThreads, runningParts };
-  });
+  const workInProgress = Effect.map(countWorkingThreads, (workingThreads) => ({
+    workingThreads,
+    runningParts: 0,
+  }));
 
   const countThreads = (kind: ProjectionStore.ProjectionRecoveryKind) =>
     projections.getRecoveryThreadIds(kind).pipe(Effect.map((ids) => ids.length));
@@ -364,7 +324,6 @@ const make = Effect.gen(function* () {
   });
 
   const protectedWork = Effect.gen(function* () {
-    const runningParts = yield* readRunningParts;
     const workingThreads = yield* readWorkingThreads;
     const { queuedRuns, heldRuns } = yield* queuedAndHeldRuns;
     const owedWakes = yield* countOwedWakes;
@@ -372,7 +331,7 @@ const make = Effect.gen(function* () {
     const pullRequestWatches = yield* countPullRequestWatches;
     return {
       workingThreads,
-      runningParts,
+      runningParts: 0,
       queuedRuns,
       owedWakes,
       scheduledTasksDue,
@@ -388,13 +347,11 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  /** A blocker without a thread brings its own title; the rest take their thread's. */
-  type SourceBlocker = Omit<RestartBlocker, "title"> & { readonly title?: string };
+  type SourceBlocker = Omit<RestartBlocker, "title">;
   interface SourceRead {
     readonly blockers: ReadonlyArray<SourceBlocker>;
     readonly failure?: {
-      readonly cause?: unknown;
-      readonly status?: DispatchPairSnapshotStatus | undefined;
+      readonly cause: unknown;
       readonly threadId?: ThreadId;
     };
   }
@@ -475,46 +432,15 @@ const make = Effect.gen(function* () {
     })),
   );
 
-  const readPartBlockers = Effect.fnUntraced(function* (blockedElsewhere: boolean) {
-    const environmentId = yield* environment.getEnvironmentId;
-    // A read starts dp processes. The cached pass will do while something else blocks, but it can
-    // predate a part by a minute, so a restart is called safe only on a fresh read.
-    const cached = blockedElsewhere ? yield* pairState.latest : null;
-    const { snapshot } = cached ?? (yield* pairState.read);
-    return {
-      // A failed read keeps the last good pairs, so their parts still count.
-      blockers: openPairs(snapshot, environmentId).flatMap((pair) =>
-        Array.from({ length: pair.progress.partsRunning }, () => ({
-          kind: "dispatch_part" as const,
-          threadId: null,
-          title: pair.initiative,
-        })),
-      ),
-      // Without dp installed no part can be running; any other failed read hides parts.
-      ...(snapshot.status === "ready" || snapshot.status === "dp-missing"
-        ? {}
-        : { failure: { status: snapshot.status } }),
-    } satisfies SourceRead;
-  });
-
-  const dpTooOld = Effect.map(
-    pairState.read,
-    ({ snapshot }) => snapshot.status === "dp-incompatible",
-  );
-
   /** The sources the last read could not read, so the log records changes and not every poll. */
   const lastUnreadable = yield* Ref.make<ReadonlySet<RestartSource>>(new Set());
 
   const restartBlockers = Effect.gen(function* () {
     const threads = yield* orUnreadable(readThreadBlockers);
     const scheduledTasks = yield* orUnreadable(readScheduledTaskBlockers);
-    const blockedElsewhere = [threads, scheduledTasks].some(
-      (read) => read.blockers.length > 0 || read.failure !== undefined,
-    );
     const reads = [
       ["threads", threads],
       ["scheduled_tasks", scheduledTasks],
-      ["dispatch_parts", yield* readPartBlockers(blockedElsewhere)],
     ] as const;
     const blockers = reads.flatMap(([, read]) => read.blockers);
     const failures = new Map<RestartSource, NonNullable<SourceRead["failure"]>>();
@@ -545,15 +471,13 @@ const make = Effect.gen(function* () {
     return {
       blockers: blockers.map((blocker) => ({
         ...blocker,
-        title:
-          blocker.title ??
-          (blocker.threadId === null ? null : (titles.get(blocker.threadId) ?? null)),
+        title: blocker.threadId === null ? null : (titles.get(blocker.threadId) ?? null),
       })),
       unreadable: restartSources.filter((source) => failures.has(source)),
     };
   });
 
-  return RestartGuard.of({ workInProgress, protectedWork, restartBlockers, dpTooOld });
+  return RestartGuard.of({ workInProgress, protectedWork, restartBlockers });
 });
 
 export const layer = Layer.effect(RestartGuard, make);

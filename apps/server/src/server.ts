@@ -162,8 +162,8 @@ import * as DispatchPairBridge from "./dispatchPair/DispatchPairBridge.ts";
 import * as DispatchPairState from "./dispatchPair/DispatchPairState.ts";
 import * as DispatchPairStore from "./dispatchPair/DispatchPairStore.ts";
 import * as IntentExecutor from "./dispatchPair/IntentExecutor.ts";
-import * as RestartGuard from "./dispatchPair/RestartGuard.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
+import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as SafeRestart from "./restart/SafeRestart.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
 import * as Iter8SessionKeepAlive from "./iter8/Iter8SessionKeepAlive.ts";
@@ -677,13 +677,18 @@ const layerPluginCards = PluginCards.layer.pipe(
 const layerInitiativeBoard = InitiativeBoard.layer.pipe(Layer.provide(ProcessRunner.layer));
 const layerRefereeReader = RefereeReader.layer.pipe(Layer.provide(ProcessRunner.layer));
 
-const layerDispatchPair = Layer.mergeAll(DispatchPairBridge.layer, RestartGuard.layer).pipe(
+const layerRestartGuard = RestartGuard.layer.pipe(
+  // Without the finder every background shell would count as work a restart cuts off.
+  Layer.provide(AdoptedBackgroundWork.layerTaskProcessFinder),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
+const layerDispatchPair = DispatchPairBridge.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(DispatchPairState.layer, DispatchPairActions.layer, IntentExecutor.layer),
   ),
   Layer.provideMerge(DispatchPairStore.layer),
-  // Without the finder every background shell would count as work a restart cuts off.
-  Layer.provide(AdoptedBackgroundWork.layerTaskProcessFinder),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),
 );
@@ -893,7 +898,7 @@ const layerBootService = Layer.unwrap(
   Layer.provide(ActivationGuard.layerInProcess),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(FetchHttpClient.layer),
-  Layer.provide(layerDispatchPair),
+  Layer.provide(layerRestartGuard),
 );
 
 const layerBootServiceControl = BootServiceControl.layer.pipe(Layer.provide(layerBootService));
@@ -901,7 +906,7 @@ const layerBootServiceControl = BootServiceControl.layer.pipe(Layer.provide(laye
 // It takes the launch hold on the fence `layerApplication` provides, the one the orchestrator reads.
 const layerSafeRestart = SafeRestart.layer.pipe(
   Layer.provide(layerBootService),
-  Layer.provide(layerDispatchPair),
+  Layer.provide(layerRestartGuard),
 );
 
 const layerClaudeSessionRegistry = ClaudeSessionRegistry.layer.pipe(
@@ -939,6 +944,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerPluginCards,
   layerInitiativeBoard,
   layerDispatchPair,
+  layerRestartGuard,
   layerRefereeReader,
   Iter8Review.layer,
   // Its morning task and launches need the orchestration runtime merged in below.
@@ -1191,6 +1197,13 @@ const layerPendingRequestInbox = PendingRequestInbox.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
 );
 
+/** Self-update reads the guard optionally, so losing it here would typecheck and stop guarding. */
+export const layerServerSelfUpdate = ServerSelfUpdate.layer.pipe(
+  Layer.provide(layerDesktopAppUpdate),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerRestartGuard),
+);
+
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -1319,12 +1332,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
-  Layer.provide(
-    ServerSelfUpdate.layer.pipe(
-      Layer.provide(layerDesktopAppUpdate),
-      Layer.provide(ServerSecretStore.layer),
-    ),
-  ),
+  Layer.provide(layerServerSelfUpdate),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
   Layer.provide(ServerHttp.layerBrowserApiCors),

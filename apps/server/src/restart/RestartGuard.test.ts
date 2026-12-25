@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -24,27 +23,20 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import * as Path from "effect/Path";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BootService from "../cloud/bootService.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AdoptedBackgroundWork from "../orchestration-v2/AdoptedBackgroundWork.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as SafeRestart from "../restart/SafeRestart.ts";
 import type { ClaudeTaskProcess } from "../process/taskProcesses.ts";
-import * as DispatchPairState from "./DispatchPairState.ts";
-import * as DispatchPairStore from "./DispatchPairStore.ts";
 import * as RestartGuard from "./RestartGuard.ts";
+import * as SafeRestart from "./SafeRestart.ts";
 
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
@@ -365,54 +357,16 @@ const addOutboxRow = Effect.fnUntraced(function* (threadId: ThreadId) {
   `;
 });
 
-const pair = (
-  environmentId: string | null,
-  partsRunning: number,
-  lifecycle = "running",
-  initiative = "run",
-) => ({
-  initiative,
-  lifecycle,
-  environmentId: environmentId === null ? null : EnvironmentId.make(environmentId),
-  progress: { partsRunning },
-});
+const restartGuard = RestartGuard.RestartGuard.pipe(Effect.provide(RestartGuard.layer));
 
-const passOf = (pairs: ReadonlyArray<ReturnType<typeof pair>>, status: string) =>
-  ({ snapshot: { status, pairs } }) as never;
-
-/** `cached` is what `latest` holds, when it differs from what a read now would say. */
-const guardWith = (
-  pairs: ReadonlyArray<ReturnType<typeof pair>> | null,
-  status = "ready",
-  cached = pairs,
-) =>
-  RestartGuard.RestartGuard.pipe(
-    Effect.provide(
-      RestartGuard.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(DispatchPairState.DispatchPairState)({
-              latest: Effect.succeed(cached === null ? null : passOf(cached, status)),
-              read: Effect.succeed(passOf(pairs ?? [], pairs === null ? "unreadable" : status)),
-            }),
-            Layer.mock(ServerEnvironment.ServerEnvironment)({
-              getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
-            }),
-          ),
-        ),
-      ),
-    ),
-  );
-
-const workWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null) =>
-  guardWith(pairs).pipe(Effect.flatMap((guard) => guard.workInProgress));
+const work = restartGuard.pipe(Effect.flatMap((guard) => guard.workInProgress));
 
 it.effect.each(["preparing", "starting", "running", "waiting"] as const)(
   "counts a thread with a %s run",
   (status) =>
     Effect.gen(function* () {
       yield* addThread("busy", [status]);
-      expect(yield* workWith([])).toEqual({ workingThreads: 1, runningParts: 0 });
+      expect(yield* work).toEqual({ workingThreads: 1, runningParts: 0 });
     }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -421,7 +375,7 @@ it.effect.each(["queued", "completed", "interrupted", "failed", "cancelled"] as 
   (status) =>
     Effect.gen(function* () {
       yield* addThread("quiet", [status]);
-      expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
+      expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
     }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -430,7 +384,7 @@ it.effect("counts working threads, not their runs", () =>
     yield* addThread("two-runs", ["running", "waiting"]);
     yield* addThread("second", ["completed", "running"]);
     yield* addThread("done", ["completed"]);
-    expect(yield* workWith([])).toEqual({ workingThreads: 2, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 2, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -438,7 +392,7 @@ it.effect.each(["shell", "subagent"] as const)("counts a completed run's pending
   Effect.gen(function* () {
     yield* addThread(kind, ["queued", "completed"]);
     yield* putBackgroundItem(kind, 1, kind);
-    expect(yield* workWith([])).toEqual({ workingThreads: 1, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 1, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -446,7 +400,7 @@ it.effect("counts a completed run's pending provider monitor", () =>
   Effect.gen(function* () {
     const threadId = yield* addThread("monitor", ["completed"]);
     yield* addProviderThread(threadId, [{ kind: "monitor", taskId: "monitor" }]);
-    expect(yield* workWith([])).toEqual({ workingThreads: 1, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 1, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -460,7 +414,7 @@ it.effect.each([
       const threadId = yield* addThread("busy", statuses);
       yield* addProviderThread(threadId, [{ kind: "monitor", taskId: "monitor" }]);
       yield* putBackgroundItem("busy", 0, "shell");
-      expect(yield* workWith([])).toEqual({ workingThreads: 1, runningParts: 0 });
+      expect(yield* work).toEqual({ workingThreads: 1, runningParts: 0 });
     }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -472,7 +426,7 @@ it.effect("counts multiple background items on one completed thread once across 
     yield* addThread("active", ["running"]);
     const monitorThreadId = yield* addThread("monitor", ["completed"]);
     yield* addProviderThread(monitorThreadId, [{ kind: "monitor", taskId: "monitor" }]);
-    const guard = yield* guardWith([]);
+    const guard = yield* restartGuard;
     expect(yield* guard.workInProgress).toEqual({ workingThreads: 3, runningParts: 0 });
     expect(yield* guard.workInProgress).toEqual({ workingThreads: 3, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
@@ -483,7 +437,7 @@ it.effect("stops counting a completed thread when its last background item finis
     const threadId = yield* addThread("finishing", ["queued", "completed"]);
     yield* addProviderThread(threadId, []);
     yield* putBackgroundItem("finishing", 1, "shell");
-    const guard = yield* guardWith([]);
+    const guard = yield* restartGuard;
     expect(yield* guard.workInProgress).toEqual({ workingThreads: 1, runningParts: 0 });
     yield* putBackgroundItem("finishing", 1, "shell", "completed");
     expect(yield* guard.workInProgress).toEqual({ workingThreads: 0, runningParts: 0 });
@@ -494,7 +448,7 @@ it.effect("uses the greatest run ordinal even when that run is queued", () =>
   Effect.gen(function* () {
     yield* addThread("queued", ["completed", "queued"]);
     yield* putBackgroundItem("queued", 0, "shell");
-    expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -502,7 +456,7 @@ it.effect("does not count a pending item from a rolled-back run", () =>
   Effect.gen(function* () {
     yield* addThread("rollback", ["queued", "rolled_back", "completed"]);
     yield* putBackgroundItem("rollback", 1, "shell");
-    expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -510,7 +464,7 @@ it.effect("does not count a provider roster when there is no latest run", () =>
   Effect.gen(function* () {
     const threadId = yield* addThread("no-run", []);
     yield* addProviderThread(threadId, [{ kind: "monitor", taskId: "monitor" }]);
-    expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -518,32 +472,13 @@ it.effect("does not count a completed thread that only has a pull request watch"
   Effect.gen(function* () {
     const threadId = yield* addThread("watch", ["queued", "completed"]);
     yield* addPullRequestWatch(threadId);
-    expect(yield* workWith([])).toEqual({ workingThreads: 0, runningParts: 0 });
+    expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
-it.effect("sums the running parts of this environment's pairs only", () =>
+it.effect("counts no threads when the threads cannot be read", () =>
   Effect.gen(function* () {
-    const work = yield* workWith([
-      pair("env-1", 2),
-      pair("env-2", 5),
-      pair(null, 7),
-      pair("env-1", 1),
-    ]);
-    expect(work).toEqual({ workingThreads: 0, runningParts: 3 });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("counts no parts before the first dp read, and still counts threads", () =>
-  Effect.gen(function* () {
-    yield* addThread("busy", ["running"]);
-    expect(yield* workWith(null)).toEqual({ workingThreads: 1, runningParts: 0 });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("still counts running parts when the threads cannot be read", () =>
-  Effect.gen(function* () {
-    expect(yield* workWith([pair("env-1", 2)])).toEqual({ workingThreads: 0, runningParts: 2 });
+    expect(yield* work).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -562,18 +497,17 @@ it.effect("discards the thread count when one recovery projection cannot be read
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addThread("busy", ["running"]);
     const missingThreadId = ThreadId.make("thread:missing");
-    const work = yield* workWith([pair("env-1", 2)]).pipe(
+    const read = yield* work.pipe(
       Effect.provideService(ProjectionStore.ProjectionStoreV2, {
         ...store,
         getRecoveryThreadIds: () => Effect.succeed([threadId, missingThreadId]),
       }),
     );
-    expect(work).toEqual({ workingThreads: 0, runningParts: 2 });
+    expect(read).toEqual({ workingThreads: 0, runningParts: 0 });
   }).pipe(Effect.provide(layerProjections)),
 );
 
-const blockersWith = (pairs: ReadonlyArray<ReturnType<typeof pair>> | null = [], status?: string) =>
-  guardWith(pairs, status).pipe(Effect.flatMap((guard) => guard.restartBlockers));
+const readBlockers = restartGuard.pipe(Effect.flatMap((guard) => guard.restartBlockers));
 
 const blocks = (kind: RestartGuard.RestartBlocker["kind"], name: string) => ({
   kind,
@@ -581,7 +515,6 @@ const blocks = (kind: RestartGuard.RestartBlocker["kind"], name: string) => ({
   title: name,
 });
 
-const part = { kind: "dispatch_part", threadId: null, title: "run" };
 const none = { blockers: [], unreadable: [] };
 
 const withProcesses = (processes: ReadonlyArray<Pick<ClaudeTaskProcess, "sessionId" | "taskId">>) =>
@@ -608,7 +541,7 @@ it.effect.each(["preparing", "starting", "running"] as const)(
       yield* addRequest("busy", 1, { kind: "user_input", status: "pending" });
       yield* putBackgroundItem("busy", 0, "shell");
       yield* addThread("done", ["completed"]);
-      expect(yield* blockersWith()).toEqual({
+      expect(yield* readBlockers).toEqual({
         blockers: [blocks("turn", "busy")],
         unreadable: [],
       });
@@ -638,7 +571,7 @@ it.effect.each([
     Effect.gen(function* () {
       yield* addThread("asking", ["completed", "waiting"]);
       yield* addRequest("asking", runIndex, { kind, status });
-      expect(yield* blockersWith()).toEqual({
+      expect(yield* readBlockers).toEqual({
         blockers: listed ? [blocks("question", "asking")] : [],
         unreadable: [],
       });
@@ -653,7 +586,7 @@ it.effect.each(["completed", "waiting"] as const)(
       yield* putBackgroundItem("item", 0, "subagent", "running", { origin: "provider_native" });
       const rosterThreadId = yield* addThread("roster", [status]);
       yield* addProviderThread(rosterThreadId, [{ kind: "subagent", taskId: "agent" }]);
-      expect(yield* blockersWith()).toEqual({
+      expect(yield* readBlockers).toEqual({
         blockers: [blocks("subagent", "item"), blocks("subagent", "roster")],
         unreadable: [],
       });
@@ -666,7 +599,7 @@ it.effect("lists a delegated child and never the parent that waits on it", () =>
     yield* addThread("parent", ["waiting"]);
     yield* putBackgroundItem("parent", 0, "subagent");
     const childThreadId = yield* addThread("parent:subagent", ["running"]);
-    const guard = yield* guardWith([]);
+    const guard = yield* restartGuard;
     expect(yield* guard.restartBlockers).toEqual({
       blockers: [blocks("turn", "parent:subagent")],
       unreadable: [],
@@ -694,7 +627,7 @@ it.effect("lists a parent for its own shell while it also waits on a delegated t
     yield* addThread("parent", ["waiting"]);
     yield* putBackgroundItem("parent", 0, "subagent");
     yield* putBackgroundItem("parent", 0, "shell");
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: [blocks("background_shell", "parent")],
       unreadable: [],
     });
@@ -709,7 +642,7 @@ it.effect("lists a thread once per kind of background work", () =>
       { kind: "monitor", taskId: "second" },
       { kind: "subagent", taskId: "agent" },
     ]);
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: [blocks("background_shell", "busy"), blocks("subagent", "busy")],
       unreadable: [],
     });
@@ -720,7 +653,7 @@ it.effect("still lists an ended run's shell when a queued run comes after it", (
   Effect.gen(function* () {
     yield* addThread("queued-after", ["completed", "queued"]);
     yield* putBackgroundItem("queued-after", 0, "shell");
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: [blocks("background_shell", "queued-after")],
       unreadable: [],
     });
@@ -775,7 +708,7 @@ it.effect.each(shellCases)(
         driver: threadDriver,
         sessionId: "session",
       });
-      const { blockers, unreadable } = yield* blockersWith().pipe(withProcesses([process]));
+      const { blockers, unreadable } = yield* readBlockers.pipe(withProcesses([process]));
       expect(blockers.map((blocker) => [blocker.kind, blocker.threadId])).toEqual(
         listed ? [["background_shell", threadId]] : [],
       );
@@ -806,7 +739,7 @@ it.effect.each([
     );
     yield* putBackgroundItem("linked", 0, "shell", "running", { nativeId, providerThreadId });
     expect(
-      yield* blockersWith().pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
+      yield* readBlockers.pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
     ).toEqual(none);
   }).pipe(Effect.provide(layerProjections)),
 );
@@ -823,7 +756,7 @@ it.effect.each([
       providerThreadId: ProviderThreadId.make(owner),
     });
     expect(
-      yield* blockersWith().pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
+      yield* readBlockers.pipe(withProcesses([{ sessionId: "session", taskId: "shell" }])),
     ).toEqual({ blockers: [blocks("background_shell", "mixed")], unreadable: [] });
   }).pipe(Effect.provide(layerProjections)),
 );
@@ -851,7 +784,7 @@ it.effect("leaves out work that is stored: watches, queued and held runs, wakes,
       },
     });
     yield* addOutboxRow(owedThreadId);
-    expect(yield* blockersWith()).toEqual(none);
+    expect(yield* readBlockers).toEqual(none);
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -870,7 +803,7 @@ it.effect("lists running scheduled tasks and webhooks once each, and not ones on
     yield* addTask({ id: "task:4", threadId, status: "idle" });
     yield* addTask({ id: "task:5", threadId, status: "idle", webhook: "pending" });
     yield* addTask({ id: "task:6", threadId, status: "succeeded", webhook: "dispatching" });
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: [
         blocks("scheduled_task", "scheduled"),
         { kind: "scheduled_task", threadId: null, title: null },
@@ -878,136 +811,6 @@ it.effect("lists running scheduled tasks and webhooks once each, and not ones on
       ],
       unreadable: [],
     });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("lists each running part of this environment's pairs without a thread", () =>
-  Effect.gen(function* () {
-    expect(
-      yield* blockersWith([pair("env-1", 2), pair("env-2", 5), pair(null, 7), pair("env-1", 0)]),
-    ).toEqual({ blockers: [part, part], unreadable: [] });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect.each(["stopped", "settled", "declined"])(
-  "leaves out the parts a %s pair still counts as running",
-  (lifecycle) =>
-    Effect.gen(function* () {
-      const pairs = [pair("env-1", 6, lifecycle, "closed"), pair("env-1", 1, "paused", "open")];
-      expect(yield* blockersWith(pairs)).toEqual({
-        blockers: [{ kind: "dispatch_part", threadId: null, title: "open" }],
-        unreadable: [],
-      });
-      expect(yield* workWith(pairs)).toEqual({ workingThreads: 0, runningParts: 1 });
-    }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("reads dp afresh only when nothing else blocks", () =>
-  Effect.gen(function* () {
-    let reads = 0;
-    const guard = yield* RestartGuard.RestartGuard.pipe(
-      Effect.provide(
-        RestartGuard.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(DispatchPairState.DispatchPairState)({
-                latest: Effect.succeed(passOf([pair("env-1", 1, "running", "cached")], "ready")),
-                read: Effect.sync(() => {
-                  reads++;
-                  return passOf([], "ready");
-                }),
-              }),
-              Layer.mock(ServerEnvironment.ServerEnvironment)({
-                getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-    yield* addThread("busy", ["running"]);
-    expect((yield* guard.restartBlockers).blockers).toEqual([
-      blocks("turn", "busy"),
-      { kind: "dispatch_part", threadId: null, title: "cached" },
-    ]);
-    expect(reads).toBe(0);
-
-    const store = yield* ProjectionStore.ProjectionStoreV2;
-    const [run] = (yield* store.getRuntimeRecoveryProjection(ThreadId.make("thread:busy"))).runs;
-    yield* store.apply({
-      id: EventId.make("event:busy:done"),
-      type: "run.updated",
-      threadId: ThreadId.make("thread:busy"),
-      runId: run!.id,
-      occurredAt: yield* DateTime.now,
-      payload: { ...run!, status: "completed", completedAt: yield* DateTime.now },
-    });
-    expect((yield* guard.restartBlockers).blockers).toEqual([]);
-    expect((yield* guard.restartBlockers).blockers).toEqual([]);
-    expect(reads).toBe(2);
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect.each([
-  { code: "unknown_command", exit: 64, line: 'dp: unknown command "pair"' },
-  { code: "unknown_verb", exit: 1, line: 'dp: unknown verb "state" for pair' },
-])("says dp is too old when dp answers $code to the pair commands", ({ code, exit, line }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: "restart-guard-dp-" });
-    yield* fs.writeFileString(path.join(home, "dp"), "");
-    yield* fs.chmod(path.join(home, "dp"), 0o755);
-    const run: ProcessRunner.ProcessRunner["Service"]["run"] = (input) => {
-      const catalog = input.args[0] === "catalog";
-      return Effect.succeed({
-        stdout: catalog ? JSON.stringify({ version: "99.0.0" }) : "",
-        stderr: catalog ? "" : `${line}\nERROR_CODE=${code}\n`,
-        code: ChildProcessSpawner.ExitCode(catalog ? 0 : exit),
-        timedOut: false,
-        stdoutTruncated: false,
-        stderrTruncated: false,
-        stdoutInvalidUtf8: false,
-        stderrInvalidUtf8: false,
-      });
-    };
-    const environment = Layer.mock(ServerEnvironment.ServerEnvironment)({
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
-    });
-    const dpState = DispatchPairState.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          environment,
-          DispatchPairStore.layerMemory,
-          Layer.succeed(ProcessRunner.ProcessRunner, { run }),
-          Layer.succeed(HostProcess.HomeDirectory, home),
-          Layer.succeed(HostProcess.Environment, { PATH: home }),
-        ),
-      ),
-    );
-    const guard = yield* RestartGuard.RestartGuard.pipe(
-      Effect.provide(RestartGuard.layer.pipe(Layer.provide(Layer.merge(dpState, environment)))),
-    );
-    expect(yield* guard.dpTooOld).toBe(true);
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layerProjections, NodeServices.layer))),
-);
-
-it.effect.each([
-  { status: "unreadable", unreadable: ["dispatch_parts"] },
-  { status: "dp-incompatible", unreadable: ["dispatch_parts"] },
-  { status: "dp-missing", unreadable: [] },
-])("keeps the last known parts when dp is $status, unreadable: $unreadable", (row) =>
-  Effect.gen(function* () {
-    expect(yield* blockersWith([pair("env-1", 1)], row.status)).toEqual({
-      blockers: [part],
-      unreadable: row.unreadable,
-    });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("reports the parts unreadable when the dp read fails with nothing cached", () =>
-  Effect.gen(function* () {
-    expect(yield* blockersWith(null)).toEqual({ blockers: [], unreadable: ["dispatch_parts"] });
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -1020,14 +823,14 @@ it.effect("keeps the other blockers when the working threads cannot be read", ()
     const threadId = yield* addThread("scheduled", ["running"]);
     yield* addTask({ id: "task:1", threadId, status: "running" });
     expect(
-      yield* blockersWith([pair("env-1", 1)]).pipe(
+      yield* readBlockers.pipe(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, {
           ...store,
           getRecoveryThreadIds: unreadable,
         }),
       ),
     ).toEqual({
-      blockers: [blocks("scheduled_task", "scheduled"), part],
+      blockers: [blocks("scheduled_task", "scheduled")],
       unreadable: ["threads"],
     });
   }).pipe(Effect.provide(layerProjections)),
@@ -1038,7 +841,7 @@ it.effect("keeps the other threads when one thread cannot be read", () =>
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addThread("busy", ["running"]);
     expect(
-      yield* blockersWith().pipe(
+      yield* readBlockers.pipe(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, {
           ...store,
           getRecoveryThreadIds: () => Effect.succeed([ThreadId.make("thread:missing"), threadId]),
@@ -1053,7 +856,7 @@ it.effect("keeps a blocker whose title cannot be read", () =>
     const store = yield* ProjectionStore.ProjectionStoreV2;
     yield* addThread("busy", ["running"]);
     expect(
-      yield* blockersWith().pipe(
+      yield* readBlockers.pipe(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, {
           ...store,
           getThreadShell: unreadable,
@@ -1074,18 +877,11 @@ it.effect.each(["scheduled_task_webhook_pending", "scheduled_tasks"])(
       yield* addThread("busy", ["running"]);
       yield* sql.unsafe("DROP TABLE scheduled_task_webhook_pending");
       if (table === "scheduled_tasks") yield* sql.unsafe("DROP TABLE scheduled_tasks");
-      expect(yield* blockersWith()).toEqual({
+      expect(yield* readBlockers).toEqual({
         blockers: [blocks("turn", "busy")],
         unreadable: ["scheduled_tasks"],
       });
     }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect("lists a part that started after the cached dp read", () =>
-  Effect.gen(function* () {
-    const guard = yield* guardWith([pair("env-1", 1)], "ready", []);
-    expect(yield* guard.restartBlockers).toEqual({ blockers: [part], unreadable: [] });
-  }).pipe(Effect.provide(layerProjections)),
 );
 
 const addStartEffect = Effect.fnUntraced(function* (name: string, status: "pending" | "running") {
@@ -1162,7 +958,7 @@ it.effect.each([
     yield* addThread("deferred", ["completed", "starting"]);
     yield* addMessage("deferred", row.message);
     yield* addStartEffect("deferred", row.effect);
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: row.listed ? [blocks("turn", "deferred")] : [],
       unreadable: [],
     });
@@ -1175,22 +971,10 @@ it.effect("still lists an earlier run's shell when the next start is pending", (
     yield* addMessage("deferred");
     yield* putBackgroundItem("deferred", 0, "shell");
     yield* addStartEffect("deferred", "pending");
-    expect(yield* blockersWith()).toEqual({
+    expect(yield* readBlockers).toEqual({
       blockers: [blocks("background_shell", "deferred")],
       unreadable: [],
     });
-  }).pipe(Effect.provide(layerProjections)),
-);
-
-it.effect.each([
-  { status: "dp-incompatible", tooOld: true },
-  { status: "unreadable", tooOld: false },
-  { status: "dp-missing", tooOld: false },
-  { status: "ready", tooOld: false },
-])("says dp is too old when its read is $status: $tooOld", (row) =>
-  Effect.gen(function* () {
-    const guard = yield* guardWith([], row.status);
-    expect(yield* guard.dpTooOld).toBe(row.tooOld);
   }).pipe(Effect.provide(layerProjections)),
 );
 
@@ -1202,31 +986,22 @@ it.effect("logs an unreadable source when its readability changes, not on every 
   });
   const failure = "Warn Could not read work a restart would cut off";
   return Effect.gen(function* () {
-    let status = "unreadable";
-    const guard = yield* RestartGuard.RestartGuard.pipe(
-      Effect.provide(
-        RestartGuard.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(DispatchPairState.DispatchPairState)({
-                read: Effect.sync(() => passOf([], status)),
-              }),
-              Layer.mock(ServerEnvironment.ServerEnvironment)({
-                getEnvironmentId: Effect.succeed(EnvironmentId.make("env-1")),
-              }),
-            ),
-          ),
-        ),
-      ),
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    let failing = true;
+    const guard = yield* restartGuard.pipe(
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, {
+        ...store,
+        getRecoveryThreadIds: (kind) => (failing ? unreadable() : store.getRecoveryThreadIds(kind)),
+      }),
     );
     yield* guard.restartBlockers;
     yield* guard.restartBlockers;
     expect(lines).toEqual([failure]);
-    status = "ready";
+    failing = false;
     yield* guard.restartBlockers;
     yield* guard.restartBlockers;
     expect(lines).toEqual([failure, "Info Work a restart would cut off can be read again"]);
-    status = "unreadable";
+    failing = true;
     yield* guard.restartBlockers;
     expect(lines.slice(2)).toEqual([failure]);
   }).pipe(
@@ -1244,7 +1019,7 @@ it.effect.each([
     yield* addThread("deferred", ["completed", "starting"]);
     yield* addMessage("deferred");
     yield* addStartEffect("deferred", "pending");
-    const guard = yield* guardWith([]);
+    const guard = yield* restartGuard;
     const restarts = yield* SafeRestart.SafeRestart.pipe(
       Effect.provide(
         SafeRestart.layer.pipe(

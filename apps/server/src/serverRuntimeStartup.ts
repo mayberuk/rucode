@@ -37,7 +37,7 @@ import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { flushCompileCache } from "./compileCache.ts";
-import * as RestartGuard from "./dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as FenceReleaseRecovery from "./launchFence/FenceReleaseRecovery.ts";
 import { LaunchFence } from "./launchFence/LaunchFence.ts";

@@ -17,7 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as AuthHttp from "../auth/http.ts";
-import * as RestartGuard from "../dispatchPair/RestartGuard.ts";
+import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as LaunchFence from "./LaunchFence.ts";
 import * as LaunchFenceStatusHttp from "./LaunchFenceStatusHttp.ts";
 
