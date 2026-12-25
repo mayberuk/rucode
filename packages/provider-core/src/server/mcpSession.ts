@@ -16,7 +16,7 @@ import type * as Effect from "effect/Effect";
  * freeze their toolbox per turn).
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
-/** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct pair. */
+/** Sent on Codex's direct-only MCP registration so `tools/list` returns only its direct tools. */
 export const MCP_DIRECT_TOOLS_HEADER = "t3-direct-tools";
 // `create_note` is here because Codex does not look up a deferred tool when told "note that".
 export const CODEX_DIRECT_ONLY_T3_TOOLS = [
