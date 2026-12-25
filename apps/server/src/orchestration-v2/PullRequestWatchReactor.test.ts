@@ -1514,10 +1514,18 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
-  it.effect("forgets the synced head an ended watch matched when the agent pushes", () =>
+  it.effect("forgets the synced head on a push, so a watch started again cannot match it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const { threadId, key } = yield* createWatchedThread("push-ended");
+      const { threadId, key } = yield* createWatchedThread("push-rewatch");
+      const watching = (name: string, on: boolean) =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(`${threadId}-${name}`),
+          threadId,
+          ...key,
+          watching: on,
+        });
       yield* orchestrator.dispatch({
         type: "thread.pull-request-link.sync",
         commandId: CommandId.make(`${threadId}-snapshot`),
@@ -1536,21 +1544,17 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         stack: null,
       });
       yield* orchestrator.dispatch({
-        type: "thread.pull-request.watch",
-        commandId: CommandId.make(`${threadId}-stop`),
-        threadId,
-        ...key,
-        watching: false,
-      });
-      yield* orchestrator.dispatch({
         type: "thread.pull-request-watch.checks-reopen",
         commandId: CommandId.make(`${threadId}-push`),
         threadId,
         afterPush: true,
       });
+      yield* watching("stop", false);
+      yield* watching("again", true);
 
       const link = (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0];
-      assert.isDefined(link?.endedWatch);
+      assert.isDefined(link?.watch);
+      assert.isDefined(link?.pushedAt);
       assert.isUndefined(link?.snapshot?.headSha);
     }),
   );

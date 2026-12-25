@@ -53,6 +53,7 @@ import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
   combinePullRequestWatchWakes,
   evaluatePullRequestWatch,
+  PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
@@ -82,8 +83,7 @@ const changeRequestsMergedByTool = (
 /** Full sweeps spend the account's shared host quota on reviews as well as CI. */
 const SWEEP_MINUTES = 2;
 const CHECKS_INTERVAL = "30 seconds";
-/** A push can target another branch, so an unchanged head cannot hold the thread forever. */
-const PUSH_GRACE_MS = 30_000;
+
 const READ_FAILURE_LIMIT = 8;
 const CURSOR_FAILURE_LIMIT = 3;
 /** Group reads in flight at once, inside the host's own request limit. */

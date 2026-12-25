@@ -44,7 +44,7 @@ import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { evaluatePullRequestWatch } from "../orchestration-v2/pullRequestWatch.ts";
+import { evaluatePullRequestWatch, PUSH_GRACE_MS } from "../orchestration-v2/pullRequestWatch.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { normalizeThreadPullRequestKey } from "../sourceControl/threadPullRequests.ts";
@@ -301,13 +301,11 @@ function providerFamily(helper: OrchestrationV2Subagent) {
   return null;
 }
 
-/** A watch speaks only for the head it read, so a push since then leaves no verdict. */
+/** A watch speaks only for the head it read, so it counts only while a sync shows that head. */
 function verdictWatch(link: ThreadPullRequestLink) {
   const watch = link.watch ?? link.endedWatch;
-  if (watch === undefined || watch.pushedAt !== undefined) return undefined;
   const head = link.snapshot?.headSha;
-  // An ended watch reads nothing more, so only a synced head can show it still applies.
-  if (head === undefined) return link.watch;
+  if (watch === undefined || watch.pushedAt !== undefined || head === undefined) return undefined;
   return watch.headSha === head ? watch : undefined;
 }
 
@@ -429,7 +427,7 @@ function resolveStage(
   };
 }
 
-/** Whether the host shows the head green now, by the rule that ends a watch as passed. */
+/** Whether the host shows the head green now, with no failed check, required or not. */
 const headPassed = Effect.fn("CoordinatorRegistry.headPassed")(
   function* (
     pullRequests: PullRequestService["Service"],
@@ -457,9 +455,9 @@ const headPassed = Effect.fn("CoordinatorRegistry.headPassed")(
       remarkIds: [],
       wakes: 0,
     };
-    return evaluatePullRequestWatch(unread, detail, null, Date.parse(now)).next.passed;
+    const { next } = evaluatePullRequestWatch(unread, detail, null, Date.parse(now));
+    return next.passed && next.failedChecks.length === 0;
   },
-  Effect.timeout("20 seconds"),
   Effect.orElseSucceed(() => false),
 );
 
@@ -846,6 +844,8 @@ const make = Effect.gen(function* () {
   ) {
     if (stage !== "ready-to-merge" || Option.isNone(pullRequestService)) return null;
     const service = pullRequestService.value;
+    const { resolution } = yield* resolveFor(threadId);
+    if (resolution.evidence.gatePassed || resolution.owner === "dispatch") return null;
     const thread = yield* projections.getThreadRecords(threadId, []).pipe(
       Effect.map((records) => records.thread),
       Effect.orElseSucceed(() => null),
@@ -854,15 +854,25 @@ const make = Effect.gen(function* () {
       (link) => link.source !== "stack-dismissed" && (link.snapshot?.state ?? "open") === "open",
     );
     if (thread === null || open.length === 0) return null;
-    const passed = yield* Effect.forEach(
+    const now = (yield* DateTime.now).epochMilliseconds;
+    // A host read just after a push can still show the commit before it.
+    const justPushed = open.some(
+      (link) => link.pushedAt !== undefined && now - Date.parse(link.pushedAt) < PUSH_GRACE_MS,
+    );
+    if (justPushed) return false;
+    return yield* Effect.forEach(
       open,
       (link) =>
         link.watch !== undefined && pullRequestFact(link).checks === "passing"
           ? Effect.succeed(true)
           : headPassed(service, thread.projectId, link),
       { concurrency: 4 },
+    ).pipe(
+      Effect.map((passed) => passed.every(Boolean)),
+      // One limit for all reads, so many pull requests cannot stretch the report's call.
+      Effect.timeout("20 seconds"),
+      Effect.orElseSucceed(() => false),
     );
-    return passed.every(Boolean);
   });
 
   const withLive = (evidence: StageResolution["evidence"], live: boolean | null) =>

@@ -568,7 +568,11 @@ const greenWatch = {
   wakes: 0,
 };
 
-const openLink = (syncedHead: string | null, watched: "ended" | "never") => ({
+const openLink = (
+  syncedHead: string | null,
+  watched: "active" | "ended" | "never",
+  extra: { readonly number?: number; readonly pushedAt?: string } = {},
+) => ({
   host: "github.com",
   repository: "mayberuk/rucode",
   number: 1,
@@ -587,9 +591,11 @@ const openLink = (syncedHead: string | null, watched: "ended" | "never") => ({
     ...(syncedHead === null ? {} : { headSha: syncedHead }),
   },
   ...(watched === "ended" ? { endedWatch: greenWatch } : {}),
+  ...(watched === "active" ? { watch: greenWatch } : {}),
+  ...extra,
 });
 
-const setupLinked = (link: ReturnType<typeof openLink>) =>
+const setupLinked = (...links: ReadonlyArray<ReturnType<typeof openLink>>) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(START));
     const sink = yield* EventSink.EventSinkV2;
@@ -597,7 +603,7 @@ const setupLinked = (link: ReturnType<typeof openLink>) =>
     yield* sink.write({
       events: [
         threadCreated(coordinator, null),
-        { ...created, payload: { ...created.payload, pullRequests: [link] } },
+        { ...created, payload: { ...created.payload, pullRequests: links } },
       ],
     });
     const registry = yield* CoordinatorRegistry;
@@ -606,24 +612,39 @@ const setupLinked = (link: ReturnType<typeof openLink>) =>
     return registry;
   });
 
-describe("an ended watch's verdict", () => {
+describe("a watch's verdict", () => {
   it.effect.each([
-    { name: "on the head it saw", head: "head-a", checks: "passing", stageIgnored: null },
     {
-      name: "after a later push",
+      name: "ended, on the head it saw",
+      watched: "ended" as const,
+      head: "head-a",
+      checks: "passing",
+      stageIgnored: null,
+    },
+    {
+      name: "ended, after a later push",
+      watched: "ended" as const,
       head: "head-b",
       checks: "unknown",
       stageIgnored: "passed-needs-evidence",
     },
     {
-      name: "with no synced head",
+      name: "ended, with no synced head",
+      watched: "ended" as const,
       head: null,
       checks: "unknown",
       stageIgnored: "passed-needs-evidence",
     },
-  ])("counts only for the commit it read: $name", ({ head, checks, stageIgnored }) =>
+    {
+      name: "active again, with the synced head dropped by a push",
+      watched: "active" as const,
+      head: null,
+      checks: "unknown",
+      stageIgnored: "passed-needs-evidence",
+    },
+  ])("counts only for the commit it read: $name", ({ watched, head, checks, stageIgnored }) =>
     Effect.gen(function* () {
-      const registry = yield* setupLinked(openLink(head, "ended"));
+      const registry = yield* setupLinked(openLink(head, watched));
 
       const result = yield* registry.reportStatus(worker, report("ready-to-merge"));
 
@@ -642,10 +663,21 @@ describe("an ended watch's verdict", () => {
 });
 
 describe("ready-to-merge with no active watch", () => {
-  const hostDetail = (head: string | undefined, status: "success" | "pending" | "failure") => ({
+  const check = (name: string, status: "success" | "pending" | "failure", required?: boolean) => ({
+    name,
+    status,
+    description: null,
+    url: null,
+    ...(required === undefined ? {} : { required }),
+  });
+  const hostDetail = (
+    head: string | undefined,
+    status: "success" | "pending" | "failure",
+    ...others: ReadonlyArray<ReturnType<typeof check>>
+  ) => ({
     state: "open",
     ...(head === undefined ? {} : { headSha: head }),
-    checks: [{ name: "test", status, description: null, url: null }],
+    checks: [check("test", status, true), ...others],
     mergeability: "mergeable",
     capabilities: {},
     viewer: null,
@@ -688,15 +720,94 @@ describe("ready-to-merge with no active watch", () => {
       detail: hostDetail("head-b", "failure"),
       stageIgnored: "passed-needs-evidence",
     },
-  ])("asks the host about the current head: $name", ({ watched, detail, stageIgnored }) =>
+    {
+      name: "a failed check that is not required",
+      watched: "never" as const,
+      detail: hostDetail("head-b", "success", check("lint", "failure")),
+      stageIgnored: "passed-needs-evidence",
+    },
+    {
+      name: "a green read seconds after a push",
+      watched: "never" as const,
+      pushedAt: "2026-12-13T09:59:50.000Z",
+      detail: hostDetail("head-a", "success"),
+      stageIgnored: "passed-needs-evidence",
+    },
+    {
+      name: "a green read a minute after a push",
+      watched: "never" as const,
+      pushedAt: "2026-12-13T09:59:00.000Z",
+      detail: hostDetail("head-b", "success"),
+      stageIgnored: null,
+    },
+  ])("asks the host about the current head: $name", ({ watched, detail, stageIgnored, pushedAt }) =>
     Effect.gen(function* () {
-      const registry = yield* setupLinked(openLink("head-a", watched));
+      const registry = yield* setupLinked(
+        openLink("head-a", watched, pushedAt === undefined ? {} : { pushedAt }),
+      );
 
       const result = yield* registry.reportStatus(worker, report("ready-to-merge"));
 
       assert.strictEqual(result.stageIgnored, stageIgnored);
     }).pipe(Effect.provide(hostLayer(detail))),
   );
+
+  const countingLayer = (reads: { count: number }) =>
+    registryLayer.pipe(
+      Layer.provideMerge(infra),
+      Layer.provide(
+        Layer.succeed(PullRequestService, {
+          invalidate: () => Effect.void,
+          detail: () => Effect.suspend(() => (reads.count++, Effect.never)),
+        } as unknown as PullRequestService["Service"]),
+      ),
+    );
+
+  it.effect("reads no host when a passed gate already suffices", () => {
+    const reads = { count: 0 };
+    return Effect.gen(function* () {
+      const registry = yield* setupLinked(openLink(null, "never"));
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* store.putDispatchRun({
+        pid: 7,
+        openedAt: START,
+        view: dispatchRun({
+          run: "r-gate",
+          role: "gate",
+          state: "settled",
+          outcome: "passed",
+          gate: { outcome: "passed", revision: "abc1234", failed: [], reused: false },
+        }),
+      });
+
+      const fiber = yield* Effect.forkChild(
+        registry.reportStatus(worker, report("ready-to-merge")),
+        { startImmediately: true },
+      );
+      yield* TestClock.adjust("1 minute");
+
+      assert.strictEqual(reads.count, 0);
+      yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(countingLayer(reads)));
+  });
+
+  it.effect("gives up on all the reads together after 20 seconds", () => {
+    const reads = { count: 0 };
+    return Effect.gen(function* () {
+      const registry = yield* setupLinked(
+        ...[1, 2, 3, 4, 5].map((number) => openLink(null, "never", { number })),
+      );
+
+      const fiber = yield* Effect.forkChild(
+        registry.reportStatus(worker, report("ready-to-merge")),
+        { startImmediately: true },
+      );
+      yield* TestClock.adjust("20 seconds");
+
+      assert.isDefined(fiber.pollUnsafe());
+      assert.strictEqual((yield* Fiber.join(fiber)).stageIgnored, "passed-needs-evidence");
+    }).pipe(Effect.provide(countingLayer(reads)));
+  });
 });
 
 describe("a reopened run", () => {

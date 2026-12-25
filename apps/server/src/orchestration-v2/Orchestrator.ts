@@ -6912,19 +6912,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const pushedAt = command.afterPush ? DateTime.formatIso(now) : undefined;
           let changed = false;
           const pullRequests = linked.map((link) => {
-            if (!link.watch) {
-              // The head synced before the push would still vouch for the ended watch's verdict.
-              if (!command.afterPush || !link.endedWatch) return link;
-              if (link.snapshot?.state !== "open" || link.snapshot.headSha === undefined) {
-                return link;
-              }
-              changed = true;
-              const { headSha: _outdated, ...snapshot } = link.snapshot;
-              return { ...link, snapshot };
-            }
-            if (!command.afterPush && link.watch.checksPending === undefined) return link;
+            const watch =
+              link.watch && (command.afterPush || link.watch.checksPending !== undefined)
+                ? withoutChecksAnswer(link.watch, pushedAt)
+                : undefined;
+            const pushed =
+              link.source !== "stack-dismissed" && (link.snapshot?.state ?? "open") === "open"
+                ? pushedAt
+                : undefined;
+            if (watch === undefined && pushed === undefined) return link;
             changed = true;
-            return { ...link, watch: withoutChecksAnswer(link.watch, pushedAt) };
+            const reopened = watch === undefined ? link : { ...link, watch };
+            if (pushed === undefined) return reopened;
+            if (link.snapshot === null) return { ...reopened, pushedAt: pushed };
+            // The head synced before the push would still vouch for a verdict read on it.
+            const { headSha: _outdated, ...snapshot } = link.snapshot;
+            return { ...reopened, pushedAt: pushed, snapshot };
           });
           return changed ? { ...thread, pullRequests } : thread;
         }

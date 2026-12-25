@@ -511,8 +511,8 @@ const THREAD_CAP = 100;
 const holdsStage = (stage: CoordinatorStage | null | undefined) =>
   stage === "done" || stage === "blocked" || stage === "paused";
 /**
- * A linked server reports each delegated helper as its own thread, so fold one into the reported
- * thread above it. Its wait and pull requests move up, so nothing waiting on a person is lost.
+ * A linked server reports each delegated helper as its own thread, so fold a calm one into the
+ * reported thread above it, with its pull requests and spend. One needing attention keeps its row.
  */
 const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<RemoteThread> => {
   const keyOf = (environmentId: string, threadId: string) => `${environmentId}:${threadId}`;
@@ -521,6 +521,12 @@ const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<
   );
   const kept = new Map(reported);
   for (const helper of threads) {
+    const needsAttention =
+      helper.waitingOn !== null ||
+      helper.question !== null ||
+      helper.stage === "blocked" ||
+      helper.stage === "paused";
+    if (needsAttention) continue;
     const seen = new Set([helper.threadId]);
     let target: string | null = null;
     let parentId = helper.parentThreadId;
@@ -539,8 +545,10 @@ const foldRemoteHelpers = (threads: ReadonlyArray<RemoteThread>): ReadonlyArray<
     kept.delete(keyOf(helper.environmentId, helper.threadId));
     kept.set(target, {
       ...into,
-      waitingOn: into.waitingOn ?? helper.waitingOn,
-      question: into.question ?? helper.question,
+      spendUsd:
+        into.spendUsd === null && helper.spendUsd === null
+          ? null
+          : (into.spendUsd ?? 0) + (helper.spendUsd ?? 0),
       pullRequests: [
         ...into.pullRequests,
         ...helper.pullRequests.filter(

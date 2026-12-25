@@ -957,7 +957,7 @@ export const make = Effect.gen(function* () {
         thread.pullRequests?.some(
           (link) =>
             link.watch !== undefined ||
-            (link.endedWatch !== undefined && link.snapshot?.headSha !== undefined),
+            (link.source !== "stack-dismissed" && (link.snapshot?.state ?? "open") === "open"),
         ),
       );
       if (!outdates) return;

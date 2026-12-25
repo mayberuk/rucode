@@ -151,6 +151,8 @@ export const ThreadPullRequestLink = Schema.Struct({
   source: ThreadPullRequestLinkSource,
   reviewTarget: Schema.optional(Schema.Boolean),
   linkedAt: IsoDateTime,
+  /** When the thread's agent last pushed while this was open. */
+  pushedAt: Schema.optional(IsoDateTime),
   snapshot: Schema.NullOr(ThreadPullRequestSnapshot),
   stack: Schema.NullOr(ThreadPullRequestStack),
   watch: Schema.optional(ThreadPullRequestWatch),

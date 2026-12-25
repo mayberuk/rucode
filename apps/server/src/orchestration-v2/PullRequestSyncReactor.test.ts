@@ -1002,33 +1002,17 @@ describe("PullRequestSyncReactor", () => {
     }),
   );
 
-  it.effect("tells the thread of a push when only an ended watch holds a verdict", () =>
+  it.effect("tells the thread of a push when no watch is active", () =>
     Effect.gen(function* () {
-      const endedWatch = {
-        startedAt: NOW,
-        headSha: "aaaaaaaaaa",
-        failedChecks: [],
-        passed: true,
-        passedChecks: ["test"],
-        remarksThrough: NOW,
-        remarkIds: [],
-        conflicting: false,
-        wakes: 0,
-      };
       const fixture = yield* makeHarness({
-        threads: [
-          makeSyncThread("ended", {
-            pullRequests: [makeLink(9, { state: "open", headSha: "aaaaaaaaaa" }, { endedWatch })],
-          }),
-        ],
-        summary: (input) => Effect.succeed(makeSummary(input, { headSha: "aaaaaaaaaa" })),
+        threads: [makeSyncThread("unwatched", { pullRequests: [makeLink(9, { state: "open" })] })],
       });
 
       yield* Effect.gen(function* () {
         yield* startAndSweep(fixture);
         yield* Queue.offer(
           fixture.domainEvents,
-          commandRan(ThreadId.make("ended"), "git push", undefined, "push"),
+          commandRan(ThreadId.make("unwatched"), "git push", undefined, "push"),
         );
         const command = yield* Queue.take(fixture.reopenCommands);
         assert.isTrue(command.afterPush);

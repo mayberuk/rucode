@@ -827,23 +827,28 @@ describe("the snapshot a person sees", () => {
         question: null,
         reportedAt: at(0),
       } as const;
-      const helper = {
+      const calm = {
         ...parent,
         threadId: ThreadId.make("thread:helper"),
         parentThreadId: parent.threadId,
-        waitingOn: "approval",
-        question: "Push?",
+        spendUsd: 2,
+        pullRequests: [],
       };
-      yield* store.putRecord({ ...remoteRow, body: parent });
-      yield* store.putRecord({
-        ...remoteRow,
-        id: "box:thread:helper",
-        threadId: helper.threadId,
-        body: helper,
-      });
-      assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [
-        { ...parent, waitingOn: "approval", question: "Push?" },
-      ]);
+      const blocked = {
+        ...calm,
+        threadId: ThreadId.make("thread:blocked"),
+        stage: "blocked",
+      } as const;
+      for (const body of [parent, calm, blocked]) {
+        yield* store.putRecord({
+          ...remoteRow,
+          id: `box:${body.threadId}`,
+          threadId: body.threadId,
+          body,
+        });
+      }
+      const shown = (yield* service.snapshot(person)).remoteThreads ?? [];
+      assert.sameDeepMembers([...shown], [{ ...parent, spendUsd: 6 }, blocked]);
     }).pipe(Effect.provide(testLayer)),
   );
   it.effect.each(["done", "blocked", "paused"] as const)(
