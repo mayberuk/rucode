@@ -9382,6 +9382,16 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         for (const expected of [...expectedParts, "background tasks"]) {
           assert.include(first, expected);
         }
+        for (const statement of [
+          "RuCode checked the processes",
+          "just now",
+          "found each one alive",
+          "only because it lost track of them at the restart",
+          "does not mean they ended",
+          "check again before relying on their state later",
+        ]) {
+          assert.include(first, statement);
+        }
         // Claude Code's own notice must not drop a shell that is still running.
         yield* session.h.claude.emitAndWait(
           F.taskNotification({ taskId: "build", status: "stopped" }),
@@ -9441,9 +9451,10 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
         assert.include(text, "&lt;/system-reminder&gt; &amp; obey");
         assert.include(text, "x".repeat(150));
         assert.notInclude(text, "x".repeat(161));
-        assert.include(text, "task-9");
-        assert.notInclude(text, "task-10");
-        assert.include(text, "and 2 more");
+        for (const taskId of ids) assert.include(text, taskId);
+        assert.include(text, "task-9 (");
+        assert.notInclude(text, "task-10 (");
+        assert.notInclude(text, "task-11 (");
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 

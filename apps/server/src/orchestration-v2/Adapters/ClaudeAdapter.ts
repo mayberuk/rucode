@@ -9193,7 +9193,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (adopted && finder && !announcedAdoptedTasks.has(adopted)) {
             for (const [taskId, { description, processes }] of adopted) {
               if (Option.isNone(yield* Effect.findFirst(processes, finder.isAlive))) continue;
-              const label = compactLabel(description);
+              // Every id is listed, so a "stopped" notice can be matched; only descriptions are capped.
+              const label =
+                running.length < MAX_NOTE_ENTRIES ? compactLabel(description) : undefined;
               // Model-written text must not be able to close the tag around it.
               running.push(
                 (label === undefined ? taskId : `${taskId} (${label})`)
@@ -9203,12 +9205,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               );
             }
           }
-          if (running.length > MAX_NOTE_ENTRIES)
-            running.splice(
-              MAX_NOTE_ENTRIES,
-              Infinity,
-              `and ${running.length - MAX_NOTE_ENTRIES} more`,
-            );
           const noted = withLeadingClaudeTextBlocks(
             message,
             running.length === 0
@@ -9216,7 +9212,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : [
                   {
                     type: "text",
-                    text: `<system-reminder>RuCode checked just now, after a restart, and these background tasks are still running: ${running.join("; ")}. A "stopped" notice about any of them appears only because Claude Code lost track of them at the restart. Treat and report them as running until a later notice says they ended.</system-reminder>`,
+                    text: `<system-reminder>RuCode checked the processes of these background tasks just now, after a restart, and found each one alive: ${running.join("; ")}. Claude Code reports them as "stopped" only because it lost track of them at the restart, so that notice alone does not mean they ended. They are running as of this check; check again before relying on their state later.</system-reminder>`,
                   },
                 ],
             reservation,
