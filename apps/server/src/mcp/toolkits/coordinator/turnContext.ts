@@ -3,7 +3,7 @@ import {
   COORDINATOR_APP_CONTEXT_KEY,
   COORDINATOR_MANDATE_CONTEXT_KEY,
   RUCODE_FLAG_INSTRUCTION,
-  byteLength,
+  RUCODE_FLAG_RESERVE_BYTES,
   coordinatorContextText,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Context from "effect/Context";
@@ -64,10 +64,7 @@ const providerFor =
         ];
       }
       // The friction line is reserved before the cut so it is never the part dropped.
-      const body = coordinatorContextText(
-        turnContext.text,
-        byteLength(RUCODE_FLAG_INSTRUCTION) + 1,
-      );
+      const body = coordinatorContextText(turnContext.text, RUCODE_FLAG_RESERVE_BYTES);
       return [{ key: COORDINATOR_APP_CONTEXT_KEY, text: `${body}\n${RUCODE_FLAG_INSTRUCTION}` }];
     });
 

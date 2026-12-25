@@ -110,6 +110,8 @@ const METHODS = [
   "watch",
   "removeWatch",
   "upsertStandingOrder",
+  "addStandingOrder",
+  "activeStandingOrder",
   "retireStandingOrder",
   "gatherEvidence",
   "attachEvidence",
@@ -734,7 +736,8 @@ it.effect(
       yield* TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5));
       yield* withHarness(
         {
-          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          snapshot: () => Effect.succeed({ standingOrders: [] }),
+          activeStandingOrder: () => Effect.succeed(order),
           retireStandingOrder: () => Effect.void,
         },
         ({ calls }) =>
@@ -747,7 +750,10 @@ it.effect(
             expect(result.structuredContent).toStrictEqual({
               order: { ...order, retiredAt: "2026-01-02T03:04:05.000Z" },
             });
-            expect(calls.map(([method]) => method)).toEqual(["snapshot", "retireStandingOrder"]);
+            expect(calls.map(([method]) => method)).toEqual([
+              "activeStandingOrder",
+              "retireStandingOrder",
+            ]);
             expect(calls[1]).toStrictEqual([
               "retireStandingOrder",
               { kind: "thread", threadId: coordinatorThread },
@@ -757,7 +763,7 @@ it.effect(
       );
       yield* withHarness(
         {
-          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          activeStandingOrder: () => Effect.succeed(null),
           retireStandingOrder: () => Effect.void,
         },
         ({ calls }) =>
@@ -771,11 +777,51 @@ it.effect(
               reason: "not_found",
               detail: "no active standing order order_9",
             });
-            expect(calls.map(([method]) => method)).toEqual(["snapshot"]);
+            expect(calls.map(([method]) => method)).toEqual(["activeStandingOrder"]);
           }),
       );
     }),
 );
+
+it.effect("returns the service's standing-order warning and left-out orders to the caller", () => {
+  const order = {
+    id: "order_1",
+    text: "Always run tests.",
+    scope: { kind: "all-overseen" },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    createdBy: "person",
+    retiredAt: null,
+  } as const;
+  const report = {
+    recorded: true,
+    overseer: null,
+    stageIgnored: null,
+    woke: false,
+    standingOrdersLeftOut: { count: 1, texts: [order.text] },
+  } as const;
+  return withHarness(
+    {
+      addStandingOrder: () => Effect.succeed({ order, warning: "order_1 is not shown" }),
+      reportStatus: () => Effect.succeed(report),
+    },
+    ({ calls }) =>
+      Effect.gen(function* () {
+        const set = yield* call(
+          "coordinator_standing_order",
+          { text: order.text, scope: order.scope, forPerson: true },
+          callers.coordinator,
+        );
+        expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
+        expect(calls[0]).toMatchObject(["addStandingOrder", {}, { forPerson: true }]);
+        const read = yield* call(
+          "coordinator_report_status",
+          { update: "Reading orders", needs: "nothing" },
+          callers.overseen,
+        );
+        expect(read.structuredContent).toStrictEqual(report);
+      }),
+  );
+});
 
 it.effect("shapes the plain results the tools wrap around the service's answer", () =>
   withHarness(

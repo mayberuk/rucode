@@ -15,7 +15,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 
-import { coordinatorTurnContext } from "../../../coordinator/StandingOrders.ts";
+import {
+  StandingOrders,
+  coordinatorTurnContext,
+  layer as ordersLayer,
+} from "../../../coordinator/StandingOrders.ts";
+import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
+import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import * as TurnContextModule from "./turnContext.ts";
 
@@ -360,4 +366,48 @@ it.effect("passes a complete remote entry through without appending another fric
       { key: "rucode_coordinator", text },
     ]);
   }),
+);
+
+it.effect("delivers every order it reports as sent, and the count of those it could not", () =>
+  Effect.gen(function* () {
+    const orders = yield* StandingOrders;
+    for (let index = 0; index < 40; index++) {
+      yield* orders.upsert(
+        { kind: "person" },
+        { text: lineOf(index, 150), scope: { kind: "all-overseen" } },
+      );
+    }
+    const overseer = {
+      name: "Personal",
+      environmentLabel: "devbox",
+      threadId: COORDINATOR,
+      title: "Coordinator",
+    };
+    const built = yield* orders.turnContextFor(OVERSEEN, overseer);
+    const service = Layer.mock(CoordinatorService.CoordinatorService)({
+      turnContextFor: (threadId) => orders.turnContextFor(threadId, overseer),
+    });
+
+    const entries = yield* installed(service, TurnContextModule.forProvider(OVERSEEN));
+
+    const { text } = entries[0]!;
+    assert.isAtMost(byteLength(text), 3500);
+    for (const order of built!.standingOrders) assert.include(text, order.text);
+    // The 40 plus the seeded orders, all of which apply to this thread.
+    const leftOut = (yield* orders.list).length - built!.standingOrders.length;
+    assert.isAbove(leftOut, 0);
+    assert.include(
+      text,
+      `Standing orders left out: ${leftOut}. Your next status report returns them; do not report just to read them.`,
+    );
+    assert.isTrue(text.endsWith(RUCODE_FLAG_INSTRUCTION));
+  }).pipe(
+    Effect.provide(
+      ordersLayer.pipe(
+        Layer.provideMerge(
+          CoordinatorStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+        ),
+      ),
+    ),
+  ),
 );

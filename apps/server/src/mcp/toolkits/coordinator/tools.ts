@@ -278,7 +278,7 @@ const StandingOrderTool = visibleTo(
   Tool.make("coordinator_standing_order", {
     ...shared,
     description:
-      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
+      "Add a standing order that every thread you oversee (or the threads you name) sees at the start of each turn, or retire one by id. Use it for a rule that should hold across turns. When the person gave the rule, set forPerson: their orders are shown first when room runs out. To mark a rule of theirs already recorded without it, retire it and add it again. A warning in the result names any order that no longer fits. When the order is about using Codex, set codexShare (0 to 1), the least share of Claude and Codex spend Codex should take: RuCode then wakes you when the last 24 hours fall short. Without it nothing checks the order.",
     parameters: StandingOrderParameters,
     success: StandingOrderResult,
   }),

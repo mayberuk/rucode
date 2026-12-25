@@ -11210,6 +11210,7 @@
   "ea86bb65b46ea8d9": "todos los hilos coordinados",
   "d95855c349d15cb6": [["count", "plural", { "one": [["count"], " hilo"], "other": [["count"], " hilos"] }]],
   "c193b8ab07028d9c": ["Definido por ti ", ["when"]],
+  "5debf87c6632f78d": ["Registrado para ti por el coordinador ", ["when"]],
   "ad0e73c0b9fb6311": ["Definido por el coordinador ", ["when"]],
   "709f0a68f662c675": "Añadir orden",
   "a8584dc4898f26ee": "Añadir una orden permanente",

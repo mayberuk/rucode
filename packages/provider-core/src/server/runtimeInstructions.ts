@@ -118,6 +118,9 @@ export const COORDINATOR_CONTEXT_MAX_BYTES = 3_500;
 export const RUCODE_FLAG_INSTRUCTION =
   "Report RuCode friction (a RuCode tool or behaviour that got in your way) with: printf '%s\\n\\n%s\\n' 'SUMMARY' 'DETAIL' | smith-flag rucode --area AREA. SUMMARY is one line of at most 200 characters, DETAIL says what happened, AREA is a kebab-case slug. If smith-flag is not on PATH (Codex threads), run the newest ~/.claude/plugins/cache/cc-plugins/smith/*/bin/smith-flag with the same arguments.";
 
+/** The friction line and its newline, which an overseen thread's entry carries inside the cap. */
+export const RUCODE_FLAG_RESERVE_BYTES = byteLength(RUCODE_FLAG_INSTRUCTION) + 1;
+
 export const COORDINATOR_ROLE_INSTRUCTIONS = [
   'You are RuCode\'s coordinator. Wake digests arrive as messages starting "RuCode coordinator wake:". Act on them, then reply in one short line.',
   "Read state through `coordinator_overview` and never from memory. Claim done, merged or passed only from what it shows.",

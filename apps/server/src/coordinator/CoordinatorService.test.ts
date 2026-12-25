@@ -29,6 +29,7 @@ import {
   type RuleId,
   type SourceHealth,
   type WakeItem,
+  type StandingOrder,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -99,6 +100,7 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { PeerStatusForward } from "./PeerStatusForward.ts";
 import { CoordinatorDirectory } from "./CoordinatorDirectory.ts";
 import { StandingOrders, layer as realOrders } from "./StandingOrders.ts";
+import { STANDING_ORDER_SEED } from "./grantSeed.ts";
 import { WakeRules, layer as realRules } from "./WakeRules.ts";
 import {
   WakeScheduler,
@@ -487,6 +489,9 @@ const doubles = Layer.unwrap(
               : Effect.succeed(found);
           }),
         coordinatorThreadId: Ref.get(rig.coordinatorThread),
+        overseenThreadIds: Effect.map(Ref.get(rig.records), (records) =>
+          records.filter((entry) => entry.link.releasedAt === null).map((entry) => entry.threadId),
+        ),
         setCoordinatorThread: (threadId, writeSettings) =>
           (writeSettings ?? Effect.void).pipe(
             Effect.andThen(Ref.set(rig.coordinatorThread, threadId)),
@@ -539,6 +544,7 @@ const doubles = Layer.unwrap(
       Layer.mock(StandingOrders)({
         watches: Effect.succeed([]),
         list: Effect.succeed([]),
+        leftOutFor: () => Effect.succeed([]),
         upsert: () => reach("upsertOrder"),
         retire: (id) => reach(`retireOrder:${id}`),
         watch: () => reach("watch"),
@@ -2873,6 +2879,7 @@ const contextLayer = (
   peers: readonly (typeof remotePeer)[],
   open: CoordinatorCalls["Service"]["open"] = Effect.succeed([]),
   failProfile = false,
+  orders: typeof realOrders = realOrders,
 ) =>
   Layer.unwrap(
     TestClock.setTime(START).pipe(
@@ -2881,7 +2888,7 @@ const contextLayer = (
           Layer.provideMerge(readsLayer),
           Layer.provideMerge(
             Layer.mergeAll(
-              realOrders,
+              orders,
               Layer.mock(PeerStatusForward)({
                 report: (id, input, remote) => {
                   assert.deepStrictEqual(
@@ -3026,6 +3033,194 @@ it.effect("takes the routing target from the newest order that carries a Codex s
     assert.isNull(target());
   }).pipe(Effect.provide(contextLayer([]))),
 );
+/** `count` of the person's orders, 400 bytes each, so 12 cannot all fit in a turn context. */
+const fillOrders = (count: number, scope: StandingOrder["scope"] = { kind: "all-overseen" }) =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const texts: Array<string> = [];
+    for (let index = 0; index < count; index++) {
+      const order = yield* service.upsertStandingOrder(person, {
+        text: `Filler ${index} `.padEnd(400, "x"),
+        scope,
+      });
+      texts.push(order.text);
+    }
+    return texts;
+  });
+const read = { update: "Reading standing orders", needs: "nothing" } as const;
+const reportFrom = (threadId: ThreadId) =>
+  Effect.flatMap(CoordinatorService, (service) =>
+    service.reportStatus({ kind: "thread", threadId }, threadId, read),
+  );
+it.effect("returns in a status report exactly the orders the thread's turn context left out", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const general = yield* fillOrders(12);
+    const { order: late, warning } = yield* service.addStandingOrder(
+      { kind: "thread", threadId: coordinator },
+      { text: "Late rule ".padEnd(400, "x"), scope: { kind: "all-overseen" } },
+    );
+    yield* service.upsertStandingOrder(person, {
+      text: "Only for another thread.",
+      scope: { kind: "threads", threadIds: [other] },
+    });
+    assert.include(warning ?? "", late.id);
+
+    const injected = (yield* service.turnContextFor(worker))!.standingOrders.map(
+      (order) => order.text,
+    );
+    const response = yield* reportFrom(worker);
+    const leftOut = response.standingOrdersLeftOut!;
+
+    assert.isFalse(response.woke);
+    assert.include(leftOut.texts, late.text);
+    assert.notInclude(leftOut.texts, "Only for another thread.");
+    assert.strictEqual(leftOut.count, leftOut.texts.length);
+    assert.deepStrictEqual(
+      [...injected, ...leftOut.texts].toSorted(),
+      // The server seeds its own orders, which every overseen thread gets too.
+      [...STANDING_ORDER_SEED.map((order) => order.text), ...general, late.text].toSorted(),
+    );
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("fits, returns and warns about an order older than the newest 500", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    for (const seed of STANDING_ORDER_SEED) yield* service.retireStandingOrder(person, seed.id);
+    const { order: oldest } = yield* service.addStandingOrder(person, {
+      text: "Oldest rule ".padEnd(400, "x"),
+      scope: { kind: "threads", threadIds: [worker] },
+    });
+    yield* TestClock.adjust("1 second");
+    for (let index = 0; index < 500; index++) {
+      yield* service.upsertStandingOrder(person, {
+        text: `Elsewhere ${index}`,
+        scope: { kind: "threads", threadIds: [other] },
+      });
+    }
+    assert.deepStrictEqual((yield* service.turnContextFor(worker))!.standingOrders, [oldest]);
+
+    let warning: string | undefined;
+    for (let index = 0; warning === undefined && index < 12; index++) {
+      yield* TestClock.adjust("1 second");
+      ({ warning } = yield* service.addStandingOrder(person, {
+        text: `Filler ${index} `.padEnd(400, "x"),
+        scope: { kind: "all-overseen" },
+      }));
+    }
+
+    assert.include(warning ?? "", oldest.id);
+    // The order the warning names has to be one the retire step can still find.
+    assert.notInclude(
+      (yield* service.snapshot(person)).standingOrders.map((order) => order.id),
+      oldest.id,
+    );
+    assert.deepStrictEqual(yield* service.activeStandingOrder(oldest.id), oldest);
+    assert.isNull(yield* service.activeStandingOrder(StandingOrderId.make("order_absent")));
+    assert.include((yield* service.turnContextFor(worker))!.text, "Standing orders left out: 1.");
+    assert.deepStrictEqual((yield* reportFrom(worker)).standingOrdersLeftOut, {
+      count: 1,
+      texts: [oldest.text],
+    });
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("adds nothing to a status report from a thread that is missing no order", () =>
+  Effect.gen(function* () {
+    yield* fillOrders(1);
+    const response = yield* reportFrom(worker);
+
+    assert.deepStrictEqual(Object.keys(response).toSorted(), [
+      "overseer",
+      "recorded",
+      "stageIgnored",
+      "woke",
+    ]);
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("returns no orders for a thread nobody oversees, or a report made for another", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    yield* fillOrders(12);
+
+    assert.isNull(yield* service.turnContextFor(stranger));
+    assert.notProperty(yield* reportFrom(stranger), "standingOrdersLeftOut");
+    assert.notProperty(yield* service.reportStatus(person, worker, read), "standingOrdersLeftOut");
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("records a status report when the left-out orders cannot be read", () =>
+  Effect.gen(function* () {
+    const response = yield* reportFrom(worker);
+
+    assert.isTrue(response.recorded);
+    assert.include(response.message ?? "", "could not be read");
+  }).pipe(
+    Effect.provide(
+      contextLayer(
+        [],
+        Effect.succeed([]),
+        false,
+        Layer.mock(StandingOrders)({
+          watches: Effect.succeed([]),
+          leftOutFor: () =>
+            Effect.fail(
+              new CoordinatorError({ reason: "store_failed", detail: "orders unavailable" }),
+            ),
+        }),
+      ),
+    ),
+  ),
+);
+it.effect("gives no warning for room taken by orders of a thread nobody oversees now", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const set = (label: string, scope: StandingOrder["scope"]) =>
+      service.addStandingOrder(person, { text: `${label} `.padEnd(400, "x"), scope });
+    const finished: StandingOrder["scope"] = {
+      kind: "threads",
+      threadIds: [ThreadId.make("thread:finished")],
+    };
+    for (let index = 0; index < 12; index++) yield* set(`Finished ${index}`, finished);
+    const general = yield* set("General", { kind: "all-overseen" });
+
+    assert.notProperty(general, "warning");
+  }).pipe(Effect.provide(contextLayer([]))),
+);
+it.effect("says so when it cannot check whether a new standing order reaches threads", () =>
+  Effect.gen(function* () {
+    const service = yield* CoordinatorService;
+    const { order, warning } = yield* service.addStandingOrder(person, {
+      text: "A new rule.",
+      scope: { kind: "all-overseen" },
+    });
+
+    assert.strictEqual(order.id, "order_new");
+    assert.include(warning ?? "", "order_new is saved");
+    assert.include(warning ?? "", "could not be checked");
+  }).pipe(
+    Effect.provide(
+      contextLayer(
+        [],
+        Effect.succeed([]),
+        false,
+        Layer.mock(StandingOrders)({
+          watches: Effect.succeed([]),
+          upsert: () =>
+            Effect.succeed({
+              id: StandingOrderId.make("order_new"),
+              text: "A new rule.",
+              scope: { kind: "all-overseen" },
+              createdAt: at(0),
+              createdBy: "person",
+              retiredAt: null,
+            }),
+          allActive: Effect.fail(
+            new CoordinatorError({ reason: "store_failed", detail: "orders unavailable" }),
+          ),
+        }),
+      ),
+    ),
+  ),
+);
 it.effect("keeps the role and peers when waiting calls cannot be read", () =>
   Effect.gen(function* () {
     const entry = yield* (yield* CoordinatorService).turnContextFor(coordinator);
@@ -3072,6 +3267,8 @@ it.effect.each(["online", "offline", "unlinked", "released"] as const)(
           releasedAt: state === "released" ? at(0) : null,
         },
       });
+      // More than fits, so a remotely overseen thread given orders here would show some left out.
+      yield* fillOrders(12);
       const response = yield* service.reportStatus({ kind: "thread", threadId: other }, other, {
         update: "Building",
         needs: "nothing",
