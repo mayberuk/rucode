@@ -80,7 +80,7 @@ export type TranscriptCwdCache = Map<
 >;
 
 function lineCwd(parts: ReadonlyArray<Uint8Array>): string | undefined {
-  const line = new TextDecoder().decode(parts.length === 1 ? parts[0] : Buffer.concat(parts));
+  const line = new TextDecoder().decode(Buffer.concat(parts));
   if (!line.includes('"cwd"') && !line.includes("\\u")) return undefined;
   return transcriptLineCwd(line);
 }
@@ -90,7 +90,7 @@ const scanForCwd = Effect.fnUntraced(function* (file: FileSystem.File, size: big
   let partial: Uint8Array[] = [];
   let scanned = 0;
   while (scanned < CWD_SCAN_BYTES) {
-    const read = yield* file.read(chunk.subarray(0, CWD_SCAN_BYTES - scanned));
+    const read = yield* file.read(chunk);
     if (read === 0) break;
     scanned += read;
     const bytes = chunk.subarray(0, read);
