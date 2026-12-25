@@ -853,17 +853,27 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       const repeat = yield* notes.update(key, () => null);
       const seen = new Set([key]);
       let target = into;
+      let older: Note;
       for (let step = 0; ; step += 1) {
         if (seen.has(target)) {
           return yield* invalid("A note cannot join itself or a note that joined it.");
         }
         seen.add(target);
-        const next = (yield* notes.get(target)).joined;
+        older = yield* notes.get(target);
+        const next = older.joined;
         if (next === null) break;
         if (step === MAX_JOIN_STEPS) {
           return yield* invalid("That note leads through too many joined notes.");
         }
         target = next;
+      }
+      // Joined elsewhere, its words are already on that note and would land here a second time.
+      if (
+        repeat.joined !== null &&
+        repeat.joined !== target &&
+        !older.also.some((entry) => entry.key === key)
+      ) {
+        return yield* invalid("That note has already joined another one.");
       }
       const own = { key, text: repeat.said, source: repeat.source, at: repeat.created };
       // The words land before `joined` hides the repeat, so a stop in between loses nothing.

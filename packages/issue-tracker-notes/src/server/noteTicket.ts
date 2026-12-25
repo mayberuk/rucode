@@ -7,6 +7,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { isNode, isSeq, parseDocument } from "yaml";
 import {
   Note,
   NOTE_TITLE_MAX_LENGTH,
@@ -189,6 +190,32 @@ export function noteHistory({ ticket, created, closedAt }: StoredNote): Note["hi
 }
 
 /**
+ * The file's own history list without its last readable entry, or null when none reads. A list
+ * rebuilt from what reads would drop the comments and unreadable entries a person typed.
+ */
+function historyUndone({ source, body, ticket }: NoteDocument) {
+  const entries = Predicate.isReadonlyObject(ticket) ? ticket["history"] : null;
+  if (!Array.isArray(entries)) return null;
+  const last = entries.findLastIndex((entry) => readHistory([entry]).length > 0);
+  if (last === -1) return null;
+  const front = source.slice(0, source.length - body.length);
+  const yaml = front.slice(front.indexOf("\n") + 1).replace(/---[ \t]*\r?\n?$/u, "");
+  const list = parseDocument(yaml).getIn(["ticket", "history"], true);
+  if (!isSeq(list)) return null;
+  const [removed] = list.items.splice(last, 1);
+  const comments = isNode(removed)
+    ? [removed.commentBefore, removed.comment].filter((comment) => comment != null)
+    : [];
+  if (comments.length > 0) {
+    const next = list.items[last];
+    const holder = isNode(next) ? next : list;
+    const key = holder === list ? "comment" : "commentBefore";
+    holder[key] = [...comments, holder[key]].filter((comment) => comment != null).join("\n");
+  }
+  return list;
+}
+
+/**
  * The one way a note changes, whoever asks. Keeps what the write would otherwise lose: the user's
  * words before a first new title, and the closing date a new `updated` stamp would move.
  */
@@ -196,6 +223,7 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
   const { title, status, repository, also, cause, ...rest } = patch;
   const { doc, ticket } = note;
   const before = noteStatus(doc);
+  // A YAML node among these values is written as it is, with its comments.
   const set: Record<string, unknown> = { ...rest };
   const append: Record<string, ReadonlyArray<unknown>> = {};
 
@@ -221,7 +249,8 @@ export function noteChanges(note: StoredNote, patch: NotePatch, at: string): Not
     }
     set["closedAt"] = status === "closed" ? at : null;
     if (cause === "start-failed") {
-      set["history"] = noteHistory(note).slice(0, -1);
+      const history = historyUndone(doc);
+      if (history !== null) set["history"] = history;
     } else {
       const moved = status === "open" ? "reopened" : status;
       const entry: NoteHistoryEntry = { at, event: cause ?? moved };
