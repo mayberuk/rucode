@@ -209,7 +209,7 @@ export const make = Effect.gen(function* () {
 
   const check = Effect.fn("NoteRepeats.check")(function* (key: string) {
     const report = yield* notes.get(key);
-    if (!waitsAs(report, "checking")) return;
+    if (!waitsAs(report, "checking")) return yield* repeatTry.stop(key);
     const { verdict, tried, clear } = yield* judge(report).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)
@@ -220,6 +220,8 @@ export const make = Effect.gen(function* () {
             }).pipe(Effect.as({ verdict: "failed" as const, tried: null, clear: false })),
       ),
     );
+    // One launched before a restart is still there when this check did not try again.
+    yield* repeatTry.stop(key);
     yield* Effect.logInfo("Checked whether a report repeats a fixed fault", {
       key,
       verdict,
@@ -271,13 +273,15 @@ export const make = Effect.gen(function* () {
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not look for reports left to check", {
               reason: reasonOf(cause),
-            }).pipe(Effect.as([])),
+            }).pipe(Effect.as(null)),
           ),
         );
-        yield* resume(all);
-        const left = all
+        yield* resume(all ?? []);
+        const left = (all ?? [])
           .filter((note) => waitsAs(note, "checking"))
           .toSorted((a, b) => Date.parse(a.created) - Date.parse(b.created));
+        // Starting or closing a report clears its `repeatOf`, so its note no longer tells of a helper.
+        if (all !== null) yield* repeatTry.stopOthers(left.map(({ key }) => key));
         yield* Effect.forEach(left, ({ key }) => checkLogged(key), { discard: true });
         yield* Stream.runForEach(announced, checkLogged);
       }),

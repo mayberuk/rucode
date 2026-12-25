@@ -305,6 +305,19 @@ const setup = Effect.fn("setup")(function* (
                 deletedAt: null,
               } as OrchestrationV2ThreadShell);
         }),
+      listProjectThreads: ({ threadId }) =>
+        Effect.sync(() =>
+          [...threads].flatMap(([id, thread]) =>
+            archived.includes(id) || (threadId !== undefined && threadId !== id)
+              ? []
+              : [
+                  {
+                    id: ThreadId.make(id),
+                    projectId: thread.projectId,
+                  } as OrchestrationV2ThreadShell,
+                ],
+          ),
+        ),
       getThreadRecords: (id) => Effect.sync(() => ({ runs: threads.get(id)?.runs ?? [] }) as never),
       waitForThread: ({ threadId }) =>
         alive(options.finds ?? Effect.succeed("seen")).pipe(
@@ -319,10 +332,12 @@ const setup = Effect.fn("setup")(function* (
         ),
       streamStoredEventsFrom: () => Stream.never,
       interruptThread: ({ threadId }) =>
-        Effect.sync(() => {
-          interrupted.push(threadId);
-          return { type: "no_active_run" as const };
-        }),
+        alive(
+          Effect.sync(() => {
+            interrupted.push(threadId);
+            return { type: "no_active_run" as const };
+          }),
+        ),
       dispatch: (command) =>
         command.type === "thread.archive"
           ? alive(Effect.sync(() => archived.push(command.threadId))).pipe(
@@ -990,7 +1005,61 @@ it.layer(layer)("NoteRepeats", (it) => {
           const helpers = new Set(app.helpers().map(({ threadId }) => threadId));
           expect(helpers.size).toBe(1);
           expect(new Set(app.archived)).toEqual(helpers);
+          expect(app.interrupted).toEqual([]);
         }),
+    );
+
+    it.effect.each<{
+      name: string;
+      meanwhile?: NotesDriver.NotePatch;
+      next: "same" | "unsure" | "fails" | "started during it";
+    }>([
+      { name: "the next comparison is not sure", next: "unsure" },
+      { name: "the next comparison fails", next: "fails" },
+      { name: "he starts the report during the next comparison", next: "started during it" },
+      {
+        name: "he started the report before the stop",
+        meanwhile: { status: "picked-up", picked: { threadId: elsewhere } },
+        next: "same",
+      },
+      {
+        name: "he closed the report before the stop",
+        meanwhile: { status: "closed" },
+        next: "same",
+      },
+    ])("ends the helper it left running when $name", ({ meanwhile, next }) =>
+      Effect.gen(function* () {
+        let duringNext: Effect.Effect<NoteRepeatCheckGenerationResult, TextGenerationError> | null =
+          null;
+        const app = yield* setup({
+          compare: () => Effect.suspend(() => duringNext ?? Effect.succeed(same(LOOK))),
+        });
+        const report = yield* app.reported(REPORT, yield* app.fixed(FIXED));
+        const before = yield* app.startServer(1);
+        yield* before.stopped;
+        const helper = app.helpers()[0]?.threadId;
+        expect(app.archived).toEqual([]);
+
+        if (meanwhile !== undefined) yield* app.notes.update(report.key, () => meanwhile);
+        const start = app.notes.update(report.key, () => ({
+          status: "picked-up",
+          picked: { threadId: elsewhere },
+        }));
+        duringNext = {
+          same: null,
+          unsure: Effect.succeed({ ...same(LOOK), verdict: "unsure" as const }),
+          fails: Effect.fail(
+            new TextGenerationError({ operation: "checkNoteRepeat", detail: "Offline." }),
+          ),
+          "started during it": start.pipe(Effect.orDie, Effect.as(same(LOOK))),
+        }[next];
+        yield* (yield* app.startServer()).finish;
+
+        expect(app.interrupted).toEqual([helper]);
+        expect(app.archived).toEqual([helper]);
+        expect(app.helpers()).toHaveLength(1);
+        expect(app.started()).toEqual([]);
+      }),
     );
   });
 

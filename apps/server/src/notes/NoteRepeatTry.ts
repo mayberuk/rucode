@@ -34,9 +34,14 @@ export class NoteRepeatTry extends Context.Service<
       readonly tryIt: string;
       readonly report: string;
     }) => Effect.Effect<NoteRepeatFinding>;
+    /** Ends the helper of the report `key` if one is left, such as from before a restart. */
+    readonly stop: (key: string) => Effect.Effect<void>;
+    /** Ends every helper left whose report is not among `keys`. */
+    readonly stopOthers: (keys: ReadonlyArray<string>) => Effect.Effect<void>;
   }
 >()("t3/notes/NoteRepeatTry") {}
 
+const HELPER_ID_PREFIX = "note-try:";
 const TRY_LIMIT = Duration.minutes(5);
 const REPORT_MAX_LENGTH = 6_000;
 
@@ -149,21 +154,71 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const logging =
+    (about: { readonly key: string } | { readonly threadId: ThreadId }) =>
+    (message: string) =>
+    (cause: Cause.Cause<unknown>): Effect.Effect<null> => {
+      if (Cause.hasInterrupts(cause)) return Effect.interrupt;
+      const error = Cause.squash(cause);
+      const reason = error instanceof Error ? error.name : "unknown";
+      return Effect.logWarning(message, { ...about, reason }).pipe(Effect.as(null));
+    };
+
+  const helperId = (key: string) =>
+    digest.digest(Digest.sha256, new TextEncoder().encode(key)).pipe(
+      Effect.orDie,
+      Effect.map((hash) => `${HELPER_ID_PREFIX}${Hex.encode(hash)}`),
+    );
+
+  const endLeft = Effect.fn("NoteRepeatTry.endLeft")(function* (
+    isLeft: (threadId: ThreadId) => boolean,
+    only?: ThreadId,
+  ) {
+    const active = yield* threads
+      .listProjectThreads({ threadId: only, includeSubagents: true })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Could not look for helpers left running").pipe(Effect.as([])),
+        ),
+      );
+    yield* Effect.forEach(
+      active.filter(({ id }) => isLeft(id)),
+      ({ id: threadId, projectId }) => {
+        const logged = logging({ threadId });
+        return Effect.gen(function* () {
+          yield* interrupt(threadId, projectId).pipe(
+            Effect.catchCause(logged("Could not stop a helper left running")),
+          );
+          yield* threads.dispatch({
+            type: "thread.archive",
+            // A refused command is refused again under the same id, so each try has its own.
+            commandId: CommandId.make(`${threadId}:archive:${yield* random.uuidV4()}`),
+            threadId,
+          });
+        }).pipe(Effect.catchCause(logged("Could not archive a helper left running")));
+      },
+      { discard: true },
+    );
+  });
+
+  const stop: NoteRepeatTry["Service"]["stop"] = Effect.fn("NoteRepeatTry.stop")(function* (key) {
+    const threadId = ThreadId.make(yield* helperId(key));
+    yield* endLeft((id) => id === threadId, threadId);
+  });
+
+  const stopOthers: NoteRepeatTry["Service"]["stopOthers"] = Effect.fn("NoteRepeatTry.stopOthers")(
+    function* (keys) {
+      const kept = new Set<string>(yield* Effect.forEach(keys, helperId));
+      yield* endLeft((id) => id.startsWith(HELPER_ID_PREFIX) && !kept.has(id));
+    },
+  );
+
   const run: NoteRepeatTry["Service"]["run"] = Effect.fn("NoteRepeatTry.run")(function* (input) {
     const { key, projectId } = input;
-    const logged =
-      (message: string) =>
-      (cause: Cause.Cause<unknown>): Effect.Effect<null> => {
-        if (Cause.hasInterrupts(cause)) return Effect.interrupt;
-        const error = Cause.squash(cause);
-        const reason = error instanceof Error ? error.name : "unknown";
-        return Effect.logWarning(message, { key, reason }).pipe(Effect.as(null));
-      };
-
-    const hash = yield* digest
-      .digest(Digest.sha256, new TextEncoder().encode(key))
-      .pipe(Effect.orDie);
-    const id = `note-try:${Hex.encode(hash)}`;
+    const logged = logging({ key });
+    const id = yield* helperId(key);
     const threadId = ThreadId.make(id);
     // An interrupt here is the server stopping. The helper is left as it is, because its turn goes
     // on after the restart and the next run of this key then finds its answer.
@@ -188,7 +243,7 @@ const make = Effect.gen(function* () {
     return found ?? "could-not-try";
   });
 
-  return NoteRepeatTry.of({ run });
+  return NoteRepeatTry.of({ run, stop, stopOthers });
 });
 
 export const layer = Layer.effect(NoteRepeatTry, make);
