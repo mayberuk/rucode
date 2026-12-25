@@ -5194,6 +5194,7 @@ it.effect(
           row("waiting", "open", false),
           row("filling", "open", true),
           row("picked", "picked-up", false),
+          row("written", "open", false),
         ],
         nextCursor: null,
         pickedUp: [],
@@ -5202,7 +5203,11 @@ it.effect(
       const added: unknown[] = [];
       const noteServices = Layer.merge(
         Layer.succeed(NoteIntake.NoteIntake, {
-          requestFill: (key: string) => Effect.sync(() => asked.push(key) > 0),
+          requestFill: (key: string) =>
+            Effect.sync(() => {
+              asked.push(key);
+              return key === "waiting";
+            }),
           add: (input: unknown) =>
             Effect.suspend(() => {
               added.push(input);
@@ -5249,7 +5254,7 @@ it.effect(
         ...listed,
         rows: [{ ...listed.rows[0]!, filling: true }, ...listed.rows.slice(1)],
       });
-      assert.deepEqual(asked, ["waiting"]);
+      assert.deepEqual(asked, ["waiting", "written"]);
       yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
       assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),

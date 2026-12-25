@@ -945,9 +945,9 @@ describe("NoteIntake", () => {
         const closed = yield* stored("closed too", "2039-11-01T00:00:00.000Z", {
           status: "closed",
         });
-        yield* intake.requestFill(closed.key);
-        yield* intake.requestFill("dropped-in");
-        yield* intake.requestFill("dropped-in");
+        assert.isFalse(yield* intake.requestFill(closed.key));
+        assert.isTrue(yield* intake.requestFill("dropped-in"));
+        assert.isTrue(yield* intake.requestFill("dropped-in"));
         yield* Deferred.succeed(release, undefined);
 
         assert.deepInclude(yield* filled("dropped-in"), {
