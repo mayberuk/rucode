@@ -7,7 +7,7 @@ import {
 import type { EnvironmentId, Note, NoteSource, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
-import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -41,7 +41,7 @@ import { noteEnvironment } from "~/state/notes";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { FiveAtATime } from "./FiveAtATime";
-import { NotesList } from "./NotesList";
+import { NotesDisconnected, NotesList } from "./NotesList";
 import { notesSearchFromUrl, openNoteOf, type NotesSearch } from "./notesSearch.logic";
 import { NoteTicket } from "./NoteTicket";
 import { toNoteDay } from "./noteTicket.logic";
@@ -267,9 +267,16 @@ function FiveScreen(props: {
   const actions = useNoteActions();
   const five = useFiveNotes(environments.connected, today);
   const [only] = environments.capable;
+  const batch = environments.connection === "connecting" ? ({ status: "loading" } as const) : five;
+  // Tickets already on screen stay there when the connection is lost.
+  const [hasTickets, setHasTickets] = useState(false);
+  if (!hasTickets && batch.status === "ready") setHasTickets(true);
+  if (!hasTickets && environments.connection === "disconnected") {
+    return <FiveDisconnected onDone={props.onDone} />;
+  }
   return (
     <FiveAtATime
-      batch={environments.connection === "connecting" ? { status: "loading" } : five}
+      batch={batch}
       // A note can wait only for one in its own environment, and the screen takes one list.
       afterChoices={
         only !== undefined && environments.capable.length === 1 ? props.afterChoicesIn(only) : []
@@ -298,6 +305,58 @@ function FiveScreen(props: {
   );
 }
 
+function FiveDisconnected({ onDone }: { onDone: () => void }) {
+  const gt = useGT();
+  useEscape(onDone);
+  useBlocker({
+    shouldBlockFn: ({ action, current, next }) => {
+      if (action !== "BACK" || current.pathname === next.pathname) return false;
+      onDone();
+      return true;
+    },
+    enableBeforeUnload: false,
+  });
+  return (
+    <section
+      aria-label={gt`Five at a time`}
+      className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background text-foreground"
+    >
+      <WorkspacePageHeader electron={isElectron}>
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          className="[-webkit-app-region:no-drag]"
+          aria-label={gt`Back`}
+          onClick={onDone}
+        >
+          <ArrowLeftIcon />
+        </Button>
+        <h1 className="truncate font-medium text-sm">{gt`Five at a time`}</h1>
+      </WorkspacePageHeader>
+      <NotesDisconnected />
+    </section>
+  );
+}
+
+function useEscape(onEscape: () => void) {
+  const leave = useStableCallback(onEscape);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window keydown listener for Escape
+  useEffect(
+    () =>
+      registerCommands(
+        {},
+        {
+          observe: (event, consumed) => {
+            if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
+            event.preventDefault();
+            leave();
+          },
+        },
+      ),
+    [leave],
+  );
+}
+
 /** Left alone while he is typing, such as in the add line of the list beside it. */
 const focusTitle = (node: HTMLElement | null) => {
   if (document.activeElement?.matches("input, textarea")) return;
@@ -315,22 +374,7 @@ function TicketPane(props: {
 }) {
   const { target, held, beside, onClose } = props;
   const gt = useGT();
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window keydown listener for Escape
-  useEffect(
-    () =>
-      registerCommands(
-        {},
-        {
-          observe: (event, consumed) => {
-            if (consumed || event.repeat || event.isComposing || event.key !== "Escape") return;
-            event.preventDefault();
-            onClose();
-          },
-        },
-      ),
-    [onClose],
-  );
+  useEscape(onClose);
 
   let content;
   if (held.note !== null) {

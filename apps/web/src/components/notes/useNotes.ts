@@ -22,10 +22,12 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
+import { resolveNoteCaptureTarget } from "~/components/issue/noteCapture.logic";
 import { NOTE_ACTION_DEADLINE_MS, settleWithin } from "~/components/issue/noteSelection.logic";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
 import { toastManager } from "~/components/ui/toast";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
+import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { refreshIssueLists } from "~/state/issues";
 import { NOTE_JOIN_LIMIT, noteEnvironment } from "~/state/notes";
@@ -413,7 +415,22 @@ export function useAddNote(
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const add = useAtomCommand(noteEnvironment.add, { reportFailure: false });
-  const environmentId = environments.connected[0] ?? null;
+  const resolution = resolveNoteCaptureTarget({
+    current: null,
+    environments: environments.connected.map((environmentId) => ({
+      environmentId,
+      supportsIssues: true,
+    })),
+    projects: useProjects().map((project) => ({
+      environmentId: project.environmentId,
+      projectId: project.id,
+    })),
+  });
+  // Unlike the capture dialog, a line needs no project, so one is not required to save it.
+  const environmentId =
+    resolution.status === "ready"
+      ? resolution.target.environmentId
+      : (environments.connected[0] ?? null);
 
   const save = async (said: string) => {
     if (environmentId === null || said.trim() === "") return;

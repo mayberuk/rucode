@@ -134,7 +134,7 @@ export function NotesList(props: {
       </>
     );
   } else if (environments.connection === "disconnected") {
-    content = <Disconnected />;
+    content = <NotesDisconnected />;
   } else if (view.isAwaiting) {
     content = <RowSkeletons label={gt`Loading notes`} count={4} />;
   } else if (view.error !== null) {
@@ -258,7 +258,7 @@ function OpenEnvironments() {
   );
 }
 
-function Disconnected() {
+export function NotesDisconnected() {
   return (
     <Empty>
       <EmptyHeader>
