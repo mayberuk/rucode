@@ -15,7 +15,8 @@ export interface NoteImageItem {
 
 export function NoteImageStrip(props: {
   readonly items: ReadonlyArray<NoteImageItem>;
-  readonly onRemove: (id: string) => void;
+  /** Left out where the images can only be looked at. */
+  readonly onRemove?: (id: string) => void;
   readonly onRetry?: (id: string) => void;
 }) {
   const gt = useGT();
@@ -59,16 +60,18 @@ export function NoteImageStrip(props: {
               </Button>
             </span>
           ) : null}
-          <span className="absolute right-1 top-1 flex">
-            <Button
-              variant="media-close"
-              size="icon-xs"
-              aria-label={gt`Remove ${{ name: item.name }}`}
-              onClick={() => props.onRemove(item.id)}
-            >
-              <XIcon />
-            </Button>
-          </span>
+          {props.onRemove === undefined ? null : (
+            <span className="absolute right-1 top-1 flex">
+              <Button
+                variant="media-close"
+                size="icon-xs"
+                aria-label={gt`Remove ${{ name: item.name }}`}
+                onClick={() => props.onRemove?.(item.id)}
+              >
+                <XIcon />
+              </Button>
+            </span>
+          )}
         </li>
       ))}
     </ul>
