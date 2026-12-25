@@ -47,9 +47,7 @@ import {
   phaseSummary,
   previousWave,
   primaryOptionKey,
-  type SpendView,
-  spendTone,
-  spendView,
+  spendValue,
   stepSummary,
 } from "./board.logic";
 
@@ -346,134 +344,18 @@ describe("formatCost", () => {
   });
 });
 
-describe("spendView", () => {
+describe("spendValue", () => {
   it.each([
-    [
-      "shows exact zero and an empty bar",
-      0,
-      "exact",
-      100,
-      { value: "$0.00", ceiling: "$100.00", fill: 0, tone: null },
-    ],
-    [
-      "prefixes estimated zero",
-      0,
-      "estimated",
-      null,
-      { value: "~$0.00", ceiling: null, fill: null, tone: null },
-    ],
-    [
-      "suffixes incomplete zero",
-      0,
-      "incomplete",
-      null,
-      { value: "$0.00+", ceiling: null, fill: null, tone: null },
-    ],
-    [
-      "fills estimated spend without a warning below 80%",
-      79.5,
-      "estimated",
-      100,
-      { value: "~$79.50", ceiling: "$100.00", fill: 79.5, tone: null },
-    ],
-    [
-      "warns on incomplete spend at exactly 80%",
-      80,
-      "incomplete",
-      100,
-      { value: "$80.00+", ceiling: "$100.00", fill: 80, tone: "warning" },
-    ],
-    [
-      "keeps the warning above 80% and below 100%",
-      99.5,
-      "exact",
-      100,
-      { value: "$99.50", ceiling: "$100.00", fill: 99.5, tone: "warning" },
-    ],
-    [
-      "errors at exactly 100%",
-      100,
-      "exact",
-      100,
-      { value: "$100.00", ceiling: "$100.00", fill: 100, tone: "error" },
-    ],
-    [
-      "caps fill above 100% and keeps the error",
-      101,
-      "exact",
-      100,
-      { value: "$101.00", ceiling: "$100.00", fill: 100, tone: "error" },
-    ],
-    [
-      "hides unknown spend despite an amount and a ceiling",
-      100,
-      "unknown",
-      100,
-      { value: null, ceiling: "$100.00", fill: null, tone: null },
-    ],
-    [
-      "hides missing spend while retaining its ceiling",
-      null,
-      "incomplete",
-      100,
-      { value: null, ceiling: "$100.00", fill: null, tone: null },
-    ],
-    [
-      "shows positive spend without a ceiling",
-      5,
-      "exact",
-      null,
-      { value: "$5.00", ceiling: null, fill: null, tone: null },
-    ],
-    [
-      "formats a zero ceiling without filling the bar",
-      5,
-      "exact",
-      0,
-      { value: "$5.00", ceiling: "$0.00", fill: null, tone: null },
-    ],
-    [
-      "formats a negative ceiling without filling the bar",
-      5,
-      "exact",
-      -20,
-      { value: "$5.00", ceiling: "-$20.00", fill: null, tone: null },
-    ],
-    [
-      "uses the ceiling as denominator and keeps fractional fill",
-      1,
-      "exact",
-      8,
-      { value: "$1.00", ceiling: "$8.00", fill: 12.5, tone: null },
-    ],
-    [
-      "formats a negative amount and preserves its ratio",
-      -2,
-      "exact",
-      8,
-      { value: "-$2.00", ceiling: "$8.00", fill: -25, tone: null },
-    ],
+    ["shows exact zero", 0, "exact", "$0.00"],
+    ["prefixes estimated zero", 0, "estimated", "~$0.00"],
+    ["suffixes incomplete zero", 0, "incomplete", "$0.00+"],
+    ["hides unknown spend despite an amount", 100, "unknown", null],
+    ["hides missing spend", null, "incomplete", null],
+    ["formats a negative amount", -2, "exact", "-$2.00"],
   ] as const satisfies ReadonlyArray<
-    readonly [string, number | null, PluginInitiativeCost["state"], number | null, SpendView]
-  >)("%s", (_name, usd, state, ceilingUsd, expected) => {
-    expect(spendView({ usd, state, ceilingUsd })).toStrictEqual(expected);
-  });
-});
-
-describe("spendTone", () => {
-  it.each([
-    [79, null],
-    [80, "warning"],
-    [99, "warning"],
-    [100, "error"],
-    [150, "error"],
-  ] as const)("reads %s of a 100 ceiling as %s", (usd, tone) => {
-    expect(spendTone(usd, 100)).toBe(tone);
-  });
-
-  it("has no tone without a positive ceiling", () => {
-    expect(spendTone(5, 0)).toBeNull();
-    expect(spendTone(5, -20)).toBeNull();
+    readonly [string, number | null, PluginInitiativeCost["state"], string | null]
+  >)("%s", (_name, usd, state, expected) => {
+    expect(spendValue({ usd, state, ceilingUsd: null })).toBe(expected);
   });
 });
 

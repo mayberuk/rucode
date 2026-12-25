@@ -310,7 +310,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
   it.effect.each([
     { field: "workingThreads", count: 1, label: "working threads" },
-    { field: "runningParts", count: 1, label: "running parts" },
     { field: "queuedRuns", count: 1, label: "queued runs" },
     { field: "owedWakes", count: 1, label: "owed wakes" },
     { field: "scheduledTasksDue", count: 1, label: "due scheduled tasks" },
@@ -805,7 +804,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
   it.effect.each([
     { name: "one thread is waiting on background work", workingThreads: 1, runningParts: 0 },
-    { name: "dispatch parts are running", workingThreads: 0, runningParts: 2 },
   ])("refuses an update while $name, unless forced", ({ workingThreads, runningParts }) =>
     Effect.gen(function* () {
       const work = { workingThreads, runningParts };
@@ -858,7 +856,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
   it.effect.each([
     { name: "a thread is waiting on background work", workingThreads: 1, runningParts: 0 },
-    { name: "a dispatch part is running", workingThreads: 0, runningParts: 1 },
   ])("refuses a desktop stage-only update while $name unless forced", (work) =>
     Effect.gen(function* () {
       let runs = 0;

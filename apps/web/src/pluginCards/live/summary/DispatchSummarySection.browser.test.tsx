@@ -64,7 +64,7 @@ it("renders dp's first attention row, warned local forecast and selectable pause
           account: "operator",
           initiative: "rollout",
           usdPerHour: 12.5,
-          command: "dp pair pause rollout",
+          command: "dp status rollout",
         },
         {
           machine: "worker",
@@ -90,7 +90,7 @@ it("renders dp's first attention row, warned local forecast and selectable pause
   expect(screen.getByText("rollout · $12.50/h", { exact: true }).element()).toBeVisible();
   expect(screen.getByText("reports · $0.00/h", { exact: true }).element()).toBeVisible();
   const commands = screen.container.querySelectorAll("code");
-  expect(Array.from(commands, ({ textContent }) => textContent)).toEqual(["dp pair pause rollout"]);
+  expect(Array.from(commands, ({ textContent }) => textContent)).toEqual(["dp status rollout"]);
   expect(getComputedStyle(commands[0]!).userSelect).toBe("text");
   expect(screen.getByRole("button").elements()).toHaveLength(0);
   expect(screen.getByRole("link").elements()).toHaveLength(0);

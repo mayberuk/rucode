@@ -1,7 +1,15 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { Route as RootRoute } from "~/routes/__root";
 
 import { act, render } from "../../../../test/render";
 import { InstructionDialogHost, openInstructionDialog } from "./InstructionDialogHost";
@@ -129,5 +137,32 @@ describe("InstructionDialogHost", () => {
     ).toHaveLength(1);
     expect(shown(screen)?.dataset).toMatchObject({ thread: "thread:other", title: "Some thread" });
     expect(state.mounts).toEqual([driver, other]);
+  });
+
+  // Menus and commands only set the target, so nothing shows unless the root mounts the host.
+  it("is mounted by the root route", async () => {
+    await using _reset = resetDialog();
+    const root = createRootRoute({ component: RootRoute.options.component! });
+    const router = createRouter({
+      // /welcome mounts the app's hosts without the first-run gate or a server connection.
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/welcome", component: () => null }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/welcome"] }),
+      context: { authGateState: { status: "hosted-static" } },
+      disableGlobalCatchBoundary: true,
+    });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <RouterProvider router={router} />
+      </AppAtomRegistryProvider>,
+      { router: false },
+    );
+
+    await act(() =>
+      openInstructionDialog({ environmentId, threadId: driver, threadTitle: "Checkout driver" }),
+    );
+
+    await expect.poll(() => shown(screen)?.dataset.thread).toBe(driver);
   });
 });

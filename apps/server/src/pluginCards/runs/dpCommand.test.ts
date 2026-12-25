@@ -85,18 +85,23 @@ it.layer(services)("runDpJson", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* tempDir("t3-fake-dp-");
+      yield* fs.writeFileString(`${dir}/next`, "1\n");
+      yield* fs.writeFileString(
+        `${dir}/1.out`,
+        '{"type":"initiative-status","v":1,"slug":"release-cleanup","closed":false}\n',
+      );
       const read = yield* withFakeDpDir(
         dir,
-        runDpJson(FAKE_DP, ["tab", "caps", "--json"], (stdout) =>
+        runDpJson(FAKE_DP, ["initiative", "status", "--json"], (stdout) =>
           decodeVersionedDpJson(
             stdout,
-            "tab-caps",
-            Schema.Struct({ available: Schema.Boolean, session_name: Schema.String }),
+            "initiative-status",
+            Schema.Struct({ slug: Schema.String, closed: Schema.Boolean }),
           ),
         ),
       );
-      expect(read).toEqual({ kind: "ok", value: { available: true, session_name: "main" } });
-      expect(yield* fs.readFileString(`${dir}/calls.log`)).toBe("tab\tcaps\t--json\n");
+      expect(read).toEqual({ kind: "ok", value: { slug: "release-cleanup", closed: false } });
+      expect(yield* fs.readFileString(`${dir}/calls.log`)).toBe("initiative\tstatus\t--json\n");
     }),
   );
 

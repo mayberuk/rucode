@@ -300,16 +300,16 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
 
 const spawnedLaunchInput = (parentThreadId: ThreadId) => ({
   ...launchInput({
-    command: "command:launch:driver",
-    thread: "thread:dp-pair:driver",
+    command: "command:launch:worker",
+    thread: "thread:launch:worker",
   }),
-  threadId: ThreadId.make("thread:dp-pair:driver"),
+  threadId: ThreadId.make("thread:launch:worker"),
   parentThreadId,
   createdBy: "system" as const,
   creationSource: "server" as const,
   initialMessage: {
-    messageId: MessageId.make("message:dp-pair:driver"),
-    text: "Start the driver work.",
+    messageId: MessageId.make("message:launch:worker"),
+    text: "Start the delegated work.",
     attachments: [],
   },
 });
@@ -323,7 +323,7 @@ it.live("launches a spawned child and commits its initial message", () =>
       );
       const launched = yield* launches.launch(spawnedLaunchInput(planner.threadId));
 
-      assert.equal(launched.threadId, "thread:dp-pair:driver");
+      assert.equal(launched.threadId, "thread:launch:worker");
       assert.deepEqual(launched.projection.thread.lineage, {
         parentThreadId: planner.threadId,
         relationshipToParent: null,
@@ -331,11 +331,11 @@ it.live("launches a spawned child and commits its initial message", () =>
       });
       assert.deepEqual(
         launched.projection.messages.map(({ id, role, text }) => ({ id, role, text })),
-        [{ id: "message:dp-pair:driver", role: "user", text: "Start the driver work." }],
+        [{ id: "message:launch:worker", role: "user", text: "Start the delegated work." }],
       );
       assert.deepEqual(
         launched.projection.runs.map(({ userMessageId }) => userMessageId),
-        ["message:dp-pair:driver"],
+        ["message:launch:worker"],
       );
     }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
   ),
@@ -358,21 +358,21 @@ it.live.each(["sequential", "concurrent"] as const)(
 
         assert.deepEqual(
           results.map(({ threadId }) => threadId),
-          ["thread:dp-pair:driver", "thread:dp-pair:driver"],
+          ["thread:launch:worker", "thread:launch:worker"],
         );
         const listed = yield* threads.listProjectThreads({ projectId, includeSubagents: true });
         assert.sameMembers(
           listed.map(({ id }) => id),
-          ["thread:planner", "thread:dp-pair:driver"],
+          ["thread:planner", "thread:launch:worker"],
         );
         const projection = yield* threads.getThreadProjection(input.threadId);
         assert.deepEqual(
           projection.messages.map(({ id }) => id),
-          ["message:dp-pair:driver"],
+          ["message:launch:worker"],
         );
         assert.deepEqual(
           projection.runs.map(({ userMessageId }) => userMessageId),
-          ["message:dp-pair:driver"],
+          ["message:launch:worker"],
         );
       }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
     ),

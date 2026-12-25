@@ -37,7 +37,6 @@ export interface ProtectedWork {
 export const isQuiet = (work: ProtectedWork): boolean =>
   !work.unreadable &&
   work.workingThreads === 0 &&
-  work.runningParts === 0 &&
   work.queuedRuns === 0 &&
   work.owedWakes === 0 &&
   work.scheduledTasksDue === 0 &&

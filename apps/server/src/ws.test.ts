@@ -90,8 +90,10 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -100,6 +102,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
+import { layerDispatchInstructions } from "./server.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -5443,6 +5446,73 @@ it.effect("launchThread hands the launch service a new thread's initial account 
     assert.lengthOf(launched, 2);
     assert.deepEqual(launched[0]?.accountMode, accountMode);
     assert.notProperty(launched[1], "accountMode");
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+const dispatchPreviewRpcs = pickWsRpcs([WS_METHODS.dispatchInstructionPreview]);
+
+it.effect("dispatchInstruction.preview answers from the service the server composes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-dispatch-instruction-" });
+    const preview = {
+      confirm: "instruction give notes-ux thread=thread:driver digest=sha256:4ca0",
+      digest: "sha256:4ca0",
+      account: "server.login",
+    };
+    const printed = JSON.stringify({
+      v: 1,
+      type: "instruction-preview",
+      ok: true,
+      ...preview,
+      pair: "none",
+    });
+    const command = path.join(home, "dp");
+    yield* fs.writeFileString(
+      command,
+      `#!/bin/sh\n/bin/cat >/dev/null\nprintf '%s' '${printed}'\n`,
+    );
+    yield* fs.chmod(command, 0o755);
+    const services = layerDispatchInstructions.pipe(
+      Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(HostProcess.HomeDirectory, home),
+          Layer.succeed(HostProcess.Environment, { PATH: home, DISPATCH_INITIATIVES_ROOT: home }),
+          Layer.succeed(HostProcess.Username, "server.login"),
+        ),
+      ),
+    );
+    const client = yield* RpcTest.makeClient(dispatchPreviewRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("dispatch-preview-test"),
+            subject: "dispatch-preview-test",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+        ),
+      ),
+    );
+
+    assert.deepEqual(
+      yield* client[WS_METHODS.dispatchInstructionPreview]({
+        slug: "notes-ux",
+        threadId: ThreadId.make("thread:driver"),
+        kind: "stop",
+        text: "",
+      }),
+      preview,
+    );
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 

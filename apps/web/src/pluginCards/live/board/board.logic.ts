@@ -144,36 +144,8 @@ export function formatCost({ usd, state }: PluginInitiativeCost): string | null 
   return usd === null || state === "unknown" || usd <= 0 ? null : formatAmount(usd, state);
 }
 
-export interface SpendView {
-  readonly value: string | null;
-  readonly ceiling: string | null;
-  readonly fill: number | null;
-  readonly tone: "error" | "warning" | null;
-}
-
-/** Warns from 80% of the ceiling and errors from 100%; no ceiling to divide by means no tone. */
-export function spendTone(usd: number, ceilingUsd: number): SpendView["tone"] {
-  if (ceilingUsd <= 0) return null;
-  const ratio = usd / ceilingUsd;
-  return ratio >= 1 ? "error" : ratio >= 0.8 ? "warning" : null;
-}
-
-export function spendView(spend: PluginInitiativeBoard["spend"]): SpendView {
-  const { state, ceilingUsd } = spend;
-  const usd = state === "unknown" ? null : spend.usd;
-  const value = usd === null ? null : formatAmount(usd, state);
-  const ceiling = ceilingUsd === null ? null : formatUsd(ceilingUsd);
-  if (usd === null || ceilingUsd === null || ceilingUsd <= 0) {
-    return { value, ceiling, fill: null, tone: null };
-  }
-
-  const ratio = usd / ceilingUsd;
-  return {
-    value,
-    ceiling,
-    fill: Math.min(100, ratio * 100),
-    tone: spendTone(usd, ceilingUsd),
-  };
+export function spendValue({ state, usd }: PluginInitiativeBoard["spend"]): string | null {
+  return state === "unknown" || usd === null ? null : formatAmount(usd, state);
 }
 
 export function mergeRequestLabel({ number, ref }: PluginInitiativeMergeRequest): string {

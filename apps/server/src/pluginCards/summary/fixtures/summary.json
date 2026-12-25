@@ -56,7 +56,7 @@
       "account": "biruk",
       "initiative": "rollout",
       "usd_per_hour": 12.5,
-      "command": "dp pair pause rollout"
+      "command": "dp status rollout"
     },
     {
       "machine": "worker",

@@ -130,19 +130,19 @@ function ModelCount({
   const name = agentModelName(model, catalog, m);
   const driverKind = engineDriverKind(model.engine);
   const roleLabels = {
+    driver: gt`Agent`,
+    supervisor: gt`Agent`,
     executor: gt`Executor`,
     reviewer: gt`Reviewer`,
     fixer: gt`Fixer`,
     judge: gt`Judge`,
     other: gt`Agent`,
   };
-  const details = agents.map(({ role, part }) => {
-    if (role === "driver") return gt`Driving the initiative`;
-    if (role === "supervisor") return gt`Supervising the initiative`;
-    return part === null
+  const details = agents.map(({ role, part }) =>
+    part === null
       ? roleLabels[role]
-      : gt`${{ role: roleLabels[role] }} on ${{ part: partTitles.get(part) || part }}`;
-  });
+      : gt`${{ role: roleLabels[role] }} on ${{ part: partTitles.get(part) || part }}`,
+  );
 
   return (
     <Tooltip>
@@ -226,8 +226,8 @@ export function RunsSoFar({
     (left, right) => Number(left.model === null) - Number(right.model === null),
   );
   const roleLabels = {
-    driver: gt`driver`,
-    supervisor: gt`supervisor`,
+    driver: gt`other`,
+    supervisor: gt`other`,
     executor: gt`executor`,
     reviewer: gt`reviewer`,
     fixer: gt`fixer`,
@@ -266,7 +266,7 @@ export function RunsSoFar({
             ))}
           </div>
           <p className="text-muted-foreground">
-            {gt`Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.`}
+            {gt`Counts every executor, reviewer, fixer and judge run.`}
           </p>
           {soFar.complete ? null : (
             <p className="text-muted-foreground">

@@ -9,7 +9,7 @@ import { CloudOffIcon } from "lucide-react";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { useAgentModelCatalog } from "../agentModels.logic";
-import { headlineWithoutDecisions, partTitle, spendView } from "./board.logic";
+import { headlineWithoutDecisions, partTitle, spendValue } from "./board.logic";
 import { PartsBar, RunningNow, RunsSoFar } from "./InitiativeSummary";
 
 export interface OpenDecisions {
@@ -88,13 +88,7 @@ export function BoardHeader({
     (count, { parts }) => count + parts.filter(({ status }) => status === "merged").length,
     0,
   );
-  const spend = spendView(board.spend);
-  const spendValue =
-    spend.value === null
-      ? gt`Spend unknown`
-      : spend.ceiling === null
-        ? spend.value
-        : gt`${{ value: spend.value }} of ${{ ceiling: spend.ceiling }}`;
+  const spend = spendValue(board.spend) ?? gt`Spend unknown`;
   const beforeSpend = [
     waveCount > 0 ? gt`Wave ${{ current: board.currentWave }} of ${{ total: waveCount }}` : null,
     gt`${{ merged }} of ${{ total: board.parts.total }} merged`,
@@ -124,18 +118,7 @@ export function BoardHeader({
           {headlineText(board, board.headline, decisions, gt)}
         </h2>
         <p className="text-xs text-muted-foreground tabular-nums">
-          {beforeSpend} ·{" "}
-          <span
-            className={
-              spend.tone === "error"
-                ? "text-error-foreground"
-                : spend.tone === "warning"
-                  ? "text-warning-foreground"
-                  : undefined
-            }
-          >
-            {spendValue}
-          </span>
+          {beforeSpend} · {spend}
           {afterSpend === "" ? null : ` · ${afterSpend}`}
         </p>
         {paused ? (

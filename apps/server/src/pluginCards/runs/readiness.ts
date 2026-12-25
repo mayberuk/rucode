@@ -16,7 +16,6 @@ import * as Stream from "effect/Stream";
 import type * as ProcessRunner from "../../processRunner.ts";
 import {
   compareDpVersions,
-  decodeVersionedDpJson,
   DP_MIN_VERSION,
   type DpJsonRead,
   locateDp,
@@ -56,18 +55,6 @@ function decodeCatalogVersion(stdout: string): DpJsonRead<string> {
     : { kind: "incompatible", detail: "catalog-version-unreadable" };
 }
 
-const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
-const TabCapsJson = Schema.Struct({
-  available: Schema.Boolean,
-  reason: optionalText,
-  tmux_version: optionalText,
-  claude_found: Schema.Boolean,
-  claude_version: optionalText,
-  messaging: Schema.Struct({ usable: Schema.Boolean, reason: optionalText }),
-});
-
-const textOrNull = (value: string | null | undefined) => value || null;
-
 type ReadinessServices = FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner;
 
 const probe = Effect.fn("DispatchReadiness.probe")(function* (): Effect.fn.Return<
@@ -103,32 +90,7 @@ const probe = Effect.fn("DispatchReadiness.probe")(function* (): Effect.fn.Retur
     };
   }
 
-  const caps = yield* runDpJson(path, ["tab", "caps", "--json"], (stdout) =>
-    decodeVersionedDpJson(stdout, "tab-caps", TabCapsJson),
-  );
-  if (caps.kind !== "ok") {
-    return {
-      ...unchecked,
-      dp: {
-        ...dp,
-        status: caps.kind === "failed" ? "failed" : "incompatible",
-        version,
-        detail: "detail" in caps ? caps.detail : null,
-      },
-    };
-  }
-
-  const tabs = caps.value;
-  return {
-    dp: { ...dp, status: "ok", version },
-    tmux: {
-      available: tabs.available,
-      version: textOrNull(tabs.tmux_version),
-      reason: textOrNull(tabs.reason),
-    },
-    claude: { found: tabs.claude_found, version: textOrNull(tabs.claude_version) },
-    messaging: { usable: tabs.messaging.usable, reason: textOrNull(tabs.messaging.reason) },
-  };
+  return { ...unchecked, dp: { ...dp, status: "ok", version } };
 });
 
 export const makeDispatchReadiness = Effect.fn("DispatchReadiness.make")(function* (options: {

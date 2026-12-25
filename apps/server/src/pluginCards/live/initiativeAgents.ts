@@ -8,8 +8,6 @@ import type {
 import type { DispatchLiveChild, DispatchLivePart } from "../sources/dispatchWaveSnapshot.ts";
 
 const ROLE_ORDER: ReadonlyArray<PluginAgentRole> = [
-  "driver",
-  "supervisor",
   "executor",
   "reviewer",
   "fixer",

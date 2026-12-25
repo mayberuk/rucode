@@ -5,12 +5,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ExecutionEnvironmentCapabilities } from "./environment.ts";
-import {
-  BootServiceControlError,
-  BootServiceSetEnabledInput,
-  BootServiceStatus,
-  bootServiceStartsUnattended,
-} from "./index.ts";
+import { BootServiceControlError, BootServiceSetEnabledInput, BootServiceStatus } from "./index.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 const unavailable = { _tag: "unavailable", reason: "desktop-app-hosted" } as const;
@@ -143,26 +138,6 @@ it.effect.each([
   },
   { name: "failed with a numeric diagnostic", input: { ...failed, detail: 0 } },
 ])("rejects $name", ({ input }) => Effect.flip(decodeStatus(input)));
-
-it.effect.each([
-  { status: unavailable, expected: false },
-  { status: off, expected: false },
-  { status: { ...off, startsAt: "login", turnOnRestartsServer: false }, expected: false },
-  { status: installing, expected: false },
-  { status: { ...installing, startsAt: "login" }, expected: false },
-  { status: on, expected: true },
-  { status: { ...on, startsAt: "login" }, expected: true },
-  { status: needsLingering, expected: false },
-  { status: failed, expected: false },
-  {
-    status: { ...failed, startsAt: "login", detail: null, turnOnRestartsServer: false },
-    expected: false,
-  },
-] as const)("reports unattended startup as $expected for $status._tag", ({ status, expected }) =>
-  Effect.sync(() => {
-    assert.strictEqual(bootServiceStartsUnattended(status), expected);
-  }),
-);
 
 it.effect.each([true, false])("requires environment maintenance to set enabled to %s", (enabled) =>
   Effect.sync(() => {

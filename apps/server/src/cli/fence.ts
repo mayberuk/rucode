@@ -43,7 +43,6 @@ function formatStatus(status: LaunchFenceStatus): string {
         ]),
     ...(hold?.reason === undefined ? [] : [`Read error: ${hold.reason}`]),
     `Working threads: ${work.workingThreads}`,
-    `Running parts: ${work.runningParts}`,
     `Queued runs: ${work.queuedRuns}`,
     `Owed wakes: ${work.owedWakes}`,
     `Scheduled tasks due: ${work.scheduledTasksDue}`,

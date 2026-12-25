@@ -154,10 +154,7 @@ describe("dispatch commands through PluginCards", () => {
         detail: null,
       });
       expect(decoded.dispatch?.steering).toEqual({ available: false, reason: null });
-      expect(yield* h.reads).toEqual([
-        ["catalog", "--json"],
-        ["tab", "caps", "--json"],
-      ]);
+      expect(yield* h.reads).toEqual([["catalog", "--json"]]);
     }),
   );
 

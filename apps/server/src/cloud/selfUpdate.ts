@@ -208,7 +208,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   ) {
     if (checkEnforcedUpdate !== undefined || input.force === true) return;
     const workInProgress = yield* restartGuard.workInProgress;
-    if (workInProgress.workingThreads + workInProgress.runningParts > 0) {
+    if (workInProgress.workingThreads > 0) {
       return yield* new ServerSelfUpdateError({
         reason: "Work is running on this server.",
         workInProgress,

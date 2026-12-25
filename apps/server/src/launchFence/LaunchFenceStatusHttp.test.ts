@@ -196,7 +196,6 @@ it.layer(NodeServices.layer)("GET /api/launch-fence", (it) => {
 
   it.effect.each([
     "workingThreads",
-    "runningParts",
     "queuedRuns",
     "owedWakes",
     "scheduledTasksDue",

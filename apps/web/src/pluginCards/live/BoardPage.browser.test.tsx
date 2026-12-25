@@ -127,7 +127,7 @@ function board(
       asOf,
       headline: { kind: "waiting", nextPart: null },
       parts: { settled: 1, total: 3 },
-      spend: { usd: 8, state: "exact", ceilingUsd: 10 },
+      spend: { usd: 8, state: "exact", ceilingUsd: null },
       currentWave: 2,
       waves: [
         wave(1, "Account access", "done", [part("part-a", { status: "merged" })], {
@@ -326,7 +326,7 @@ it("adds the summary above the lanes when the first connected live-state snapsho
           account: "operator",
           initiative: "rollout",
           usdPerHour: 12.5,
-          command: "dp pair pause rollout",
+          command: "dp status rollout",
         },
       ],
     },
@@ -335,7 +335,7 @@ it("adds the summary above the lanes when the first connected live-state snapsho
   await act(() => _registry.registry.set(source, AsyncResult.success(live)));
   await expect.element(section.getByText("Approve rollout", { exact: true })).toBeVisible();
   expect(section.getByText("Team · 76% used", { exact: true }).element()).toBeVisible();
-  expect(section.getByText("dp pair pause rollout", { exact: true }).element()).toBeVisible();
+  expect(section.getByText("dp status rollout", { exact: true }).element()).toBeVisible();
   expect(
     section.getByText("1 waiting on you · 3 running · 4 queued", { exact: true }).element(),
   ).toBeVisible();
@@ -656,7 +656,7 @@ it("puts one segment per part and the matching legend above Needs you and the ex
       wave(4, "Release", "waiting", []),
     ],
     parts: { settled: 2, total: 4 },
-    spend: { usd: 84, state: "estimated", ceilingUsd: 600 },
+    spend: { usd: 84, state: "estimated", ceilingUsd: null },
     needsYou: [waiting],
   });
   // This fixture supplies the board route.
@@ -666,10 +666,9 @@ it("puts one segment per part and the matching legend above Needs you and the ex
     .toBeVisible();
   await expect
     .element(
-      screen.getByText(
-        "Wave 2 of 4 · 1 of 4 merged · ~$84.00 of $600.00 · started 5m ago · updated 1m ago",
-        { exact: true },
-      ),
+      screen.getByText("Wave 2 of 4 · 1 of 4 merged · ~$84.00 · started 5m ago · updated 1m ago", {
+        exact: true,
+      }),
     )
     .toBeVisible();
   const bar = screen.getByRole("img", {
@@ -746,7 +745,7 @@ it.each([
     expected: "0 of 0 merged · $0.00 · updated just now",
   },
   {
-    spend: { usd: 84, state: "unknown", ceilingUsd: 600 },
+    spend: { usd: 84, state: "unknown", ceilingUsd: null },
     asOf: "invalid",
     expected: "0 of 0 merged · Spend unknown",
   },
@@ -763,23 +762,6 @@ it.each([
     await expect.element(screen.getByText("No branches yet")).toBeVisible();
   },
 );
-
-it.each([
-  { usd: 79, tone: null },
-  { usd: 80, tone: "text-warning-foreground" },
-  { usd: 99, tone: "text-warning-foreground" },
-  { usd: 100, tone: "text-error-foreground" },
-] as const)("colours the header spend by how close $usd of 100 is", async ({ usd, tone }) => {
-  await using screen = await render(
-    screenFor(board({ spend: { usd, state: "exact", ceilingUsd: 100 } })),
-  );
-  const spend = screen.getByText(`$${usd}.00 of $100.00`, { exact: true });
-  await expect.element(spend).toBeVisible();
-  for (const name of ["text-warning-foreground", "text-error-foreground"]) {
-    if (name === tone) expect(spend.element()).toHaveClass(name);
-    else expect(spend.element()).not.toHaveClass(name);
-  }
-});
 
 function summaryProvider(driver: string, model: ServerProvider["models"][number]): ServerProvider {
   return {
@@ -865,16 +847,14 @@ it("groups running agents by catalog model and describes each seat and part on f
   await userEvent.tab();
   expect(opus).toHaveFocus();
   const tooltip = page.getByRole("tooltip");
-  await expect.element(tooltip.getByText("Driving the initiative", { exact: true })).toBeVisible();
+  await expect.element(tooltip.getByText("Agent", { exact: true })).toBeVisible();
   await expect
     .element(tooltip.getByText("Executor on Checkout retries", { exact: true }))
     .toBeVisible();
-  expect(opus).toHaveAccessibleDescription("Driving the initiative Executor on Checkout retries");
+  expect(opus).toHaveAccessibleDescription("Agent Executor on Checkout retries");
   opus.blur();
   await page.elementLocator(sol).hover();
-  await expect
-    .element(tooltip.getByText("Supervising the initiative", { exact: true }))
-    .toBeVisible();
+  await expect.element(tooltip.getByText("Agent", { exact: true })).toBeVisible();
   await page.elementLocator(other).hover();
   await expect
     .element(tooltip.getByText("Reviewer on Receipt history", { exact: true }))
@@ -933,11 +913,7 @@ it.each([
     expect.stringContaining("50%"),
   ]);
   await expect
-    .element(
-      popup.getByText(
-        "Counts every executor, reviewer, fixer and judge run, plus the driver and supervisor.",
-      ),
-    )
+    .element(popup.getByText("Counts every executor, reviewer, fixer and judge run."))
     .toBeVisible();
   const removedNote = popup.getByText("Runs from removed worktrees aren't counted.");
   if (complete) await expect.element(removedNote).not.toBeInTheDocument();
@@ -999,7 +975,7 @@ it("keeps the route's last summary during a disconnect and replaces it after a f
     router: false,
   });
   const previous = screen.getByText(
-    "Wave 2 of 3 · 1 of 3 merged · $8.00 of $10.00 · started 5m ago · updated 1m ago",
+    "Wave 2 of 3 · 1 of 3 merged · $8.00 · started 5m ago · updated 1m ago",
     { exact: true },
   );
   const paused = screen.getByText("Updates paused: showing the board as of 1m ago");
@@ -1015,15 +991,14 @@ it("keeps the route's last summary during a disconnect and replaces it after a f
   const fresh = board({
     currentWave: 3,
     asOf: now,
-    spend: { usd: 9, state: "exact", ceilingUsd: 10 },
+    spend: { usd: 9, state: "exact", ceilingUsd: null },
   });
   await screen.rerender(env.ui(fresh));
   await expect
     .element(
-      screen.getByText(
-        "Wave 3 of 3 · 1 of 3 merged · $9.00 of $10.00 · started 5m ago · updated just now",
-        { exact: true },
-      ),
+      screen.getByText("Wave 3 of 3 · 1 of 3 merged · $9.00 · started 5m ago · updated just now", {
+        exact: true,
+      }),
     )
     .toBeVisible();
   await expect.element(previous).not.toBeInTheDocument();

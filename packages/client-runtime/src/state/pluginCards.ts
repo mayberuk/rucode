@@ -17,11 +17,6 @@ export function createPluginCardsEnvironmentAtoms<R, E>(
       label: "environment-data:plugin-cards:live",
       tag: WS_METHODS.pluginCardsSubscribeLive,
     }),
-    dropInitiative: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:plugin-cards:drop-initiative",
-      tag: WS_METHODS.pluginCardsDropInitiative,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
     closeInitiative: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:plugin-cards:close-initiative",
       tag: WS_METHODS.pluginCardsCloseInitiative,
@@ -36,10 +31,6 @@ export function createPluginCardsEnvironmentAtoms<R, E>(
       label: "environment-data:plugin-cards:move-board-initiative",
       tag: WS_METHODS.pluginCardsMoveBoardInitiative,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
-    refreshDispatchReadiness: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:plugin-cards:refresh-dispatch-readiness",
-      tag: WS_METHODS.pluginCardsRefreshDispatchReadiness,
     }),
   } as const;
 }

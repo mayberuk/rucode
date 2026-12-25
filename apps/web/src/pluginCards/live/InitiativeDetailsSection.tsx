@@ -35,8 +35,8 @@ export function InitiativeDetailsSection({
   const partTitles = new Map(initiative.parts.map(({ id, title }) => [id, title]));
   const agentLines = new Map<string, number>();
   const roleLabels = {
-    driver: gt`driver`,
-    supervisor: gt`supervisor`,
+    driver: gt`other`,
+    supervisor: gt`other`,
     executor: gt`executor`,
     reviewer: gt`reviewer`,
     fixer: gt`fixer`,
@@ -79,7 +79,7 @@ export function InitiativeDetailsSection({
                     : metric.agents.map(({ engine, model, role, part }) => {
                         const name = agentModelName({ engine, model }, catalog, messages);
                         const detail =
-                          role === "driver" || part === null
+                          part === null
                             ? roleLabels[role]
                             : `${roleLabels[role]}, ${partTitles.get(part) || part}`;
                         const line = `${name} · ${detail}`;
