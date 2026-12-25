@@ -48,7 +48,7 @@ import {
   readClaudeUserSettings,
   resolveClaudeConfigDirPath,
 } from "../provider/Drivers/ClaudeSkills.ts";
-import { loginSettingInText } from "../provider/launchSettings.ts";
+import { loginSettingInText, usesCloudLogin } from "../provider/launchSettings.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -572,10 +572,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
   /**
    * Whether a settings file could sign the session in elsewhere. Which files a session loads
-   * depends on its launch arguments and policy, so any of them counts.
+   * depends on its launch arguments and policy, so any of them counts. With a cloud login, a
+   * project's AWS_PROFILE or the like is enough, so no file can rule it out.
    */
   const settingsMayChooseLogin = Effect.fn("ClaudeTextGeneration.settingsMayChooseLogin")(
     function* (cwd: string) {
+      if (usesCloudLogin(claudeEnvironment)) return true;
       const home = yield* resolveClaudeConfigDirPath(claudeSettings, claudeEnvironment, cwd);
       const root = yield* claudeLocalSettingsDirectory(cwd);
       const files = new Set(

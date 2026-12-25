@@ -83,6 +83,7 @@ function withFakeClaudeEnv<A, E, R>(
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
     instanceId?: ProviderInstanceId;
+    environment?: NodeJS.ProcessEnv | undefined;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -118,6 +119,7 @@ function withFakeClaudeEnv<A, E, R>(
         Object.entries(fakeClaudeEnv).filter(([, value]) => value !== undefined),
       ),
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
+      ...input.environment,
     };
 
     const config = decodeClaudeSettings(input.claudeConfig ?? {});
@@ -466,9 +468,15 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       writes: false,
     },
     { file: "home/settings.json", settings: { apiKeyHelper: "./key.sh" }, writes: false },
+    {
+      file: "project/.claude/settings.json",
+      settings: { env: { AWS_PROFILE: "project" } },
+      environment: { CLAUDE_CODE_USE_BEDROCK: "1" },
+      writes: false,
+    },
   ])(
     "sends a handoff summary only where the session must go too: $file $settings",
-    ({ file, settings, writes }) =>
+    ({ file, settings, environment, writes }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -497,6 +505,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             argsMustContain: "--setting-sources  --disable-slash-commands",
             settingsLog,
             claudeConfig: { homePath: path.join(root, "home") },
+            environment,
           },
           (textGeneration) =>
             textGeneration.generateHandoffSummary!({
