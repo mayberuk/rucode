@@ -336,6 +336,10 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       input: StandingOrderInput,
     ) => Effect.Effect<typeof StandingOrderResult.Type, CoordinatorError>;
+    /** Looks past the snapshot's listing limit. Null when no active order has the id. */
+    readonly activeStandingOrder: (
+      id: StandingOrderId,
+    ) => Effect.Effect<StandingOrder | null, CoordinatorError>;
     readonly retireStandingOrder: (
       caller: CoordinatorCaller,
       id: StandingOrderId,
@@ -449,6 +453,7 @@ export const unavailable: CoordinatorService["Service"] = {
   retireGrantEntry: refuseUnconfigured,
   upsertStandingOrder: refuseUnconfigured,
   addStandingOrder: refuseUnconfigured,
+  activeStandingOrder: refuseUnconfigured,
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
@@ -1933,6 +1938,9 @@ const make = Effect.gen(function* () {
     return warning === null ? { order } : { order, warning };
   });
 
+  const activeStandingOrder = (id: StandingOrderId) =>
+    Effect.map(orders.allActive, (active) => active.find((order) => order.id === id) ?? null);
+
   const retireStandingOrder = Effect.fn("CoordinatorService.retireStandingOrder")(function* (
     caller: CoordinatorCaller,
     id: StandingOrderId,
@@ -2101,6 +2109,7 @@ const make = Effect.gen(function* () {
     retireGrantEntry,
     upsertStandingOrder,
     addStandingOrder,
+    activeStandingOrder,
     retireStandingOrder,
     recordCreation,
     completeDeletion,

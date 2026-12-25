@@ -118,9 +118,8 @@ const handlers = {
       if (!("retire" in input)) {
         return yield* service.addStandingOrder(caller, input);
       }
-      const { standingOrders } = yield* service.snapshot(caller);
-      const order = standingOrders.find((candidate) => candidate.id === input.retire);
-      if (order === undefined) {
+      const order = yield* service.activeStandingOrder(input.retire);
+      if (order === null) {
         return yield* new CoordinatorError({
           reason: "not_found",
           detail: `no active standing order ${input.retire}`,

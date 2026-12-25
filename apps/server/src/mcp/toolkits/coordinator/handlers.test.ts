@@ -111,6 +111,7 @@ const METHODS = [
   "removeWatch",
   "upsertStandingOrder",
   "addStandingOrder",
+  "activeStandingOrder",
   "retireStandingOrder",
   "gatherEvidence",
   "attachEvidence",
@@ -735,7 +736,8 @@ it.effect(
       yield* TestClock.setTime(Date.UTC(2026, 0, 2, 3, 4, 5));
       yield* withHarness(
         {
-          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          snapshot: () => Effect.succeed({ standingOrders: [] }),
+          activeStandingOrder: () => Effect.succeed(order),
           retireStandingOrder: () => Effect.void,
         },
         ({ calls }) =>
@@ -748,7 +750,10 @@ it.effect(
             expect(result.structuredContent).toStrictEqual({
               order: { ...order, retiredAt: "2026-01-02T03:04:05.000Z" },
             });
-            expect(calls.map(([method]) => method)).toEqual(["snapshot", "retireStandingOrder"]);
+            expect(calls.map(([method]) => method)).toEqual([
+              "activeStandingOrder",
+              "retireStandingOrder",
+            ]);
             expect(calls[1]).toStrictEqual([
               "retireStandingOrder",
               { kind: "thread", threadId: coordinatorThread },
@@ -758,7 +763,7 @@ it.effect(
       );
       yield* withHarness(
         {
-          snapshot: () => Effect.succeed({ standingOrders: [order] }),
+          activeStandingOrder: () => Effect.succeed(null),
           retireStandingOrder: () => Effect.void,
         },
         ({ calls }) =>
@@ -772,7 +777,7 @@ it.effect(
               reason: "not_found",
               detail: "no active standing order order_9",
             });
-            expect(calls.map(([method]) => method)).toEqual(["snapshot"]);
+            expect(calls.map(([method]) => method)).toEqual(["activeStandingOrder"]);
           }),
       );
     }),

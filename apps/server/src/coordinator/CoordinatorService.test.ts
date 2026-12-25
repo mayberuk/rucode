@@ -3110,6 +3110,13 @@ it.effect("fits, returns and warns about an order older than the newest 500", ()
     }
 
     assert.include(warning ?? "", oldest.id);
+    // The order the warning names has to be one the retire step can still find.
+    assert.notInclude(
+      (yield* service.snapshot(person)).standingOrders.map((order) => order.id),
+      oldest.id,
+    );
+    assert.deepStrictEqual(yield* service.activeStandingOrder(oldest.id), oldest);
+    assert.isNull(yield* service.activeStandingOrder(StandingOrderId.make("order_absent")));
     assert.include((yield* service.turnContextFor(worker))!.text, "Standing orders left out: 1.");
     assert.deepStrictEqual((yield* reportFrom(worker)).standingOrdersLeftOut, {
       count: 1,
