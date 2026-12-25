@@ -4287,6 +4287,7 @@
   "5913b58cf86d9b58": "Usar outra conta",
   "cbb0ab0547a749c5": "Somente leitura",
   "9240bd2df689ab30": "Lê projetos e threads. Não pode iniciar, enviar mensagens nem alterar nada.",
+  "869b454b9945899e": "Permite comandos e edições sem perguntar. Também ler e escrever notas, e criar e comentar issues no rastreador.",
   "a6a09f42e0a46d4c": "O ambiente retornou um endereço que esta página não vai abrir.",
   "c869b4b20ebcd982": "Não foi possível continuar o login.",
   "3a3b74e78a9cdfbb": "Verificando a solicitação de login",

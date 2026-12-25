@@ -4323,6 +4323,7 @@
   "5913b58cf86d9b58": "Usar otra cuenta",
   "cbb0ab0547a749c5": "Solo lectura",
   "9240bd2df689ab30": "Leer proyectos e hilos. No puede iniciar, enviar mensajes ni cambiar nada.",
+  "869b454b9945899e": "Permite comandos y ediciones sin preguntar. También leer y escribir notas, y crear y comentar incidencias del rastreador.",
   "a6a09f42e0a46d4c": "El entorno devolvió una dirección que esta página no abrirá.",
   "c869b4b20ebcd982": "El inicio de sesión no pudo continuar.",
   "3a3b74e78a9cdfbb": "Comprobando la solicitud de inicio de sesión",

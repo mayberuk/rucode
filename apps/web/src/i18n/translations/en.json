@@ -3839,6 +3839,7 @@
   "5913b58cf86d9b58": "Use another account",
   "cbb0ab0547a749c5": "Read only",
   "9240bd2df689ab30": "Read projects and threads. Cannot start, message or change anything.",
+  "869b454b9945899e": "Allow commands and edits without prompts. Also read and write notes, and create and comment on tracker issues.",
   "a6a09f42e0a46d4c": "The environment returned an address this page will not open.",
   "c869b4b20ebcd982": "The sign-in could not continue.",
   "3a3b74e78a9cdfbb": "Checking the sign-in request",
