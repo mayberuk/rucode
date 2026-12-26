@@ -206,11 +206,27 @@ export function problemLine(
   }
 }
 
-const anythingCounted = (view: QuestionInboxesView) =>
-  view.inbox.needsYou + view.inbox.readyCount > 0;
+/**
+ * How many questions Needs you counts; 0 for its words alone, or null for no label. The label is
+ * the phone's way to the page, so it stays while the page holds a held answer, an expired question
+ * or an older entry.
+ */
+export function needsYouLabel({ inbox }: QuestionInboxesView): number | null {
+  if (inbox.needsYou > 0) return inbox.needsYou;
+  return inbox.questions.length + inbox.parked.length + inbox.olderTotal > 0 ? 0 : null;
+}
+
+/** What a screen reader says for a Needs you label showing `count`. */
+export const needsYouSpoken = (count: number, translate: MessageResolver) =>
+  count > 0
+    ? `${translate(msg("Needs you"))}, ${count}`
+    : translate(msg("Needs you, nothing waiting"));
+
+const anyLabel = (view: QuestionInboxesView) =>
+  needsYouLabel(view) !== null || view.inbox.readyCount > 0;
 
 export const chiefRowShowsLabels = (view: QuestionInboxesView, key: string) =>
-  view.chiefKeys.has(key) && anythingCounted(view);
+  view.chiefKeys.has(key) && anyLabel(view);
 
 /** Chief's counted label already says Needs you, so its own status gives way. */
 export const chiefRowHidesStatus = (view: QuestionInboxesView, key: string, status: string) =>
@@ -221,7 +237,7 @@ export const listShowsLabels = (
   view: QuestionInboxesView,
   rows: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>,
 ) =>
-  anythingCounted(view) &&
+  anyLabel(view) &&
   !rows.some((row) => view.chiefKeys.has(chiefThreadKey(row.environmentId, row.id)));
 
 type Progress = Pick<QuestionInboxItem, "pending" | "progress">;
@@ -363,6 +379,13 @@ export const nightWord = (item: ReadyToTryItem) =>
     : item.failed
       ? msg("Failed overnight")
       : msg("Finished overnight");
+
+/** Whose clock quiet hours follow; undefined while the only server has not said its zone. */
+export const quietHoursClock = (
+  serverCount: number,
+  onlyZone: string | undefined,
+  translate: MessageResolver,
+) => (serverCount > 1 ? translate(msg("Each server's time zone")) : onlyZone);
 
 /** The link to offer: agents wrote it, so only a web address opens. */
 export const webLink = (link: string | null) =>

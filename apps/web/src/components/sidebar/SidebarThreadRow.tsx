@@ -811,8 +811,8 @@ export function ThreadTopStatusLabel(props: {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
-  /** Set on Chief's row only: the counts its labels show. */
-  chiefNeedsYou?: number | undefined;
+  /** Set on Chief's row only: what its labels show, as `ChiefLabels` takes it. */
+  chiefNeedsYou?: number | null | undefined;
   chiefReady?: number | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
@@ -1118,14 +1118,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     isSelected,
   });
   const isWokeStatus = topStatus?.icon === "woke";
-  const chiefNeedsYou = props.chiefNeedsYou ?? 0;
+  const chiefNeedsYou = props.chiefNeedsYou ?? null;
   const chiefReady = props.chiefReady ?? 0;
   const chiefLabels =
-    chiefNeedsYou + chiefReady > 0 ? (
+    chiefNeedsYou !== null || chiefReady > 0 ? (
       <ChiefLabels needsYou={chiefNeedsYou} readyCount={chiefReady} />
     ) : null;
   // Chief's counted label already says Needs you, so the row's own status gives way to it.
-  const shownTopStatus = status === "action" && chiefNeedsYou > 0 ? null : topStatus;
+  const shownTopStatus =
+    status === "action" && chiefNeedsYou !== null && chiefNeedsYou > 0 ? null : topStatus;
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",

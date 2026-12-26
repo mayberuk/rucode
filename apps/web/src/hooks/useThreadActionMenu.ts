@@ -117,6 +117,7 @@ export function useChiefMenu() {
       ? {
           isChief: readChiefId(thread.environmentId) === thread.id,
           isTopLevel: isTopLevelThread(thread.lineage),
+          isClaude: isClaudeThread(thread, readEnvironmentProviders(thread.environmentId) ?? []),
         }
       : null;
 

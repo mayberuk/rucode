@@ -207,11 +207,21 @@ export function problemLine(
   }
 }
 
-const anythingCounted = (view: QuestionInboxesView) =>
-  view.inbox.needsYou + view.inbox.readyCount > 0;
+/**
+ * How many questions Needs you counts; 0 for its words alone, or null for no label. The label is
+ * the phone's way to the page, so it stays while the page holds a held answer, an expired question
+ * or an older entry.
+ */
+export function needsYouLabel({ inbox }: QuestionInboxesView): number | null {
+  if (inbox.needsYou > 0) return inbox.needsYou;
+  return inbox.questions.length + inbox.parked.length + inbox.olderTotal > 0 ? 0 : null;
+}
+
+const anyLabel = (view: QuestionInboxesView) =>
+  needsYouLabel(view) !== null || view.inbox.readyCount > 0;
 
 export const chiefRowShowsLabels = (view: QuestionInboxesView, key: string) =>
-  view.chiefKeys.has(key) && anythingCounted(view);
+  view.chiefKeys.has(key) && anyLabel(view);
 
 /** Chief's counted label already says Needs you, so its own status gives way. */
 export const chiefRowHidesStatus = (view: QuestionInboxesView, key: string, status: string) =>
@@ -222,7 +232,7 @@ export const listShowsLabels = (
   view: QuestionInboxesView,
   rows: ReadonlyArray<{ readonly environmentId: string; readonly id: string }>,
 ) =>
-  anythingCounted(view) &&
+  anyLabel(view) &&
   !rows.some((row) => view.chiefKeys.has(chiefThreadKey(row.environmentId, row.id)));
 
 type Progress = Pick<QuestionInboxItem, "pending" | "progress">;
@@ -386,6 +396,13 @@ export function sharedQuietHours(servers: ReadonlyArray<QuietHours>) {
     to: shared("phoneQuietHoursTo"),
   };
 }
+
+/** Whose clock quiet hours follow; null while the only server has not said its zone. */
+export const quietHoursClock = (
+  serverCount: number,
+  onlyZone: string | null,
+  translate: MessageResolver,
+) => (serverCount > 1 ? translate(msg("Each server's time zone")) : onlyZone);
 
 /** A typed time in the server's HH:MM form, or null. */
 export function quietHoursTime(text: string): string | null {

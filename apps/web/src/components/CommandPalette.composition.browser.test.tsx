@@ -73,7 +73,7 @@ vi.mock("@effect/atom-react", async (original) => ({
     atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
 }));
 vi.mock("./needsYou/useQuestionInbox", () => ({
-  useQuestionInbox: () => ({ view: { needsYou: 0, readyCount: 0 } }),
+  useQuestionInbox: () => ({ view: { needsYou: 0, readyCount: 0, questions: [], parked: [] } }),
 }));
 vi.mock("./ProjectFavicon", async (original) => ({
   ...(await original<typeof import("./ProjectFavicon")>()),

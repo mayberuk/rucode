@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -6,7 +5,12 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
-import { type EnvironmentId, QuestionInboxError, type ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  QuestionInboxError,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT, useLocale } from "gt-react";
@@ -17,6 +21,7 @@ import { Button, InlineButton } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -83,7 +88,9 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
   const locale = useLocale();
   const navigate = useNavigate();
   const now = Date.parse(`${useNowMinute()}Z`);
-  const canOperate = useAtomValue(questionInboxEnvironment.answer.permissionAtom(environmentId));
+  // The list can arrive before the host says what this client may do. The buttons stay until it
+  // refuses, and a press made before then waits for its word.
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const answer = useAtomCommand(questionInboxEnvironment.answer, { reportFailure: false });
   const notNeeded = useAtomCommand(questionInboxEnvironment.notNeeded, { reportFailure: false });
   const undo = useAtomCommand(questionInboxEnvironment.undo, { reportFailure: false });
@@ -232,7 +239,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
           <p className="min-w-0 text-sm wrap-anywhere">
             {gt`Answered “${{ answer: pending.label }}”`}
           </p>
-          {canOperate ? (
+          {!readOnly ? (
             <UndoButton
               environmentId={environmentId}
               until={pending.until}
@@ -241,7 +248,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
             />
           ) : null}
         </div>
-      ) : canOperate ? (
+      ) : !readOnly ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {question.options.map((option) => (
             <Button

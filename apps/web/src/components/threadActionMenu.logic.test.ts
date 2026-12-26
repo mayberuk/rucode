@@ -374,8 +374,8 @@ describe("buildSidebarThreadMenuItems", () => {
 
 describe("Chief menu items", () => {
   const coordinator = { isCoordinated: false, isCoordinator: false, available: true };
-  const ordinary = { isChief: false, isTopLevel: true };
-  const chief = { isChief: true, isTopLevel: true };
+  const ordinary = { isChief: false, isTopLevel: true, isClaude: true };
+  const chief = { isChief: true, isTopLevel: true, isClaude: true };
   const chiefItems = (state: Partial<ThreadActionMenuState>) =>
     [
       buildThreadActionMenuItems({ ...baseState, ...state }),
@@ -398,8 +398,18 @@ describe("Chief menu items", () => {
     { name: "no settings permission", state: { chief: null }, offered: [] },
     {
       name: "a child thread",
-      state: { chief: { isChief: false, isTopLevel: false } },
+      state: { chief: { ...ordinary, isTopLevel: false } },
       offered: [],
+    },
+    {
+      name: "a thread of another agent than Claude",
+      state: { chief: { ...ordinary, isClaude: false } },
+      offered: [],
+    },
+    {
+      name: "a thread of another agent that is already Chief",
+      state: { chief: { ...chief, isClaude: false } },
+      offered: not,
     },
     {
       name: "the coordinator's thread",

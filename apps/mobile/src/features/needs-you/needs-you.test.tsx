@@ -25,11 +25,14 @@ import {
   isRecording,
   listShowsLabels,
   liveRequest,
+  needsYouLabel,
+  needsYouSpoken,
   nightWord,
   notCountedLine,
   openReady,
   pageSections,
   problemLine,
+  quietHoursClock,
   readQuestionInboxes,
   readyKey,
   rowRefusal,
@@ -326,10 +329,49 @@ describe("the two labels", () => {
     expect(listShowsLabels(read(listed(list)), [{ environmentId: local, id: chief }])).toBe(shown);
   });
 
+  const held = { label: "Merge it", until: "2026-12-26T12:01:00.000Z" };
+  it.each([
+    ["a waiting question", { questions: [question()] }, 1],
+    ["only a held answer", { questions: [question({ pending: held })] }, 0],
+    ["only an expired question", { parked: [question()] }, 0],
+    ["only older entries", { olderTotal: 2 }, 0],
+    ["one waiting and one expired", { questions: [question()], parked: [question()] }, 1],
+    ["one waiting and one held", { questions: [question(), question({ pending: held })] }, 1],
+    ["something ready and nothing else", { ready: [ready()] }, null],
+    ["an empty page", {}, null],
+  ])("with %s, Needs you shows %o", (_name, list, label) => {
+    const view = read(listed(inbox({ chiefThreadId: chief, ...list })));
+    expect(needsYouLabel(view)).toBe(label);
+    const anyLabel = label !== null || "ready" in list;
+    expect(chiefRowShowsLabels(view, "local:chief")).toBe(anyLabel);
+    expect(listShowsLabels(view, [])).toBe(anyLabel);
+  });
+
+  it("keeps Chief's own Needs you status beside a label without a number", () => {
+    const view = read(listed(inbox({ chiefThreadId: chief, parked: [question()] })));
+    expect(chiefRowShowsLabels(view, "local:chief")).toBe(true);
+    expect(chiefRowHidesStatus(view, "local:chief", "action")).toBe(false);
+  });
+
+  it.each([
+    [2, "Needs you, 2"],
+    [0, "Needs you, nothing waiting"],
+  ])("speaks a label showing %i as %j", (count, spoken) => {
+    expect(needsYouSpoken(count, words)).toBe(spoken);
+  });
+
   it("shows nothing on a Chief with nothing to count", () => {
     const view = read(listed(inbox({ chiefThreadId: chief })));
     expect(chiefRowShowsLabels(view, "local:chief")).toBe(false);
   });
+});
+
+it.each([
+  ["one server", 1, "Europe/Berlin", "Europe/Berlin"],
+  ["several servers", 2, undefined, "Each server's time zone"],
+  ["a server that has not said its zone", 1, undefined, undefined],
+])("names the clock quiet hours follow with %s", (_name, serverCount, zone, clock) => {
+  expect(quietHoursClock(serverCount, zone, words)).toBe(clock);
 });
 
 describe("the page", () => {

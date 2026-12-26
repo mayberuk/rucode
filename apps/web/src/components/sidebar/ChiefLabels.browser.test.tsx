@@ -66,7 +66,10 @@ const ready = (threadId: string) => ({
 /** The first server has Chief on `WORK`, with three questions and two things ready. */
 async function openSidebar(
   chief: Partial<FakeThread> = {},
-  options: { readonly secondServer?: boolean } = {},
+  options: {
+    readonly secondServer?: boolean;
+    readonly inbox?: Partial<QuestionInboxState>;
+  } = {},
 ) {
   await using stack = new AsyncDisposableStack();
   finishTestAfter(stack);
@@ -93,6 +96,7 @@ async function openSidebar(
     ready: [ready("a"), ready("b")],
     olderTotal: 0,
     lastRefusal: null,
+    ...options.inbox,
   };
   stack.use(
     answerRpc(WS_METHODS.questionInboxSubscribe, () =>
@@ -145,14 +149,23 @@ describe("ChiefLabels", () => {
 
   it.each([
     { needsYou: 3, readyCount: 0, shown: ["Needs you 3"] },
-    { needsYou: 0, readyCount: 2, shown: ["Ready to try 2"] },
-    { needsYou: 0, readyCount: 0, shown: [] },
+    { needsYou: null, readyCount: 2, shown: ["Ready to try 2"] },
+    { needsYou: null, readyCount: 0, shown: [] },
+    { needsYou: 0, readyCount: 0, shown: ["Needs you, nothing waiting"] },
   ])("shows no zero with $needsYou waiting and $readyCount ready", async (state) => {
     await using screen = await render(<ChiefLabels {...state} />);
 
     expect([...screen.container.querySelectorAll("button")].map((node) => node.ariaLabel)).toEqual(
       state.shown,
     );
+  });
+
+  it("shows Needs you without a number while only an answer that can be undone is left", async () => {
+    await using _screen = await render(sized("300px", <ChiefLabels needsYou={0} readyCount={2} />));
+
+    const label = page.getByRole("button", { name: "Needs you, nothing waiting", exact: true });
+    await expect.element(label.getByText("Needs you")).toBeVisible();
+    expect(label.element().textContent).toBe("Needs you");
   });
 
   it("keeps the icon, number, name and tooltip when narrow", async () => {
@@ -195,6 +208,26 @@ describe("Chief's row", () => {
       await vi.waitFor(() => expect(app.path()).toBe(`/${ENVIRONMENT_ID}/${WORK}`));
     },
   );
+
+  it.each([
+    { name: "a waiting question", list: "questions", questionTotal: 1 },
+    { name: "an expired question", list: "parked", questionTotal: 0 },
+  ])("keeps the way to Undo after $name was answered", async ({ list, questionTotal }) => {
+    const pending = { label: "Merge it", until: "2099-01-01T00:00:00.000Z" };
+    const held = { ...question("q1"), pending };
+    await using app = await openSidebar(
+      {},
+      { inbox: { questions: [], ready: [], [list]: [held], questionTotal } },
+    );
+    const label = page.getByRole("button", { name: "Needs you, nothing waiting", exact: true });
+    await vi.waitFor(() => expect(rowOf(ENVIRONMENT_ID)?.contains(label.element())).toBe(true));
+
+    // The list drops presses on a row for half a second after something else moved it.
+    await vi.waitFor(async () => {
+      await label.click();
+      expect(app.path()).toBe("/needs-you");
+    });
+  });
 
   it("says Needs you once when Chief's own status reads it", async () => {
     await using _app = await openSidebar({

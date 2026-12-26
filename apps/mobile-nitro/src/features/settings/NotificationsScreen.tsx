@@ -3,7 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope, isManagedSettingPath } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
@@ -25,7 +25,7 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { prompt, showAlert } from "../../ui/uikit.ts";
-import { quietHoursTime, sharedQuietHours } from "../needsYou/needsYouRows.ts";
+import { quietHoursClock, quietHoursTime, sharedQuietHours } from "../needsYou/needsYouRows.ts";
 import {
   applyLiveActivityUpdatesPreference,
   isLiveActivityEnvironmentUpdateError,
@@ -77,6 +77,16 @@ const quietHoursServersAtom = Atom.make((get) => {
     }));
 }).pipe(Atom.withLabel("nitro:quiet-hours-servers"));
 
+/** The only server's time zone, or null. Its settings carry none; the schedule list reports it. */
+const quietHoursZoneAtom = Atom.make((get) => {
+  const servers = get(quietHoursServersAtom);
+  const [only] = servers.length === 1 ? servers : [];
+  if (only === undefined) return null;
+  const { environmentId } = only;
+  const schedules = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
+  return AsyncResult.getOrElse(schedules, () => null)?.timeZone ?? null;
+}).pipe(Atom.withLabel("nitro:quiet-hours-zone"));
+
 type QuietHoursPatch =
   | { readonly phoneQuietHoursEnabled: boolean }
   | { readonly phoneQuietHoursFrom: string }
@@ -114,6 +124,7 @@ function TimeRow(props: {
 function QuietHoursSection() {
   const m = useMessages();
   const servers = useAtomValue(quietHoursServersAtom);
+  const onlyZone = useAtomValue(quietHoursZoneAtom);
   const shared = sharedQuietHours(servers.map((server) => server.settings));
   if (shared === null) return null;
 
@@ -170,8 +181,9 @@ function QuietHoursSection() {
     />
   );
 
+  const clock = quietHoursClock(servers.length, onlyZone, m);
   return (
-    <GroupedSection>
+    <GroupedSection {...(clock === null ? {} : { footer: clock })}>
       {enabledWriters.length > 0 ? (
         <ToggleRow
           title={m(msg("Quiet hours"))}

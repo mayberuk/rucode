@@ -4310,7 +4310,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       >
         <SidebarGroup className="flex-1" role="presentation">
           {workspace.active === null ? <SidebarCoordinatorRow /> : null}
-          {!chiefRowDrawn && chief.needsYou + chief.readyCount > 0 ? (
+          {!chiefRowDrawn && (chief.needsYou !== null || chief.readyCount > 0) ? (
             <div className="px-2.5 pb-1">
               <ChiefLabels needsYou={chief.needsYou} readyCount={chief.readyCount} />
             </div>

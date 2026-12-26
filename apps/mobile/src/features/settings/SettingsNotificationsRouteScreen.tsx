@@ -66,6 +66,7 @@ import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "../cloud/pu
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -74,6 +75,7 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { resolveAgentAwarenessPlatformPresentation } from "./SettingsRouteScreen.logic";
 import { openAccount } from "../layout/account-presentation";
+import { quietHoursClock } from "../needs-you/needsYou.logic";
 
 const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
   label: "updateLiveActivityPreference",
@@ -206,6 +208,7 @@ type QuietHoursTimeKey = "phoneQuietHoursFrom" | "phoneQuietHoursTo";
 /** One switch and two times, shown for every connected server and written to each one. */
 function QuietHoursSection() {
   const gt = useGT();
+  const m = useMessages();
   const { environments } = useEnvironments();
   const { withoutList } = useAtomValue(questionInboxAtom);
   // A server without the question list is older than quiet hours and would drop the write.
@@ -227,6 +230,12 @@ function QuietHoursSection() {
   });
   const [picking, setPicking] = useState<QuietHoursTimeKey | null>(null);
   const [first] = servers;
+  // The settings carry no zone; the schedule list is what reports the server's.
+  const { data: schedules } = useEnvironmentQuery(
+    first !== undefined && servers.length === 1
+      ? serverEnvironment.scheduledTasksLive({ environmentId: first.environmentId, input: {} })
+      : null,
+  );
   if (first === undefined) return null;
 
   // Null is a value the servers disagree on.
@@ -296,8 +305,9 @@ function QuietHoursSection() {
     );
   };
 
+  const clock = quietHoursClock(servers.length, schedules?.timeZone, m);
   return (
-    <SettingsSection>
+    <SettingsSection {...(clock === undefined ? {} : { footer: clock })}>
       {writers("phoneQuietHoursEnabled").length > 0 ? (
         <SettingsSwitchRow
           icon="moon"

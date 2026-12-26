@@ -8,11 +8,12 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import type {
-  EnvironmentId,
-  QuestionInboxItem,
-  ReadyToTryItem,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type QuestionInboxItem,
+  type ReadyToTryItem,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { Fragment, type ReactNode, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import { t3Platform } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { questionInboxAtom, questionInboxEnvironment } from "../../state/questionInbox.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useEnvironmentScopeDenied } from "../../state/server.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
 import {
   environmentProjects,
@@ -53,6 +55,7 @@ import {
   isRecording,
   listShowsLabels,
   liveRequest,
+  needsYouLabel,
   nightWord,
   notCountedLine,
   openReady,
@@ -128,22 +131,22 @@ function Label(props: {
     >
       <Icon name={props.icon} size={13} color={props.color} />
       <Text fontSize={12} fontWeight="bold" color={props.color}>
-        {`${props.word} ${props.count}`}
+        {props.count > 0 ? `${props.word} ${props.count}` : props.word}
       </Text>
     </Pressable>
   );
 }
 
-/** The two counts that open the screen; a count of zero has no label. */
+/** The two labels that open the screen. */
 export function NeedsYouLabels() {
   const theme = useTheme();
   const m = useMessages();
-  const needsYou = useAtomValue(questionInboxAtom, (view) => view.inbox.needsYou);
+  const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
   const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
-  if (needsYou === 0 && ready === 0) return null;
+  if (needsYou === null && ready === 0) return null;
   return (
     <View layout={{ ...WRAP, gap: 16 }}>
-      {needsYou > 0 ? (
+      {needsYou !== null ? (
         <Label
           icon="questionmark.circle.fill"
           word={m(msg("Needs you"))}
@@ -200,7 +203,9 @@ function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; reado
   const m = useMessages();
   const locale = useLocale();
   const openThread = useOpenThread(environmentId);
-  const permitted = useAtomValue(questionInboxEnvironment.answer.permissionAtom(environmentId));
+  // The list can arrive before the host says what this client may do. The buttons stay until it
+  // refuses, and a press made before then waits for its word.
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const [lastRequest, setRequest] = useState<RowRequest>(IDLE);
   const request = liveRequest(lastRequest, item);
   if (request !== lastRequest) setRequest(request);
@@ -290,7 +295,7 @@ function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; reado
             <Body size={14} color={theme.foreground}>
               {held.line}
             </Body>
-            {held.undo !== null && permitted ? (
+            {held.undo !== null && !readOnly ? (
               <Button
                 compact
                 label={held.undo}
@@ -305,7 +310,7 @@ function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; reado
               />
             ) : null}
           </View>
-        ) : permitted ? (
+        ) : !readOnly ? (
           <>
             <View layout={WRAP}>
               {item.options.map((option) => (

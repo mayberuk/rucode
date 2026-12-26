@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   feedLookups: [] as Array<string | null>,
   commandCalls: [] as Array<{ command: string; value: unknown }>,
   settingsGranted: new Set<string>(),
+  isClaude: false,
   chiefThreadId: null as string | null,
   previousChief: null as { archivedAt: string | null; deletedAt: string | null } | null,
   commandResult: null as unknown,
@@ -58,7 +59,7 @@ vi.mock("../components/chat/instruction/InstructionDialogHost", () => ({
 }));
 vi.mock("./useContinueInTerminal", () => ({ useContinueInTerminal: () => vi.fn() }));
 vi.mock("../pluginCards/live/liveAtoms", () => ({ readThreadCliSession: () => null }));
-vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => false }));
+vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => state.isClaude }));
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
@@ -261,6 +262,7 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.settingsGranted = new Set();
+  state.isClaude = false;
   state.chiefThreadId = null;
   state.previousChief = null;
   state.effects = [];
@@ -591,7 +593,14 @@ describe("thread menu Chief actions", () => {
 
   beforeEach(() => {
     state.settingsGranted.add("secondary");
+    state.isClaude = true;
     state.feed = { kind: "unavailable", reason: "not-configured" };
+  });
+
+  it("does not offer Make this Chief on another agent's thread", () => {
+    state.isClaude = false;
+    createMenu().openMenu(position);
+    expect(offeredIds()).toEqual([]);
   });
 
   it.each([

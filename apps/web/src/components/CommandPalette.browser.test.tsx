@@ -32,7 +32,10 @@ const entities = vi.hoisted(() => ({
   handleNewThread: vi.fn(async () => undefined),
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
-const inbox = vi.hoisted(() => ({ view: { needsYou: 0, readyCount: 0 } }));
+const inbox = vi.hoisted(() => {
+  const empty = { needsYou: 0, readyCount: 0, questions: [], parked: [] };
+  return { empty, view: empty };
+});
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("./CommandPalette.logic", { spy: true });
 vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
@@ -201,10 +204,10 @@ describe("CommandPalette open intents", () => {
     { needsYou: 0, name: "Needs you" },
   ])("offers $name and opens the page from it", async ({ needsYou, name }) => {
     setup();
-    inbox.view = { needsYou, readyCount: 2 };
+    inbox.view = { ...inbox.empty, needsYou, readyCount: 2 };
     using stack = new DisposableStack();
     stack.defer(() => {
-      inbox.view = { needsYou: 0, readyCount: 0 };
+      inbox.view = inbox.empty;
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 

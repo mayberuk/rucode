@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
+  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type QuestionInboxItem,
   type ReadyToTryItem,
@@ -26,6 +27,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useThreadShell } from "../../state/entities";
 import { questionInboxAtom, questionInboxEnvironment } from "../../state/questionInbox";
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -40,6 +42,8 @@ import {
   isRecording,
   listShowsLabels,
   liveRequest,
+  needsYouLabel,
+  needsYouSpoken,
   nightWord,
   rowRefusal,
   type RowRequest,
@@ -52,6 +56,7 @@ import {
 function Label(props: {
   readonly icon: AppSymbolName;
   readonly word: string;
+  readonly spoken: string;
   readonly count: number;
   readonly textClassName: string;
   readonly iconClassName: string;
@@ -60,7 +65,7 @@ function Label(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${props.word}, ${props.count}`}
+      accessibilityLabel={props.spoken}
       className="flex-row items-center gap-1 active:opacity-60"
       hitSlop={8}
       onPress={() => navigation.navigate("NeedsYou")}
@@ -72,24 +77,26 @@ function Label(props: {
         type="monochrome"
       />
       <Text className={cn("text-xs font-t3-bold", props.textClassName)}>
-        {`${props.word} ${props.count}`}
+        {props.count > 0 ? `${props.word} ${props.count}` : props.word}
       </Text>
     </Pressable>
   );
 }
 
-/** The two counts that open the screen; a count of zero has no label. */
+/** The two labels that open the screen. */
 export function NeedsYouLabels() {
   const gt = useGT();
-  const needsYou = useAtomValue(questionInboxAtom, (view) => view.inbox.needsYou);
+  const m = useMessages();
+  const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
   const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
-  if (needsYou === 0 && ready === 0) return null;
+  if (needsYou === null && ready === 0) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-4">
-      {needsYou > 0 ? (
+      {needsYou !== null ? (
         <Label
           icon="questionmark.circle.fill"
           word={gt`Needs you`}
+          spoken={needsYouSpoken(needsYou, m)}
           count={needsYou}
           textClassName="text-warning-foreground"
           iconClassName="accent-warning-foreground"
@@ -99,6 +106,7 @@ export function NeedsYouLabels() {
         <Label
           icon="checkmark.circle"
           word={gt`Ready to try`}
+          spoken={`${gt`Ready to try`}, ${ready}`}
           count={ready}
           textClassName="text-foreground-muted"
           iconClassName="accent-foreground-muted"
@@ -182,7 +190,9 @@ export function QuestionRow(
   const m = useMessages();
   const locale = useLocale();
   const openThread = useOpenThread(environmentId);
-  const permitted = useAtomValue(questionInboxEnvironment.answer.permissionAtom(environmentId));
+  // The list can arrive before the host says what this client may do. The buttons stay until it
+  // refuses, and a press made before then waits for its word.
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const answer = useAtomCommand(questionInboxEnvironment.answer, {
     label: "question answer",
     reportFailure: false,
@@ -270,7 +280,7 @@ export function QuestionRow(
       {held !== null ? (
         <View className="flex-row flex-wrap items-center gap-3">
           <Text className="min-w-0 shrink text-sm text-foreground">{held.line}</Text>
-          {held.undo !== null && permitted ? (
+          {held.undo !== null && !readOnly ? (
             <Button
               size="compact"
               label={held.undo}
@@ -279,7 +289,7 @@ export function QuestionRow(
             />
           ) : null}
         </View>
-      ) : permitted ? (
+      ) : !readOnly ? (
         <>
           <View className="flex-row flex-wrap gap-2">
             {item.options.map((option) => (

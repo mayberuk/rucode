@@ -60,6 +60,7 @@ import {
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import {
+  readEnvironmentProviders,
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
@@ -127,7 +128,15 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   ),
 }));
 
-const inbox = vi.hoisted(() => ({ view: { needsYou: 0, readyCount: 0 } }));
+const inbox = vi.hoisted(() => {
+  const empty = {
+    needsYou: 0,
+    readyCount: 0,
+    questions: [] as ReadonlyArray<{ readonly pending: object | null }>,
+    parked: [] as ReadonlyArray<{ readonly pending: object | null }>,
+  };
+  return { empty, view: empty };
+});
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
@@ -2473,13 +2482,22 @@ describe("sidebar coordinator", () => {
   }
 
   it.each([
-    ["on a thread no coordinator oversees", {}, ["make-chief"]],
-    ["without a coordinator", { snapshotState: "unconfigured" as const }, ["make-chief"]],
-    ["before a snapshot arrives", { snapshotState: "loading" as const }, []],
-    ["on a dropped connection", { connected: false }, []],
-  ])("offers Make this Chief %s: %j", async (_name, options, expected) => {
+    ["on a thread no coordinator oversees", "claudeAgent", {}, ["make-chief"]],
+    [
+      "without a coordinator",
+      "claudeAgent",
+      { snapshotState: "unconfigured" as const },
+      ["make-chief"],
+    ],
+    ["before a snapshot arrives", "claudeAgent", { snapshotState: "loading" as const }, []],
+    ["on a dropped connection", "claudeAgent", { connected: false }, []],
+    ["on a Codex thread", "codex", {}, []],
+  ])("offers Make this Chief %s (%s): %j", async (_name, driver, options, expected) => {
     const { stack } = setup([plain], options);
     using _stack = stack;
+    const { instanceId } = plain.modelSelection;
+    vi.mocked(readEnvironmentProviders).mockReturnValue([{ instanceId, driver }] as never);
+    stack.defer(() => void vi.mocked(readEnvironmentProviders).mockRestore());
     await using screen = await render(ui());
     expect(await menuOn(screen.container, plain, null, ["make-chief"])).toEqual(expected);
   });
@@ -2987,15 +3005,30 @@ describe("sidebar Chief counts", () => {
   const threads = [threadShell(web.id, 0), threadShell(web.id, 1)];
   const chiefKey = scopedThreadKey(scopeThreadRef(threads[1]!.environmentId, threads[1]!.id));
 
+  const waiting = { needsYou: 3, readyCount: 2 };
+  const held = { questions: [{ pending: {} }] };
   it.each([
-    { name: "on Chief's row", chief: threads[1]!.id, onRow: true },
-    { name: "above the list when no Chief is set", chief: null, onRow: false },
+    { name: "on Chief's row", chief: threads[1]!.id, onRow: true, view: waiting },
+    { name: "above the list when no Chief is set", chief: null, onRow: false, view: waiting },
     {
       name: "above the list when Chief was deleted",
       chief: ThreadId.make("deleted"),
       onRow: false,
+      view: waiting,
     },
-  ])("shows what waits $name", async ({ chief, onRow }) => {
+    {
+      name: "on Chief's row while its answer can be undone",
+      chief: threads[1]!.id,
+      onRow: true,
+      view: held,
+    },
+    {
+      name: "above the list while an answer can be undone",
+      chief: null,
+      onRow: false,
+      view: held,
+    },
+  ])("shows what waits $name", async ({ chief, onRow, view }) => {
     using stack = new DisposableStack();
     const ui = useUiStateStore.getState();
     stack.defer(() => useUiStateStore.setState(ui, true));
@@ -3005,9 +3038,9 @@ describe("sidebar Chief counts", () => {
     vi.mocked(useServerConfigs).mockReturnValue(
       new Map([[threads[0]!.environmentId, { settings: { chiefThreadId: chief } }]]) as never,
     );
-    inbox.view = { needsYou: 3, readyCount: 2 };
+    inbox.view = { ...inbox.empty, ...view };
     stack.defer(() => {
-      inbox.view = { needsYou: 0, readyCount: 0 };
+      inbox.view = inbox.empty;
       vi.mocked(useProjects).mockRestore();
       vi.mocked(useQuietThreadShells).mockRestore();
       vi.mocked(useServerConfigs).mockRestore();
@@ -3020,15 +3053,22 @@ describe("sidebar Chief counts", () => {
     );
 
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
-    const needsYou = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    const needsYou = screen.getByRole("button", {
+      name: view === held ? "Needs you, nothing waiting" : "Needs you 3",
+      exact: true,
+    });
     const ready = screen.getByRole("button", { name: "Ready to try 2", exact: true });
     await expect.element(needsYou).toBeVisible();
-    await expect.element(ready).toBeVisible();
     expect(needsYou.elements()).toHaveLength(1);
-    expect(ready.elements()).toHaveLength(1);
     const row = screen.container.querySelector(`[data-thread-item="${chiefKey}"]`)!;
     expect(row.contains(needsYou.element())).toBe(onRow);
-    expect(row.contains(ready.element())).toBe(onRow);
+    if (view === held) {
+      expect(ready.elements()).toHaveLength(0);
+    } else {
+      await expect.element(ready).toBeVisible();
+      expect(ready.elements()).toHaveLength(1);
+      expect(row.contains(ready.element())).toBe(onRow);
+    }
     // The line above the list comes before the first row.
     const first = screen.container.querySelector("[data-thread-item]")!;
     if (!onRow) {

@@ -127,7 +127,11 @@ export interface ThreadActionMenuState {
     readonly available: boolean;
   } | null;
   /** Null without the settings permission, which offers neither Chief item. */
-  readonly chief?: { readonly isChief: boolean; readonly isTopLevel: boolean } | null;
+  readonly chief?: {
+    readonly isChief: boolean;
+    readonly isTopLevel: boolean;
+    readonly isClaude: boolean;
+  } | null;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
@@ -254,8 +258,10 @@ function buildChiefMenuItems(
   if (chief.isChief) {
     return [{ id: "not-chief", label: resolve(msg("Not Chief")), icon: "message-square" }];
   }
-  // An answer posted on the coordinator's thread or an overseen one cannot be quoted.
   if (!chief.isTopLevel) return [];
+  // An answer is recorded by quoting it from the chat's Claude transcript, so one posted on another
+  // agent's thread, the coordinator's or an overseen one cannot be recorded.
+  if (!chief.isClaude) return [];
   if (
     coordinator &&
     (!coordinator.available || coordinator.isCoordinator || coordinator.isCoordinated)

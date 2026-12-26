@@ -239,6 +239,37 @@ describe("answering", () => {
     await expect.element(text("Nothing needs you")).toBeVisible();
   });
 
+  it("shows the options before the host says what this client may do, and sends a press after", async () => {
+    const session = Promise.withResolvers<void>();
+    await using app = await openPage(inbox({ questions: [question("q1")] }), {
+      beforeOpen: async () => {
+        const answered = globalThis.fetch;
+        globalThis.fetch = async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("/api/auth/session")) await session.promise;
+          return answered(input, init);
+        };
+        return {
+          [Symbol.asyncDispose]: async () => {
+            session.resolve();
+            globalThis.fetch = answered;
+          },
+        };
+      },
+    });
+    await expect.element(text("Should we merge q1?")).toBeVisible();
+    for (const name of ["Merge it", "Wait", "Not needed"]) {
+      expect(button(name).elements()).toHaveLength(1);
+    }
+
+    await userEvent.click(button("Merge it"));
+    await expect.element(text("Recording")).toBeVisible();
+    expect(app.calls.answer).toEqual([]);
+
+    session.resolve();
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
+  });
+
   it("closes a question with Not needed and no option", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await userEvent.click(button("Not needed"));
