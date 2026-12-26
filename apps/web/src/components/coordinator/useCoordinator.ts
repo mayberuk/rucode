@@ -77,6 +77,9 @@ export function refreshCoordinatorFeed(environmentId: EnvironmentId): void {
   appAtomRegistry.refresh(coordinatorSnapshotAtomFamily({ environmentId, input: {} }));
 }
 
+export const readCoordinatorFeed = (environmentId: EnvironmentId): CoordinatorFeed =>
+  appAtomRegistry.get(feedAtomFamily(environmentId));
+
 export function useCoordinatorFeed(environmentId: EnvironmentId | null): FeedWithLossTime {
   return useAtomValue(environmentId === null ? idleFeedAtom : feedAtomFamily(environmentId));
 }

@@ -18,6 +18,7 @@ import {
   chiefRowHidesStatus,
   chiefRowShowsLabels,
   earlierLead,
+  emptyHomeTops,
   failureDetail,
   heldAnswer,
   IDLE,
@@ -591,6 +592,24 @@ describe("a ready entry", () => {
     [null, null],
   ])("opens %s as %s", (link, opened) => {
     expect(webLink(link)).toBe(opened);
+  });
+});
+
+describe("the empty home screen", () => {
+  it.each([
+    [
+      "the labels below the iOS bar, which the state under them need not clear",
+      "ios",
+      true,
+      100,
+      0,
+    ],
+    ["the state alone below the iOS bar", "ios", false, 100, 100],
+    ["the labels right under the Android bar, which covers nothing", "android", true, 0, 100],
+  ])("puts %s", (_name, os, showsLabels, labels, emptyState) => {
+    expect(emptyHomeTops(os, 100, showsLabels)).toMatchObject(
+      showsLabels ? { labels, emptyState } : { emptyState },
+    );
   });
 });
 

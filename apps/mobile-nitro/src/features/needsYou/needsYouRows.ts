@@ -392,3 +392,12 @@ export function quietHoursTime(text: string): string | null {
   const [, hours, minutes] = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(text.trim()) ?? [];
   return hours === undefined ? null : `${hours.padStart(2, "0")}:${minutes}`;
 }
+
+/**
+ * Space above the two parts of an empty home screen. The inset holds the navigation bar, which
+ * covers the content on iOS only, so the first part drawn there clears it once.
+ */
+export const emptyHomeTops = (os: string, topInset: number, showsLabels: boolean) => ({
+  labels: os === "ios" ? topInset : 0,
+  emptyState: os === "ios" && showsLabels ? 0 : topInset,
+});

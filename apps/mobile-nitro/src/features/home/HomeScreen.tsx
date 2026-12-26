@@ -160,6 +160,7 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { NeedsYouLabels, useListShowsLabels } from "../needsYou/NeedsYouScreen.tsx";
+import { emptyHomeTops } from "../needsYou/needsYouRows.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -269,11 +270,42 @@ const SHELF_PREFERENCE = {
   settled: "threadListSettledShelfExpanded",
 } as const;
 
-function NeedsYouLine() {
+function NeedsYouLine(props: {
+  readonly top?: number;
+  readonly left?: number;
+  readonly right?: number;
+}) {
   return (
-    <View layout={{ paddingLeft: 20, paddingRight: 20, paddingTop: 8, paddingBottom: 8 }}>
+    <View
+      layout={{
+        paddingLeft: (props.left ?? 0) + 20,
+        paddingRight: (props.right ?? 0) + 20,
+        paddingTop: (props.top ?? 0) + 8,
+        paddingBottom: 8,
+      }}
+    >
       <NeedsYouLabels />
     </View>
+  );
+}
+
+// Its own component, so that the bar's animated inset does not re-render the whole screen.
+function EmptyHome(
+  props: { readonly showsNeedsYou: boolean } & Omit<
+    Parameters<typeof HomeEmptyState>[0],
+    "topInset"
+  >,
+) {
+  const { showsNeedsYou, ...emptyState } = props;
+  const insets = useSafeArea("top", "left", "right");
+  const tops = emptyHomeTops(Platform.OS, insets.top, showsNeedsYou);
+  return (
+    <>
+      {showsNeedsYou ? (
+        <NeedsYouLine top={tops.labels} left={insets.left} right={insets.right} />
+      ) : null}
+      <HomeEmptyState {...emptyState} topInset={tops.emptyState} />
+    </>
   );
 }
 
@@ -1860,18 +1892,16 @@ function ChatsContent() {
       {hasAnyThreads ? (
         chatsList
       ) : (
-        <>
-          {showsNeedsYouLine ? <NeedsYouLine /> : null}
-          <HomeEmptyState
-            title={emptyState.title}
-            detail={emptyState.detail}
-            loading={emptyState.loading}
-            sidebarPane={inSidebar}
-            {...(emptyState.showsAddEnvironment
-              ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
-              : {})}
-          />
-        </>
+        <EmptyHome
+          showsNeedsYou={showsNeedsYouLine}
+          title={emptyState.title}
+          detail={emptyState.detail}
+          loading={emptyState.loading}
+          sidebarPane={inSidebar}
+          {...(emptyState.showsAddEnvironment
+            ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
+            : {})}
+        />
       )}
       {showSearchRecents ? (
         <View

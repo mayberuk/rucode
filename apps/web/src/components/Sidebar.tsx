@@ -12,7 +12,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -213,12 +213,12 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
-import { coordinatorSnapshotAtomFamily, overseeThread, releaseThread } from "../rpc/coordinator";
+import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { useAtomCommand } from "../state/use-atom-command";
 import { openInstructionDialog } from "./chat/instruction/InstructionDialogHost";
 
 import { SidebarCoordinatorRow } from "./sidebar/SidebarCoordinatorRow";
-import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
+import { readCoordinatorFeed, useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -1203,19 +1203,6 @@ function readRouteThreadKey(router: AnyRouter): string | null {
       : null;
   const ref = resolveActiveThreadRouteRef(target, draft);
   return ref === null ? null : scopedThreadKey(ref);
-}
-
-/** Only a live snapshot takes commands: a cached one on a dropped connection would act on old state. */
-function readThreadMenuCoordinator(threadRef: ScopedThreadRef, connected: boolean) {
-  const snapshot = appAtomRegistry.get(
-    coordinatorSnapshotAtomFamily({ environmentId: threadRef.environmentId, input: {} }),
-  );
-  return connected && AsyncResult.isSuccess(snapshot)
-    ? coordinatorMenuState(
-        { kind: "live", snapshot: snapshot.value, receivedAt: new Date(snapshot.timestamp) },
-        threadRef.threadId,
-      )
-    : null;
 }
 
 /** The dock, drawn while `dockRef` is set, shares the room between header and footer with the list. */
@@ -3820,9 +3807,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
                 ),
-                coordinator: readThreadMenuCoordinator(
-                  threadRef,
-                  connectedEnvironmentIds.includes(threadRef.environmentId),
+                coordinator: coordinatorMenuState(
+                  readCoordinatorFeed(threadRef.environmentId),
+                  threadRef.threadId,
                 ),
                 chief: chiefMenu.readState(thread),
                 canTriage: threadTriagePermitted(threadRef.environmentId),

@@ -566,9 +566,10 @@ export function HomeEmptyState(props: {
   readonly loading?: boolean;
   readonly action?: { readonly label: string; readonly onPress: () => void };
   readonly sidebarPane?: boolean;
+  readonly topInset: number;
 }) {
   const theme = useTheme();
-  const insets = useSafeArea("top", "left", "right");
+  const insets = useSafeArea("left", "right");
   const bottomInset = useBottomInset();
   return (
     <View
@@ -576,7 +577,7 @@ export function HomeEmptyState(props: {
         flex: 1,
         alignItems: "center",
         justifyContent: "center",
-        paddingTop: insets.top,
+        paddingTop: props.topInset,
         paddingBottom: bottomInset,
         paddingLeft: insets.left + 32,
         paddingRight: insets.right + 32,

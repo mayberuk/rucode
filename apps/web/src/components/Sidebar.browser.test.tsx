@@ -2457,23 +2457,32 @@ describe("sidebar coordinator", () => {
     container: HTMLElement,
     thread: EnvironmentThreadShell,
     choice: string | null = null,
+    listed = [
+      "coordinate-thread",
+      "stop-coordinating",
+      "make-coordinator",
+      "stop-being-coordinator",
+    ],
   ) {
     const show = vi.fn().mockResolvedValue(choice);
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     await userEvent.click(row(container, thread)!, { button: "right" });
     await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
     const items: ReadonlyArray<{ id: string }> = show.mock.lastCall![0];
-    return items
-      .map((item) => item.id)
-      .filter((id) =>
-        [
-          "coordinate-thread",
-          "stop-coordinating",
-          "make-coordinator",
-          "stop-being-coordinator",
-        ].includes(id),
-      );
+    return items.map((item) => item.id).filter((id) => listed.includes(id));
   }
+
+  it.each([
+    ["on a thread no coordinator oversees", {}, ["make-chief"]],
+    ["without a coordinator", { snapshotState: "unconfigured" as const }, ["make-chief"]],
+    ["before a snapshot arrives", { snapshotState: "loading" as const }, []],
+    ["on a dropped connection", { connected: false }, []],
+  ])("offers Make this Chief %s: %j", async (_name, options, expected) => {
+    const { stack } = setup([plain], options);
+    using _stack = stack;
+    await using screen = await render(ui());
+    expect(await menuOn(screen.container, plain, null, ["make-chief"])).toEqual(expected);
+  });
 
   it("draws no coordinator row when no environment names one", async () => {
     const { stack } = setup([audit, plain], { snapshotState: "unconfigured" });

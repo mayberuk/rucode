@@ -120,7 +120,7 @@ export function buildDraftActionMenuItems(
 
 export interface ThreadActionMenuState {
   readonly canOperate: boolean;
-  /** Where the thread stands with its server's coordinator. Null or unavailable offers no coordinator items. */
+  /** Where the thread stands with its server's coordinator. Null or unavailable offers no coordinator items; unavailable also hides Make this Chief. */
   readonly coordinator?: {
     readonly isCoordinated: boolean;
     readonly isCoordinator: boolean;
@@ -192,12 +192,13 @@ const COORDINATOR_THREAD_REFUSED: ReadonlySet<ThreadActionMenuId> = new Set([
 export const isCoordinatorMenuId = (id: string): id is CoordinatorMenuId =>
   COORDINATOR_MENU_IDS.has(id);
 
-/** Null until the server has sent a live snapshot: a lost or missing feed cannot take commands. */
+/** Null without a coordinator; `available` is false while the feed cannot say how it stands. */
 export function coordinatorMenuState(
   feed: CoordinatorFeed,
   threadId: ThreadId,
 ): NonNullable<ThreadActionMenuState["coordinator"]> | null {
-  if (feed.kind !== "live") return null;
+  if (feed.kind === "unavailable" && feed.reason !== "no-permission") return null;
+  if (feed.kind !== "live") return { isCoordinated: false, isCoordinator: false, available: false };
   const { coordinatorThreadId, threads } = feed.snapshot;
   if (coordinatorThreadId === null) return null;
   return {
@@ -254,7 +255,13 @@ function buildChiefMenuItems(
     return [{ id: "not-chief", label: resolve(msg("Not Chief")), icon: "message-square" }];
   }
   // An answer posted on the coordinator's thread or an overseen one cannot be quoted.
-  if (!chief.isTopLevel || coordinator?.isCoordinator || coordinator?.isCoordinated) return [];
+  if (!chief.isTopLevel) return [];
+  if (
+    coordinator &&
+    (!coordinator.available || coordinator.isCoordinator || coordinator.isCoordinated)
+  ) {
+    return [];
+  }
   return [{ id: "make-chief", label: resolve(msg("Make this Chief")), icon: "message-square" }];
 }
 

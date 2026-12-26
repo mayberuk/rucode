@@ -289,17 +289,20 @@ describe("coordinatorMenuState", () => {
     expect(coordinatorMenuState(live(null, []), thread)).toBeNull();
   });
 
-  it("is unavailable until a live snapshot arrives", () => {
-    const lost = live(thread, [record(thread, null)], "lost");
-    const feeds: ReadonlyArray<CoordinatorFeed> = [
-      { kind: "loading" },
-      { kind: "unavailable", reason: "not-supported" },
-      { kind: "unavailable", reason: "not-configured" },
-      { kind: "unavailable", reason: "no-permission" },
-      { kind: "failed", detail: "boom", retry: () => {} },
-      lost,
-    ];
-    for (const feed of feeds) expect(coordinatorMenuState(feed, thread)).toBeNull();
+  it.each<CoordinatorFeed>([
+    { kind: "unavailable", reason: "not-supported" },
+    { kind: "unavailable", reason: "not-configured" },
+  ])("is null on a server without a coordinator: $reason", (feed) => {
+    expect(coordinatorMenuState(feed, thread)).toBeNull();
+  });
+
+  it.each<CoordinatorFeed>([
+    { kind: "loading" },
+    { kind: "unavailable", reason: "no-permission" },
+    { kind: "failed", detail: "boom", retry: () => {} },
+    live(thread, [record(thread, null)], "lost"),
+  ])("is unavailable while the feed cannot say: $kind", (feed) => {
+    expect(coordinatorMenuState(feed, thread)).toMatchObject({ available: false });
   });
 });
 
@@ -407,6 +410,16 @@ describe("Chief menu items", () => {
       name: "an overseen thread",
       state: { chief: ordinary, coordinator: { ...coordinator, isCoordinated: true } },
       offered: [],
+    },
+    {
+      name: "a thread whose coordinator state is unknown",
+      state: { chief: ordinary, coordinator: { ...coordinator, available: false } },
+      offered: [],
+    },
+    {
+      name: "Chief while the coordinator state is unknown",
+      state: { chief, coordinator: { ...coordinator, available: false } },
+      offered: not,
     },
     {
       name: "a coordinator's thread already marked Chief",

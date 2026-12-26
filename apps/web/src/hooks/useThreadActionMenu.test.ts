@@ -591,6 +591,17 @@ describe("thread menu Chief actions", () => {
 
   beforeEach(() => {
     state.settingsGranted.add("secondary");
+    state.feed = { kind: "unavailable", reason: "not-configured" };
+  });
+
+  it.each([
+    ["is still loading", { kind: "loading" }],
+    ["failed", { kind: "failed", detail: "boom", retry: () => {} }],
+    ["was lost", { kind: "lost", snapshot: { coordinatorThreadId: "planner", threads: [] } }],
+  ])("does not offer Make this Chief while the coordinator feed %s", (_name, feed) => {
+    state.feed = feed;
+    createMenu().openMenu(position);
+    expect(offeredIds()).toEqual([]);
   });
 
   it("makes the first Chief without offering Undo", async () => {
