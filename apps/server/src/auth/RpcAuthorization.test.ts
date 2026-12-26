@@ -152,6 +152,7 @@ describe("RPC authorization scopes", () => {
       scope: AuthOrchestrationOperateScope,
       methods: [
         WS_METHODS.questionInboxAnswer,
+        WS_METHODS.pluginCardsAnswerDecision,
         WS_METHODS.questionInboxNotNeeded,
         WS_METHODS.questionInboxUndo,
         WS_METHODS.readyToTryDone,

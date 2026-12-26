@@ -2004,7 +2004,7 @@ it.layer(NodeServices.layer)("scratch launch fence operator and decision paths",
           reason: "unavailable",
           detail: refusedLaunch,
         });
-        expect(yield* Queue.clear(progress)).toEqual(["posting", null]);
+        expect(yield* Queue.size(progress)).toBe(0);
         expect(yield* Queue.size(writes)).toBe(0);
         expect((yield* Ref.get(record)).state).toBe("open");
         expect((yield* orchestrator.getThreadProjection(threadId)).messages).toEqual([]);
@@ -2017,17 +2017,7 @@ it.layer(NodeServices.layer)("scratch launch fence operator and decision paths",
             (message) => message.text,
           ),
         ).toEqual([text]);
-        yield* profile.fs.writeFileString(
-          transcriptPath,
-          `${JSON.stringify({
-            type: "user",
-            uuid: "retry-message",
-            sessionId: "scratch-session",
-            timestamp: "2026-12-10T12:00:00Z",
-            message: { role: "user", content: [{ type: "text", text }] },
-          })}\n`,
-        );
-        expect((yield* Queue.take(writes)).args).toContain(`${transcriptPath}:retry-message`);
+        expect((yield* Queue.take(writes)).args).toContain("--operator=rucode");
         expect((yield* Ref.get(record)).state).toBe("answered");
       }),
     ),

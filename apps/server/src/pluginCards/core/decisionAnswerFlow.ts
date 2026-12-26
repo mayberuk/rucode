@@ -6,38 +6,28 @@ import {
   type PluginDecisionAnswerResult,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 
+import { LaunchFence, refuseLaunch } from "../../launchFence/LaunchFence.ts";
 import {
   ExternalSessionHolds,
   externalSessionHeldMessage,
 } from "../../orchestration-v2/ExternalSessionHolds.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
-import { decisionAnswerArgs, parseDpError } from "../dispatch/decisionAnswer.ts";
+import { answerDecisionByButton } from "../../questions/dpQuestions.ts";
+import { decisionRefusal } from "../dispatch/decisionAnswer.ts";
 import {
   canonicalDecisionCardId,
   type DispatchDecisionSource,
 } from "../dispatch/decisionSource.ts";
+import { locateDp } from "../runs/dpCommand.ts";
 import { PluginThreadIndex } from "./PluginThreadIndex.ts";
-import { awaitQuotedTurn } from "./quotedTurn.ts";
-
-const DP_TIMEOUT = Duration.seconds(30);
-
-interface QuotedTurn {
-  readonly optionKey: string;
-  readonly transcriptPath: string;
-  readonly uuid: string;
-}
 
 const refuse = (reason: PluginCardError["reason"], detail?: string) =>
   Effect.fail(new PluginCardError(detail === undefined ? { reason } : { reason, detail }));
@@ -50,197 +40,114 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const index = yield* PluginThreadIndex;
   const holds = yield* ExternalSessionHolds;
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const fs = yield* FileSystem.FileSystem;
+  const launchFence = yield* LaunchFence;
   const path = yield* Path.Path;
   const scope = yield* Scope.Scope;
-  const env = yield* HostProcess.Environment;
-  const platform = yield* HostProcess.Platform;
+  /** What finding and running dp needs. */
+  const dpHost = yield* Effect.context<
+    ProcessRunner.ProcessRunner | FileSystem.FileSystem | Path.Path
+  >();
 
   const claims = new Set<string>();
-  // The message an answer already quoted, kept after dp refuses so a retry quotes it again.
-  const quoted = new Map<string, QuotedTurn>();
   let attempts = 0;
-
-  const record = Effect.fnUntraced(function* (
-    cardId: string,
-    decision: { readonly id: string; readonly dir: string },
-    dp: string,
-    turn: QuotedTurn,
-  ) {
-    const output = yield* runner
-      .run({
-        command: dp,
-        args: decisionAnswerArgs(
-          decision.id,
-          turn.optionKey,
-          decision.dir,
-          turn.transcriptPath,
-          turn.uuid,
-        ),
-        cwd: decision.dir,
-        timeout: DP_TIMEOUT,
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) => new PluginCardError({ reason: "dp-failed", detail: cause.message, cause }),
-        ),
-      );
-    if (output.code !== 0) return yield* parseDpError(output.stderr, output.code);
-    quoted.delete(cardId);
-  });
 
   const startAnswer = Effect.fnUntraced(function* (
     input: PluginDecisionAnswerInput,
     cardId: string,
-    reply: Deferred.Deferred<PluginDecisionAnswerResult>,
   ) {
-    const { optionKey } = input;
+    const { optionKey, threadId } = input;
     const found = yield* decisions.findDecision(cardId);
     if (found === null) return yield* refuse("unknown-card");
     const { record: decision } = found;
-    const { threadId } = input;
-    // Read here, not from the card: a hold that began after the card was drawn must still stop the post.
+    // Read here, not from the card: a hold that began after the card was drawn must still stop the answer.
     const holder = holds.heldBy(threadId);
     if (holder !== null) return yield* refuse("terminal-only", externalSessionHeldMessage(holder));
-    const transcript = yield* index.claudeTranscript(threadId);
-    if (transcript === null) return yield* refuse("terminal-only");
+    if ((yield* index.claudeTranscript(threadId)) === null) return yield* refuse("terminal-only");
     if (!(yield* ownsDecision(threadId, cardId))) return yield* refuse("not-this-chat");
     if (decision.state !== "open") return yield* refuse("decision-closed");
     const option = decision.options.find((candidate) => candidate.key === optionKey);
     if (option === undefined) return yield* refuse("unknown-option");
-    const dp = yield* resolveCommandPath("dp").pipe(
-      Effect.provideService(HostProcess.Environment, env),
-      Effect.provideService(HostProcess.Platform, platform),
-      Effect.provideService(Path.Path, path),
+    if ((yield* locateDp.pipe(Effect.provideContext(dpHost))) === null) {
+      return yield* refuse("dp-missing");
+    }
+    const shell = yield* threadManagement
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) return yield* refuse("not-this-chat");
+    // A paused server would record the answer and then fail to tell the thread.
+    yield* refuseLaunch.pipe(
+      Effect.provideService(LaunchFence, launchFence),
+      Effect.mapError(
+        (cause) => new PluginCardError({ reason: "unavailable", detail: cause.message, cause }),
+      ),
     );
-    if (dp === null) return yield* refuse("dp-missing");
 
     const attemptId = `${yield* Clock.currentTimeMillis}-${++attempts}`;
     const clearProgress = decisions.setProgress(threadId, cardId, null);
-    const finishAnswer = (
-      post: Effect.Effect<PluginDecisionAnswerResult, PluginCardError>,
-      work: Effect.Effect<void, PluginCardError>,
-    ) =>
-      post.pipe(
-        Effect.tap(() =>
-          decisions.setProgress(threadId, cardId, {
-            attemptId,
-            optionKey,
-            status: "recording",
-            reason: null,
-            detail: null,
-          }),
-        ),
-        Effect.tap((result) => Deferred.succeed(reply, result)),
-        Effect.andThen(
-          work.pipe(
-            Effect.matchEffect({
-              onSuccess: () => clearProgress,
-              onFailure: (error) =>
-                decisions.setProgress(threadId, cardId, {
-                  attemptId,
-                  optionKey,
-                  status: "failed",
-                  reason: error.reason,
-                  detail: error.detail ?? null,
-                }),
-            }),
-          ),
-        ),
-        Effect.onInterrupt(() => clearProgress),
-      );
-
-    const earlier = quoted.get(cardId);
-    if (
-      earlier !== undefined &&
-      earlier.optionKey === optionKey &&
-      earlier.transcriptPath === transcript.transcriptPath
-    ) {
-      return yield* finishAnswer(
-        Effect.succeed({ delivery: "reused" }),
-        record(cardId, decision, dp, earlier),
-      );
-    }
-    quoted.delete(cardId);
-
-    const shell = yield* threadManagement
-      .getThreadShell(input.threadId)
-      .pipe(Effect.orElseSucceed(() => null));
-    if (shell === null) return yield* refuse("not-this-chat");
-    const fromOffset = yield* fs.stat(transcript.transcriptPath).pipe(
-      Effect.map((info) => Number(info.size)),
-      Effect.orElseSucceed(() => 0),
-    );
-    const text = `Decision ${decision.id}: ${option.label} (${option.key})`;
-    const post = decisions
-      .setProgress(threadId, cardId, {
+    const setProgress = (status: "recording" | "failed", failure?: PluginCardError) =>
+      decisions.setProgress(threadId, cardId, {
         attemptId,
         optionKey,
-        status: "posting",
-        reason: null,
-        detail: null,
+        status,
+        reason: failure?.reason ?? null,
+        detail: failure?.detail ?? null,
+      });
+
+    // Record before posting: dp takes no chat message as proof for a guarded decision, and a
+    // refused answer must not leave an approval in the chat.
+    yield* setProgress("recording");
+    yield* answerDecisionByButton(decision, optionKey).pipe(
+      Effect.provideContext(dpHost),
+      Effect.mapError(decisionRefusal),
+      Effect.tapError((error) => setProgress("failed", error)),
+      Effect.onInterrupt(() => clearProgress),
+    );
+    yield* clearProgress;
+
+    const delivery = yield* threadManagement
+      .sendToThread({
+        projectId: shell.projectId,
+        commandId: CommandId.make(`server:plugin-decision:${decision.id}:${attemptId}`),
+        threadId,
+        messageId: MessageId.make(`message:plugin-decision:${decision.id}:${attemptId}`),
+        text: `Decision ${decision.id}: ${option.label} (${option.key})`,
+        attachments: [],
+        mode: "auto",
+        createdBy: "user",
+        creationSource: "web",
       })
       .pipe(
-        Effect.andThen(
-          threadManagement.sendToThread({
-            projectId: shell.projectId,
-            commandId: CommandId.make(`server:plugin-decision:${decision.id}:${attemptId}`),
-            threadId: input.threadId,
-            messageId: MessageId.make(`message:plugin-decision:${decision.id}:${attemptId}`),
-            text,
-            attachments: [],
-            mode: "auto",
-            createdBy: "user",
-            creationSource: "web",
-          }),
+        Effect.map((sent) => (sent.delivery === "queued" ? "queued" : "started")),
+        // The answer stands, so a failed send is not a failed answer.
+        Effect.catch((error) =>
+          Effect.logWarning("could not tell a chat about its recorded decision", {
+            threadId,
+            decisionId: decision.id,
+            error: error._tag,
+          }).pipe(Effect.as("started" as const)),
         ),
-        Effect.mapError(
-          (cause) => new PluginCardError({ reason: "unavailable", detail: cause.message, cause }),
-        ),
-        Effect.tapError(() => clearProgress),
-        Effect.map((sent): PluginDecisionAnswerResult => ({
-          delivery: sent.delivery === "queued" ? "queued" : "started",
-        })),
       );
-    return yield* finishAnswer(
-      post,
-      Effect.gen(function* () {
-        const uuid = yield* awaitQuotedTurn(
-          transcript.transcriptPath,
-          text,
-          decision.raisedAt,
-          fromOffset,
-          "contains",
-        ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-        const turn = { optionKey, transcriptPath: transcript.transcriptPath, uuid };
-        quoted.set(cardId, turn);
-        yield* record(cardId, decision, dp, turn);
-      }),
-    );
+    return { delivery } satisfies PluginDecisionAnswerResult;
   });
 
-  const answer = Effect.fn("PluginCards.answerDecision")(
-    function* (input: PluginDecisionAnswerInput) {
-      const cardId = canonicalDecisionCardId(input.cardId, path);
-      if (cardId === null) return yield* refuse("unknown-card");
-      const reply = yield* Deferred.make<PluginDecisionAnswerResult>();
-      const claim = Effect.suspend(() => {
-        if (claims.has(cardId)) return refuse("answer-in-progress");
-        claims.add(cardId);
-        return Effect.void;
-      });
-      // The send can commit before returning, so a disconnected client must leave its watcher running.
-      const worker = yield* Effect.acquireUseRelease(
-        claim,
-        () => startAnswer(input, cardId, reply),
-        () => Effect.sync(() => void claims.delete(cardId)),
-      ).pipe(Effect.forkIn(scope));
-      const delivery = Deferred.await(reply);
-      return yield* Effect.raceFirst(delivery, Fiber.join(worker).pipe(Effect.andThen(delivery)));
-    },
-    Effect.provideService(FileSystem.FileSystem, fs),
-  );
+  const answer = Effect.fn("PluginCards.answerDecision")(function* (
+    input: PluginDecisionAnswerInput,
+  ) {
+    const cardId = canonicalDecisionCardId(input.cardId, path);
+    if (cardId === null) return yield* refuse("unknown-card");
+    const claim = Effect.suspend(() => {
+      if (claims.has(cardId)) return refuse("answer-in-progress");
+      claims.add(cardId);
+      return Effect.void;
+    });
+    // Forked so a disconnected client cannot leave a recorded answer untold.
+    const worker = yield* Effect.acquireUseRelease(
+      claim,
+      () => startAnswer(input, cardId),
+      () => Effect.sync(() => void claims.delete(cardId)),
+    ).pipe(Effect.forkIn(scope));
+    return yield* Fiber.join(worker);
+  });
 
   return { answer };
 });

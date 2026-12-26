@@ -84,30 +84,7 @@ const dpOutput = (code: number, stderr = ""): ProcessRunner.ProcessRunOutput => 
   stderrInvalidUtf8: false,
 });
 
-const QUOTE_INVALID = dpOutput(
-  4,
-  "dp: line u-posted-1 in the transcript is marked isMeta\nERROR_CODE=chat_quote_invalid\n",
-);
-
-/** Real file watching, reporting each installed transcript watcher on `ready`. */
-const watchingFileSystem = (ready: Queue.Queue<string>) =>
-  Layer.effect(
-    FileSystem.FileSystem,
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      return {
-        ...fs,
-        watch: (path: string, options?: FileSystem.WatchOptions) =>
-          fs.watch(path, {
-            ...options,
-            onReady: () => {
-              options?.onReady?.();
-              if (path.endsWith(".jsonl")) Queue.offerUnsafe(ready, path);
-            },
-          }),
-      } satisfies FileSystem.FileSystem;
-    }),
-  ).pipe(Layer.provide(NodeFileSystem.layer));
+const PROTECTED = dpOutput(4, "dp: decision d-1 is protected\nERROR_CODE=protected_decision\n");
 
 interface HarnessOptions {
   readonly knownCheckout?: boolean;
@@ -123,16 +100,15 @@ interface HarnessOptions {
   readonly held?: Map<ThreadId, "terminal" | "other">;
   readonly dpInstalled?: boolean;
   readonly delivery?: ThreadManagementService.ThreadManagementSendResult["delivery"];
-  /** Whether a send writes the person's line to the transcript, as Claude does. */
-  readonly appendOnSend?: boolean;
   /** Holds each send until it is opened. */
   readonly sendGate?: Deferred.Deferred<void>;
+  /** Holds each dp run until it is opened. */
+  readonly dpGate?: Deferred.Deferred<void>;
   readonly dpResults?: Array<ProcessRunner.ProcessRunOutput>;
 }
 
 const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
-  const ready = yield* Queue.unbounded<string>();
-  const layers = Layer.mergeAll(watchingFileSystem(ready), NodePath.layer);
+  const layers = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
   return yield* Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -144,11 +120,7 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
     yield* fs.writeFileString(decisionPath, JSON.stringify(decisionRecord(options.record)));
     const transcriptPath = path.join(root, "projects", "repo", "s-1.jsonl");
     yield* fs.makeDirectory(path.dirname(transcriptPath), { recursive: true });
-    // The same words, said before this answer was sent, must not be quoted.
-    yield* fs.writeFileString(
-      transcriptPath,
-      userLine("u-old", ANSWER_TEXT, "2026-11-21T10:10:00Z"),
-    );
+    yield* fs.writeFileString(transcriptPath, "");
     const bin = path.join(root, "bin");
     yield* fs.makeDirectory(bin);
     yield* fs.writeFileString(path.join(bin, "dp"), "", { mode: 0o755 });
@@ -211,17 +183,10 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
           sends.push(input);
           yield* Queue.offer(sendStarted, undefined);
           if (options.sendGate !== undefined) yield* Deferred.await(options.sendGate);
-          if (options.appendOnSend !== false) {
-            yield* fs.writeFileString(
-              transcriptPath,
-              userLine(`u-posted-${sends.length}`, input.text, "2026-11-21T10:30:00Z"),
-              { flag: "a" },
-            );
-          }
           return {
             delivery: options.delivery ?? "started",
           } as unknown as ThreadManagementService.ThreadManagementSendResult;
-        }).pipe(Effect.orDie),
+        }),
     });
 
     const dpRuns = yield* Queue.unbounded<ProcessRunner.ProcessRunInput>();
@@ -229,6 +194,7 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
     const runner = Layer.mock(ProcessRunner.ProcessRunner)({
       run: (input) =>
         Effect.gen(function* () {
+          if (options.dpGate !== undefined) yield* Deferred.await(options.dpGate);
           const result = dpResults.shift() ?? dpOutput(0);
           if (result.code === 0) {
             yield* fs.writeFileString(
@@ -277,6 +243,7 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
       Effect.provideService(HostProcess.Environment, {
         PATH: options.dpInstalled === false ? path.join(root, "empty") : bin,
       }),
+      Effect.provideService(HostProcess.HomeDirectory, root),
     );
     const flow = { answer: cards.answerDecision };
     const card = Effect.map(
@@ -316,7 +283,6 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
       sendStarted,
       dpRuns,
       progress,
-      ready,
       card,
       append: (line: string) => fs.writeFileString(transcriptPath, line, { flag: "a" }),
     };
@@ -337,7 +303,7 @@ const failureOf = <A>(effect: Effect.Effect<A, PluginCardError>) =>
 const takeProgress = (h: Harness, count: number) =>
   Effect.forEach(Array.from({ length: count }), () => Queue.take(h.progress));
 
-const expectedDpArgs = (h: Harness, key: string, uuid: string) => [
+const buttonDpArgs = (h: Harness, key: string) => [
   "decision",
   "answer",
   "d-1",
@@ -346,18 +312,24 @@ const expectedDpArgs = (h: Harness, key: string, uuid: string) => [
   h.checkout,
   "--actor",
   "person",
-  "--from-turn",
-  `${h.transcriptPath}:${uuid}`,
+  "--operator=rucode",
+  `--confirm=decision answer d-1 ${key}`,
   "--json",
 ];
 
-it.effect("posts one message naming the decision and option, then quotes its line to dp", () =>
+it.effect("records a guarded decision by the person's press alone, never by a chat message", () =>
   Effect.gen(function* () {
     const h = yield* harness();
+    // The agent writes the approval words itself.
+    yield* h.append(userLine("u-agent", ANSWER_TEXT, "2026-11-21T10:20:00Z"));
     assert.strictEqual((yield* h.card)?.data.state, "open");
+    assert.strictEqual(yield* Queue.size(h.dpRuns), 0);
+
     assert.deepStrictEqual(yield* answer(h), { delivery: "started" });
 
     const run = yield* Queue.take(h.dpRuns);
+    assert.deepStrictEqual(run.args, buttonDpArgs(h, "retry"));
+    assert.strictEqual(run.command, h.dpPath);
     assert.deepStrictEqual(
       h.sends.map((send) => [
         send.threadId,
@@ -369,18 +341,35 @@ it.effect("posts one message naming the decision and option, then quotes its lin
       ]),
       [[THREAD, PROJECT, ANSWER_TEXT, "auto", "user", "web"]],
     );
-    assert.deepStrictEqual(h.sends[0]?.attachments, []);
-    assert.strictEqual(run.command, h.dpPath);
-    assert.deepStrictEqual(run.args, expectedDpArgs(h, "retry", "u-posted-1"));
-    assert.strictEqual(run.cwd, h.checkout);
-
     assert.deepStrictEqual(
-      (yield* takeProgress(h, 3)).map((step) => step?.status ?? null),
-      ["posting", "recording", null],
+      (yield* takeProgress(h, 2)).map((step) => step?.status ?? null),
+      ["recording", null],
     );
-    const snapshot = yield* h.card;
-    assert.strictEqual(snapshot?.data.state, "answered");
-    assert.isNull(snapshot?.data.answer);
+    assert.strictEqual((yield* h.card)?.data.state, "answered");
+  }),
+);
+
+it.effect("leaves no message in the chat when dp refuses the answer", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ dpResults: [PROTECTED] });
+
+    const reason = yield* failureOf(answer(h));
+
+    assert.deepStrictEqual(h.sends, []);
+    assert.strictEqual(reason, "protected-decision");
+    const [recording, failure] = yield* takeProgress(h, 2);
+    const attemptId = recording?.attemptId;
+    if (attemptId === undefined) throw new Error("Missing attempt ID");
+    assert.deepStrictEqual(failure, {
+      optionKey: "retry",
+      status: "failed",
+      reason: "protected-decision",
+      detail: "dp: decision d-1 is protected",
+      attemptId,
+    });
+    const card = yield* h.card;
+    assert.strictEqual(card?.data.state, "open");
+    assert.deepStrictEqual(card?.data.answer, failure);
   }),
 );
 
@@ -391,7 +380,6 @@ it.effect.each([
   Effect.gen(function* () {
     const h = yield* harness({ delivery });
     assert.deepStrictEqual(yield* answer(h), { delivery: expected });
-    yield* Queue.take(h.dpRuns);
   }),
 );
 
@@ -535,7 +523,7 @@ it.effect("answers a decision this chat raised when no session maps it", () =>
     });
     assert.deepStrictEqual(yield* answer(h), { delivery: "started" });
     const run = yield* Queue.take(h.dpRuns);
-    assert.deepStrictEqual(run.args, expectedDpArgs(h, "retry", "u-posted-1"));
+    assert.deepStrictEqual(run.args, buttonDpArgs(h, "retry"));
   }),
 );
 
@@ -555,109 +543,17 @@ it.effect("does not let `dp decision show` in another chat answer it", () =>
   }),
 );
 
-it.effect("keeps the decision open and shows dp's reason when dp refuses the quote", () =>
-  Effect.gen(function* () {
-    const h = yield* harness({ dpResults: [QUOTE_INVALID] });
-    yield* answer(h);
-    yield* Queue.take(h.dpRuns);
-    const failed = {
-      optionKey: "retry",
-      status: "failed",
-      reason: "chat-quote-invalid",
-      detail: "dp: line u-posted-1 in the transcript is marked isMeta",
-    } as const;
-    const [posting, recording, failure] = yield* takeProgress(h, 3);
-    const attemptId = posting?.attemptId;
-    if (attemptId === undefined) throw new Error("Missing posting attempt ID");
-    assert.strictEqual(recording?.attemptId, attemptId);
-    assert.deepStrictEqual(failure, { ...failed, attemptId });
-    const card = yield* h.card;
-    assert.strictEqual(card?.data.state, "open");
-    assert.deepStrictEqual(card?.data.answer, failure);
-  }),
-);
-
 it.effect("reports a dp that cannot be run as dp-failed", () =>
   Effect.gen(function* () {
     const h = yield* harness({ dpResults: [dpOutput(2)] });
-    yield* answer(h);
-    const last = (yield* takeProgress(h, 3))[2];
+    assert.strictEqual(yield* failureOf(answer(h)), "dp-failed");
+    const last = (yield* takeProgress(h, 2))[1];
     assert.deepStrictEqual(
       [last?.status, last?.reason, last?.detail],
       ["failed", "dp-failed", "dp exited with code 2."],
     );
+    assert.deepStrictEqual(h.sends, []);
   }),
-);
-
-it.effect("reports a new attempt when dp refuses the same quoted line again", () =>
-  Effect.gen(function* () {
-    const h = yield* harness({ dpResults: [QUOTE_INVALID, QUOTE_INVALID] });
-    yield* answer(h);
-    const first = yield* Queue.take(h.dpRuns);
-    const [, , firstFailure] = yield* takeProgress(h, 3);
-
-    assert.deepStrictEqual(yield* answer(h), { delivery: "reused" });
-    const second = yield* Queue.take(h.dpRuns);
-    assert.deepStrictEqual(second.args, first.args);
-    assert.deepStrictEqual(second.args, expectedDpArgs(h, "retry", "u-posted-1"));
-    assert.strictEqual(h.sends.length, 1);
-    const [recording, secondFailure] = yield* takeProgress(h, 2);
-    assert.strictEqual(recording?.status, "recording");
-    assert.strictEqual(secondFailure?.status, "failed");
-    assert.strictEqual(secondFailure?.reason, firstFailure?.reason);
-    assert.strictEqual(secondFailure?.detail, firstFailure?.detail);
-    assert.isString(secondFailure?.attemptId);
-    assert.strictEqual(recording?.attemptId, secondFailure?.attemptId);
-    assert.notStrictEqual(secondFailure?.attemptId, firstFailure?.attemptId);
-  }),
-);
-
-it.effect("posts again when the retry picks a different option", () =>
-  Effect.gen(function* () {
-    const h = yield* harness({ dpResults: [QUOTE_INVALID, dpOutput(0)] });
-    yield* answer(h);
-    yield* Queue.take(h.dpRuns);
-    yield* takeProgress(h, 3);
-
-    assert.deepStrictEqual(yield* answer(h, "abort"), { delivery: "started" });
-    const second = yield* Queue.take(h.dpRuns);
-    assert.deepStrictEqual(
-      h.sends.map((send) => send.text),
-      [ANSWER_TEXT, "Decision d-1: Abort (abort)"],
-    );
-    assert.deepStrictEqual(second.args, expectedDpArgs(h, "abort", "u-posted-2"));
-  }),
-);
-
-it.effect("still quotes a message that reaches the transcript after 14 minutes", () =>
-  Effect.gen(function* () {
-    const h = yield* harness({ appendOnSend: false, delivery: "queued" });
-    assert.deepStrictEqual(yield* answer(h), { delivery: "queued" });
-    assert.strictEqual(yield* Queue.take(h.ready), h.transcriptPath);
-    yield* TestClock.adjust("14 minutes");
-    yield* h.append(userLine("u-late", ANSWER_TEXT, "2026-11-21T10:45:00Z"));
-    const run = yield* Queue.take(h.dpRuns);
-    assert.deepStrictEqual(run.args, expectedDpArgs(h, "retry", "u-late"));
-  }),
-);
-
-it.effect(
-  "fails with message-not-in-transcript when the message has not appeared in 15 minutes",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harness({ appendOnSend: false });
-      yield* answer(h);
-      assert.strictEqual(yield* Queue.take(h.ready), h.transcriptPath);
-      yield* TestClock.adjust("15 minutes");
-      const last = (yield* takeProgress(h, 3))[2];
-      assert.deepStrictEqual([last?.status, last?.reason], ["failed", "message-not-in-transcript"]);
-      assert.strictEqual(yield* Queue.size(h.dpRuns), 0);
-      assert.strictEqual((yield* h.card)?.data.state, "open");
-
-      // Nothing was quoted, so a retry posts afresh.
-      assert.deepStrictEqual(yield* answer(h), { delivery: "started" });
-      assert.strictEqual(h.sends.length, 2);
-    }),
 );
 
 it.effect("refuses a second answer while the first is in progress, and posts once", () =>
@@ -679,44 +575,37 @@ it.effect("refuses a second answer while the first is in progress, and posts onc
     );
     yield* Deferred.succeed(gate, undefined);
     assert.deepStrictEqual(yield* Fiber.join(first), { delivery: "started" });
-    yield* Queue.take(h.dpRuns);
     assert.strictEqual(h.sends.length, 1);
   }),
 );
 
-it.effect("keeps watching for a posted answer after the request is interrupted", () =>
+it.effect("still tells the chat when the request is interrupted while dp records", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
-    const h = yield* harness({
-      sendGate: gate,
-      appendOnSend: false,
-      dpResults: [QUOTE_INVALID, dpOutput(0)],
-    });
+    const h = yield* harness({ dpGate: gate });
     const request = yield* answer(h).pipe(Effect.forkChild);
-    yield* Queue.take(h.sendStarted);
+    assert.strictEqual((yield* Queue.take(h.progress))?.status, "recording");
     yield* Fiber.interrupt(request);
     assert.strictEqual(yield* failureOf(answer(h, "skip")), "answer-in-progress");
 
     yield* Deferred.succeed(gate, undefined);
-    assert.strictEqual(yield* Queue.take(h.ready), h.transcriptPath);
-    yield* h.append(userLine("u-interrupted", ANSWER_TEXT, "2026-11-21T10:30:00Z"));
-    const first = yield* Queue.take(h.dpRuns);
-    assert.deepStrictEqual(first.args, expectedDpArgs(h, "retry", "u-interrupted"));
-    assert.strictEqual((yield* takeProgress(h, 3))[2]?.reason, "chat-quote-invalid");
-
-    assert.deepStrictEqual(yield* answer(h), { delivery: "reused" });
-    assert.deepStrictEqual((yield* Queue.take(h.dpRuns)).args, first.args);
-    assert.strictEqual(h.sends.length, 1);
+    yield* Queue.take(h.sendStarted);
+    assert.deepStrictEqual(
+      h.sends.map((send) => send.text),
+      [ANSWER_TEXT],
+    );
   }),
 );
 
-it.effect("frees the decision for another answer once a refusal or a recording ends", () =>
+it.effect("frees the decision for another answer once a refusal ends", () =>
   Effect.gen(function* () {
-    const h = yield* harness({ dpResults: [QUOTE_INVALID] });
+    const h = yield* harness({ dpResults: [PROTECTED] });
     assert.strictEqual(yield* failureOf(answer(h, "skip")), "unknown-option");
-    yield* answer(h);
-    yield* Queue.take(h.dpRuns);
-    yield* takeProgress(h, 3);
-    assert.deepStrictEqual(yield* answer(h), { delivery: "reused" });
+    assert.strictEqual(yield* failureOf(answer(h)), "protected-decision");
+    assert.deepStrictEqual(yield* answer(h, "abort"), { delivery: "started" });
+    assert.deepStrictEqual(
+      h.sends.map((send) => send.text),
+      ["Decision d-1: Abort (abort)"],
+    );
   }),
 );

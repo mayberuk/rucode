@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { decisionAnswerArgs, findQuotedTurn, parseDpError } from "./decisionAnswer.ts";
+import { decisionRefusal, findQuotedTurn } from "./decisionAnswer.ts";
 
 const ANSWER = "Decision d-1: Retry the phase (retry)";
 const RAISED_AT = "2026-11-21T10:00:00.500Z";
@@ -31,24 +31,6 @@ const transcript = Effect.fnUntraced(function* (contents: string) {
   const file = path.join(dir, "s-1.jsonl");
   yield* fs.writeFileString(file, contents);
   return file;
-});
-
-describe("decisionAnswerArgs", () => {
-  it("quotes the transcript line as a person's answer", () => {
-    assert.deepEqual(decisionAnswerArgs("d-1", "retry", "/repo", "/t/s-1.jsonl", "u-9"), [
-      "decision",
-      "answer",
-      "d-1",
-      "retry",
-      "--dir",
-      "/repo",
-      "--actor",
-      "person",
-      "--from-turn",
-      "/t/s-1.jsonl:u-9",
-      "--json",
-    ]);
-  });
 });
 
 it.layer(NodeServices.layer)("findQuotedTurn", (it) => {
@@ -188,10 +170,7 @@ it.layer(NodeServices.layer)("findQuotedTurn", (it) => {
   );
 });
 
-describe("parseDpError", () => {
-  const stderr = (code: string) =>
-    `dp: line u-1 in /t.jsonl is marked isMeta\nsecond line\nERROR_CODE=${code}\n`;
-
+describe("decisionRefusal", () => {
   it.each([
     { code: "chat_quote_invalid", reason: "chat-quote-invalid" },
     { code: "protected_decision", reason: "protected-decision" },
@@ -201,20 +180,8 @@ describe("parseDpError", () => {
     { code: "locked", reason: "dp-failed" },
     { code: "arg_error", reason: "dp-failed" },
     { code: "something_new", reason: "dp-failed" },
-  ])("maps ERROR_CODE=$code to $reason with dp's first stderr line", ({ code, reason }) => {
-    const error = parseDpError(stderr(code), 4);
-    assert.strictEqual(error.reason, reason);
-    assert.strictEqual(error.detail, "dp: line u-1 in /t.jsonl is marked isMeta");
-  });
-
-  it("reads the last ERROR_CODE line", () => {
-    const error = parseDpError("dp: first\nERROR_CODE=locked\nERROR_CODE=decision_closed\n", 3);
-    assert.strictEqual(error.reason, "decision-closed");
-  });
-
-  it("reports dp-failed with the exit code when stderr is empty", () => {
-    const error = parseDpError("", 2);
-    assert.strictEqual(error.reason, "dp-failed");
-    assert.strictEqual(error.detail, "dp exited with code 2.");
+  ])("maps ERROR_CODE=$code to $reason with dp's own words", ({ code, reason }) => {
+    const error = decisionRefusal({ code, detail: "dp: first" });
+    assert.deepStrictEqual([error.reason, error.detail], [reason, "dp: first"]);
   });
 });
