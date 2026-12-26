@@ -24,8 +24,8 @@ const LIST = `${import.meta.dirname}/fixtures/question-list.json`;
 
 const services = Layer.provideMerge(ProcessRunner.layer, NodeServices.layer);
 
-const TURN = { transcriptPath: "/tmp/sample/session.jsonl", uuid: "uuid-1" };
-const QUOTE = "/tmp/sample/session.jsonl:uuid-1";
+const TURN = { transcriptPath: "/srv/sample/session.jsonl", uuid: "uuid-1" };
+const QUOTE = "/srv/sample/session.jsonl:uuid-1";
 const ID = "0123456789ab-1";
 
 const bare: DpQuestion = {
@@ -67,7 +67,7 @@ const SAMPLE: ReadonlyArray<DpQuestion> = [
     ...bare,
     id: "b2b2b2b2b2b2-2",
     initiative: "paper-garden",
-    decision: { dir: "/tmp/sample/paper-garden", id: "seed-budget" },
+    decision: { dir: "/srv/sample/paper-garden", id: "seed-budget" },
     question: "Buy the larger box of paper seeds?",
     options: [
       { key: "yes", label: "Buy it" },
@@ -285,7 +285,7 @@ it.layer(services)("listQuestions", (it) => {
 });
 
 const QUESTION = { ...bare, id: ID };
-const DECIDED = { ...QUESTION, decision: { dir: "/tmp/sample/garden", id: "seed-budget" } };
+const DECIDED = { ...QUESTION, decision: { dir: "/srv/sample/garden", id: "seed-budget" } };
 
 const COMMANDS = [
   {
@@ -302,7 +302,7 @@ const COMMANDS = [
       "seed-budget",
       "blue",
       "--dir",
-      "/tmp/sample/garden",
+      "/srv/sample/garden",
       "--actor",
       "person",
       "--from-turn",

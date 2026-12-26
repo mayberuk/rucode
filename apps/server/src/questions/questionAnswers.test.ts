@@ -296,7 +296,7 @@ it.effect("posts the answer where it was asked and records it with that message"
 it.effect("answers a question that has a decision through its decision", () =>
   Effect.gen(function* () {
     const h = yield* harness({
-      question: { decision: { dir: "/tmp/sample/garden", id: "seed-budget" } },
+      question: { decision: { dir: "/srv/sample/garden", id: "seed-budget" } },
     });
     yield* h.answers.answer(ID, "blue");
     expect(yield* h.outcome).toBeNull();
@@ -307,7 +307,7 @@ it.effect("answers a question that has a decision through its decision", () =>
         "seed-budget",
         "blue",
         "--dir",
-        "/tmp/sample/garden",
+        "/srv/sample/garden",
         "--actor",
         "person",
         "--from-turn",

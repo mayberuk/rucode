@@ -19,7 +19,7 @@
     "id": "b2b2b2b2b2b2-2",
     "key": "b2b2b2b2b2b2",
     "initiative": "paper-garden",
-    "decision": { "dir": "/tmp/sample/paper-garden", "id": "seed-budget" },
+    "decision": { "dir": "/srv/sample/paper-garden", "id": "seed-budget" },
     "question": "Buy the larger box of paper seeds?",
     "for": "person",
     "options": [

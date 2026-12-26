@@ -914,7 +914,7 @@ it.effect("shapes the plain results the tools wrap around the service's answer",
         expect(flags.structuredContent).toStrictEqual({ flags: [] });
         const made = yield* call(
           "coordinator_record_creation",
-          { kind: "folder", path: "/tmp/x", threadId: otherThread },
+          { kind: "folder", path: "/srv/x", threadId: otherThread },
           coordinator,
         );
         expect(made.structuredContent).toStrictEqual({ id: "made_1" });
@@ -945,7 +945,7 @@ it.effect("shapes the plain results the tools wrap around the service's answer",
           ["release", caller, otherThread],
           ["removeWatch", caller, "watch_1"],
           ["flags", caller, { status: "open" }],
-          ["recordCreation", caller, { kind: "folder", path: "/tmp/x", threadId: otherThread }],
+          ["recordCreation", caller, { kind: "folder", path: "/srv/x", threadId: otherThread }],
           ["handoverContext", caller],
           [
             "gatherEvidence",
