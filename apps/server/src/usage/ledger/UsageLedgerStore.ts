@@ -325,7 +325,7 @@ const lastWeeklySamples = (sql: SqlClient.SqlClient) => sql`
   SELECT rowid AS id, account_key, resets_at, used_percent, max(observed_at) AS observed_at
   FROM limit_samples
   WHERE window_id IN ('seven_day', 'secondary') AND observed_at < resets_at
-  GROUP BY account_key, resets_at
+  GROUP BY account_key, round(resets_at / 60000.0)
 `;
 
 const make = Effect.gen(function* () {

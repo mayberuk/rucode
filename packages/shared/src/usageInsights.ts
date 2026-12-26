@@ -79,7 +79,7 @@ export function blockingWindows<T extends { readonly windowId: string }>(
 
 // Probes and stream events can report one reset with different sub-second precision; no two
 // resets fall within a minute of each other, so the minute names the reset period.
-const resetPeriod = (resetsAt: DateTime.Utc | null) =>
+export const resetPeriod = (resetsAt: DateTime.Utc | null) =>
   resetsAt === null ? null : Math.round(millis(resetsAt) / MINUTE);
 
 function latestExhaustedReset(

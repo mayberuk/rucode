@@ -40,6 +40,7 @@ import {
   mergeActivity,
   mergeLedgerAnswers,
   pickPauseCandidate,
+  resetPeriod,
 } from "@t3tools/shared/usageInsights";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -441,6 +442,7 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     input.threadId === undefined;
 
   const expired = new Map<string, ExpiredAllowance>();
+  const observedAt = (week: ExpiredAllowance) => week.resetsAt.epochMilliseconds - week.sampleAgeMs;
   const selected =
     input.pool === undefined
       ? null
@@ -448,9 +450,9 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
   for (const answer of accountsRead.answers) {
     for (const week of answer.expiredAllowance ?? []) {
       if (selected && !selected.has(week.accountKey)) continue;
-      const key = `${week.accountKey}:${week.resetsAt.epochMilliseconds}`;
+      const key = `${week.accountKey}:${resetPeriod(week.resetsAt)}`;
       const previous = expired.get(key);
-      if (!previous || week.sampleAgeMs < previous.sampleAgeMs) expired.set(key, week);
+      if (!previous || observedAt(week) > observedAt(previous)) expired.set(key, week);
     }
   }
 
