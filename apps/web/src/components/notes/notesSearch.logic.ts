@@ -1,16 +1,20 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import type { NoteTab } from "@t3tools/shared/noteList";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 
 export interface NotesSearch {
-  readonly q: string | undefined;
+  readonly tab: NoteTab | undefined;
+  readonly five: true | undefined;
   readonly environmentId: EnvironmentId | undefined;
   readonly projectId: ProjectId | undefined;
   readonly key: string | undefined;
 }
 
 export type NoteLinkTarget = Pick<NoteChipRef, "environmentId" | "projectId" | "key">;
+
+const TABS: ReadonlyArray<NoteTab> = ["open", "closed", "someday"];
 
 const bounded = (value: unknown): string | undefined => {
   const text = typeof value === "number" ? String(value) : value;
@@ -21,25 +25,32 @@ const bounded = (value: unknown): string | undefined => {
 // Own keys overwrite the parent's raw search, including params that fail validation.
 export function notesSearchFromUrl(raw: Record<string, unknown>): NotesSearch {
   return {
-    q: bounded(raw.q),
+    tab: TABS.find((tab) => tab === raw.tab),
+    five: raw.five === true || raw.five === 1 ? true : undefined,
     environmentId: bounded(raw.environmentId) as EnvironmentId | undefined,
     projectId: bounded(raw.projectId) as ProjectId | undefined,
     key: bounded(raw.key),
   };
 }
 
-export function noteLinkOptions({ environmentId, projectId, key }: NoteLinkTarget): {
+export function noteLinkOptions({
+  environmentId,
+  projectId,
+  key,
+}: Pick<NoteLinkTarget, "environmentId" | "key"> & Pick<NotesSearch, "projectId">): {
   readonly to: "/notes";
   readonly search: NotesSearch;
 } {
-  return { to: "/notes", search: { q: undefined, environmentId, projectId, key } };
+  return {
+    to: "/notes",
+    search: { tab: undefined, five: undefined, environmentId, projectId, key },
+  };
 }
 
 /** A note's key names it within its environment; the project in the URL is only where a link came from. */
-export function isSelectedNote(search: NotesSearch, note: NoteLinkTarget): boolean {
-  return (
-    search.environmentId === note.environmentId &&
-    search.projectId !== undefined &&
-    search.key === note.key
-  );
+export function openNoteOf({
+  environmentId,
+  key,
+}: NotesSearch): Pick<NoteLinkTarget, "environmentId" | "key"> | null {
+  return environmentId === undefined || key === undefined ? null : { environmentId, key };
 }

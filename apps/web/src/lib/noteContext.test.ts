@@ -445,20 +445,28 @@ describe("decodeSentNote", () => {
 });
 
 describe("noteIssueState", () => {
-  it("closes Done as completed", () => {
-    expect(noteIssueState("Done")).toStrictEqual({
+  it.each(["Closed", "Done"])("closes %s as completed", (name) => {
+    expect(noteIssueState(name)).toStrictEqual({
       category: "closed",
-      name: "Done",
+      name,
       closeReason: "completed",
     });
   });
 
-  it.each(["Open", "In progress", "In review", "done", "Done ", " Done", "Done later", ""])(
-    "keeps %j as the name of an open state",
-    (name) => {
-      expect(noteIssueState(name)).toStrictEqual({ category: "open", name });
-    },
-  );
+  it.each([
+    "Open",
+    "Picked up",
+    "In progress",
+    "In review",
+    "closed",
+    "done",
+    "Done ",
+    " Done",
+    "Done later",
+    "",
+  ])("keeps %j as the name of an open state", (name) => {
+    expect(noteIssueState(name)).toStrictEqual({ category: "open", name });
+  });
 });
 
 describe("isNoteIssueLink", () => {

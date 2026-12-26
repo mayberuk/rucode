@@ -113,6 +113,59 @@ export interface ThreadRecapGenerationResult {
   lastReply: string;
 }
 
+export interface NoteWriteUpGenerationInput {
+  cwd: string;
+  /** The user's own words. */
+  said: string;
+  flag: boolean;
+  today: string;
+  threadTitle: string | null;
+  threadContext: string | null;
+  repository: string | null;
+  /** Notes this one might repeat. */
+  candidates: ReadonlyArray<{ id: string; title: string; said: string }>;
+  modelSelection: ModelSelection;
+}
+
+export interface NoteWriteUpGenerationResult {
+  title: string;
+  kind: "problem" | "idea";
+  gist: string;
+  want: string;
+  where: string;
+  done: ReadonlyArray<string>;
+  ask: {
+    question: string;
+    /** Which field the chosen answer's sentence replaces. */
+    line: "gist" | "want" | "where";
+    answers: ReadonlyArray<{ label: string; sentence: string }>;
+  } | null;
+  blocks: string | null;
+  repeatOf: string | null;
+}
+
+export interface NoteRepeatCheckGenerationInput {
+  cwd: string;
+  report: { said: string; at: string };
+  fixed: {
+    title: string;
+    said: string;
+    gist: string;
+    want: string;
+    where: string;
+    done: ReadonlyArray<string>;
+    closedAt: string;
+  };
+  built: { label: string; title: string; description: string; files: ReadonlyArray<string> };
+  modelSelection: ModelSelection;
+}
+
+export interface NoteRepeatCheckGenerationResult {
+  verdict: "same" | "different" | "unsure";
+  reason: string;
+  tryIt: string | null;
+}
+
 export interface HandoffSummaryGenerationInput {
   cwd: string;
   transcript: string;
@@ -210,6 +263,14 @@ export interface ProviderTextGeneration {
   readonly generateThreadRecap?: (
     input: ThreadRecapGenerationInput,
   ) => Effect.Effect<ThreadRecapGenerationResult, TextGenerationError>;
+
+  readonly generateNoteWriteUp?: (
+    input: NoteWriteUpGenerationInput,
+  ) => Effect.Effect<NoteWriteUpGenerationResult, TextGenerationError>;
+
+  readonly checkNoteRepeat?: (
+    input: NoteRepeatCheckGenerationInput,
+  ) => Effect.Effect<NoteRepeatCheckGenerationResult, TextGenerationError>;
 
   readonly generateHandoffSummary?: (
     input: HandoffSummaryGenerationInput,

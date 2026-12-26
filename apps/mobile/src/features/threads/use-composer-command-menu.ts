@@ -218,11 +218,28 @@ export function buildComposerSlashCommandItems(
       description: resolve(msg("Hand this work off to a fresh thread")),
     });
   }
+  // A note links to its thread, so a new task has nothing to offer it for.
+  if (input.hasThread) {
+    for (const [command, description] of [
+      ["note", resolve(msg("Save a note"))],
+      ["flag", resolve(msg("Flag something broken"))],
+    ] as const) {
+      if (!command.includes(query)) continue;
+      items.push({
+        id: `cmd:${command}`,
+        type: "slash-command",
+        command,
+        label: `/${command}`,
+        description,
+      });
+    }
+  }
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!foldSearchText(command.name).includes(query)) continue;
     if (command.name.toLowerCase() === "fork") continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
     if (command.name === "handoff" && input.hasThread) continue;
+    if ((command.name === "note" || command.name === "flag") && input.hasThread) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
       continue;

@@ -24,6 +24,7 @@ import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
+import type { noteCliCommand } from "./cli/note.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
@@ -143,6 +144,7 @@ type LoadedCliSubcommand =
   | typeof browserCommand
   | typeof projectCommand
   | typeof threadCommand
+  | typeof noteCliCommand
   | typeof feedbackCommand
   | typeof usageCommand
   | typeof workflowCommand
@@ -250,6 +252,11 @@ function makeSubcommandEntries(
       name: "thread",
       description: "Start, message, and read threads on the running server.",
       load: () => import("./cli/thread.ts").then((m) => m.threadCommand),
+    },
+    {
+      name: "note",
+      description: "Save, close, and list RuCode Notes on the running server.",
+      load: () => import("./cli/note.ts").then((m) => m.noteCliCommand),
     },
     {
       name: "usage",

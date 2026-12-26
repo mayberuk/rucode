@@ -275,6 +275,22 @@ import {
   ThreadIssueKey,
 } from "./issue.ts";
 import {
+  Note,
+  NoteAddInput,
+  NoteAnswerInput,
+  NoteComesBackInput,
+  NoteError,
+  NoteKeyInput,
+  NoteLaterInput,
+  NoteSetStatusInput,
+  NoteStartInput,
+  NotesFiveInput,
+  NotesListInput,
+  NotesListResult,
+  NotesSearchInput,
+  NotesSearchResult,
+} from "./note.ts";
+import {
   SlackActivityKeyInput,
   SlackConnectionStatus,
   SlackConversation,
@@ -933,6 +949,19 @@ export const WS_METHODS = {
   issuesUpdate: "issues.update",
   issuesSetState: "issues.setState",
   issuesReact: "issues.react",
+
+  // Notes methods
+  notesList: "notes.list",
+  notesGet: "notes.get",
+  notesFive: "notes.five",
+  notesSearch: "notes.search",
+  notesAdd: "notes.add",
+  notesStart: "notes.start",
+  notesStop: "notes.stop",
+  notesSetStatus: "notes.setStatus",
+  notesLater: "notes.later",
+  notesSetComesBack: "notes.setComesBack",
+  notesAnswer: "notes.answer",
   issuesLinkedThreads: "issues.linkedThreads",
   accountsSubscribe: "accounts.subscribe",
   accountsPrepareSignIn: "accounts.prepareSignIn",
@@ -1937,6 +1966,74 @@ const WsIssuesReactRpc = Rpc.make(WS_METHODS.issuesReact, {
   payload: IssueReactionInput,
   success: Schema.Void,
   error: IssueRpcError,
+});
+
+const NoteRpcError = Schema.Union([NoteError, EnvironmentAuthorizationError]);
+
+const WsNotesListRpc = Rpc.make(WS_METHODS.notesList, {
+  payload: NotesListInput,
+  success: NotesListResult,
+  error: NoteRpcError,
+});
+
+const WsNotesGetRpc = Rpc.make(WS_METHODS.notesGet, {
+  payload: NoteKeyInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesFiveRpc = Rpc.make(WS_METHODS.notesFive, {
+  payload: NotesFiveInput,
+  success: Schema.Array(Note),
+  error: NoteRpcError,
+});
+
+const WsNotesSearchRpc = Rpc.make(WS_METHODS.notesSearch, {
+  payload: NotesSearchInput,
+  success: NotesSearchResult,
+  error: NoteRpcError,
+});
+
+const WsNotesAddRpc = Rpc.make(WS_METHODS.notesAdd, {
+  payload: NoteAddInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesStartRpc = Rpc.make(WS_METHODS.notesStart, {
+  payload: NoteStartInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesStopRpc = Rpc.make(WS_METHODS.notesStop, {
+  payload: NoteKeyInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesSetStatusRpc = Rpc.make(WS_METHODS.notesSetStatus, {
+  payload: NoteSetStatusInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesLaterRpc = Rpc.make(WS_METHODS.notesLater, {
+  payload: NoteLaterInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesSetComesBackRpc = Rpc.make(WS_METHODS.notesSetComesBack, {
+  payload: NoteComesBackInput,
+  success: Note,
+  error: NoteRpcError,
+});
+
+const WsNotesAnswerRpc = Rpc.make(WS_METHODS.notesAnswer, {
+  payload: NoteAnswerInput,
+  success: Note,
+  error: NoteRpcError,
 });
 
 const AccountRpcError = Schema.Union([AccountRegistryError, EnvironmentAuthorizationError]);
@@ -3410,6 +3507,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssuesUpdateRpc,
   WsIssuesSetStateRpc,
   WsIssuesReactRpc,
+  WsNotesListRpc,
+  WsNotesGetRpc,
+  WsNotesFiveRpc,
+  WsNotesSearchRpc,
+  WsNotesAddRpc,
+  WsNotesStartRpc,
+  WsNotesStopRpc,
+  WsNotesSetStatusRpc,
+  WsNotesLaterRpc,
+  WsNotesSetComesBackRpc,
+  WsNotesAnswerRpc,
   WsAccountsSubscribeRpc,
   WsAccountsPrepareSignInRpc,
   WsAccountsReadBackRpc,

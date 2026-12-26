@@ -45,6 +45,12 @@ export const accessConfig: Record<
     icon: EyeIcon,
   },
   ...runtimeModeConfig,
+  "full-access": {
+    ...runtimeModeConfig["full-access"],
+    description: msg(
+      "Allow commands and edits without prompts. Also read and write notes, and create and comment on tracker issues.",
+    ),
+  },
 };
 
 const ARM_DELAY_MS = 700;

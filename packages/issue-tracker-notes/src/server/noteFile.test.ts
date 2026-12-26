@@ -10,6 +10,7 @@ import {
   rewriteNote,
   serializeNewNote,
   type NoteFields,
+  type TicketEdits,
 } from "./noteFile.ts";
 
 const FALLBACK = { key: "2026-11-30-ab12cd34", modified: new Date("2026-11-29T10:30:00.000Z") };
@@ -315,6 +316,77 @@ describe("rewriteNote", () => {
       updated: UPDATED,
     });
     expect(next).toBe(`---\nid: k\nupdated: ${UPDATED}\n---\ntext`);
+  });
+});
+
+describe("rewriteNote on the ticket", () => {
+  const updated = "2026-12-02T00:00:00.000Z";
+  const rewrite = (lines: ReadonlyArray<string>, ticket: TicketEdits) =>
+    rewriteNote(parseNoteFile(["---", ...lines, "---", "Body\n"].join("\n"), FALLBACK), {
+      updated,
+      ticket,
+    });
+
+  it("edits only the keys it is given, keeping unknown keys, order and comments", () => {
+    expect(
+      rewrite(
+        [
+          "# mine",
+          "extra: 1",
+          "ticket:",
+          "  later: { a: 1 }",
+          "  skips: 1 # so far",
+          "  picked: { threadId: t }",
+          "  history:",
+          "    - { at: x, event: opened } # first",
+          "title: T",
+          "updated: 2026-12-01T00:00:00.000Z",
+        ],
+        {
+          set: { skips: 2, picked: null, said: "one\n---\ntwo" },
+          append: { history: [{ at: "y", event: "closed" }] },
+        },
+      ),
+    ).toBe(
+      [
+        "---",
+        "# mine",
+        "extra: 1",
+        "ticket:",
+        "  later: { a: 1 }",
+        "  skips: 2 # so far",
+        "  history:",
+        "    - { at: x, event: opened } # first",
+        "    - at: y",
+        "      event: closed",
+        "  said: |-",
+        "    one",
+        "    ---",
+        "    two",
+        "title: T",
+        `updated: ${updated}`,
+        "---",
+        "Body\n",
+      ].join("\n"),
+    );
+  });
+
+  it.each([
+    ["no ticket", [], []],
+    ["an empty ticket", ["ticket:"], []],
+    ["a ticket that is text", ["ticket: call Sam"], ["  replaced: call Sam"]],
+  ])("starts a ticket over %s without losing what was typed there", (_name, lines, kept) => {
+    expect(rewrite(["title: T", ...lines], { set: { skips: 1, ask: null }, append: {} })).toContain(
+      ["ticket:", ...kept, "  skips: 1", ""].join("\n"),
+    );
+  });
+
+  it("puts the ticket in the new block of a file without front matter", () => {
+    const text = rewriteNote(parseNoteFile("# Ship it\n", FALLBACK), {
+      updated,
+      ticket: { set: { skips: 1 }, append: {} },
+    });
+    expect(text).toContain("\nticket:\n  skips: 1\n---\n# Ship it\n");
   });
 });
 

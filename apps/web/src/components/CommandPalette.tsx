@@ -288,6 +288,7 @@ import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
+import { useCommandPaletteNoteItems } from "./CommandPaletteNoteItems";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
 import { useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
@@ -561,8 +562,10 @@ function OpenCommandPaletteDialog(props: {
   const highlightClearedRef = useRef(viewStack.length > 0);
   // Entering or leaving browse mode remounts the input; carry the caret across it.
   const remountSelectionRef = useRef<PendingInputSelection | null>(null);
+  const movedByKeyboardRef = useRef(false);
   function clearTypedHighlight(): void {
     highlightClearedRef.current = true;
+    movedByKeyboardRef.current = false;
     setHighlightedItemValue(null);
   }
   function highlightItem(value: string | null): void {
@@ -1217,6 +1220,8 @@ function OpenCommandPaletteDialog(props: {
     (item) => projectJumpItems.get(item.value) ?? item,
   );
 
+  const hasInteractedWithResults =
+    threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery;
   const {
     threadItems,
     threadMessageItems: messageItems,
@@ -1227,8 +1232,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
-    hasInteractedWithResults:
-      threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
+    hasInteractedWithResults,
   });
   const showThreadItem = (item: CommandPaletteActionItem) =>
     item.threadRef == null ||
@@ -2380,6 +2384,11 @@ function OpenCommandPaletteDialog(props: {
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
+  const { noteItems, isPending: isNoteSearchPending } = useCommandPaletteNoteItems(
+    isLinkedThreadSearch ? "" : threadSearchQuery,
+    hasInteractedWithResults,
+  );
+  const [shownNotes, setShownNotes] = useState({ query: "", count: 0 });
   const searchedGroups = filterCommandPaletteGroups(
     {
       activeGroups,
@@ -2425,10 +2434,18 @@ function OpenCommandPaletteDialog(props: {
           : allThreadItems,
       threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
       leadingMessageValue,
+      noteItems,
+      heldNoteCount:
+        hasInteractedWithResults && shownNotes.query === threadSearchQuery ? shownNotes.count : 0,
       now: searchNow,
     },
     messages,
   );
+  const noteCount =
+    searchedGroups.find((group) => group.value === "notes-search")?.items.length ?? 0;
+  if (shownNotes.query !== threadSearchQuery || shownNotes.count !== noteCount) {
+    setShownNotes({ query: threadSearchQuery, count: noteCount });
+  }
   // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
   const filteredGroups = searchedGroups.map((group) => {
     if (group.value !== NEW_THREAD_IN_GROUP) return group;
@@ -3526,6 +3543,7 @@ function OpenCommandPaletteDialog(props: {
       (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
       event.preventDefault();
       highlightClearedRef.current = false;
+      movedByKeyboardRef.current = true;
       highlightItem(firstItemValue);
       markSearchInteracted();
       scrollCommandPaletteRowIntoView(
@@ -3873,6 +3891,29 @@ function OpenCommandPaletteDialog(props: {
       onItemHighlighted={(value, eventDetails) => {
         if (eventDetails.reason === "none" && highlightClearedRef.current) return;
         highlightClearedRef.current = false;
+        const held = highlight.getState().value;
+        // Base UI keeps the highlight by position and has no setter, so rows that arrive above
+        // would take it; a mouse move on the held row hands it back.
+        if (
+          eventDetails.reason === "none" &&
+          movedByKeyboardRef.current &&
+          held !== null &&
+          held !== value &&
+          resultRows.itemValues.includes(held)
+        ) {
+          // A frame later, once the virtualized list has placed the held row.
+          requestAnimationFrame(() => {
+            document
+              .querySelector('[role="option"][data-active]')
+              ?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+          });
+          return;
+        }
+        // A pointer report for the row already held is the hand-back above, not the user leaving.
+        if (eventDetails.reason === "keyboard") movedByKeyboardRef.current = true;
+        else if (eventDetails.reason === "pointer" && value !== held) {
+          movedByKeyboardRef.current = false;
+        }
         highlightItem(typeof value === "string" ? value : null);
         if (eventDetails.reason === "keyboard" || eventDetails.reason === "pointer") {
           markSearchInteracted();
@@ -3953,7 +3994,7 @@ function OpenCommandPaletteDialog(props: {
                   ? {
                       emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
                     }
-                  : isThreadSearchPending
+                  : isThreadSearchPending || isNoteSearchPending
                     ? { emptyStateMessage: gt`Searching thread messages…` }
                     : isThreadSearchFailed
                       ? { emptyStateMessage: gt`Couldn't search thread messages.` }

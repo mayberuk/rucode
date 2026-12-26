@@ -11,6 +11,8 @@ import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildNoteRepeatCheckPrompt,
+  buildNoteWriteUpPrompt,
   buildPrContentPrompt,
   buildProjectActionsPrompt,
   buildReviewGuidePrompt,
@@ -129,12 +131,17 @@ const recapEntries = (entries: ReadonlyArray<string>) =>
     .filter(Boolean)
     .slice(0, 3);
 
-const recapSingleLine = (text: string) =>
+const singleLine = (text: string) =>
   text
     .split(/[\r\n\u2028\u2029]+/)
     .map((line) => line.trim())
     .filter(Boolean)
     .join(" ");
+
+const NOTE_TITLE_MAX_CHARS = 80;
+const NOTE_REPEAT_MAX_CHARS = 400;
+
+const filledLines = (lines: ReadonlyArray<string>) => lines.map(singleLine).filter(Boolean);
 
 export function fromRunner(
   name: string,
@@ -267,8 +274,80 @@ export function fromRunner(
       about: generated.about.trim(),
       decided: recapEntries(generated.decided),
       open: recapEntries(generated.open),
-      lastAsk: recapSingleLine(generated.lastAsk),
-      lastReply: recapSingleLine(generated.lastReply),
+      lastAsk: singleLine(generated.lastAsk),
+      lastReply: singleLine(generated.lastReply),
+    };
+  });
+
+  const generateNoteWriteUp: NonNullable<ProviderTextGeneration["generateNoteWriteUp"]> = Effect.fn(
+    `${name}.generateNoteWriteUp`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateNoteWriteUp",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildNoteWriteUpPrompt(input),
+    });
+    const title = singleLine(generated.title).slice(0, NOTE_TITLE_MAX_CHARS).trimEnd();
+    const gist = singleLine(generated.gist);
+    const want = singleLine(generated.want);
+    const where = singleLine(generated.where);
+    const done = filledLines(generated.done).slice(0, 3);
+    if (!title || !gist || !want || done.length === 0) {
+      return yield* new TextGenerationError({
+        operation: "generateNoteWriteUp",
+        detail: "The model returned an incomplete note write-up.",
+      });
+    }
+    const question = singleLine(generated.ask?.question ?? "");
+    const answers = (generated.ask?.answers ?? [])
+      .map(({ label, sentence }) => ({ label: singleLine(label), sentence: singleLine(sentence) }))
+      .filter(({ label, sentence }) => label && sentence)
+      .slice(0, 3);
+    const repeatOf = generated.repeatOf?.trim();
+    return {
+      title,
+      kind: generated.kind,
+      gist,
+      want,
+      where,
+      done,
+      ask:
+        generated.ask && question && answers.length >= 2
+          ? { question, line: generated.ask.line, answers }
+          : null,
+      blocks: singleLine(generated.blocks ?? "") || null,
+      repeatOf: input.candidates.find(({ id }) => id === repeatOf)?.id ?? null,
+    };
+  });
+
+  const checkNoteRepeat: NonNullable<ProviderTextGeneration["checkNoteRepeat"]> = Effect.fn(
+    `${name}.checkNoteRepeat`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "checkNoteRepeat",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildNoteRepeatCheckPrompt(input),
+    });
+    // Half an emoji serializes to a lone surrogate escape, which JSON parsers can reject.
+    const cut = (value: string) =>
+      value
+        .trim()
+        .slice(0, NOTE_REPEAT_MAX_CHARS)
+        .replace(/[\uD800-\uDBFF]$/, "")
+        .trimEnd();
+    const reason = cut(generated.reason);
+    if (!reason) {
+      return yield* new TextGenerationError({
+        operation: "checkNoteRepeat",
+        detail: "The model returned a note comparison without a reason.",
+      });
+    }
+    return {
+      verdict: generated.verdict,
+      reason,
+      tryIt: generated.verdict === "same" ? cut(generated.tryIt ?? "") || null : null,
     };
   });
 
@@ -304,6 +383,8 @@ export function fromRunner(
     generateProjectActions,
     generateThreadTitle,
     generateThreadRecap,
+    generateNoteWriteUp,
+    checkNoteRepeat,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;

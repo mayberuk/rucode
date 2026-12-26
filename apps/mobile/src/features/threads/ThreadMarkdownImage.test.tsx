@@ -179,6 +179,8 @@ it("still renders an SVG whose stylesheet the CSS middleware cannot apply", asyn
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const css = '@namespace svg "http://www.w3.org/2000/svg"; svg|rect { stroke: red }';
   const xml = `<svg width="100" height="50"><style>${css}</style><rect width="100"/></svg>`;
+  // The first load transforms the CSS parser, which can outlast waitFor on a loaded runner.
+  await import("react-native-svg/css");
   vi.mocked(parse).mockImplementation((_source, middleware) => {
     const Tag = () => null;
     const svg: XmlAST = {

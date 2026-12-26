@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   detectComposerTrigger,
   parseHandoffCommand,
+  parseNoteCommand,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -291,5 +292,36 @@ describe("parseHandoffCommand", () => {
     { text: " \t\n", regression: "accepts a whitespace-only message" },
   ])("rejects $text (regression: parser $regression)", ({ text }) => {
     expect(parseHandoffCommand(text)).toBeNull();
+  });
+});
+
+describe("parseNoteCommand", () => {
+  it.each([
+    { text: "/note buy milk", said: "buy milk", flag: false },
+    { text: "/flag the build is red", said: "the build is red", flag: true },
+    { text: "  /NoTe Keep My CASE \t", said: "Keep My CASE", flag: false },
+    { text: "/FLAG x", said: "x", flag: true },
+    { text: "/note first\n\n  second", said: "first\n\n  second", flag: false },
+    { text: "/flag\nnext", said: "next", flag: true },
+    { text: "/note run /flag later", said: "run /flag later", flag: false },
+    { text: "/note", said: "", flag: false },
+    { text: "/flag \t\n", said: "", flag: true },
+  ])("parses $text", ({ text, said, flag }) => {
+    expect(parseNoteCommand(text)).toEqual({ said, flag });
+  });
+
+  it.each([
+    "/notes",
+    "/notes list them",
+    "/notebook",
+    "/flags",
+    "/note/todo.md",
+    "/note:next",
+    "please /note this",
+    "please /flag this",
+    "note this",
+    "",
+  ])("leaves %j as a message", (text) => {
+    expect(parseNoteCommand(text)).toBeNull();
   });
 });

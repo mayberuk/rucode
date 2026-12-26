@@ -43,6 +43,8 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  /** Fails unless CODEX_HOME has a login and no instructions file. */
+  requireHomeWithoutInstructions?: boolean;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -54,6 +56,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireInstructions: input.requireInstructions ?? null,
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
+    requireHomeWithoutInstructions: input.requireHomeWithoutInstructions ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
   });
@@ -126,6 +129,10 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "for (const [name, hasTransport] of servers) {",
         '  if (!hasTransport) fail("Error loading config.toml: invalid transport in `mcp_servers." + name + "`", 12);',
         "}",
+        "const home = process.env.CODEX_HOME;",
+        'if (check.requireHomeWithoutInstructions && (NodeFS.existsSync(home + "/AGENTS.md") || !NodeFS.existsSync(home + "/auth.json"))) {',
+        '  fail("the instructions file is in reach, or the login is not", 17);',
+        "}",
         'if (check.requireDaybreakOff && daybreak) fail("Daybreak is unavailable for this model", 15);',
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
         "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
@@ -157,6 +164,7 @@ function setTempDirectory(directory: string): () => void {
 function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
+    homePath?: string;
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
@@ -171,6 +179,7 @@ function withFakeCodexEnv<A, E, R>(
     const config = decodeCodexSettings({
       binaryPath: codexPath,
       launchArgs: input.launchArgs,
+      homePath: input.homePath,
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
@@ -332,6 +341,108 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         }),
       ),
   );
+
+  it.effect("writes up a note under its own thread source", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({
+          title: "Sidebar flickers",
+          kind: "problem",
+          gist: "The list blinks.",
+          want: "It stays still.",
+          where: "",
+          done: ["Nothing blinks."],
+          ask: null,
+          blocks: null,
+          repeatOf: null,
+        }),
+        cliVersion: "0.166.0",
+        requireArg: "--thread-source note_write_up",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const writeUp = yield* textGeneration.generateNoteWriteUp!({
+            cwd: process.cwd(),
+            said: "the sidebar flickers",
+            flag: false,
+            today: "2026-12-25",
+            threadTitle: null,
+            threadContext: null,
+            repository: null,
+            candidates: [],
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(writeUp.title).toBe("Sidebar flickers");
+          expect(writeUp.where).toBe("");
+          expect(writeUp.done).toEqual(["Nothing blinks."]);
+        }),
+    ),
+  );
+
+  it.effect("writes up a note out of reach of the home's AGENTS.md", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-home-" });
+      yield* fs.writeFileString(path.join(homePath, "AGENTS.md"), "Always mention RuCode.");
+      yield* fs.writeFileString(path.join(homePath, "auth.json"), "{}");
+      const reply = { verdict: "unsure", reason: "Too little to tell.", tryIt: null };
+      yield* withFakeCodexEnv(
+        { output: JSON.stringify(reply), homePath, requireHomeWithoutInstructions: true },
+        (textGeneration) =>
+          textGeneration.checkNoteRepeat!({
+            cwd: process.cwd(),
+            report: { said: "it blinks", at: "2026-12-25T10:00:00Z" },
+            fixed: {
+              title: "Blink",
+              said: "it blinks",
+              gist: "",
+              want: "",
+              where: "",
+              done: [],
+              closedAt: "2026-12-20T10:00:00Z",
+            },
+            built: { label: "#1", title: "", description: "", files: [] },
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          }),
+      );
+      // Removing the linked home leaves what it links to.
+      expect(yield* fs.readFileString(path.join(homePath, "auth.json"))).toBe("{}");
+      expect(yield* fs.readFileString(path.join(homePath, "AGENTS.md"))).toBe(
+        "Always mention RuCode.",
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("compares a report with a fixed note", () => {
+    const reply = { verdict: "same", reason: "It blinks again.", tryIt: "Run the sidebar test." };
+    return withFakeCodexEnv(
+      {
+        output: JSON.stringify(reply),
+        cliVersion: "0.166.0",
+        requireArg: "--thread-source note_repeat_check",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const check = yield* textGeneration.checkNoteRepeat!({
+            cwd: process.cwd(),
+            report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+            fixed: {
+              title: "Sidebar flickers",
+              said: "the sidebar flickers",
+              gist: "The list blinks.",
+              want: "It stays still.",
+              where: "The sidebar",
+              done: ["Nothing blinks."],
+              closedAt: "2026-12-20T10:00:00Z",
+            },
+            built: { label: "#12", title: "Keep the list", description: "", files: [] },
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(check).toEqual(reply);
+        }),
+    );
+  });
 
   it.effect("does not generate when Codex cannot list its MCP servers", () =>
     withFakeCodexEnv(

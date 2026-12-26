@@ -1,6 +1,7 @@
 import {
   IssueOperationError,
   IssueTrackerKind,
+  NoteError,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
@@ -14,15 +15,19 @@ import {
   NOTES_TRACKER_KIND,
 } from "@t3tools/issue-tracker-notes/server/driver";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Tool from "effect/ai/Tool";
 
 import * as IssueService from "../../../issue/IssueService.ts";
+import * as NoteActions from "../../../notes/NoteActions.ts";
+import * as NoteIntake from "../../../notes/NoteIntake.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { loadCaller } from "../../threadAccess.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -45,6 +50,11 @@ interface ResolvedTarget extends IssueRef {
   /** Present when resolving the URL already read the issue. */
   readonly issue?: IssueDetail;
 }
+
+// Not `limits`: `t3 note` signs in with full access and no thread, whoever ran it.
+const callerHasFullAccess = loadCaller().pipe(
+  Effect.map(({ caller }) => caller?.runtimeMode === "full-access"),
+);
 
 /** What the tools report from a thread shell; exported so the shape is testable without a layer. */
 function listThreadIssues(
@@ -69,6 +79,8 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const issues = yield* IssueService.IssueService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+  const noteIntake = yield* NoteIntake.NoteIntake;
+  const noteActions = yield* NoteActions.NoteActions;
 
   /** The caller's own thread, read when a tool defaults to it. */
   const callerThread = Effect.fn("IssuesToolkit.callerThread")(function* () {
@@ -211,15 +223,10 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** `notes` pins the entry to RuCode Notes, which a bound tracker scoped "notes" would outrank. */
   const createEntry = Effect.fn("IssuesToolkit.createEntry")(function* (
     input: Tool.Parameters<typeof IssuesToolkit.tools.create_issue>,
-    notes = false,
   ) {
-    const named = yield* requireProjectScope(input.projectId, { scope: input.scope });
-    const scope = notes
-      ? { ...named, tracker: NOTES_KIND, host: NOTES_HOST, scope: NOTES_SCOPE }
-      : named;
+    const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
     const created = yield* issues.create({
       ...scope,
       title: input.title,
@@ -235,9 +242,94 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** `NoteIntake.add` links the user's words to either side's newest message, mid-turn the agent's. */
+  const newestUserMessage = (threadId: ThreadId) =>
+    engine.getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] }).pipe(
+      Effect.map(({ messages }) => {
+        const sent = messages
+          .toSorted(
+            (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+          )
+          .filter((message) => message.text.trim() !== "" || message.attachments.length > 0);
+        return (sent.findLast((message) => message.createdBy === "user") ?? sent.at(-1))?.id;
+      }),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+  const createNote = Effect.fn("IssuesToolkit.createNote")(function* (
+    input: Tool.Parameters<typeof IssuesToolkit.tools.create_note>,
+  ) {
+    const caller = yield* McpInvocationContext.requireMcpCapability("issues");
+    const threadId = caller.thread?.threadId ?? input.threadId;
+    const named =
+      caller.thread === undefined && input.threadId !== undefined
+        ? yield* requireThread(input.threadId)
+        : undefined;
+    // Pinned to RuCode Notes, which a bound tracker scoped "notes" would outrank.
+    const scope = {
+      ...(yield* requireProjectScope(input.projectId ?? named?.projectId, { scope: NOTES_SCOPE })),
+      tracker: NOTES_KIND,
+      host: NOTES_HOST,
+      scope: NOTES_SCOPE,
+    };
+    const messageId =
+      input.said === undefined || threadId === undefined
+        ? undefined
+        : yield* newestUserMessage(threadId);
+    const note = yield* noteIntake.add({
+      said: input.said ?? [input.title, input.body].filter(Boolean).join("\n\n"),
+      flag: input.flag ?? false,
+      by: input.said === undefined ? "agent" : "user",
+      trusted: yield* callerHasFullAccess,
+      projectId: scope.projectId,
+      ...(threadId === undefined ? {} : { threadId }),
+      ...(messageId === undefined ? {} : { messageId }),
+    });
+    const { url, displayKey } = yield* issues.linkMetadata({ ...scope, key: note.key });
+    return { ...scope, key: note.key, url, displayKey };
+  });
+
+  const listNotes = Effect.fn("IssuesToolkit.listNotes")(function* (
+    input: Tool.Parameters<typeof IssuesToolkit.tools.list_notes>,
+  ) {
+    const listed = yield* listEntries(input, NOTES_HOST);
+    const errors = [...listed.errors];
+    const entries = yield* Effect.forEach(
+      listed.issues,
+      (entry) =>
+        noteActions.get({ key: entry.key }).pipe(
+          Effect.map((note) => [
+            {
+              ...entry,
+              status: note.status,
+              comesBack: note.comesBack,
+              someday: note.someday,
+              flag: note.flag,
+              built: note.built,
+              created: note.created,
+              closedAt: note.closedAt,
+              repeatOf: note.repeatOf,
+              startedByItself: note.brokeAgain !== null,
+            },
+          ]),
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              errors.push({
+                projectId: entry.projectId,
+                message: `${entry.key}: ${error.detail}`,
+              });
+              return [];
+            }),
+          ),
+        ),
+      { concurrency: 8 },
+    );
+    return { ...listed, issues: entries.flat(), errors };
+  });
+
   return {
     list_issues: McpToolAccess.reads((input) => listEntries(input)),
-    list_notes: McpToolAccess.reads((input) => listEntries(input, NOTES_HOST)),
+    list_notes: McpToolAccess.reads(listNotes),
     read_issue: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
@@ -276,9 +368,7 @@ const make = Effect.gen(function* () {
       }),
     ),
     create_issue: McpToolAccess.writesWithCapability((input) => createEntry(input)),
-    create_note: McpToolAccess.writesWithCapability((input) =>
-      createEntry({ ...input, scope: NOTES_SCOPE }, true),
-    ),
+    create_note: McpToolAccess.writesWithCapability(createNote),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
@@ -289,10 +379,30 @@ const make = Effect.gen(function* () {
     set_issue_state: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
+        const { fixedBy } = input;
+        // Checked before the move, so a refused call changes nothing.
+        if (
+          fixedBy !== undefined &&
+          (target.tracker !== NOTES_TRACKER_KIND || !["Closed", "Done"].includes(input.state))
+        ) {
+          return yield* new NoteError({
+            reason: "invalid",
+            detail: "fixedBy is only for closing a note.",
+          });
+        }
+        const trusted = fixedBy !== undefined && (yield* callerHasFullAccess);
         yield* issues.setState({
           ...refOf(target),
           state: input.state,
         });
+        if (fixedBy !== undefined) {
+          yield* noteActions.setStatus({
+            key: target.key,
+            status: "closed",
+            built: { url: fixedBy, label: fixedBy },
+            trusted,
+          });
+        }
         return identityOf(target);
       }),
     ),

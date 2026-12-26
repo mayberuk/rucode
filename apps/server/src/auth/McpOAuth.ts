@@ -681,6 +681,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   "orchestration",
                   "worktree",
                   "pull-requests",
+                  ...(client.access === "full-access" ? (["issues"] as const) : []),
                 ]),
                 issuedAt,
               }),

@@ -41,6 +41,8 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as NoteActions from "../notes/NoteActions.ts";
+import * as NoteIntake from "../notes/NoteIntake.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -313,6 +315,8 @@ const layerPeersAndHandoff = Layer.mergeAll(
 // Registration only stores tool definitions, so these handler services are never called.
 const layerUncalledToolServices = Layer.mergeAll(
   Layer.mock(AccountRegistry.AccountRegistry)({}),
+  Layer.mock(NoteActions.NoteActions)({}),
+  Layer.mock(NoteIntake.NoteIntake)({}),
   Layer.mock(PluginCards.PluginCards)({}),
   Layer.mock(SafeRestart.SafeRestart)({}),
   Layer.mock(SlackService.SlackService)({}),
@@ -355,7 +359,7 @@ const codexAdditionalContext = () =>
 it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
   it.effect(
-    "only t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+    "only create_note, t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpServer.McpServer;
@@ -365,6 +369,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
         expect(alwaysLoad).toEqual([
           ["t3_background_wait", { "anthropic/alwaysLoad": true }],
           ["request_secret", { "anthropic/alwaysLoad": true }],
+          ["create_note", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
         ]);
       }),

@@ -1,15 +1,10 @@
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  type IssueCreateInput,
-  type IssueCreateResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, NoteError, ProjectId, type Note } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { toastManager } from "~/components/ui/toast";
+import { ToastProvider } from "~/components/ui/toast";
 import { confirmDialogsFor } from "~/confirmDialog";
 import { useAttachmentUploadStore } from "~/lib/attachmentUploadQueue";
 import type { ComposerFileAttachment } from "~/composerDraftStore";
@@ -22,10 +17,7 @@ const confirmDialogs = confirmDialogsFor(window);
 
 const calls = vi.hoisted(() => ({
   phase: "connected",
-  hasThread: true,
-  create: vi.fn(),
-  update: vi.fn(),
-  list: vi.fn(),
+  add: vi.fn(),
   startUpload: vi.fn(),
   retryUpload: vi.fn(),
   releaseUpload: vi.fn(),
@@ -49,20 +41,13 @@ vi.mock(import("~/state/environments"), async (original) => ({
 
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
-  useProjects: (() => [
-    { environmentId, id: projectId, repositoryIdentity: { owner: "acme", name: "widgets" } },
-    {
-      environmentId,
-      id: ProjectId.make("other-project"),
-      repositoryIdentity: { owner: "example", name: "tools" },
-    },
-  ]) as never,
+  useProjects: (() => [{ environmentId, id: projectId }]) as never,
   useServerConfigs: (() => new Map([[environmentId, serverConfig]])) as never,
 }));
 
 vi.mock(import("~/hooks/useHandleNewThread"), () => ({
   useHandleNewThread: (() => ({
-    activeThread: calls.hasThread ? { environmentId, projectId } : null,
+    activeThread: { environmentId, projectId, id: "thread-open" },
     activeDraftThread: null,
   })) as never,
 }));
@@ -70,26 +55,16 @@ vi.mock(import("~/hooks/useHandleNewThread"), () => ({
 vi.mock(import("~/state/issues"), async (original) => ({
   ...(await original()),
   refreshIssueLists: calls.refreshLists,
-  useIssueFilterCandidates: () => ({
-    labels: [{ name: "planning", description: null, color: null }],
-    assignees: [],
-    error: null,
-    isPending: false,
-    truncated: false,
-    assigneeSearch: [],
-  }),
 }));
 
 vi.mock(import("~/state/use-atom-command"), async (original) => {
   const { useAtomCommand } = await original();
-  const { issueEnvironment } = await import("~/state/issues");
+  const { noteEnvironment } = await import("~/state/notes");
   return {
-    useAtomCommand: (command, options) => {
-      if (Object.is(command, issueEnvironment.create)) return calls.create as never;
-      if (Object.is(command, issueEnvironment.update)) return calls.update as never;
-      if (Object.is(command, issueEnvironment.listPage)) return calls.list as never;
-      return useAtomCommand(command, options);
-    },
+    useAtomCommand: (command, options) =>
+      Object.is(command, noteEnvironment.add)
+        ? (calls.add as never)
+        : useAtomCommand(command, options),
   };
 });
 
@@ -105,110 +80,81 @@ vi.mock(import("~/state/session"), async (original) => ({
   readEnvironmentScope: () => true,
 }));
 
-const created = AsyncResult.success<IssueCreateResult>({
-  key: "2026-12-01-example",
-  displayKey: "2026-12-01-example",
-  url: "file:///notes/2026-12-01-example.md",
-});
-
-const input: IssueCreateInput = {
-  projectId,
-  tracker: IssueTrackerKind.make("notes"),
-  host: "notes",
-  scope: "notes",
-  title: "Plan the release",
-  body: "Check the fixtures.",
-  repository: "acme/widgets",
-  labels: [],
-  assignees: [],
-};
+const saved = AsyncResult.success({ key: "2026-12-01-example" } as Note);
+const said = "  Check the fixtures.\nThen ship.  ";
+const request = (input: object) => [{ environmentId, input }, { signal: expect.any(AbortSignal) }];
 
 const dialog = () => page.getByRole("dialog", { name: "New note" });
-const titleField = () => dialog().getByRole("textbox", { name: "Title" });
-const bodyField = () => dialog().getByRole("textbox", { name: "Note" });
+const noteField = () => dialog().getByRole("textbox", { name: "Note" });
 const saveButton = () => dialog().getByRole("button", { name: /^Save\b/ });
-const retryButton = () => dialog().getByRole("button", { name: "Retry", exact: true });
 
-function setup(phase = "connected") {
+async function openDialog(phase = "connected") {
   calls.phase = phase;
-  calls.hasThread = true;
-  calls.create.mockReset().mockResolvedValue(created);
-  calls.update.mockReset().mockResolvedValue(AsyncResult.success(undefined));
-  calls.list.mockReset().mockResolvedValue(AsyncResult.success({ entries: [] }));
+  calls.add.mockReset().mockResolvedValue(saved);
   calls.startUpload.mockReset();
   calls.retryUpload.mockReset();
   calls.releaseUpload.mockReset();
   calls.refreshLists.mockReset();
   useAttachmentUploadStore.setState({ uploadsByImageId: {} });
+  const screen = await render(
+    <ToastProvider>
+      <NoteCaptureDialogHost />
+    </ToastProvider>,
+  );
+  await act(openNoteCapture);
+  return screen;
 }
 
-function fill(field: Element, value: string) {
-  const prototype = field instanceof HTMLInputElement ? HTMLInputElement : HTMLTextAreaElement;
-  const setter = Object.getOwnPropertyDescriptor(prototype.prototype, "value")?.set;
+function fill(value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   return act(() => {
+    const field = noteField().element();
     setter?.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
-async function draft() {
-  await fill(titleField().element(), input.title);
-  await fill(bodyField().element(), input.body);
-}
-
-function shortcut(field: Element, modifiers: KeyboardEventInit) {
+function shortcut(modifiers: KeyboardEventInit) {
   return act(() => {
-    field.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Enter",
-        bubbles: true,
-        cancelable: true,
-        ...modifiers,
-      }),
-    );
+    noteField()
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          ...modifiers,
+        }),
+      );
   });
 }
 
-function imageTransfer() {
-  const transfer = new DataTransfer();
+function pngFile() {
   const png = Uint8Array.from(
     atob(
       "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAJUlEQVR4nGM4ffsnHEXXnoYjXOIMg1ADMYqQxQejhkEYrCMxHgBs7iEfkspj1AAAAABJRU5ErkJggg==",
     ),
     (character) => character.charCodeAt(0),
   );
-  transfer.items.add(new File([png], "diagram.png", { type: "image/png" }));
+  return new File([png], "diagram.png", { type: "image/png" });
+}
+
+function transferOf(files: ReadonlyArray<File>) {
+  const transfer = new DataTransfer();
+  for (const file of files) transfer.items.add(file);
   return transfer;
 }
 
-function addImage(kind: "paste" | "drop") {
-  const transfer = imageTransfer();
+function addFiles(kind: "paste" | "drop", files: ReadonlyArray<File> = [pngFile()]) {
+  const transfer = transferOf(files);
   const event =
     kind === "paste"
       ? new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true })
       : new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true });
-  return act(() => bodyField().element().dispatchEvent(event));
+  return act(() => noteField().element().dispatchEvent(event));
 }
 
-function pasteFiles(files: ReadonlyArray<File>) {
-  const clipboardData = new DataTransfer();
-  for (const file of files) clipboardData.items.add(file);
-  return act(() =>
-    bodyField()
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      ),
-  );
-}
-
-function acceptUpload({
-  image,
-  environmentId,
-}: {
-  image: ComposerFileAttachment;
-  environmentId: EnvironmentId;
-}) {
+function acceptUpload({ image }: { image: ComposerFileAttachment }) {
   useAttachmentUploadStore.setState({
     uploadsByImageId: {
       [image.id]: { status: "ready", environmentId, attachmentId: "pending-image-1" },
@@ -226,195 +172,86 @@ async function dismiss(via: "Escape" | "Close" | "outside") {
 }
 
 describe("NoteCaptureDialog", () => {
-  it("focuses a borderless title with accessible names and no visible form labels or header", async () => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
+  it("holds one text field and no title, label or repository controls", async () => {
+    await using _screen = await openDialog();
 
-    await expect.element(titleField()).toHaveFocus();
-    const field = titleField().element();
-    expect(getComputedStyle(field).borderTopWidth).toBe("0px");
-    expect(getComputedStyle(field.parentElement!).borderTopWidth).toBe("0px");
-    expect(field).toHaveAttribute("maxlength", "1024");
-    expect(bodyField().element()).toHaveAttribute("maxlength", "65536");
-    expect(dialog().element().querySelectorAll("label")).toHaveLength(0);
-    await expect
-      .element(dialog().getByRole("heading", { name: "New note" }))
-      .toHaveClass("sr-only");
-    await expect.element(dialog().getByText("Today", { exact: true })).toBeVisible();
-    expect(dialog().getByRole("button", { name: "Today" }).query()).toBeNull();
+    await expect.element(noteField()).toHaveFocus();
+    await expect.element(noteField()).toHaveAttribute("maxlength", "65536");
+    expect(dialog().getByRole("textbox").elements()).toHaveLength(1);
+    expect(dialog().getByRole("combobox").elements()).toHaveLength(0);
     await expect.element(saveButton()).toBeDisabled();
   });
 
-  it.each([
-    {
-      name: "Command+Enter in the body",
-      field: bodyField,
-      modifiers: { metaKey: true },
-      platform: "MacIntel",
-      hint: "⌘↵",
-    },
-    {
-      name: "Ctrl+Enter in the title",
-      field: titleField,
-      modifiers: { ctrlKey: true },
-      platform: "Linux x86_64",
-      hint: "Ctrl+↵",
-    },
-  ])(
-    "creates with all entered fields and closes on $name",
-    async ({ field, modifiers, platform, hint }) => {
-      setup();
-      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
-      using toast = vi.spyOn(toastManager, "add");
-      await draft();
-      expect(dialog().element().querySelector("kbd")?.textContent).toBe(hint);
+  it("saves the words as written, without a thread, then offers to open the note", async () => {
+    await using screen = await openDialog();
+    await fill(said);
 
-      await dialog().getByRole("combobox", { name: "Repository: acme/widgets" }).click();
-      await page.getByRole("option", { name: "example/tools" }).click();
-      await dialog().getByRole("button", { name: "Labels: No labels" }).click();
-      await page.getByRole("menuitemcheckbox", { name: "planning" }).click();
-      await userEvent.keyboard("{Escape}");
-      await expect
-        .element(dialog().getByRole("button", { name: "Labels: planning" }))
-        .toBeVisible();
-
-      await shortcut(field().element(), modifiers);
-
-      expect(calls.create).toHaveBeenCalledExactlyOnceWith({
-        environmentId,
-        input: { ...input, repository: "example/tools", labels: ["planning"] },
-      });
-      await expect.element(dialog()).not.toBeInTheDocument();
-      expect(toast).toHaveBeenCalledWith({ type: "success", title: "Note saved" });
-      expect(calls.refreshLists).toHaveBeenCalledExactlyOnceWith(environmentId);
-    },
-  );
-
-  it.each([
-    { name: "Shift+Ctrl+Enter", modifiers: { ctrlKey: true, shiftKey: true } },
-    { name: "a repeated shortcut", modifiers: { ctrlKey: true, repeat: true } },
-    { name: "an IME composition", modifiers: { ctrlKey: true, isComposing: true } },
-  ])("does not save on $name", async ({ modifiers }) => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-
-    await shortcut(titleField().element(), modifiers);
-
-    expect(calls.list).not.toHaveBeenCalled();
-    expect(calls.create).not.toHaveBeenCalled();
-    await expect.element(titleField()).toHaveValue(input.title);
-  });
-
-  it("does not submit the form on plain Enter in the title", async () => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-    await titleField().click();
-
-    await userEvent.keyboard("{Enter}");
-
-    expect(calls.list).not.toHaveBeenCalled();
-    expect(calls.create).not.toHaveBeenCalled();
-    await expect.element(titleField()).toHaveValue(input.title);
-  });
-
-  it("does not create from a whitespace-only title", async () => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await fill(titleField().element(), "  ");
-    await fill(bodyField().element(), input.body);
-
-    await shortcut(bodyField().element(), { metaKey: true });
-
-    expect(calls.create).not.toHaveBeenCalled();
-    await expect.element(saveButton()).toBeDisabled();
-  });
-
-  it("uses the capture project's repository when opened outside a thread and lets it be cleared", async () => {
-    setup();
-    calls.hasThread = false;
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await fill(titleField().element(), input.title);
-
-    await dialog().getByRole("combobox", { name: "Repository: acme/widgets" }).click();
-    await page.getByRole("option", { name: "No repository" }).click();
-    await expect
-      .element(dialog().getByRole("combobox", { name: "Repository: No repository" }))
-      .toBeVisible();
     await saveButton().click();
 
-    expect(calls.create).toHaveBeenCalledExactlyOnceWith({
+    expect(calls.add).toHaveBeenCalledExactlyOnceWith(...request({ said, flag: false }));
+    expect(calls.refreshLists).toHaveBeenCalledExactlyOnceWith(environmentId);
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(page.getByText("Saved", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Open note" }).click();
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/notes"));
+    expect(screen.router!.state.location.search).toMatchObject({
       environmentId,
-      input: {
-        projectId,
-        tracker: "notes",
-        host: "notes",
-        scope: "notes",
-        title: "Plan the release",
-        body: "",
-        labels: [],
-        assignees: [],
-      },
+      projectId,
+      key: "2026-12-01-example",
     });
   });
 
+  it.each([
+    { name: "Ctrl+Enter", modifiers: { ctrlKey: true }, saves: 1 },
+    { name: "Meta+Enter", modifiers: { metaKey: true }, saves: 1 },
+    { name: "plain Enter", modifiers: {}, saves: 0 },
+    { name: "Shift+Ctrl+Enter", modifiers: { ctrlKey: true, shiftKey: true }, saves: 0 },
+    { name: "a repeated shortcut", modifiers: { ctrlKey: true, repeat: true }, saves: 0 },
+    { name: "an IME composition", modifiers: { ctrlKey: true, isComposing: true }, saves: 0 },
+  ])("saves $saves notes on $name", async ({ modifiers, saves }) => {
+    await using _screen = await openDialog();
+    await fill("Plan the release");
+
+    await shortcut(modifiers);
+
+    expect(calls.add).toHaveBeenCalledTimes(saves);
+  });
+
   it.each(["paste", "drop"] as const)(
-    "shows a local thumbnail on %s and sends the uploaded file once",
+    "sends an image added by %s once, with no words needed",
     async (kind) => {
-      setup();
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
+      await using _screen = await openDialog();
       using revoke = vi.spyOn(URL, "revokeObjectURL");
-      await draft();
 
-      await addImage(kind);
+      await addFiles(kind);
 
-      const image = bodyField().element();
-      const thumbnail = dialog()
-        .getByRole("img", { name: "diagram.png" })
-        .element() as HTMLImageElement;
+      const thumbnail = dialog().getByRole("img", { name: "diagram.png" }).element();
       expect(thumbnail.getAttribute("src")).toMatch(/^blob:/);
-      await thumbnail.decode();
-      expect(thumbnail.naturalWidth).toBe(16);
-      expect(image.compareDocumentPosition(thumbnail) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
       expect(calls.startUpload).toHaveBeenCalledOnce();
-      const upload = calls.startUpload.mock.calls[0]![0];
-      expect(upload.image.file).toMatchObject({ name: "diagram.png", type: "image/png" });
-      await expect
-        .element(dialog().getByRole("status", { name: "Uploading diagram.png" }))
-        .toBeVisible();
       await expect.element(dialog().getByRole("button", { name: "Uploading…" })).toBeDisabled();
 
-      await act(() => acceptUpload(upload));
+      await act(() => acceptUpload(calls.startUpload.mock.calls[0]![0]));
       await saveButton().click();
 
-      expect(calls.create).toHaveBeenCalledExactlyOnceWith({
-        environmentId,
-        input: { ...input, attachmentIds: ["pending-image-1"], attachmentNames: ["diagram.png"] },
-      });
+      expect(calls.add).toHaveBeenCalledExactlyOnceWith(
+        ...request({
+          said: "",
+          flag: false,
+          attachmentIds: ["pending-image-1"],
+          attachmentNames: ["diagram.png"],
+        }),
+      );
       await expect.element(dialog()).not.toBeInTheDocument();
       expect(revoke).toHaveBeenCalledExactlyOnceWith(thumbnail.getAttribute("src"));
     },
   );
 
-  it("revokes a removed image and omits its pending upload from the note", async () => {
-    setup();
+  it("releases a removed image and leaves it out of the note", async () => {
+    await using _screen = await openDialog();
     calls.startUpload.mockImplementation(acceptUpload);
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
     using revoke = vi.spyOn(URL, "revokeObjectURL");
-    await draft();
-    await addImage("paste");
+    await fill("Plan the release");
+    await addFiles("paste");
     const thumbnail = dialog().getByRole("img", { name: "diagram.png" });
     const source = thumbnail.element().getAttribute("src");
 
@@ -426,21 +263,22 @@ describe("NoteCaptureDialog", () => {
       calls.startUpload.mock.calls[0]![0].image.id,
     );
     await saveButton().click();
-    expect(calls.create).toHaveBeenCalledExactlyOnceWith({ environmentId, input });
+    expect(calls.add).toHaveBeenCalledExactlyOnceWith(
+      ...request({ said: "Plan the release", flag: false }),
+    );
   });
 
-  it("opens the native file input from the attachment button", async () => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
+  it("opens an image file picker from the attachment button", async () => {
+    await using _screen = await openDialog();
     const fileInput = dialog().element().querySelector<HTMLInputElement>('input[type="file"]')!;
     using open = vi.spyOn(fileInput, "click").mockImplementation(() => {});
+    expect(fileInput.accept).toBe("image/*");
 
-    await dialog().getByRole("button", { name: "Attach files" }).click();
+    await dialog().getByRole("button", { name: "Attach images" }).click();
 
     expect(open).toHaveBeenCalledOnce();
     await act(() => {
-      fileInput.files = imageTransfer().files;
+      fileInput.files = transferOf([pngFile()]).files;
       fileInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await expect.element(dialog().getByRole("img", { name: "diagram.png" })).toBeVisible();
@@ -448,49 +286,45 @@ describe("NoteCaptureDialog", () => {
   });
 
   it.each([
-    { bytes: 0, error: "'draft.txt' is empty or could not be read." },
-    { bytes: 1_024, error: null },
-    { bytes: 1_025, error: "'draft.txt' exceeds the 1 KB attachment limit." },
-  ])("validates a $bytes-byte attachment against the upload limit", async ({ bytes, error }) => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
+    { name: "a.txt", type: "text/plain", bytes: 1, error: "Only images can be added to a note." },
+    { name: "a.png", type: "image/png", bytes: 0, error: "'a.png' is empty or could not be read." },
+    { name: "a.png", type: "image/png", bytes: 1_024, error: null },
+    {
+      name: "a.png",
+      type: "image/png",
+      bytes: 1_025,
+      error: "'a.png' exceeds the 1 KB attachment limit.",
+    },
+  ])("checks a $bytes-byte $type before uploading", async ({ name, type, bytes, error }) => {
+    await using _screen = await openDialog();
 
-    await pasteFiles([new File([new Uint8Array(bytes)], "draft.txt", { type: "text/plain" })]);
+    await addFiles("paste", [new File([new Uint8Array(bytes)], name, { type })]);
 
-    if (error === null) {
-      expect(calls.startUpload).toHaveBeenCalledOnce();
-      expect(calls.startUpload.mock.calls[0]![0].image.file.size).toBe(1_024);
-      expect(dialog().getByRole("alert").query()).toBeNull();
-    } else {
-      expect(calls.startUpload).not.toHaveBeenCalled();
-      await expect.element(dialog().getByRole("alert")).toHaveTextContent(error);
-    }
+    expect(calls.startUpload).toHaveBeenCalledTimes(error === null ? 1 : 0);
+    if (error === null) expect(dialog().getByRole("alert").query()).toBeNull();
+    else await expect.element(dialog().getByRole("alert")).toHaveTextContent(error);
   });
 
-  it("keeps twenty files and rejects a twenty-first from the same paste", async () => {
-    setup();
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    const files = Array.from(
-      { length: 21 },
-      (_, index) => new File(["draft"], `draft-${index + 1}.txt`, { type: "text/plain" }),
+  it("keeps twenty images and refuses a twenty-first", async () => {
+    await using _screen = await openDialog();
+
+    await addFiles(
+      "paste",
+      Array.from(
+        { length: 21 },
+        (_, index) => new File(["x"], `shot-${index + 1}.png`, { type: "image/png" }),
+      ),
     );
 
-    await pasteFiles(files);
-
     expect(calls.startUpload).toHaveBeenCalledTimes(20);
-    await expect
-      .element(dialog().getByRole("button", { name: "Remove draft-20.txt" }))
-      .toBeInTheDocument();
-    expect(dialog().getByRole("button", { name: "Remove draft-21.txt" }).query()).toBeNull();
+    expect(dialog().getByRole("button", { name: "Remove shot-21.png" }).query()).toBeNull();
     await expect
       .element(dialog().getByRole("alert"))
-      .toHaveTextContent("A note can have up to 20 files.");
+      .toHaveTextContent("A note can have up to 20 images.");
   });
 
-  it("keeps a failed image visible and blocks saving until its upload is retried", async () => {
-    setup();
+  it("blocks saving while an upload has failed, until it is retried", async () => {
+    await using _screen = await openDialog();
     calls.startUpload.mockImplementation(({ image }) => {
       useAttachmentUploadStore.setState({
         uploadsByImageId: {
@@ -499,32 +333,98 @@ describe("NoteCaptureDialog", () => {
       });
     });
     calls.retryUpload.mockImplementation(acceptUpload);
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-    await addImage("paste");
+    await fill("Plan the release");
+    await addFiles("paste");
 
-    await expect.element(dialog().getByRole("img", { name: "diagram.png" })).toBeVisible();
     await expect.element(dialog().getByText("Upload refused.")).toBeVisible();
     await expect.element(saveButton()).toBeDisabled();
-    await shortcut(bodyField().element(), { ctrlKey: true });
-    expect(calls.create).not.toHaveBeenCalled();
+    await shortcut({ ctrlKey: true });
+    expect(calls.add).not.toHaveBeenCalled();
 
     await dialog().getByRole("button", { name: "Retry upload for diagram.png" }).click();
     await saveButton().click();
-    expect(calls.create).toHaveBeenCalledExactlyOnceWith({
-      environmentId,
-      input: { ...input, attachmentIds: ["pending-image-1"], attachmentNames: ["diagram.png"] },
-    });
+    expect(calls.add).toHaveBeenCalledExactlyOnceWith(
+      ...request({
+        said: "Plan the release",
+        flag: false,
+        attachmentIds: ["pending-image-1"],
+        attachmentNames: ["diagram.png"],
+      }),
+    );
+  });
+
+  it("sends one note and stays open while the save is pending", async () => {
+    await using _screen = await openDialog();
+    const response = Promise.withResolvers<typeof saved>();
+    calls.add.mockReturnValueOnce(response.promise);
+    await fill("Plan the release");
+
+    await saveButton().click();
+    await expect.element(dialog().getByRole("button", { name: "Saving…" })).toBeDisabled();
+    await shortcut({ ctrlKey: true });
+    await dismiss("Escape");
+    expect(calls.add).toHaveBeenCalledOnce();
+    await expect.element(dialog()).toBeVisible();
+
+    await act(() => response.resolve(saved));
+    await expect.element(dialog()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "the server refuses",
+      cause: Cause.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
+      message: "The disk is full.",
+    },
+    {
+      name: "the outcome is unknown",
+      cause: Cause.die(new Error("socket closed")),
+      message: "The server did not answer. The note may already be saved.",
+    },
+  ])("keeps the text and image and offers Retry when $name", async ({ cause, message }) => {
+    await using _screen = await openDialog();
+    calls.startUpload.mockImplementation(acceptUpload);
+    calls.add.mockResolvedValueOnce(AsyncResult.failure(cause));
+    await fill("Plan the release");
+    await addFiles("paste");
+
+    await saveButton().click();
+
+    await expect
+      .element(dialog().getByRole("alert").getByText(message, { exact: true }))
+      .toBeVisible();
+    await expect.element(noteField()).toHaveValue("Plan the release");
+    await expect.element(dialog().getByRole("img", { name: "diagram.png" })).toBeVisible();
+    expect(calls.releaseUpload).not.toHaveBeenCalled();
+    await dialog().getByRole("button", { name: "Retry", exact: true }).click();
+    expect(calls.add).toHaveBeenCalledTimes(2);
+    expect(calls.add.mock.calls[1]![0]).toEqual(calls.add.mock.calls[0]![0]);
+    await expect.element(dialog()).not.toBeInTheDocument();
+  });
+
+  it("gives up after thirty seconds, keeps the text and says it may be saved", async () => {
+    await using _screen = await openDialog();
+    calls.add.mockReturnValueOnce(Promise.withResolvers().promise);
+    await fill("Plan the release");
+    using _timers = fakeTimers();
+
+    await clickWithFakeTimers(saveButton());
+    await act(() => vi.advanceTimersByTimeAsync(29_999));
+    expect(dialog().getByRole("alert").query()).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+
+    expect(dialog().getByRole("alert").element().textContent).toContain(
+      "The server did not answer. The note may already be saved.",
+    );
+    expect(noteField().element()).toHaveValue("Plan the release");
+    expect(calls.add.mock.calls[0]![1].signal.aborted).toBe(true);
   });
 
   it.each(["Escape", "Close", "outside"] as const)(
-    "closes an empty editor via %s without asking",
+    "closes an empty dialog via %s without asking",
     async (via) => {
-      setup();
       using _confirm = { [Symbol.dispose]: confirmDialogs.subscribe(() => {}) };
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
+      await using _screen = await openDialog();
 
       await dismiss(via);
 
@@ -534,14 +434,12 @@ describe("NoteCaptureDialog", () => {
   );
 
   it.each(["Escape", "Close", "outside"] as const)(
-    "asks before discarding content via %s",
+    "asks before discarding an image via %s",
     async (via) => {
-      setup();
       using _confirm = { [Symbol.dispose]: confirmDialogs.subscribe(() => {}) };
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
+      await using _screen = await openDialog();
       using revoke = vi.spyOn(URL, "revokeObjectURL");
-      await addImage("paste");
+      await addFiles("paste");
       const source = dialog()
         .getByRole("img", { name: "diagram.png" })
         .element()
@@ -551,7 +449,7 @@ describe("NoteCaptureDialog", () => {
       expect(confirmDialogs.read()).toMatchObject({
         status: "confirming",
         variant: "destructive",
-        message: "Discard this note?\nWhat you wrote and any attached files will be lost.",
+        message: "Discard this note?\nWhat you wrote and any attached images will be lost.",
       });
       await act(() => {
         confirmDialogs.respond(confirmDialogs.read(), false);
@@ -570,210 +468,8 @@ describe("NoteCaptureDialog", () => {
     },
   );
 
-  it("disables Save and suppresses duplicate shortcuts or dismissal until creation finishes", async () => {
-    setup();
-    const response = Promise.withResolvers<typeof created>();
-    calls.create.mockReturnValueOnce(response.promise);
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-
-    await saveButton().click();
-    await expect.element(dialog().getByRole("button", { name: "Saving…" })).toBeDisabled();
-    await shortcut(titleField().element(), { ctrlKey: true });
-    await dismiss("Escape");
-    expect(calls.create).toHaveBeenCalledExactlyOnceWith({ environmentId, input });
-    await expect.element(dialog()).toBeVisible();
-
-    await act(() => response.resolve(created));
-    await expect.element(dialog()).not.toBeInTheDocument();
-  });
-
-  it.each(["list", "create"] as const)(
-    "keeps the draft and offers Retry when %s fails",
-    async (command) => {
-      setup();
-      calls[command].mockResolvedValueOnce(AsyncResult.fail(new Error("Disk is full.")));
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
-      await draft();
-
-      await saveButton().click();
-
-      await expect
-        .element(dialog().getByRole("alert").getByText("Disk is full.", { exact: true }))
-        .toBeVisible();
-      await expect.element(titleField()).toHaveValue(input.title);
-      await expect.element(bodyField()).toHaveValue(input.body);
-      await expect.element(retryButton()).toBeEnabled();
-      expect(calls.create).toHaveBeenCalledTimes(command === "list" ? 0 : 1);
-
-      await retryButton().click();
-      await expect.element(dialog()).not.toBeInTheDocument();
-      expect(calls.create).toHaveBeenLastCalledWith({ environmentId, input });
-      expect(calls.create).toHaveBeenCalledTimes(command === "list" ? 1 : 2);
-    },
-  );
-
-  it.each(["already listed", "still pending"] as const)(
-    "offers Retry exactly at the deadline and recovers the original create when it is %s",
-    async (state) => {
-      setup();
-      const response = Promise.withResolvers<typeof created>();
-      calls.create.mockReturnValueOnce(response.promise);
-      await using _screen = await render(<NoteCaptureDialogHost />);
-      await act(openNoteCapture);
-      await draft();
-      using _timers = fakeTimers();
-
-      await clickWithFakeTimers(saveButton());
-      expect(calls.create).toHaveBeenCalledOnce();
-      await act(() => vi.advanceTimersByTimeAsync(29_999));
-      expect(retryButton().query()).toBeNull();
-      expect(dialog().getByRole("button", { name: "Saving…" }).element()).toBeDisabled();
-
-      await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(dialog().getByRole("alert").element().textContent).toContain(
-        "The server did not answer.",
-      );
-      expect(titleField().element()).toHaveValue(input.title);
-      expect(bodyField().element()).toHaveValue(input.body);
-      if (state === "already listed") {
-        calls.list.mockResolvedValueOnce(
-          AsyncResult.success({
-            entries: [
-              {
-                tracker: "notes",
-                key: "2026-12-01-example",
-                title: "Plan the release",
-                repository: "acme/widgets",
-              },
-            ],
-          }),
-        );
-      }
-
-      await clickWithFakeTimers(retryButton());
-      expect(calls.create).toHaveBeenCalledExactlyOnceWith({ environmentId, input });
-      if (state === "still pending") {
-        expect(dialog().getByRole("button", { name: "Saving…" }).element()).toBeDisabled();
-        await act(() => vi.advanceTimersByTimeAsync(30_000));
-        expect(bodyField().element()).toHaveValue(input.body);
-        expect(retryButton().element()).toBeEnabled();
-        await clickWithFakeTimers(retryButton());
-        expect(calls.create).toHaveBeenCalledTimes(1);
-        await act(() => response.resolve(created));
-      }
-      expect(dialog().query()).toBeNull();
-    },
-  );
-
-  it("saves the title, label and image changed after a failed try onto the note it created", async () => {
-    setup();
-    calls.create.mockResolvedValueOnce(AsyncResult.fail(new Error("Reply lost.")));
-    calls.startUpload.mockImplementation(acceptUpload);
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-    await saveButton().click();
-    await expect
-      .element(dialog().getByRole("alert").getByText("Reply lost.", { exact: true }))
-      .toBeVisible();
-
-    calls.list.mockResolvedValueOnce(
-      AsyncResult.success({
-        entries: [
-          {
-            tracker: "notes",
-            key: "2026-12-01-example",
-            title: input.title,
-            repository: "acme/widgets",
-          },
-        ],
-      }),
-    );
-    await fill(titleField().element(), "Plan the release again");
-    await dialog().getByRole("button", { name: "Labels: No labels" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "planning" }).click();
-    await userEvent.keyboard("{Escape}");
-    await addImage("paste");
-    await retryButton().click();
-
-    await expect.element(dialog()).not.toBeInTheDocument();
-    expect(calls.create).toHaveBeenCalledOnce();
-    expect(calls.update).toHaveBeenCalledExactlyOnceWith({
-      environmentId,
-      input: {
-        projectId,
-        tracker: "notes",
-        host: "notes",
-        scope: "notes",
-        key: "2026-12-01-example",
-        title: "Plan the release again",
-        labels: ["planning"],
-        addAttachmentIds: ["pending-image-1"],
-        addAttachmentNames: ["diagram.png"],
-      },
-    });
-  });
-
-  it("starts the title, body and footer at the same edge, with equal insets, in the primitive's width", async () => {
-    setup();
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    await page.viewport(1280, 800);
-    await using _viewport = {
-      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
-    };
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await expect.element(titleField()).toBeVisible();
-
-    const contentLeft = (element: Element) =>
-      element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft);
-    const popup = dialog().element().getBoundingClientRect();
-    const title = titleField().element();
-    const chip = dialog()
-      .getByRole("combobox", { name: /^Repository:/ })
-      .element();
-    const save = saveButton().element();
-
-    expect(contentLeft(bodyField().element())).toBeCloseTo(contentLeft(title), 0);
-    expect(chip.getBoundingClientRect().left).toBeCloseTo(contentLeft(title), 0);
-    const border = getComputedStyle(dialog().element());
-    expect(
-      title.getBoundingClientRect().top - popup.top - parseFloat(border.borderTopWidth),
-    ).toBeCloseTo(
-      popup.bottom - save.getBoundingClientRect().bottom - parseFloat(border.borderBottomWidth),
-      0,
-    );
-    expect(popup.width).toBe(512);
-  });
-
-  it("can send the first create when the pre-save listing timed out", async () => {
-    setup();
-    calls.list.mockReturnValueOnce(Promise.withResolvers().promise);
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
-    await draft();
-    using _timers = fakeTimers();
-
-    await clickWithFakeTimers(saveButton());
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect(calls.create).not.toHaveBeenCalled();
-    expect(dialog().getByRole("alert").element().textContent).toContain(
-      "The server did not answer.",
-    );
-    expect(bodyField().element()).toHaveValue(input.body);
-
-    await clickWithFakeTimers(retryButton());
-    expect(calls.create).toHaveBeenCalledExactlyOnceWith({ environmentId, input });
-    expect(dialog().query()).toBeNull();
-  });
-
-  it("shows the reconnect message and no editor for a disconnected current environment", async () => {
-    setup("disconnected");
-    await using _screen = await render(<NoteCaptureDialogHost />);
-    await act(openNoteCapture);
+  it("shows the reconnect message and no editor for a disconnected environment", async () => {
+    await using _screen = await openDialog("disconnected");
 
     await expect
       .element(
@@ -785,7 +481,6 @@ describe("NoteCaptureDialog", () => {
       .toBeVisible();
     expect(dialog().getByRole("textbox").query()).toBeNull();
     expect(saveButton().query()).toBeNull();
-    expect(calls.list).not.toHaveBeenCalled();
-    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.add).not.toHaveBeenCalled();
   });
 });

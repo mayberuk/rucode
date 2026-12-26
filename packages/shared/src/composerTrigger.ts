@@ -269,3 +269,9 @@ export function parseHandoffCommand(text: string): { note: string } | null {
   const match = /^\/handoff(?:\s+([\s\S]*))?$/i.exec(text.trim());
   return match ? { note: match[1]?.trim() ?? "" } : null;
 }
+
+/** `/note <words>` or `/flag <words>` as the whole message. Empty `said` means nothing to save yet. */
+export function parseNoteCommand(text: string): { said: string; flag: boolean } | null {
+  const match = /^\/(note|flag)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+  return match ? { said: match[2]?.trim() ?? "", flag: match[1]?.toLowerCase() === "flag" } : null;
+}

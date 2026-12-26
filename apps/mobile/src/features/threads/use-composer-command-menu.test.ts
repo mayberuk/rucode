@@ -101,6 +101,23 @@ describe("mobile slash commands", () => {
     expect(build(false)).toEqual([]);
     expect(build(true, false)).toEqual([]);
   });
+
+  it("offers /note and /flag over a provider's own, only in a thread at the message start", () => {
+    const build = (query: string, hasThread = true, atMessageStart = true) =>
+      buildComposerSlashCommandItems({
+        query,
+        atMessageStart,
+        hasThread,
+        selectedProviderStatus: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          slashCommands: [{ name: "note", description: "A provider's note" }],
+        },
+      }).map((item) => [item.id, item.description]);
+    expect(build("note")).toEqual([["cmd:note", "Save a note"]]);
+    expect(build("flag")).toEqual([["cmd:flag", "Flag something broken"]]);
+    expect(build("note", false)).toEqual([["pcmd:note", "A provider's note"]]);
+    expect(build("flag", true, false)).toEqual([]);
+  });
 });
 
 describe("mobile model mentions", () => {

@@ -36,7 +36,9 @@ export type ComposerSlashCommand =
   | "btw"
   | "clear"
   | "handoff"
-  | "fork";
+  | "fork"
+  | "note"
+  | "flag";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export function isPathSuggestionCurrent(

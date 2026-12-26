@@ -222,6 +222,7 @@ import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { savedNoteNoticeAtom } from "./noteCommand";
 import {
   notifyClipboardWriteStart,
   subscribeClipboardWriteStart,
@@ -3838,7 +3839,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const closeVideoPreview = () =>
     setPreview((current) => (current === null ? null : { ...current, video: null }));
   const [toast, setToast] = useState<{ message: string; until: number } | null>(null);
-  const toastExpired = useDeadlinePassed(toast?.until ?? null);
+  const savedNote = useAtomValue(savedNoteNoticeAtom);
+  const noteToast =
+    savedNote?.threadKey === scopedThreadKey(props.environmentId, props.threadId)
+      ? savedNote
+      : null;
+  const latestToast = noteToast && noteToast.until > (toast?.until ?? 0) ? noteToast : toast;
+  const toastExpired = useDeadlinePassed(latestToast?.until ?? null);
   const showToast = useStableCallback((message: string) =>
     setToast({ message, until: Date.now() + 2_000 }),
   );
@@ -5722,7 +5729,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           onRequestClose={closeFilePreview}
           onAttachFile={props.onAttachPreviewFile}
         />
-        {toast && !toastExpired ? (
+        {latestToast && !toastExpired ? (
           <View
             pointerEvents="none"
             className="absolute z-[100]"
@@ -5732,7 +5739,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               right: contentRightInset + 12,
             }}
           >
-            <Toast message={toast.message} singleLine />
+            <Toast message={latestToast.message} singleLine={latestToast !== noteToast} />
           </View>
         ) : null}
       </View>

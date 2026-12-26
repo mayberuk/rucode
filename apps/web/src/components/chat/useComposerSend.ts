@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
 import { AsyncResult } from "effect/reactivity";
-import { type M, useMessages, msg, plural, part } from "gt-react";
+import { type M, useMessages, getLocale, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -157,6 +157,13 @@ import {
   readNoteLinkMetadata,
 } from "../../state/notes";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { decideNoteCommand } from "./noteCommand";
+import { NOTE_BODY_MAX, NOTE_MAX_FILES } from "../issue/noteCapture.logic";
+import { noteLinkOptions } from "../notes/notesSearch.logic";
+import { addNoteWithinDeadline, showNoteSavedToast } from "../issue/NoteCaptureDialog";
+import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
+import { noteEnvironment } from "../../state/notes";
+import { refreshIssueLists } from "../../state/issues";
 import type { SideChatMessage } from "./useSideChat";
 import {
   FORK_UNAVAILABLE,
@@ -166,6 +173,7 @@ import {
 import {
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
+  awaitAttachmentUploads,
   readAttachmentUpload,
   releaseDraftAttachments,
   retryAttachmentUpload,
@@ -283,6 +291,9 @@ function draftNotesIn(target: ComposerThreadTarget, prompt: string) {
     useComposerDraftStore.getState().getComposerDraft(target)?.noteContexts ?? [];
   return referencedNoteContexts({ prompt, noteContexts });
 }
+
+// Saves in flight, by draft and words, so a second Enter does not save a note twice.
+const savingNotes = new Set<string>();
 
 type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
 type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
@@ -615,6 +626,154 @@ export function useComposerSend(input: ComposerSendInput) {
 
   // Named so a note's Retry can send again without reaching back through `onSendWithRouting`,
   // which wraps this and would make the callback capture itself.
+  const startDraftAttachmentUploads = (
+    attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
+  ) => {
+    for (const attachment of attachments) {
+      const upload =
+        readAttachmentUpload(attachment.id)?.status === "failed"
+          ? retryAttachmentUpload
+          : startAttachmentUpload;
+      upload({ environmentId, image: attachment, draftTarget: composerDraftTarget });
+    }
+  };
+  const addNote = useAtomCommand(noteEnvironment.add, { reportFailure: false });
+  const readNoteCommand = (prompt: string, answeringQuestion: boolean) =>
+    decideNoteCommand({
+      prompt,
+      editingQueuedMessage: queuedRunEdit.isEditing,
+      answeringQuestion,
+      approvalWaiting: pendingApprovals.length > 0,
+      draft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+    });
+
+  const saveNoteCommand = async (detachedPrompt: string | null, answeringQuestion: boolean) => {
+    const held = holdComposerSend(composerDraftTarget);
+    if (held && (await held).status === "cancelled") return;
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const prompt = detachedPrompt ?? (held ? (draft?.prompt ?? "") : promptRef.current);
+    const command = readNoteCommand(prompt, answeringQuestion);
+    if (!command || !activeThread) return;
+    const notSaved = (description: string) =>
+      toastManager.add(
+        stackedThreadToast({ type: "error", title: m(msg("Note not saved")), description }),
+      );
+    // A dictation sent after leaving the thread carries words the draft may not hold.
+    const keepWords = () => {
+      const current =
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
+      if (current.includes(prompt)) return;
+      const next = current.trim() === "" ? prompt : `${prompt} ${current}`;
+      setComposerDraftPrompt(composerDraftTarget, next);
+      writeToEditor(next);
+    };
+    if (command.kind !== "save") {
+      keepWords();
+      notSaved(
+        command.kind === "no-words"
+          ? m(msg("Write what to save after the command."))
+          : command.kind === "too-long"
+            ? m(msg`Use ${{ max: NOTE_BODY_MAX.toLocaleString(getLocale()) }} characters or fewer.`)
+            : command.kind === "too-many-images"
+              ? m(msg`A note can have up to ${{ max: NOTE_MAX_FILES }} images.`)
+              : m(
+                  msg(
+                    "A note holds words and images only. Remove the other attachments, then send again.",
+                  ),
+                ),
+      );
+      return;
+    }
+    if (activeEnvironmentUnavailable) {
+      keepWords();
+      notSaved(m(msg("Reconnecting to the environment. Try again once it is connected.")));
+      return;
+    }
+    const saving = `${composerTargetKey(composerDraftTarget)}\n${prompt}`;
+    if (savingNotes.has(saving)) return;
+    savingNotes.add(saving);
+    try {
+      const images = draft?.images ?? [];
+      let attachmentIds: ReadonlyArray<string> = [];
+      if (images.length > 0) {
+        try {
+          startDraftAttachmentUploads(images);
+          await awaitAttachmentUploads(images.map((image) => image.id));
+          attachmentIds = boundAttachmentIds(
+            await prepareTurnAttachments({
+              environmentId,
+              attachments: images,
+              usesAttachmentUploads: true,
+              draftTarget: composerDraftTarget,
+            }),
+            images,
+          );
+        } catch (error) {
+          keepWords();
+          notSaved(readableFailure(error, m(msg("The note could not be saved."))));
+          return;
+        }
+      }
+      const outcome = await addNoteWithinDeadline((signal) =>
+        addNote(
+          {
+            environmentId,
+            input: {
+              said: command.said,
+              flag: command.flag,
+              // The server links the thread's newest message itself.
+              ...(isServerThread ? { threadId: activeThread.id } : {}),
+              ...(attachmentIds.length > 0
+                ? { attachmentIds, attachmentNames: images.map((image) => image.name) }
+                : {}),
+            },
+          },
+          { signal },
+        ),
+      );
+      if (outcome.status !== "saved") {
+        keepWords();
+        notSaved(
+          outcome.status === "refused"
+            ? readableFailure(outcome.error, m(msg("The note could not be saved.")))
+            : m(msg("The server did not answer. The note may already be saved.")),
+        );
+        return;
+      }
+      refreshIssueLists(environmentId);
+      const current = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      // Anything typed or attached while saving stays, with the words it was added to.
+      if (
+        current?.prompt === prompt &&
+        current.images.length === images.length &&
+        current.images.every((image, index) => image.id === images[index]?.id) &&
+        readNoteCommand(prompt, answeringQuestion)?.kind === "save"
+      ) {
+        clearComposerDraftContent(composerDraftTarget);
+        writeToEditor("");
+        releaseDraftAttachments(images);
+        for (const image of images) {
+          if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+        }
+      }
+      showNoteSavedToast({
+        // A bare `/flag` corrects the agent elsewhere, so say that this one did not reach it.
+        title: command.flag ? m(msg("Saved to notes. Not sent to the agent.")) : m(msg("Saved")),
+        openLabel: m(msg("Open note")),
+        open: () =>
+          void navigate(
+            noteLinkOptions({
+              environmentId,
+              projectId: activeThread.projectId,
+              key: outcome.note.key,
+            }),
+          ),
+      });
+    } finally {
+      savingNotes.delete(saving);
+    }
+  };
+
   const onSend = async function sendComposerMessage(
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -687,6 +846,10 @@ export function useComposerSend(input: ComposerSendInput) {
       Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
+    if (!directAnnotation && readNoteCommand(promptAtSend, answeringQuestion)) {
+      await saveNoteCommand(detachedOverride?.prompt ?? null, answeringQuestion);
+      return;
+    }
     // An answer responds to the open request rather than starting a turn, so the new-message
     // guards below (loading, busy, provider) must not swallow it.
     if (answeringQuestion && !startsSideChat && !directAnnotation) {
@@ -814,17 +977,6 @@ export function useComposerSend(input: ComposerSendInput) {
         };
       }
     }
-    const startDraftAttachmentUploads = (
-      attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>,
-    ) => {
-      for (const attachment of attachments) {
-        const upload =
-          readAttachmentUpload(attachment.id)?.status === "failed"
-            ? retryAttachmentUpload
-            : startAttachmentUpload;
-        upload({ environmentId, image: attachment, draftTarget: composerDraftTarget });
-      }
-    };
     const warnStrandedThreadContext = (
       text: string,
       records: ReadonlyArray<ThreadContextRecord>,

@@ -92,7 +92,8 @@ export function decodeSentNote(record: ComposerContextRecord | undefined): SentN
 }
 
 export function noteIssueState(stateName: string): IssueState {
-  return stateName === "Done"
+  // A sent message keeps the state name of its day, and closed notes were once named Done.
+  return stateName === "Closed" || stateName === "Done"
     ? { category: "closed", name: stateName, closeReason: "completed" }
     : { category: "open", name: stateName };
 }

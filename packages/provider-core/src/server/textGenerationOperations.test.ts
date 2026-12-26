@@ -414,3 +414,251 @@ describe("generateTranscriptionPostProcessing", () => {
     );
   });
 });
+
+const noteInput = {
+  cwd: "/home/user/acme/app",
+  said: "the sidebar flickers when I switch threads",
+  flag: false,
+  today: "2026-12-25",
+  threadTitle: null,
+  threadContext: null,
+  repository: null,
+  candidates: [
+    { id: "note-1", title: "Copy button does nothing", said: "copy is broken" },
+    { id: "note-2", title: "Sidebar blinks", said: "the list blinks" },
+  ],
+  modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+};
+
+const noteReply = {
+  title: "Sidebar flickers when switching threads",
+  kind: "problem",
+  gist: "The thread list goes blank for a moment.",
+  want: "The list stays still.",
+  where: "The left sidebar",
+  done: ["Nothing blinks.", "The list keeps its place."],
+  ask: null,
+  blocks: null,
+  repeatOf: null,
+};
+
+const phoneAsk = {
+  question: "Does it happen on your phone too?",
+  line: "where",
+  answers: [
+    { label: "Yes", sentence: "The sidebar on laptop and phone." },
+    { label: "No", sentence: "The sidebar on the laptop only." },
+  ],
+};
+
+const writeUpFrom = (reply: string) =>
+  fromRunner("Stub", (request) => {
+    assert.strictEqual(request.operation, "generateNoteWriteUp");
+    assert.strictEqual(request.cwd, noteInput.cwd);
+    assert.deepEqual(request.modelSelection, noteInput.modelSelection);
+    assert.include(request.prompt, noteInput.said);
+    return decodeJsonReply(request, "Stub", reply);
+  }).generateNoteWriteUp(noteInput);
+
+it.effect("trims a note write-up and cuts it to its limits", () =>
+  Effect.gen(function* () {
+    const writeUp = yield* writeUpFrom(
+      JSON.stringify({
+        title: `  ${"T".repeat(100)}  `,
+        kind: "idea",
+        gist: "  A list that\nstays still.  ",
+        want: "  No blinking.  ",
+        where: "  The sidebar  ",
+        done: [" One. ", "  ", " Two. ", " Three. ", " Four. "],
+        ask: {
+          question: "  Where?  ",
+          line: "where",
+          answers: [
+            { label: " A ", sentence: " First. " },
+            { label: " B ", sentence: " Second. " },
+            { label: " C ", sentence: " Third. " },
+            { label: " D ", sentence: " Fourth. " },
+          ],
+        },
+        blocks: "  Recap 2  ",
+        repeatOf: " note-2 ",
+      }),
+    );
+
+    assert.deepEqual(writeUp, {
+      title: "T".repeat(80),
+      kind: "idea",
+      gist: "A list that stays still.",
+      want: "No blinking.",
+      where: "The sidebar",
+      done: ["One.", "Two.", "Three."],
+      ask: {
+        question: "Where?",
+        line: "where",
+        answers: [
+          { label: "A", sentence: "First." },
+          { label: "B", sentence: "Second." },
+          { label: "C", sentence: "Third." },
+        ],
+      },
+      blocks: "Recap 2",
+      repeatOf: "note-2",
+    });
+  }),
+);
+
+it.effect.each([
+  { name: "a repeat that was not a candidate", field: { repeatOf: "note-3" } },
+  { name: "an empty repeat", field: { repeatOf: "" } },
+  { name: "a blank blocked job", field: { blocks: "  " } },
+  {
+    name: "a question with one answer",
+    field: { ask: { ...phoneAsk, answers: phoneAsk.answers.slice(0, 1) } },
+  },
+  {
+    name: "a question with a blank answer label",
+    field: {
+      ask: { ...phoneAsk, answers: [phoneAsk.answers[0], { label: " ", sentence: "Only." }] },
+    },
+  },
+  {
+    name: "a question with a blank answer sentence",
+    field: {
+      ask: { ...phoneAsk, answers: [phoneAsk.answers[0], { label: "No", sentence: " " }] },
+    },
+  },
+  { name: "a blank question", field: { ask: { ...phoneAsk, question: " " } } },
+])("returns null for $name", ({ field }) =>
+  Effect.gen(function* () {
+    const writeUp = yield* writeUpFrom(JSON.stringify({ ...noteReply, ...field }));
+
+    assert.deepEqual<unknown>(writeUp, noteReply);
+  }),
+);
+
+it.effect("keeps a write-up that names no place and holds one check", () =>
+  Effect.gen(function* () {
+    const thin = { ...noteReply, where: "", done: ["Only."] };
+    const writeUp = yield* writeUpFrom(JSON.stringify(thin));
+
+    assert.deepEqual<unknown>(writeUp, thin);
+  }),
+);
+
+it.effect("keeps a question with two answers", () =>
+  Effect.gen(function* () {
+    const writeUp = yield* writeUpFrom(JSON.stringify({ ...noteReply, ask: phoneAsk }));
+
+    assert.deepEqual<unknown>(writeUp, { ...noteReply, ask: phoneAsk });
+  }),
+);
+
+it.effect.each([
+  { name: "no JSON", reply: "No structured reply" },
+  { name: "a missing title", reply: JSON.stringify({ ...noteReply, title: undefined }) },
+  { name: "an unknown kind", reply: JSON.stringify({ ...noteReply, kind: "task" }) },
+  {
+    name: "a question about an unknown line",
+    reply: JSON.stringify({ ...noteReply, ask: { ...phoneAsk, line: "title" } }),
+  },
+  { name: "a blank title", reply: JSON.stringify({ ...noteReply, title: " " }) },
+  { name: "a blank gist", reply: JSON.stringify({ ...noteReply, gist: " " }) },
+  { name: "a blank want", reply: JSON.stringify({ ...noteReply, want: " " }) },
+  { name: "no checks", reply: JSON.stringify({ ...noteReply, done: [" "] }) },
+])("fails a note write-up reply with $name", ({ reply }) =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(writeUpFrom(reply));
+
+    assert.instanceOf(error, TextGenerationError);
+    assert.strictEqual(error.operation, "generateNoteWriteUp");
+  }),
+);
+
+const repeatInput = {
+  cwd: "/home/user/acme/app",
+  report: { said: "the sidebar flickers again", at: "2026-12-25T10:00:00Z" },
+  fixed: {
+    title: "Sidebar flickers",
+    said: "the sidebar flickers",
+    gist: "The list blinks.",
+    want: "It stays still.",
+    where: "The sidebar",
+    done: ["Nothing blinks."],
+    closedAt: "2026-12-20T10:00:00Z",
+  },
+  built: {
+    label: "#12",
+    title: "Keep the list mounted",
+    description: "The list is no longer remounted.",
+    files: ["apps/web/src/Sidebar.tsx"],
+  },
+  modelSelection: { instanceId: ProviderInstanceId.make("acme-provider"), model: "acme-model" },
+};
+
+const repeatReply = {
+  verdict: "same",
+  reason: "The list blinks again where it was fixed.",
+  tryIt: "Run the sidebar test.",
+};
+
+const repeatCheckFrom = (reply: string) =>
+  fromRunner("Stub", (request) => {
+    assert.strictEqual(request.operation, "checkNoteRepeat");
+    assert.strictEqual(request.cwd, repeatInput.cwd);
+    assert.deepEqual(request.modelSelection, repeatInput.modelSelection);
+    assert.include(request.prompt, repeatInput.report.said);
+    assert.include(request.prompt, repeatInput.built.description);
+    return decodeJsonReply(request, "Stub", reply);
+  }).checkNoteRepeat(repeatInput);
+
+it.effect.each([
+  { name: "keeps a way to try the same fault", field: {}, expected: {} },
+  {
+    name: "trims the reason and the way to try it",
+    field: { reason: "  It blinks.  ", tryIt: "  Run it.  " },
+    expected: { reason: "It blinks.", tryIt: "Run it." },
+  },
+  {
+    name: "cuts the reason and the way to try it to 400 characters",
+    field: { reason: "r".repeat(401), tryIt: "t".repeat(401) },
+    expected: { reason: "r".repeat(400), tryIt: "t".repeat(400) },
+  },
+  {
+    name: "drops an emoji that the 400 character cut would split",
+    field: { reason: `${"r".repeat(399)}😀` },
+    expected: { reason: "r".repeat(399) },
+  },
+  { name: "has no way to try when it is empty", field: { tryIt: "" }, expected: { tryIt: null } },
+  { name: "has no way to try when it is blank", field: { tryIt: "  " }, expected: { tryIt: null } },
+  { name: "has no way to try when it is null", field: { tryIt: null }, expected: { tryIt: null } },
+  {
+    name: "has no way to try a different fault",
+    field: { verdict: "different" },
+    expected: { verdict: "different", tryIt: null },
+  },
+  {
+    name: "has no way to try an unsettled report",
+    field: { verdict: "unsure" },
+    expected: { verdict: "unsure", tryIt: null },
+  },
+])("a note repeat check $name", ({ field, expected }) =>
+  Effect.gen(function* () {
+    const check = yield* repeatCheckFrom(JSON.stringify({ ...repeatReply, ...field }));
+
+    assert.deepEqual<unknown>(check, { ...repeatReply, ...expected });
+  }),
+);
+
+it.effect.each([
+  { name: "no JSON", reply: "No structured reply" },
+  { name: "another verdict", reply: JSON.stringify({ ...repeatReply, verdict: "maybe" }) },
+  { name: "no reason", reply: JSON.stringify({ ...repeatReply, reason: undefined }) },
+  { name: "a blank reason", reply: JSON.stringify({ ...repeatReply, reason: " " }) },
+])("fails a note repeat check reply with $name", ({ reply }) =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(repeatCheckFrom(reply));
+
+    assert.instanceOf(error, TextGenerationError);
+    assert.strictEqual(error.operation, "checkNoteRepeat");
+  }),
+);

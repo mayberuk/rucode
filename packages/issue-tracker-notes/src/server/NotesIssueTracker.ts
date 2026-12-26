@@ -9,13 +9,18 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as PlatformError from "effect/PlatformError";
 import {
   IssueTrackerKind,
+  NoteError,
+  NoteSource,
   type IssueActor,
   type IssueCapabilities,
   type IssueState,
+  type Note,
+  type NoteAttachment,
 } from "@t3tools/contracts";
 import {
   IssueTrackerError,
@@ -32,9 +37,25 @@ import {
   parseNoteFile,
   rewriteNote,
   serializeNewNote,
+  type NoteChanges,
   type NoteDocument,
+  type NoteFields,
   type NoteStateValue,
 } from "./noteFile.ts";
+import {
+  newNoteText,
+  newNoteTicket,
+  noteChanges,
+  noteHistory,
+  NotePatch,
+  noteSaid,
+  noteStatus,
+  readNoteTicket,
+  STATUS_OF_STATE,
+  type NoteDraft,
+  type NoteTicket,
+  type StoredNote,
+} from "./noteTicket.ts";
 
 export const NOTES_TRACKER_KIND = "notes";
 export const NOTES_HOST = "notes";
@@ -45,6 +66,31 @@ export interface NotesTrackerOptions {
   readonly directory: Effect.Effect<string>;
   readonly now?: () => Date;
   readonly random?: () => number;
+}
+
+export interface NewNote extends NoteDraft {
+  readonly attachments: ReadonlyArray<TrackerAttachmentUpload>;
+}
+
+/** The notes as tickets, over the same files, cache and write locks as the tracker. */
+export interface NotesStore {
+  /** Every readable note that has not joined another, in no particular order. */
+  readonly list: Effect.Effect<ReadonlyArray<Note>, NoteError>;
+  readonly get: (key: string) => Effect.Effect<Note, NoteError>;
+  readonly add: (note: NewNote) => Effect.Effect<Note, NoteError>;
+  /**
+   * Runs `change` on a fresh read while no other write to the note can start, so two callers never
+   * lose each other's work. Null writes nothing. Returns the note as it then stands.
+   */
+  readonly update: (
+    key: string,
+    change: (note: Note) => NotePatch | null,
+  ) => Effect.Effect<Note, NoteError>;
+  /**
+   * Moves the repeat `key`, with the repeats it had collected, to `into` or to whichever note
+   * `into` has joined. Returns that note. Safe to run again after it stopped half way.
+   */
+  readonly join: (key: string, into: string) => Effect.Effect<Note, NoteError>;
 }
 
 const KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
@@ -66,14 +112,25 @@ const CAPABILITIES: IssueCapabilities = {
 /** Notes have no accounts: whoever runs this server wrote every one of them. */
 const VIEWER: IssueActor = { login: "you", name: null, avatarUrl: null };
 
-const NOTE_STATES: ReadonlyArray<{ readonly value: NoteStateValue; readonly state: IssueState }> = [
+const NOTE_STATES: ReadonlyArray<{
+  readonly value: NoteStateValue;
+  readonly state: IssueState;
+  /** What older apps, which know the states by their first names, still ask for. */
+  readonly formerName?: string;
+}> = [
   { value: "open", state: { category: "open", name: "Open" } },
-  { value: "in-progress", state: { category: "open", name: "In progress" } },
-  { value: "done", state: { category: "closed", name: "Done" } },
+  {
+    value: "in-progress",
+    state: { category: "open", name: "Picked up" },
+    formerName: "In progress",
+  },
+  { value: "done", state: { category: "closed", name: "Closed" }, formerName: "Done" },
 ];
 
 const ATTACHMENTS_FOLDER = "attachments";
 const MAX_KEY_ATTEMPTS = 8;
+/** How many notes `join` follows from one to the one it joined. */
+const MAX_JOIN_STEPS = 10;
 /** Far above any note a person writes; a bigger `.md` is a log or a dump that would sit in memory. */
 const MAX_NOTE_BYTES = 1024 * 1024;
 /** In UTF-8 bytes: leaves room under the 255-byte file name limit for a de-duplicating suffix. */
@@ -150,6 +207,18 @@ const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
 const notFound = (operation: string) =>
   fail(operation, "not-found", "There is no note by that key.");
 
+const toNoteError = (error: IssueTrackerError) =>
+  new NoteError({
+    reason: error.reason === "not-found" ? "not_found" : "failed",
+    detail: error.detail.trim() || "The notes folder could not be used.",
+  });
+
+// Decoding also drops fields the type does not name, such as the user's words.
+const decodePatch = Schema.decodeEffect(NotePatch);
+const decodeSource = Schema.decodeEffect(Schema.NullOr(NoteSource));
+
+const invalid = (detail: string) => new NoteError({ reason: "invalid", detail });
+
 const failedOn =
   (operation: string) =>
   <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
@@ -208,16 +277,20 @@ interface CachedNote {
   readonly mtimeMs: number;
   readonly size: number;
   readonly doc: NoteDocument;
+  readonly ticket: NoteTicket;
 }
 
-interface ListedNote {
+interface ListedNote extends StoredNote {
   readonly summary: TrackerIssueSummary;
-  readonly body: string;
 }
 
 export const make = Effect.fn("NotesIssueTracker.make")(function* (
   options: NotesTrackerOptions,
-): Effect.fn.Return<IssueTrackerApi, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  IssueTrackerApi & { readonly notes: NotesStore },
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const now = options.now ?? (() => new Date());
@@ -226,6 +299,8 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
   const parsed = new Map<string, CachedNote>();
   const warned = new Map<string, string>();
   const writing = new Map<string, Semaphore.Semaphore>();
+  // Two joins in opposite directions would each pass the circle check and hide both notes.
+  const joining = Semaphore.makeUnsafe(1);
 
   // A relative setting would resolve against the server's working directory, which nobody chose.
   const folderFor = (operation: string) =>
@@ -295,12 +370,14 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
   });
 
   const toNote = Effect.fnUntraced(function* (file: string, key: string, note: CachedNote) {
-    const { fields } = note.doc;
+    const { doc, ticket } = note;
+    const { fields } = doc;
     const createdAt = isoOr(fields.created, isoOfMillis(note.mtimeMs));
     const stamped = isoOr(fields.updated, createdAt);
     // An editor or an agent changes the file without touching its front matter.
     const updatedAt = Date.parse(stamped) >= note.mtimeMs ? stamped : isoOfMillis(note.mtimeMs);
     const known = NOTE_STATES.find((entry) => entry.value === fields.state) ?? NOTE_STATES[0]!;
+    const closedAt = known.state.category === "closed" ? (ticket.closedAt ?? stamped) : null;
     const repository = fields.repository?.trim();
     const labels = [
       ...new Set(fields.labels.map((label) => label.trim()).filter((label) => label !== "")),
@@ -314,14 +391,19 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       state: known.state,
       createdAt,
       updatedAt,
-      closedAt: known.state.category === "closed" ? stamped : null,
+      closedAt,
       assignees: [],
       labels: labels.map((name) => ({ name, color: null })),
       commentCount: 0,
       ...(repository && repository.length <= 512 ? { repository } : {}),
     };
-    return { summary, body: note.doc.body } satisfies ListedNote;
+    return { summary, doc, ticket, created: createdAt, closedAt } satisfies ListedNote;
   });
+
+  const parseCached = (key: string, text: string, modified: Date, size: number): CachedNote => {
+    const doc = parseNoteFile(text, { key, modified });
+    return { mtimeMs: modified.getTime(), size, doc, ticket: readNoteTicket(doc) };
+  };
 
   /** Null when no regular note file is there. */
   const readCached = Effect.fnUntraced(function* (operation: string, file: string, key: string) {
@@ -338,11 +420,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     const read = yield* readNoteText(operation, file);
     if (read === null) return null;
     const modified = Option.getOrElse(read.info.mtime, () => new Date(0));
-    const note: CachedNote = {
-      mtimeMs: modified.getTime(),
-      size: Number(read.info.size),
-      doc: parseNoteFile(read.text, { key, modified }),
-    };
+    const note = parseCached(key, read.text, modified, Number(read.info.size));
     parsed.set(file, note);
     return note;
   });
@@ -382,7 +460,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     const notes = yield* Effect.forEach(noteNames, (name) => readListed(folder, name), {
       concurrency: 16,
     });
-    return notes.filter((note) => note !== null);
+    return notes.filter((note) => note !== null).filter((note) => note.ticket.joined === null);
   });
 
   const readOne = Effect.fn("NotesIssueTracker.readOne")(function* (
@@ -402,6 +480,10 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     file: string,
     text: string,
   ) {
+    // The reader refuses a bigger file, so writing one would lose the note from every list.
+    if (byteLength(text) > MAX_NOTE_BYTES) {
+      return yield* fail(operation, "failed", "The note would be over 1 MiB, so it is not saved.");
+    }
     const nonce = yield* Random.nextIntBetween(0, 2 ** 31);
     const temp = path.join(path.dirname(file), `.${path.basename(file)}.${nonce.toString(36)}.tmp`);
     yield* fs.writeFileString(temp, text).pipe(
@@ -550,10 +632,11 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
   });
 
   /** Read immediately before writing, so a field edited elsewhere since the last read survives. */
-  const rewrite = Effect.fn("NotesIssueTracker.rewrite")(function* (
+  const rewrite = Effect.fn("NotesIssueTracker.rewrite")(function* <E>(
     operation: string,
     rawKey: string,
-    changes: Parameters<typeof rewriteNote>[1],
+    /** Null leaves the file as it is. */
+    change: (note: ListedNote, at: string) => Effect.Effect<NoteChanges | null, E>,
     additions: ReadonlyArray<TrackerAttachmentUpload> = [],
     removals: ReadonlyArray<string> = [],
   ) {
@@ -565,7 +648,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       lock = Semaphore.makeUnsafe(1);
       writing.set(file, lock);
     }
-    yield* Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
       const read = yield* readNoteText(operation, file);
       if (read === null) return yield* notFound(operation);
       if (hasBrokenFrontMatter(read.text)) {
@@ -575,21 +658,24 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
           "The front matter at the top of this note is not valid YAML. Fix it in the file, then try again.",
         );
       }
-      const doc = parseNoteFile(read.text, {
+      const modified = Option.getOrElse(read.info.mtime, () => new Date(0));
+      const note = yield* toNote(
+        file,
         key,
-        modified: Option.getOrElse(read.info.mtime, () => new Date(0)),
-      });
+        parseCached(key, read.text, modified, Number(read.info.size)),
+      );
+      const at = now();
+      const changes = yield* change(note, at.toISOString());
+      if (changes === null) return note;
+      const text = rewriteNote(note.doc, changes);
       yield* updateAttachments(
         folder,
         key,
         additions,
         removals,
-        writeAtomically(
-          operation,
-          file,
-          rewriteNote(doc, { ...changes, updated: now().toISOString() }),
-        ),
+        writeAtomically(operation, file, text),
       );
+      return yield* toNote(file, key, parseCached(key, text, at, byteLength(text)));
     }).pipe(Semaphore.withPermit(lock));
   });
 
@@ -605,6 +691,202 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     return yield* fail("create", "failed", "Could not pick an unused name for the note.");
   });
 
+  const newFields = (key: string, created: string) =>
+    ({
+      id: key,
+      title: key,
+      state: "open",
+      repository: null,
+      labels: [],
+      created,
+      updated: created,
+    }) satisfies NoteFields;
+
+  const createNote = Effect.fn("NotesIssueTracker.createNote")(function* (
+    attachments: ReadonlyArray<TrackerAttachmentUpload>,
+    textOf: (key: string, created: string) => string,
+  ) {
+    const folder = yield* folderFor("create");
+    yield* fs.makeDirectory(folder, { recursive: true }).pipe(failedOn("create"));
+    const key = yield* freshKey(folder);
+    // Files land before the note, so no reader sees a note naming files not there yet.
+    if (attachments.length > 0) {
+      const base = yield* fs
+        .makeDirectory(path.join(folder, ATTACHMENTS_FOLDER), { recursive: true })
+        .pipe(Effect.andThen(realSubfolder(folder, ATTACHMENTS_FOLDER)), failedOn("create"));
+      if (base === null) {
+        return yield* fail(
+          "create",
+          "failed",
+          "The attachments folder inside the notes folder is a link out of it, so no files are copied.",
+        );
+      }
+      const target = path.join(base, key);
+      // Removed on failure only once made here: a folder that already existed is not this note's.
+      yield* fs
+        .makeDirectory(target)
+        .pipe(
+          Effect.andThen(
+            copyAttachments(attachments, target, new Set()).pipe(
+              Effect.onError(() =>
+                fs.remove(target, { recursive: true, force: true }).pipe(Effect.ignore),
+              ),
+            ),
+          ),
+          failedOn("create"),
+        );
+    }
+    const at = now();
+    const text = textOf(key, at.toISOString());
+    const file = notePath(folder, key);
+    yield* writeAtomically("create", file, text);
+    return yield* toNote(file, key, parseCached(key, text, at, byteLength(text)));
+  });
+
+  const attachmentsOf = Effect.fnUntraced(function* (root: string, keys: ReadonlyArray<string>) {
+    // A repeat's key comes from front matter a person can edit, so it is checked like a caller's.
+    const files = yield* Effect.forEach([...new Set(keys)].filter(isNoteKey), (key) =>
+      readAttachmentFiles("listAttachments", root, key).pipe(
+        Effect.map((found) =>
+          found.map(({ name, sizeBytes }): NoteAttachment => ({
+            key,
+            name,
+            mimeType: mimeTypeOf(name),
+            sizeBytes,
+          })),
+        ),
+      ),
+    );
+    return files.flat();
+  });
+
+  const attachmentKeys = ({ summary, ticket }: ListedNote) => [
+    summary.key,
+    ...ticket.also.map((repeat) => repeat.key),
+  ];
+
+  const toTicketNote = (listed: ListedNote, attachments: ReadonlyArray<NoteAttachment>): Note => {
+    const { summary, doc, ticket } = listed;
+    const { said: _said, saidAbove: _saidAbove, ...fields } = ticket;
+    return {
+      ...fields,
+      key: summary.key,
+      title: summary.title,
+      said: noteSaid(listed),
+      body: doc.body,
+      status: noteStatus(doc),
+      repository: summary.repository ?? null,
+      attachments,
+      history: noteHistory(listed),
+      created: listed.created,
+      updated: summary.updatedAt,
+      closedAt: listed.closedAt,
+    };
+  };
+
+  const withAttachments = Effect.fnUntraced(function* (root: string, listed: ListedNote) {
+    return toTicketNote(listed, yield* attachmentsOf(root, attachmentKeys(listed)));
+  });
+
+  const notes: NotesStore = {
+    list: Effect.gen(function* () {
+      const folder = yield* folderFor("listIssues");
+      const listed = yield* readFolder(folder);
+      const withFiles = new Set(
+        yield* fs.readDirectory(path.join(folder, ATTACHMENTS_FOLDER)).pipe(
+          Effect.catchIf(isNotFound, () => Effect.succeed<ReadonlyArray<string>>([])),
+          failedOn("listIssues"),
+        ),
+      );
+      return yield* Effect.forEach(
+        listed,
+        (note) =>
+          attachmentsOf(
+            folder,
+            attachmentKeys(note).filter((key) => withFiles.has(key)),
+          ).pipe(Effect.map((attachments) => toTicketNote(note, attachments))),
+        { concurrency: 16 },
+      );
+    }).pipe(Effect.mapError(toNoteError), Effect.withSpan("NotesStore.list")),
+
+    get: Effect.fn("NotesStore.get")(function* (key) {
+      const listed = yield* readOne("getIssue", key);
+      return yield* withAttachments(yield* folderFor("getIssue"), listed);
+    }, Effect.mapError(toNoteError)),
+
+    add: Effect.fn("NotesStore.add")(function* (draft) {
+      const source = yield* decodeSource(draft.source).pipe(
+        Effect.mapError(() => invalid("The link to the thread is not valid.")),
+      );
+      const listed = yield* createNote(draft.attachments, (key, created) => {
+        const { title, body } = newNoteText(key, draft.said);
+        return serializeNewNote(
+          { ...newFields(key, created), title, repository: draft.repository },
+          body,
+          newNoteTicket({ ...draft, source }, body, created),
+        );
+      }).pipe(Effect.mapError(toNoteError));
+      return yield* folderFor("create").pipe(
+        Effect.flatMap((folder) => withAttachments(folder, listed)),
+        Effect.mapError(toNoteError),
+      );
+    }),
+
+    update: Effect.fn("NotesStore.update")(function* (key, change) {
+      const folder = yield* folderFor("update").pipe(Effect.mapError(toNoteError));
+      const listed = yield* rewrite("update", key, (note, at) =>
+        Effect.gen(function* () {
+          const wanted = change(yield* withAttachments(folder, note));
+          if (wanted === null) return null;
+          const patch = yield* decodePatch(wanted).pipe(
+            Effect.mapError(() => invalid("The change to this note is not valid.")),
+          );
+          if (patch.joined === key) return yield* invalid("A note cannot join itself.");
+          return noteChanges(note, patch, at);
+        }),
+      ).pipe(Effect.mapError((error) => (error._tag === "NoteError" ? error : toNoteError(error))));
+      return yield* withAttachments(folder, listed).pipe(Effect.mapError(toNoteError));
+    }),
+
+    join: Effect.fn("NotesStore.join")(function* (key, into) {
+      // Not `get`: an update refuses broken front matter, whose raw text would pass for the words.
+      const repeat = yield* notes.update(key, () => null);
+      const seen = new Set([key]);
+      let target = into;
+      let older: Note;
+      for (let step = 0; ; step += 1) {
+        if (seen.has(target)) {
+          return yield* invalid("A note cannot join itself or a note that joined it.");
+        }
+        seen.add(target);
+        older = yield* notes.get(target);
+        const next = older.joined;
+        if (next === null) break;
+        if (step === MAX_JOIN_STEPS) {
+          return yield* invalid("That note leads through too many joined notes.");
+        }
+        target = next;
+      }
+      // Joined elsewhere, its words are already on that note and would land here a second time.
+      if (
+        repeat.joined !== null &&
+        repeat.joined !== target &&
+        !older.also.some((entry) => entry.key === key)
+      ) {
+        return yield* invalid("That note has already joined another one.");
+      }
+      const own = { key, text: repeat.said, source: repeat.source, at: repeat.created };
+      // The words land before `joined` hides the repeat, so a stop in between loses nothing.
+      const kept = yield* notes.update(target, (note) => {
+        const known = new Set([note.key, ...note.also.map((entry) => entry.key)]);
+        const added = [own, ...repeat.also].filter((entry) => !known.has(entry.key));
+        return added.length === 0 ? null : { also: [...note.also, ...added] };
+      });
+      yield* notes.update(key, (note) => (note.joined === target ? null : { joined: target }));
+      return kept;
+    }, Semaphore.withPermit(joining)),
+  };
+
   const api: IssueTrackerApi = {
     kind: KIND,
     capabilities: CAPABILITIES,
@@ -619,7 +901,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       const involved =
         input.involvement === "all" ||
         (input.involvement === "authored" && input.viewer === VIEWER.login);
-      const kept = notes.filter(({ summary, body }) => {
+      const kept = notes.filter(({ summary, doc }) => {
         if (!involved || input.assignee !== undefined) return false;
         if (input.state !== "all" && summary.state.category !== input.state) return false;
         const own = new Set(summary.labels.map((label) => label.name.toLowerCase()));
@@ -628,7 +910,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
           query === undefined ||
           query === "" ||
           summary.title.toLowerCase().includes(query) ||
-          body.toLowerCase().includes(query)
+          doc.body.toLowerCase().includes(query)
         );
       });
       const at = (summary: TrackerIssueSummary) =>
@@ -655,10 +937,10 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     }),
 
     getIssue: Effect.fn("NotesIssueTracker.getIssue")(function* (input) {
-      const { summary, body } = yield* readOne("getIssue", input.key);
+      const { summary, doc } = yield* readOne("getIssue", input.key);
       return {
         ...summary,
-        body,
+        body: doc.body,
         viewer: VIEWER.login,
         viewerPermissions: {
           setState: true,
@@ -678,56 +960,18 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
     getComments: () => Effect.succeed({ comments: [], nextCursor: null }),
 
     create: Effect.fn("NotesIssueTracker.create")(function* (input) {
-      const folder = yield* folderFor("create");
-      yield* fs.makeDirectory(folder, { recursive: true }).pipe(failedOn("create"));
-      const key = yield* freshKey(folder);
-      const attachments = input.attachments ?? [];
-      // Files land before the note, so no reader sees a note naming files not there yet.
-      if (attachments.length > 0) {
-        const base = yield* fs
-          .makeDirectory(path.join(folder, ATTACHMENTS_FOLDER), { recursive: true })
-          .pipe(Effect.andThen(realSubfolder(folder, ATTACHMENTS_FOLDER)), failedOn("create"));
-        if (base === null) {
-          return yield* fail(
-            "create",
-            "failed",
-            "The attachments folder inside the notes folder is a link out of it, so no files are copied.",
-          );
-        }
-        const target = path.join(base, key);
-        // Removed on failure only once made here: a folder that already existed is not this note's.
-        yield* fs
-          .makeDirectory(target)
-          .pipe(
-            Effect.andThen(
-              copyAttachments(attachments, target, new Set()).pipe(
-                Effect.onError(() =>
-                  fs.remove(target, { recursive: true, force: true }).pipe(Effect.ignore),
-                ),
-              ),
-            ),
-            failedOn("create"),
-          );
-      }
-      const created = now().toISOString();
-      const file = notePath(folder, key);
-      yield* writeAtomically(
-        "create",
-        file,
+      const { summary } = yield* createNote(input.attachments ?? [], (key, created) =>
         serializeNewNote(
           {
-            id: key,
+            ...newFields(key, created),
             title: input.title,
-            state: "open",
             repository: input.repository ?? null,
             labels: input.labels.map((label) => label.trim()).filter((label) => label !== ""),
-            created,
-            updated: created,
           },
           input.body,
         ),
       );
-      return { key, displayKey: key, url: yield* fileUrl(file) };
+      return { key: summary.key, displayKey: summary.displayKey, url: summary.url };
     }),
 
     update: Effect.fn("NotesIssueTracker.update")(function* (input) {
@@ -737,23 +981,32 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       yield* rewrite(
         "update",
         input.key,
-        {
-          ...(input.title === undefined ? {} : { title: input.title }),
-          ...(input.body === undefined ? {} : { body: input.body }),
-          ...(input.labels === undefined
-            ? {}
-            : {
-                labels: input.labels.map((label) => label.trim()).filter((label) => label !== ""),
-              }),
-          ...(input.repository === undefined ? {} : { repository: input.repository }),
-        },
+        (note, at) =>
+          Effect.succeed({
+            ...noteChanges(
+              note,
+              {
+                ...(input.title === undefined ? {} : { title: input.title }),
+                ...(input.repository === undefined ? {} : { repository: input.repository }),
+              },
+              at,
+            ),
+            ...(input.body === undefined ? {} : { body: input.body }),
+            ...(input.labels === undefined
+              ? {}
+              : {
+                  labels: input.labels.map((label) => label.trim()).filter((label) => label !== ""),
+                }),
+          }),
         input.addAttachments,
         input.removeAttachmentNames,
       );
     }),
 
     setState: Effect.fn("NotesIssueTracker.setState")(function* (input) {
-      const wanted = NOTE_STATES.find((entry) => entry.state.name === input.state);
+      const wanted = NOTE_STATES.find(
+        (entry) => entry.state.name === input.state || entry.formerName === input.state,
+      );
       if (wanted === undefined) {
         return yield* fail(
           "setState",
@@ -761,7 +1014,18 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
           `A note has no state "${input.state}". Use ${NOTE_STATES.map((entry) => `"${entry.state.name}"`).join(", ")}.`,
         );
       }
-      yield* rewrite("setState", input.key, { state: wanted.value });
+      const status = STATUS_OF_STATE[wanted.value];
+      yield* rewrite("setState", input.key, (note, at) =>
+        Effect.succeed(
+          noteChanges(
+            note,
+            status === "picked-up" && note.ticket.built !== null
+              ? { status, built: null }
+              : { status },
+            at,
+          ),
+        ),
+      );
     }),
 
     listAttachments: Effect.fn("NotesIssueTracker.listAttachments")(function* (input) {
@@ -794,5 +1058,5 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       return file;
     }),
   };
-  return api;
+  return { ...api, notes };
 });

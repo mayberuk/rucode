@@ -48,6 +48,7 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { Project, SidebarThreadSummary, Thread } from "../types";
 
 export const RECENT_THREAD_LIMIT = 12;
+const NOTES_BESIDE_THREADS_LIMIT = 5;
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 export const ADDON_ICON_CLASS = "size-4";
 
@@ -627,6 +628,10 @@ export function filterCommandPaletteGroups(
     threadMessageItems?: ReadonlyArray<CommandPaletteActionItem>;
     /** The value of the message item that leads; see `leadFor`. */
     leadingMessageValue?: string | null;
+    /** Already matched by the server, so they are listed unranked. */
+    noteItems?: ReadonlyArray<CommandPaletteActionItem>;
+    /** Note rows the person has moved among; matching threads never cut below this. */
+    heldNoteCount?: number;
     now?: number;
   },
   resolve: MessageResolver = mSource,
@@ -726,6 +731,7 @@ export function filterCommandPaletteGroups(
   const wholeNames: CommandPaletteGroup[] = [];
   const groups: CommandPaletteGroup[] = [];
   const contextOnly = new Set<string>();
+  let afterThreads: number | undefined;
   for (const { group, ranked: entries } of ranked) {
     // Secondary items stay below the rest; the sort is stable, so score order holds.
     const limit =
@@ -752,6 +758,19 @@ export function filterCommandPaletteGroups(
       wholeNames.push({ ...group, value: `${group.value}-exact`, items: exactItems });
     }
     if (items.length > 0) groups.push({ ...group, items });
+    if (group.value === "threads-search") afterThreads = groups.length;
+  }
+
+  const noteItems = searchesEverything ? (input.noteItems ?? []) : [];
+  if (noteItems.length > 0) {
+    const besideThreads = threadsMatch || messageItems.length > 0;
+    groups.splice(afterThreads ?? groups.length, 0, {
+      value: "notes-search",
+      label: resolve(msg("Notes")),
+      items: besideThreads
+        ? noteItems.slice(0, Math.max(NOTES_BESIDE_THREADS_LIMIT, input.heldNoteCount ?? 0))
+        : noteItems,
+    });
   }
 
   if (messageItems.length === 0) return groups;

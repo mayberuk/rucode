@@ -1,15 +1,19 @@
 import {
   IssueTrackerKind,
   WS_METHODS,
+  type EnvironmentId,
   type IssueSnapshotResult,
+  type Note,
   type ThreadId,
 } from "@t3tools/contracts";
+import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
 import {
   createEnvironmentRpcCommand,
   executeAtomQuery,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { NoteChipRef } from "../lib/noteContext";
@@ -18,6 +22,32 @@ import { issueEnvironment } from "./issues";
 import { threadEnvironment } from "./threads";
 
 export { NOTE_TEXT_MAX_CHARS } from "../lib/noteContext";
+
+export const noteEnvironment = createNoteEnvironmentAtoms(connectionAtomRuntime);
+
+/** As many steps as the server follows from a note to the one it joined. */
+export const NOTE_JOIN_LIMIT = 10;
+const NOTE_LOOKUP_DEADLINE_MS = 30_000;
+
+/** Reads afresh the note that holds these words now: itself, or the one it joined. */
+export async function readHoldingNote(
+  registry: AtomRegistry.AtomRegistry,
+  { environmentId, key }: { readonly environmentId: EnvironmentId; readonly key: string },
+): Promise<Note | null> {
+  const signal = AbortSignal.timeout(NOTE_LOOKUP_DEADLINE_MS);
+  let current = key;
+  for (let step = 0; step < NOTE_JOIN_LIMIT; step += 1) {
+    const result = await executeAtomQuery(
+      registry,
+      noteEnvironment.get({ environmentId, input: { key: current } }),
+      { refresh: true, reportFailure: false, signal },
+    );
+    if (result._tag === "Failure") return null;
+    if (result.value.joined === null) return result.value;
+    current = result.value.joined;
+  }
+  return null;
+}
 
 /**
  * Read when the message is sent, never earlier: the server copies each of the note's files to a
@@ -65,6 +95,15 @@ export async function readNoteLinkMetadata(
   return { url: result.value.url, displayKey: result.value.displayKey };
 }
 
+async function pickUpSentNote({ environmentId, key }: NoteChipRef, threadId: ThreadId) {
+  const note = await readHoldingNote(appAtomRegistry, { environmentId, key });
+  if (note?.status !== "open") return;
+  await runAtomCommand(appAtomRegistry, noteEnvironment.setStatus, {
+    environmentId,
+    input: { key: note.key, status: "picked-up", threadId },
+  });
+}
+
 export async function linkNoteToThread(input: {
   readonly note: NoteChipRef;
   readonly threadId: ThreadId;
@@ -95,4 +134,6 @@ export async function linkNoteToThread(input: {
     { reportFailure: false },
   );
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  // Not awaited: the message is sent and linked, whatever becomes of the note's status.
+  void pickUpSentNote(note, input.threadId);
 }

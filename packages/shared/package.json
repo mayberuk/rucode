@@ -103,6 +103,7 @@
     "./paletteSearch": "./src/paletteSearch.ts",
     "./threadPullRequests": "./src/threadPullRequests.ts",
     "./composerTrigger": "./src/composerTrigger.ts",
+    "./noteList": "./src/noteList.ts",
     "./threadHandoff": {
       "types": "./src/threadHandoff.ts",
       "import": "./src/threadHandoff.ts"

@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import { ThreadId, type Note } from "@t3tools/contracts";
 import type { IssueTrackerApi } from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as NotesIssueTracker from "./NotesIssueTracker.ts";
@@ -119,8 +120,7 @@ const randomSpelling = (...digits: number[]) => {
   return () => draws.shift() ?? 0;
 };
 
-type NotesApi = IssueTrackerApi &
-  Required<
+type NotesApi = IssueTrackerApi & { readonly notes: NotesIssueTracker.NotesStore } & Required<
     Pick<IssueTrackerApi, "create" | "update" | "setState" | "listAttachments" | "attachmentPath">
   >;
 
@@ -257,8 +257,8 @@ describe("NotesIssueTracker", () => {
         viewer: "you",
         states: [
           { category: "open", name: "Open" },
-          { category: "open", name: "In progress" },
-          { category: "closed", name: "Done" },
+          { category: "open", name: "Picked up" },
+          { category: "closed", name: "Closed" },
         ],
         comments: [],
         commentsCursor: null,
@@ -399,7 +399,7 @@ describe("NotesIssueTracker", () => {
     }),
   );
 
-  it.effect("moves a note through every state, closed only while Done", () =>
+  it.effect("moves a note through every state, closed only while Closed", () =>
     Effect.gen(function* () {
       const { notes, clock, tracker } = setup();
       const api = yield* tracker;
@@ -408,18 +408,18 @@ describe("NotesIssueTracker", () => {
       const summary = () => api.listIssues(listInput).pipe(Effect.map((page) => page.items[0]!));
 
       clock.current = new Date(T1);
-      yield* api.setState({ ...target, key: KEY_A, state: "In progress" });
+      yield* api.setState({ ...target, key: KEY_A, state: "Picked up" });
       expect(yield* summary()).toMatchObject({
-        state: { category: "open", name: "In progress" },
+        state: { category: "open", name: "Picked up" },
         updatedAt: T1,
         closedAt: null,
       });
       expect(NodeFS.readFileSync(file, "utf8")).toContain("state: in-progress\n");
 
       clock.current = new Date(T2);
-      yield* api.setState({ ...target, key: KEY_A, state: "Done" });
+      yield* api.setState({ ...target, key: KEY_A, state: "Closed" });
       expect(yield* summary()).toMatchObject({
-        state: { category: "closed", name: "Done" },
+        state: { category: "closed", name: "Closed" },
         updatedAt: T2,
         closedAt: T2,
       });
@@ -460,7 +460,7 @@ describe("NotesIssueTracker", () => {
       expect(text).toContain("state: done\n");
       expect(yield* api.getIssue({ ...target, key: KEY_A })).toMatchObject({
         title: "After",
-        state: { category: "closed", name: "Done" },
+        state: { category: "closed", name: "Closed" },
       });
     }),
   );
@@ -493,7 +493,24 @@ describe("NotesIssueTracker", () => {
     }),
   );
 
-  it.effect("refuses a state outside Open, In progress and Done and leaves the file alone", () =>
+  it.effect("stores the state names older apps send under the new ones", () =>
+    Effect.gen(function* () {
+      const { notes, tracker } = setup();
+      const api = yield* tracker;
+      yield* api.create({ ...createInput, title: "Old app" });
+      const file = NodePath.join(notes, `${KEY_A}.md`);
+      for (const [sent, shown, stored] of [
+        ["In progress", { category: "open", name: "Picked up" }, "in-progress"],
+        ["Done", { category: "closed", name: "Closed" }, "done"],
+      ] as const) {
+        yield* api.setState({ ...target, key: KEY_A, state: sent });
+        expect((yield* api.getIssue({ ...target, key: KEY_A })).state).toEqual(shown);
+        expect(NodeFS.readFileSync(file, "utf8")).toContain(`state: ${stored}\n`);
+      }
+    }),
+  );
+
+  it.effect("refuses a state outside its own names and leaves the file alone", () =>
     Effect.gen(function* () {
       const { notes, clock, tracker } = setup();
       const api = yield* tracker;
@@ -501,7 +518,7 @@ describe("NotesIssueTracker", () => {
       const file = NodePath.join(notes, `${KEY_A}.md`);
       const before = NodeFS.readFileSync(file, "utf8");
       clock.current = new Date(T1);
-      for (const state of ["Closed", "in-progress", "done"]) {
+      for (const state of ["closed", "in-progress", "done", "picked-up", ""]) {
         const refused = yield* api.setState({ ...target, key: KEY_A, state }).pipe(Effect.flip);
         expect(refused.reason).toBe("failed");
       }
@@ -1302,4 +1319,787 @@ describe("NotesIssueTracker", () => {
       expect((yield* api.getIssue({ ...target, key: "typo" })).body).toBe(text);
     }),
   );
+
+  describe("notes as tickets", () => {
+    const SOURCE = {
+      threadId: ThreadId.make("thread-1"),
+      messageId: null,
+      threadTitle: "Study plan",
+      at: T0,
+      by: "user",
+    } as const;
+    const WRITE_UP = {
+      kind: "problem",
+      gist: "Login spins",
+      want: "Login works",
+      where: "Login page",
+      done: ["Signing in opens the app"],
+    } as const;
+    const DRAFT = {
+      said: "Fix the login",
+      source: null,
+      repository: null,
+      filling: false,
+      flag: false,
+      attachments: [],
+    };
+    const readNote = (notes: string, key: string) =>
+      NodeFS.readFileSync(NodePath.join(notes, `${key}.md`), "utf8");
+    const bodyOf = (text: string) => text.slice(text.indexOf("\n---\n") + "\n---\n".length);
+    const standard = (title: string, ...more: ReadonlyArray<string>) => [
+      "id: old",
+      `title: ${title}`,
+      "state: open",
+      "repository: null",
+      "labels: []",
+      `created: ${T0}`,
+      `updated: ${T0}`,
+      ...more,
+    ];
+    const longBody = `Steps:\n\n1. open\n---\n\ttabbed  \n\n${"word ".repeat(900)}`;
+    const threadLink = "https://app.t3.codes/threads/ab-12/cd-34 broke again";
+
+    it.effect.each<{
+      name: string;
+      front: ReadonlyArray<string>;
+      body: string;
+      said: string;
+      title: string;
+      survives?: ReadonlyArray<string>;
+    }>([
+      {
+        name: "a title and no body",
+        front: standard("Only a title"),
+        body: "",
+        title: "Only a title",
+        said: "Only a title",
+      },
+      {
+        name: "a title longer than a new one may be",
+        front: standard("t".repeat(616)),
+        body: "",
+        title: "t".repeat(616),
+        said: "t".repeat(616),
+      },
+      {
+        name: "a long body with a rule in it and no last newline",
+        front: standard("Long"),
+        body: longBody,
+        title: "Long",
+        said: `Long\n\n${longBody}`,
+      },
+      {
+        name: "a thread link in the title",
+        front: standard(threadLink),
+        body: "See above",
+        title: threadLink,
+        said: `${threadLink}\n\nSee above`,
+      },
+      {
+        name: "a repository",
+        front: standard("Repo").with(3, "repository: acme/app"),
+        body: "b\n",
+        title: "Repo",
+        said: "Repo\n\nb\n",
+        survives: ["repository: acme/app\n"],
+      },
+      {
+        name: "keys, order and comments a person added",
+        front: ["# mine", "priority: high # really", ...standard("Kept", "tail: [1, 2]")],
+        body: "b\n",
+        title: "Kept",
+        said: "Kept\n\nb\n",
+        survives: ["# mine\npriority: high # really\nid: old\ntitle: ", "tail: [ 1, 2 ]\n"],
+      },
+      {
+        name: "a hand-broken ticket",
+        front: standard(
+          "Broken",
+          "ticket:",
+          "  skips: lots # hm",
+          "  history: soon",
+          "  mine: 1",
+          "  blocks: true",
+        ),
+        body: "b\n",
+        title: "Broken",
+        said: "Broken\n\nb\n",
+        survives: ["  skips: lots # hm\n", "  mine: 1\n", "  blocks: true\n"],
+      },
+    ])("keeps the user's words in a note with $name", ({ front, body, said, title, survives }) =>
+      Effect.gen(function* () {
+        const { notes, clock, tracker } = setup();
+        const text = ["---", ...front, "---", body].join("\n");
+        writeNote(notes, "old.md", text);
+        const folder = NodePath.join(notes, "attachments", "old");
+        NodeFS.mkdirSync(folder, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(folder, "shot.png"), "png");
+        NodeFS.utimesSync(NodePath.join(notes, "old.md"), new Date(T0), new Date(T0));
+        const { notes: store, ...api } = yield* tracker;
+
+        const before = yield* store.get("old");
+        expect(before).toEqual({
+          key: "old",
+          title,
+          said,
+          body,
+          status: "open",
+          someday: false,
+          filling: false,
+          repository: front.includes("repository: acme/app") ? "acme/app" : null,
+          attachments: [{ key: "old", name: "shot.png", mimeType: "image/png", sizeBytes: 3 }],
+          source: null,
+          also: [],
+          writeUp: null,
+          ask: null,
+          history: [{ at: T0, event: "opened" }],
+          comesBack: null,
+          skips: 0,
+          skippedOn: null,
+          flag: false,
+          blocks: null,
+          joined: null,
+          repeatOf: null,
+          brokeAgain: null,
+          picked: null,
+          built: null,
+          created: T0,
+          updated: T0,
+          closedAt: null,
+        } satisfies Note);
+        expect(yield* store.list).toEqual([before]);
+        expect(readNote(notes, "old")).toBe(text);
+
+        clock.current = new Date(T1);
+        const written = yield* store.update("old", () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        expect(written).toEqual({ ...before, title: "Tidy", writeUp: WRITE_UP, updated: T1 });
+        clock.current = new Date(T2);
+        yield* store.update("old", () => ({ status: "closed" }));
+        clock.current = new Date(T3);
+        yield* api.update({ ...target, key: "old", title: "Renamed" });
+
+        expect(yield* store.get("old")).toEqual({
+          ...before,
+          title: "Renamed",
+          writeUp: WRITE_UP,
+          status: "closed",
+          history: [
+            { at: T0, event: "opened" },
+            { at: T2, event: "closed" },
+          ],
+          updated: T3,
+          closedAt: T2,
+        });
+        const after = readNote(notes, "old");
+        expect(bodyOf(after)).toBe(body);
+        for (const part of survives ?? []) expect(after).toContain(part);
+      }),
+    );
+
+    it.effect("stores the original words in the same write as the first new title", () =>
+      Effect.gen(function* () {
+        const written: string[] = [];
+        const { notes, tracker } = setup({
+          fileSystem: (node) => ({
+            ...node,
+            writeFileString: (path, data, options) => {
+              written.push(data);
+              return node.writeFileString(path, data, options);
+            },
+          }),
+        });
+        const text = ["---", ...standard("messy"), "---", "b\n"].join("\n");
+        writeNote(notes, "old.md", text);
+        const { notes: store } = yield* tracker;
+        yield* store.update("old", () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        expect(written).toHaveLength(1);
+        expect(written[0]).toContain("title: Tidy\n");
+        expect(written[0]).toContain("  said: |\n    messy\n\n    b\n");
+        yield* store.update("old", () => ({ title: "Tidier" }));
+        expect((yield* store.get("old")).said).toBe("messy\n\nb\n");
+      }),
+    );
+
+    it.effect.each([
+      { name: "a new note", retitle: false, said: "Fix the login\n\nIt spins", now: "It hangs\n" },
+      {
+        name: "a note a write-up gave a title",
+        retitle: true,
+        said: "Fix the login\n\nIt spins",
+        now: "It hangs\n",
+      },
+      {
+        name: "a note that is one line",
+        retitle: true,
+        said: "Fix the login",
+        now: "Fix the login\n\nIt hangs\n",
+      },
+    ])("reads the edited body of $name as its words", ({ retitle, said, now }) =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store, ...api } = yield* tracker;
+        const { key } = yield* store.add({ ...DRAFT, said });
+        if (retitle) yield* store.update(key, () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        const text = readNote(notes, key);
+        writeNote(
+          notes,
+          `${key}.md`,
+          `${text.slice(0, text.length - bodyOf(text).length)}It hangs\n`,
+        );
+        expect(yield* store.get(key)).toMatchObject({ said: now, body: "It hangs\n" });
+
+        yield* store.update(key, () => ({ title: "Tidier" }));
+        expect((yield* store.get(key)).said).toBe(now);
+        yield* api.update({ ...target, key, body: "It hangs on the phone" });
+        expect((yield* store.get(key)).said).toBe(
+          now.replace("It hangs\n", "It hangs on the phone"),
+        );
+      }),
+    );
+
+    it.effect("keeps the original title of an older note above its edited body", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        writeNote(notes, "old.md", ["---", ...standard("messy"), "---", "b\n"].join("\n"));
+        yield* store.update("old", () => ({ title: "Tidy", writeUp: WRITE_UP }));
+        const text = readNote(notes, "old");
+        writeNote(
+          notes,
+          "old.md",
+          `${text.slice(0, text.length - bodyOf(text).length)}new words\n`,
+        );
+        expect((yield* store.get("old")).said).toBe("messy\n\nnew words\n");
+      }),
+    );
+
+    it.effect("keeps an older closed note's closing date when something else is written", () =>
+      Effect.gen(function* () {
+        const { notes, clock, tracker } = setup();
+        const front = standard("Shipped").with(2, "state: done").with(6, `updated: ${T1}`);
+        for (const key of ["a", "b"]) {
+          writeNote(notes, `${key}.md`, ["---", ...front, "---", ""].join("\n"));
+          NodeFS.utimesSync(NodePath.join(notes, `${key}.md`), new Date(T1), new Date(T1));
+        }
+        const { notes: store, ...api } = yield* tracker;
+        clock.current = new Date(T3);
+        yield* store.update("a", () => ({ writeUp: WRITE_UP }));
+        yield* api.update({ ...target, key: "b", labels: ["x"] });
+        for (const key of ["a", "b"]) {
+          expect(yield* store.get(key)).toMatchObject({
+            closedAt: T1,
+            updated: T3,
+            history: [
+              { at: T0, event: "opened" },
+              { at: T1, event: "closed" },
+            ],
+          });
+          expect(yield* api.getIssue({ ...target, key })).toMatchObject({ closedAt: T1 });
+        }
+      }),
+    );
+
+    it.effect("applies both of two updates made at the same time", () =>
+      Effect.gen(function* () {
+        const hold = holdNextWrite();
+        const { tracker } = setup({ fileSystem: hold.fileSystem });
+        const { notes: store, ...api } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        hold.armed = true;
+        const first = yield* store
+          .update(key, (note) => ({ skips: note.skips + 1 }))
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(hold.held);
+        const second = yield* store
+          .update(key, (note) => ({ skips: note.skips + 1 }))
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const third = yield* api
+          .setState({ ...target, key, state: "Picked up" })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(hold.release, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        yield* Fiber.join(third);
+        expect(yield* store.get(key)).toMatchObject({ skips: 2, status: "picked-up" });
+      }),
+    );
+
+    it.effect("dates each move once, whether the ticket or the tracker made it", () =>
+      Effect.gen(function* () {
+        const { clock, tracker } = setup();
+        const { notes: store, ...api } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        const picked = { threadId: ThreadId.make("thread-2") };
+        const built = { url: "https://example.com/1", label: "PR 1" };
+        clock.current = new Date(T1);
+        yield* store.update(key, () => ({ status: "picked-up", picked }));
+        clock.current = new Date(T2);
+        yield* api.setState({ ...target, key, state: "Closed" });
+        yield* api.setState({ ...target, key, state: "Done" });
+        yield* store.update(key, () => ({ built }));
+        const history = [
+          { at: T0, event: "opened" },
+          { at: T1, event: "picked-up" },
+          { at: T2, event: "closed" },
+        ];
+        expect(yield* store.get(key)).toMatchObject({
+          status: "closed",
+          history,
+          picked,
+          built,
+          closedAt: T2,
+        });
+        clock.current = new Date(T3);
+        yield* api.setState({ ...target, key, state: "Open" });
+        expect(yield* store.get(key)).toMatchObject({
+          status: "open",
+          history: [...history, { at: T3, event: "reopened" }],
+          picked: null,
+          built: null,
+          closedAt: null,
+        });
+      }),
+    );
+
+    it.effect.each(["held-twice", "unclear"] as const)(
+      "keeps a report %s on disk until it is started, and again when that start fails",
+      (state) =>
+        Effect.gen(function* () {
+          const { tracker } = setup();
+          const { notes: store } = yield* tracker;
+          const { key } = yield* store.add(DRAFT);
+          const repeatOf = { key: "2026-11-01-fixed", state };
+          yield* store.update(key, () => ({ repeatOf }));
+          // A second tracker over the same folder has read nothing yet, like a restarted server.
+          const { notes: restarted } = yield* tracker;
+          const held = yield* restarted.update(key, () => ({ title: "Fix the login" }));
+          expect(held.repeatOf).toEqual(repeatOf);
+
+          const picked = { threadId: ThreadId.make("thread-2") };
+          const started = yield* store.update(key, () => ({ status: "picked-up", picked }));
+          expect(started.repeatOf).toBeNull();
+          const undone = yield* store.update(key, () => ({
+            status: "open",
+            cause: "start-failed",
+            repeatOf,
+          }));
+          expect(undone).toEqual(held);
+        }),
+    );
+
+    it.effect("closes with what fixed it in one write", () =>
+      Effect.gen(function* () {
+        const { tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        const built = { url: "https://github.com/acme/app/pull/95", label: "#95" };
+        yield* store.update(key, () => ({ status: "closed", built }));
+        const { notes: restarted } = yield* tracker;
+        expect(yield* restarted.get(key)).toMatchObject({ status: "closed", built });
+      }),
+    );
+
+    it.effect("saves new words exactly, with their link and files", () =>
+      Effect.gen(function* () {
+        const { root, notes, tracker } = setup();
+        const { notes: store, ...api } = yield* tracker;
+        const upload = NodePath.join(root, "upload");
+        NodeFS.writeFileSync(upload, "png");
+        const said = "  Fix the login\n\nIt spins: forever  \n";
+        const added = yield* store.add({
+          said,
+          source: SOURCE,
+          repository: "acme/app",
+          filling: true,
+          flag: true,
+          attachments: [{ name: "shot.png", mimeType: "image/png", path: upload }],
+        });
+        expect(added).toEqual({
+          key: KEY_A,
+          title: "Fix the login",
+          said,
+          body: said,
+          status: "open",
+          someday: false,
+          filling: true,
+          repository: "acme/app",
+          attachments: [{ key: KEY_A, name: "shot.png", mimeType: "image/png", sizeBytes: 3 }],
+          source: SOURCE,
+          also: [],
+          writeUp: null,
+          ask: null,
+          history: [{ at: T0, event: "opened" }],
+          comesBack: null,
+          skips: 0,
+          skippedOn: null,
+          flag: true,
+          blocks: null,
+          joined: null,
+          repeatOf: null,
+          brokeAgain: null,
+          picked: null,
+          built: null,
+          created: T0,
+          updated: T0,
+          closedAt: null,
+        } satisfies Note);
+        expect(yield* store.get(KEY_A)).toEqual(added);
+        expect(bodyOf(readNote(notes, KEY_A))).toBe(said);
+        expect((yield* api.listIssues(listInput)).items.map((item) => item.title)).toEqual([
+          "Fix the login",
+        ]);
+      }),
+    );
+
+    it.effect("leaves a joined note out of both lists, readable and on disk with its files", () =>
+      Effect.gen(function* () {
+        const { root, notes, tracker } = setup({ random: randomSpelling(0, 1) });
+        const { notes: store, ...api } = yield* tracker;
+        const upload = NodePath.join(root, "upload");
+        NodeFS.writeFileSync(upload, "png");
+        const old = yield* store.add(DRAFT);
+        const repeat = yield* store.add({
+          ...DRAFT,
+          said: "login again",
+          attachments: [{ name: "again.png", mimeType: "image/png", path: upload }],
+        });
+        const also = [{ key: repeat.key, text: repeat.said, source: null, at: T0 }];
+        yield* store.update(old.key, () => ({ also }));
+        yield* store.update(repeat.key, () => ({ joined: old.key }));
+
+        const attachments = [
+          { key: repeat.key, name: "again.png", mimeType: "image/png", sizeBytes: 3 },
+        ];
+        expect(yield* store.get(old.key)).toMatchObject({ also, attachments });
+        expect(yield* store.list).toEqual([yield* store.get(old.key)]);
+        expect((yield* api.listIssues(listInput)).items.map((item) => item.key)).toEqual([old.key]);
+        expect(yield* store.get(repeat.key)).toMatchObject({ said: "login again", attachments });
+        expect((yield* api.getIssue({ ...target, key: repeat.key })).title).toBe("login again");
+        expect(NodeFS.existsSync(NodePath.join(notes, `${repeat.key}.md`))).toBe(true);
+
+        yield* store.update(repeat.key, () => ({ joined: null }));
+        expect((yield* store.list).map((note) => note.key).toSorted()).toEqual([KEY_A, KEY_B]);
+      }),
+    );
+
+    const entry = (note: Note) => ({
+      key: note.key,
+      text: note.said,
+      source: note.source,
+      at: note.created,
+    });
+
+    it.effect("moves a repeat and what it had collected to the older note once", () =>
+      Effect.gen(function* () {
+        const { notes, clock, tracker } = setup({ random: randomSpelling(0, 1, 2, 3) });
+        const { notes: store } = yield* tracker;
+        const old = yield* store.add(DRAFT);
+        clock.current = new Date(T1);
+        const repeat = yield* store.add({
+          ...DRAFT,
+          said: "again\n\n  still spins  ",
+          source: SOURCE,
+        });
+        clock.current = new Date(T2);
+        const collected = yield* store.add({ ...DRAFT, said: "and again" });
+        clock.current = new Date(T3);
+        const late = yield* store.add({ ...DRAFT, said: "once more" });
+
+        yield* store.join(collected.key, repeat.key);
+        const kept = yield* store.join(repeat.key, old.key);
+        expect(kept).toMatchObject({ key: old.key, said: old.said, joined: null });
+        expect(kept.also).toEqual([entry(repeat), entry(collected)]);
+        expect(yield* store.get(old.key)).toEqual(kept);
+        expect(yield* store.get(repeat.key)).toMatchObject({ joined: old.key, said: repeat.said });
+        expect((yield* store.list).map((note) => note.key).toSorted()).toEqual([old.key, late.key]);
+
+        const texts = [old, repeat].map((note) => readNote(notes, note.key));
+        expect(yield* store.join(repeat.key, old.key)).toEqual(kept);
+        expect([old, repeat].map((note) => readNote(notes, note.key))).toEqual(texts);
+
+        // `collected` joined `repeat`, which has since joined `old`.
+        const followed = yield* store.join(late.key, collected.key);
+        expect(followed.key).toBe(old.key);
+        expect(followed.also).toEqual([entry(repeat), entry(collected), entry(late)]);
+        expect((yield* store.get(late.key)).joined).toBe(old.key);
+      }),
+    );
+
+    it.effect("keeps both texts when two repeats join one note at the same time", () =>
+      Effect.gen(function* () {
+        const hold = holdNextWrite();
+        const { tracker } = setup({ random: randomSpelling(0, 1, 2), fileSystem: hold.fileSystem });
+        const { notes: store } = yield* tracker;
+        const old = yield* store.add(DRAFT);
+        const one = yield* store.add({ ...DRAFT, said: "one" });
+        const two = yield* store.add({ ...DRAFT, said: "two" });
+        hold.armed = true;
+        const first = yield* store.join(one.key, old.key).pipe(Effect.forkChild);
+        yield* Deferred.await(hold.held);
+        const second = yield* store
+          .join(two.key, old.key)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.succeed(hold.release, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        expect((yield* store.get(old.key)).also).toEqual([entry(one), entry(two)]);
+      }),
+    );
+
+    it.effect("shows both notes after a join that stopped half way, and completes it", () =>
+      Effect.gen(function* () {
+        let stopped: string | null = null;
+        const { tracker } = setup({
+          random: randomSpelling(0, 1, 2),
+          fileSystem: (node) => ({
+            ...node,
+            rename: (from, to) =>
+              stopped !== null && to.endsWith(stopped)
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "Unknown",
+                      module: "FileSystem",
+                      method: "rename",
+                    }),
+                  )
+                : node.rename(from, to),
+          }),
+        });
+        const { notes: store } = yield* tracker;
+        const old = yield* store.add(DRAFT);
+        const repeat = yield* store.add({ ...DRAFT, said: "again" });
+
+        stopped = `${repeat.key}.md`;
+        const failed = yield* store.join(repeat.key, old.key).pipe(Effect.flip);
+        expect(failed).toMatchObject({ _tag: "NoteError", reason: "failed" });
+        expect((yield* store.list).map((note) => note.key).toSorted()).toEqual([
+          old.key,
+          repeat.key,
+        ]);
+        expect((yield* store.get(old.key)).also).toEqual([entry(repeat)]);
+
+        stopped = null;
+        const third = yield* store.add({ ...DRAFT, said: "third" });
+        yield* store.join(third.key, repeat.key);
+        yield* store.join(repeat.key, old.key);
+        expect((yield* store.get(old.key)).also).toEqual([entry(repeat), entry(third)]);
+        expect((yield* store.list).map((note) => note.key)).toEqual([old.key]);
+      }),
+    );
+
+    it.effect("refuses to join a joined repeat into an unrelated note, and writes nothing", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup({ random: randomSpelling(0, 1, 2) });
+        const { notes: store } = yield* tracker;
+        const repeat = yield* store.add(DRAFT);
+        const old = yield* store.add(DRAFT);
+        const unrelated = yield* store.add(DRAFT);
+        yield* store.join(repeat.key, old.key);
+        const texts = () => [repeat, old, unrelated].map((note) => readNote(notes, note.key));
+        const before = texts();
+        const refused = yield* store.join(repeat.key, unrelated.key).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "NoteError", reason: "invalid" });
+        expect(texts()).toEqual(before);
+      }),
+    );
+
+    it.effect("refuses to join a note to itself or into a circle, and writes nothing", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup({ random: randomSpelling(0, 1, 2) });
+        const { notes: store } = yield* tracker;
+        const a = yield* store.add(DRAFT);
+        const b = yield* store.add(DRAFT);
+        const c = yield* store.add(DRAFT);
+        yield* store.join(a.key, b.key);
+        yield* store.join(b.key, c.key);
+        const texts = () => [a, b, c].map((note) => readNote(notes, note.key));
+        const before = texts();
+        for (const [key, into] of [
+          [a.key, a.key],
+          [b.key, a.key],
+          [c.key, a.key],
+          [c.key, b.key],
+        ] as const) {
+          const refused = yield* store.join(key, into).pipe(Effect.flip);
+          expect(refused).toMatchObject({ _tag: "NoteError", reason: "invalid" });
+        }
+        expect(texts()).toEqual(before);
+      }),
+    );
+
+    it.effect("lets only one of two opposite joins made at the same time through", () =>
+      Effect.gen(function* () {
+        const { tracker } = setup({ random: randomSpelling(0, 1) });
+        const { notes: store } = yield* tracker;
+        const a = yield* store.add(DRAFT);
+        const b = yield* store.add(DRAFT);
+        const results = yield* Effect.forEach(
+          [store.join(a.key, b.key), store.join(b.key, a.key)],
+          (join) =>
+            join.pipe(
+              Effect.match({ onFailure: (error) => error.reason, onSuccess: () => "joined" }),
+            ),
+          { concurrency: "unbounded" },
+        );
+        expect(results.toSorted()).toEqual(["invalid", "joined"]);
+        expect(yield* store.list).toHaveLength(1);
+      }),
+    );
+
+    it.effect.each([
+      { steps: 10, outcome: "n10" },
+      { steps: 11, outcome: "invalid" },
+    ])("follows $steps earlier joins to $outcome", ({ steps, outcome }) =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        for (let at = 0; at <= steps; at += 1) {
+          const joined = at === steps ? [] : ["ticket:", `  joined: n${at + 1}`];
+          const front = standard(`Note ${at}`, ...joined);
+          writeNote(notes, `n${at}.md`, ["---", ...front, "---", ""].join("\n"));
+        }
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        const result = yield* store
+          .join(key, "n0")
+          .pipe(
+            Effect.match({ onFailure: (error) => error.reason, onSuccess: (note) => note.key }),
+          );
+        expect(result).toBe(outcome);
+      }),
+    );
+
+    it.effect("says not_found when either note of a join is missing", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        const text = readNote(notes, key);
+        for (const [from, into] of [
+          [key, KEY_B],
+          [KEY_B, key],
+        ] as const) {
+          const refused = yield* store.join(from, into).pipe(Effect.flip);
+          expect(refused).toMatchObject({ _tag: "NoteError", reason: "not_found" });
+        }
+        expect(readNote(notes, key)).toBe(text);
+      }),
+    );
+
+    it.effect("copies nothing from a repeat whose front matter is broken", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add(DRAFT);
+        writeNote(notes, "broken.md", "---\ntitle: [\n---\nwords\n");
+        const text = readNote(notes, key);
+        const refused = yield* store.join("broken", key).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "NoteError", reason: "failed" });
+        expect(readNote(notes, key)).toBe(text);
+      }),
+    );
+
+    it.effect("shows no files from outside the notes through a repeat's typed key", () =>
+      Effect.gen(function* () {
+        const { root, notes, tracker } = setup();
+        const repeat = `{ key: ../../../private, text: x, source: null, at: ${T0} }`;
+        const front = standard("Escape", "ticket:", "  also:", `    - ${repeat}`);
+        writeNote(notes, "old.md", ["---", ...front, "---", ""].join("\n"));
+        NodeFS.mkdirSync(NodePath.join(notes, "attachments"));
+        NodeFS.mkdirSync(NodePath.join(root, "private"));
+        NodeFS.writeFileSync(NodePath.join(root, "private", "key.txt"), "secret");
+        const { notes: store } = yield* tracker;
+        expect((yield* store.get("old")).attachments).toEqual([]);
+        expect((yield* store.list)[0]?.attachments).toEqual([]);
+      }),
+    );
+
+    it.effect("writes nothing for a null, an invalid or an oversized change", () =>
+      Effect.gen(function* () {
+        const { notes, clock, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key, ...before } = yield* store.add(DRAFT);
+        const text = readNote(notes, key);
+        clock.current = new Date(T1);
+
+        expect(yield* store.update(key, () => null)).toEqual({ key, ...before });
+        const line = "x".repeat(601);
+        const answer = { label: "a", text: "b" };
+        const ask = { question: "q", line: "gist" } as const;
+        for (const patch of [
+          { title: "t".repeat(201) },
+          { title: " " },
+          { writeUp: { ...WRITE_UP, gist: line } },
+          { writeUp: { ...WRITE_UP, done: ["1", "2", "3", "4"] } },
+          { ask: { ...ask, answers: [answer] } },
+          { ask: { ...ask, answers: [answer, answer, answer, answer] } },
+          { skippedOn: "Dec 5" },
+          { skips: -1 },
+          { joined: key },
+          { cause: "broke-again" as const },
+          { status: "open" as const, cause: "broke-again" as const },
+          { status: "closed" as const, cause: "broke-again" as const },
+          { cause: "stopped" as const },
+          { status: "picked-up" as const, cause: "stopped" as const },
+          { status: "closed" as const, cause: "start-failed" as const },
+          { status: "picked-up" as const, cause: "start-failed" as const },
+        ]) {
+          const refused = yield* store.update(key, () => patch).pipe(Effect.flip);
+          expect(refused).toMatchObject({ _tag: "NoteError", reason: "invalid" });
+        }
+        const huge = [{ key: "r", text: "x".repeat(1024 * 1024), source: null, at: T0 }];
+        const refused = yield* store.update(key, () => ({ also: huge })).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "NoteError", reason: "failed" });
+        expect(readNote(notes, key)).toBe(text);
+        expect(NodeFS.readdirSync(notes)).toEqual([`${key}.md`]);
+
+        const longest = { title: "t".repeat(200), writeUp: { ...WRITE_UP, gist: line.slice(1) } };
+        expect(yield* store.update(key, () => longest)).toMatchObject(longest);
+      }),
+    );
+
+    it.effect("ignores words handed to an update past its type", () =>
+      Effect.gen(function* () {
+        const { tracker } = setup();
+        const { notes: store } = yield* tracker;
+        const { key } = yield* store.add({ ...DRAFT, said: "mine\nall mine" });
+        const smuggled = { skips: 1, said: "yours", body: "yours" };
+        expect(yield* store.update(key, () => smuggled)).toMatchObject({
+          skips: 1,
+          said: "mine\nall mine",
+          body: "mine\nall mine",
+        });
+      }),
+    );
+
+    it.effect("says not_found for a missing note, and invalid for a broken link", () =>
+      Effect.gen(function* () {
+        const { notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        for (const key of [KEY_B, "../outside"]) {
+          const read = yield* store.get(key).pipe(Effect.flip);
+          expect(read).toMatchObject({ _tag: "NoteError", reason: "not_found" });
+          const write = yield* store.update(key, () => ({ skips: 1 })).pipe(Effect.flip);
+          expect(write).toMatchObject({ _tag: "NoteError", reason: "not_found" });
+        }
+        const source = { ...SOURCE, threadId: " " as ThreadId };
+        const refused = yield* store.add({ ...DRAFT, source }).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "NoteError", reason: "invalid" });
+        expect(NodeFS.existsSync(notes)).toBe(false);
+      }),
+    );
+
+    it.effect("fails instead of listing nothing when the folder cannot be read", () =>
+      Effect.gen(function* () {
+        const { root, notes, tracker } = setup();
+        const { notes: store } = yield* tracker;
+        expect(yield* store.list).toEqual([]);
+        NodeFS.mkdirSync(NodePath.join(root, "nested"));
+        NodeFS.writeFileSync(notes, "a file where the folder should be");
+        const listed = yield* store.list.pipe(Effect.flip);
+        expect(listed).toMatchObject({ _tag: "NoteError", reason: "failed" });
+        const added = yield* store.add(DRAFT).pipe(Effect.flip);
+        expect(added).toMatchObject({ _tag: "NoteError", reason: "failed" });
+      }),
+    );
+  });
 });

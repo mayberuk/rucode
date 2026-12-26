@@ -2,8 +2,13 @@ import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, IssueTrackerKind } from "@t3tools/contracts";
+import {
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope, type Note } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -22,7 +27,8 @@ import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import type { ComposerFileAttachment } from "~/composerDraftStore";
 import { useProjects, useServerConfigs } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
-import { issueEnvironment, refreshIssueLists, useIssueFilterCandidates } from "~/state/issues";
+import { refreshIssueLists } from "~/state/issues";
+import { noteEnvironment } from "~/state/notes";
 import { readEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -33,12 +39,9 @@ import {
 } from "../chat/composerAttachmentFiles";
 import { NoteBodyField } from "../notes/NoteBodyField";
 import { NoteImageStrip } from "../notes/NoteImageStrip";
-import { NoteLabelsPicker } from "../notes/NoteLabelsPicker";
-import { NoteRepositoryPicker } from "../notes/NoteRepositoryPicker";
-import { NoteTitleField } from "../notes/NoteTitleField";
+import { noteLinkOptions } from "../notes/notesSearch.logic";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -53,22 +56,56 @@ import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
-  NOTES_TRACKER,
   NOTE_MAX_FILES,
-  buildNoteCreateInput,
-  defaultNoteRepository,
   hasUnsavedNoteContent,
   noteFileStatus,
-  noteListInput,
   noteSaveBlock,
   resolveNoteCaptureTarget,
-  runNoteSave,
   summarizeNoteUploads,
   type NoteCaptureTarget,
-  type NoteSaveAttempt,
 } from "./noteCapture.logic";
+import { NOTE_ACTION_DEADLINE_MS, settleWithin } from "./noteSelection.logic";
 
-const SAVE_TIMEOUT_MS = 30_000;
+export type NoteAddOutcome =
+  | { readonly status: "saved"; readonly note: Note }
+  | { readonly status: "refused"; readonly error: unknown }
+  /** The server never said, so the note may exist. */
+  | { readonly status: "unknown" };
+
+export async function addNoteWithinDeadline<E>(
+  add: (signal: AbortSignal) => Promise<AtomCommandResult<Note, E>>,
+): Promise<NoteAddOutcome> {
+  const controller = new AbortController();
+  const settled = await settleWithin(() => add(controller.signal), NOTE_ACTION_DEADLINE_MS);
+  if (settled.status === "ok" && settled.value._tag === "Success") {
+    return { status: "saved", note: settled.value.value };
+  }
+  controller.abort();
+  return settled.status === "ok" &&
+    settled.value._tag === "Failure" &&
+    !isAtomCommandOutcomeUnknown(settled.value)
+    ? { status: "refused", error: squashAtomCommandFailure(settled.value) }
+    : { status: "unknown" };
+}
+
+export function showNoteSavedToast(input: {
+  readonly title: string;
+  readonly openLabel: string;
+  readonly open: () => void;
+}): void {
+  const toastId = toastManager.add({
+    type: "success",
+    title: input.title,
+    data: { actionVariant: "outline" },
+    actionProps: {
+      children: input.openLabel,
+      onClick: () => {
+        toastManager.close(toastId);
+        input.open();
+      },
+    },
+  });
+}
 
 const useNoteCaptureStore = create<{ readonly open: boolean }>(() => ({ open: false }));
 
@@ -115,7 +152,7 @@ function NoteCaptureDialog() {
   });
 
   if (resolution.status === "ready") {
-    return <NoteCaptureForm target={resolution.target} projects={projects} />;
+    return <NoteCaptureForm target={resolution.target} />;
   }
   return (
     <NoteCaptureUnavailable
@@ -164,44 +201,12 @@ function releaseCaptureFile(file: CaptureFile) {
   releaseAttachmentUpload(file.id);
 }
 
-function NoteCaptureForm({
-  target,
-  projects,
-}: {
-  target: NoteCaptureTarget;
-  projects: ReturnType<typeof useProjects>;
-}) {
+function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
   const gt = useGT();
   const messages = useMessages();
+  const navigate = useNavigate();
   const { environmentId, projectId } = target;
-  const environmentProjects = projects.filter((project) => project.environmentId === environmentId);
-  const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [repository, setRepository] = useState<string | null>(
-    () =>
-      defaultNoteRepository(
-        environmentProjects.find((project) => project.id === projectId)?.repositoryIdentity,
-      ) || null,
-  );
-  const repositoryOptions = [
-    ...new Set(
-      environmentProjects
-        .map((project) => defaultNoteRepository(project.repositoryIdentity))
-        .filter(Boolean),
-    ),
-  ];
-  const [labels, setLabels] = useState<ReadonlyArray<string>>([]);
-  const candidates = useIssueFilterCandidates([
-    {
-      environmentId,
-      input: {
-        projectId,
-        tracker: IssueTrackerKind.make(NOTES_TRACKER),
-        host: NOTES_TRACKER,
-        scope: NOTES_TRACKER,
-      },
-    },
-  ]);
   const [files, setFiles] = useState<ReadonlyArray<CaptureFile>>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -209,15 +214,12 @@ function NoteCaptureForm({
   const [dragActive, setDragActive] = useState(false);
   const saveInFlight = useRef(false);
   const confirmingDiscard = useRef(false);
-  const attempt = useRef<NoteSaveAttempt | null>(null);
   const stagedFiles = useRef(new Map<string, CaptureFile>());
   const fileInput = useRef<HTMLInputElement>(null);
-  const titleContainer = useRef<HTMLDivElement>(null);
+  const bodyContainer = useRef<HTMLDivElement>(null);
   const uploads = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const serverConfig = useServerConfigs().get(environmentId);
-  const createNote = useAtomCommand(issueEnvironment.create, { reportFailure: false });
-  const updateNote = useAtomCommand(issueEnvironment.update, { reportFailure: false });
-  const listNotes = useAtomCommand(issueEnvironment.listPage, { reportFailure: false });
+  const addNote = useAtomCommand(noteEnvironment.add, { reportFailure: false });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases staged object URLs held until unmount
   useEffect(() => {
@@ -229,7 +231,12 @@ function NoteCaptureForm({
   }, []);
 
   const summary = summarizeNoteUploads(files, uploads, environmentId);
-  const block = noteSaveBlock({ title, body, saving, hasTarget: true, uploads: summary });
+  const block = noteSaveBlock({
+    said: body,
+    fileCount: files.length,
+    saving,
+    uploads: summary,
+  });
   const fileLimit = fileAttachmentStagingLimit({
     attachmentUploadsCapabilityKnown: serverConfig !== undefined,
     supportsAttachmentUploads: serverConfig !== undefined,
@@ -251,7 +258,9 @@ function NoteCaptureForm({
       } else if (fileLimit === null) {
         error = gt`This server does not support file attachments.`;
       } else if (stagedFiles.current.size + accepted.length >= NOTE_MAX_FILES) {
-        error = gt`A note can have up to ${{ max: NOTE_MAX_FILES }} files.`;
+        error = gt`A note can have up to ${{ max: NOTE_MAX_FILES }} images.`;
+      } else if (!composerFileAttachmentMimeType(file).startsWith("image/")) {
+        error = gt`Only images can be added to a note.`;
       } else if (file.size <= 0) {
         error = gt`'${{ name: file.name }}' is empty or could not be read.`;
       } else if (file.size > fileLimit) {
@@ -264,7 +273,7 @@ function NoteCaptureForm({
           name: file.name || "file",
           mimeType,
           sizeBytes: file.size,
-          previewUrl: mimeType.startsWith("image/") ? URL.createObjectURL(file) : null,
+          previewUrl: URL.createObjectURL(file),
           file:
             file.type === mimeType
               ? file
@@ -299,75 +308,52 @@ function NoteCaptureForm({
     saveInFlight.current = true;
     setSaving(true);
     setSaveError(null);
-    const controller = new AbortController();
-    const deadline = setTimeout(
-      () => controller.abort(new Error(gt`The server did not answer.`)),
-      SAVE_TIMEOUT_MS,
-    );
-    const outcome = await runNoteSave({
-      create: buildNoteCreateInput({
-        projectId,
-        title,
-        body,
-        repository: repository ?? "",
-        labels,
-        attachmentIds: summary.attachmentIds,
-        attachmentNames: summary.attachmentNames,
-      }),
-      attempt: attempt.current,
-      signal: controller.signal,
-      listNotes: async () => {
-        const result = await listNotes({ environmentId, input: noteListInput(projectId) });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-        return result.value.entries
-          .filter((entry) => entry.tracker === NOTES_TRACKER)
-          .map((entry) => ({
-            key: entry.key,
-            title: entry.title,
-            repository: entry.repository,
-          }));
-      },
-      createNote: async (input) => {
-        const result = await createNote({ environmentId, input });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-        return result.value;
-      },
-      updateNote: async (key, patch) => {
-        const result = await updateNote({
+    const outcome = await addNoteWithinDeadline((signal) =>
+      addNote(
+        {
           environmentId,
           input: {
-            projectId,
-            tracker: IssueTrackerKind.make(NOTES_TRACKER),
-            host: NOTES_TRACKER,
-            scope: NOTES_TRACKER,
-            key,
-            ...patch,
+            said: body,
+            flag: false,
+            ...(summary.attachmentIds.length > 0
+              ? {
+                  attachmentIds: summary.attachmentIds,
+                  attachmentNames: summary.attachmentNames,
+                }
+              : {}),
           },
-        });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      },
-    });
-    clearTimeout(deadline);
-    if (outcome.kind === "failed") {
+        },
+        { signal },
+      ),
+    );
+    if (outcome.status !== "saved") {
       saveInFlight.current = false;
-      attempt.current = outcome.attempt;
-      setSaveError(readableFailure(outcome.error, gt`The note could not be saved.`));
+      setSaveError(
+        outcome.status === "refused"
+          ? readableFailure(outcome.error, gt`The note could not be saved.`)
+          : gt`The server did not answer. The note may already be saved.`,
+      );
       setSaving(false);
       return;
     }
     refreshIssueLists(environmentId);
-    toastManager.add({ type: "success", title: gt`Note saved` });
+    showNoteSavedToast({
+      title: gt`Saved`,
+      openLabel: gt`Open note`,
+      open: () =>
+        void navigate(noteLinkOptions({ environmentId, projectId, key: outcome.note.key })),
+    });
     closeNoteCapture();
   };
 
   const requestClose = () => {
     if (saveInFlight.current || confirmingDiscard.current) return;
-    if (!hasUnsavedNoteContent({ title, body, labels, fileCount: files.length })) {
+    if (!hasUnsavedNoteContent({ said: body, fileCount: files.length })) {
       closeNoteCapture();
       return;
     }
     const confirmation = requestConfirmDialog(
-      gt`Discard this note?\nWhat you wrote and any attached files will be lost.`,
+      gt`Discard this note?\nWhat you wrote and any attached images will be lost.`,
       { variant: "destructive" },
     );
     if (!confirmation) {
@@ -383,10 +369,12 @@ function NoteCaptureForm({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : requestClose())}>
-      <DialogPopup initialFocus={() => titleContainer.current?.querySelector("input") ?? true}>
-        <DialogTitle className="sr-only">
-          <T>New note</T>
-        </DialogTitle>
+      <DialogPopup initialFocus={() => bodyContainer.current?.querySelector("textarea") ?? true}>
+        <DialogHeader>
+          <DialogTitle>
+            <T>New note</T>
+          </DialogTitle>
+        </DialogHeader>
         <form
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
@@ -405,11 +393,6 @@ function NoteCaptureForm({
             if ((event.metaKey || event.ctrlKey) && !event.shiftKey) {
               event.preventDefault();
               if (!event.repeat) void save();
-            } else if (
-              event.target instanceof HTMLInputElement &&
-              titleContainer.current?.contains(event.target)
-            ) {
-              event.preventDefault();
             }
           }}
           onPaste={(event) => {
@@ -437,10 +420,9 @@ function NoteCaptureForm({
                   dragActive && "ring-2 ring-ring ring-inset",
                 )}
               >
-                <div ref={titleContainer} className="pe-9">
-                  <NoteTitleField value={title} onChange={setTitle} autoFocus flush />
+                <div ref={bodyContainer}>
+                  <NoteBodyField value={body} onChange={setBody} onPasteFiles={addFiles} flush />
                 </div>
-                <NoteBodyField value={body} onChange={setBody} onPasteFiles={addFiles} flush />
                 <div className="flex flex-col gap-2 empty:hidden">
                   <NoteImageStrip
                     items={files.map((file) => ({
@@ -491,26 +473,11 @@ function NoteCaptureForm({
             </DialogPanel>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 pt-1 pb-6">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <NoteRepositoryPicker
-                  variant="chip"
-                  value={repository}
-                  options={repositoryOptions}
-                  onChange={setRepository}
-                />
-                <Badge variant="outline" size="control">
-                  <T>Today</T>
-                </Badge>
-                <NoteLabelsPicker
-                  variant="icon"
-                  value={labels}
-                  options={candidates.labels.map((label) => label.name)}
-                  onChange={setLabels}
-                />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={gt`Attach files`}
+                  aria-label={gt`Attach images`}
                   onClick={() => fileInput.current?.click()}
                 >
                   <PaperclipIcon aria-hidden />
@@ -518,6 +485,7 @@ function NoteCaptureForm({
                 <input
                   ref={fileInput}
                   type="file"
+                  accept="image/*"
                   multiple
                   hidden
                   onChange={(event) => {

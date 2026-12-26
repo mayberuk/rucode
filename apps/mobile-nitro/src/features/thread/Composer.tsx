@@ -8,7 +8,8 @@ import {
   providerSkillInstructions,
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
@@ -81,6 +82,8 @@ import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View, type ViewRef } from "nitro-ui-renderer";
 
+import { NOTE_NOTICE_MS } from "../../../../mobile/src/features/threads/noteCommand.ts";
+import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
@@ -150,7 +153,12 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { environmentThreadShells, sendMessage, turnOffPlanMode } from "../../state/threads.ts";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  sendMessage,
+  turnOffPlanMode,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -162,7 +170,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { showAlert } from "../../ui/uikit.ts";
+import { showAlert, showToast } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
 import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
 import { confirmSecurePaste, storePastedKeys } from "./composerSecret.ts";
@@ -191,6 +199,7 @@ import {
   startSideChat,
   useComposerLocalCommands,
 } from "./composerLocalCommands.ts";
+import { sendNoteCommand } from "./composerNote.ts";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { AccountSwitchBanner } from "./AccountSwitchBanner.tsx";
@@ -207,6 +216,8 @@ import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 import { PendingUserInputCard, StopOverlay } from "./RequestCards.tsx";
 import { useBarLineBeside } from "../../ui/bottomInsets.ts";
+
+const noteEnvironment = createNoteEnvironmentAtoms(connectionAtomRuntime);
 
 // apps/mobile's composer: a 44 pt row in a pill (48 pt on phone, 62 pt / r31 on iPad split).
 const BUTTON = 44;
@@ -1231,6 +1242,57 @@ export const Composer = memo(function Composer(props: {
         "Queued message not updated",
         "A queued message can't move to a side chat. Remove /side or /btw to save it.",
       );
+      return;
+    }
+    const noteSend = sendNoteCommand({
+      text,
+      typed,
+      queuedEdit: queuedEdit !== null,
+      threadCommand,
+      threadId: props.threadRef.threadId,
+      messages: () =>
+        appAtomRegistry.get(environmentThreadDetails.threadAtom(props.threadRef))?.projection
+          .messages,
+      connected,
+      attachments: sending,
+      upload: async () => {
+        setUploading(true);
+        const uploaded = await uploadAttachmentsForSend(environmentId, sending);
+        setUploading(false);
+        if (uploaded._tag === "Failed") throw new Error(uploaded.message);
+        return uploaded.references.map((reference) => reference.id);
+      },
+      add: (input) =>
+        runAtomCommand(
+          appAtomRegistry,
+          noteEnvironment.add,
+          { environmentId, input },
+          { reportFailure: false },
+        ),
+      draft: () => ({
+        text: readComposerDraft(draftKey).text,
+        attachments: readDraftAttachments(draftKey),
+      }),
+      clear: () => {
+        clearDraft();
+        for (const attachment of sending) {
+          removeDraftAttachment(draftKey, environmentId, attachment.id);
+        }
+      },
+      alert: (title, detail) => void showAlert(title, detail),
+      toast: (message) => {
+        const dismiss = showToast({
+          message,
+          actionTitle: "",
+          onAction: () => {},
+          onDismiss: () => {},
+        });
+        setTimeout(dismiss, NOTE_NOTICE_MS);
+      },
+      m,
+    });
+    if (noteSend) {
+      await noteSend;
       return;
     }
     if (local.offersUsageLimits && sending.length === 0 && isUsageLimitsCommand(text)) {

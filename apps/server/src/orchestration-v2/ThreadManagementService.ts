@@ -703,6 +703,8 @@ function latestSteerableRun(
 }
 
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
+/** Starts the command id of a thread that settles after its own agent asked for it. */
+export const SETTLE_AFTER_RUN_COMMAND_PREFIX = "server:settle-after-run:";
 const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
@@ -1793,7 +1795,7 @@ const make = Effect.gen(function* () {
       if (latest === undefined) return true;
       return yield* orchestrator
         .settleThreadIfUnchanged({
-          commandId: CommandId.make(`server:settle-after-run:${input.runId}:${sequence}`),
+          commandId: CommandId.make(`${SETTLE_AFTER_RUN_COMMAND_PREFIX}${input.runId}:${sequence}`),
           threadId: input.threadId,
           expectedLatestRunId: latest.id,
           requestedAt,

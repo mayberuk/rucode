@@ -29,6 +29,7 @@ import {
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
+  AuthSourceControlWriteScope,
   CALM_HOST_PRESSURE,
   CheckpointId,
   CheckpointRef,
@@ -36,6 +37,7 @@ import {
   NodeId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  NoteError,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ThreadFamily,
   EnvironmentId,
@@ -205,6 +207,8 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ProjectActionSuggestions from "./projectActions/ProjectActionSuggestions.ts";
 import * as ThreadRecapService from "./orchestration-v2/ThreadRecapService.ts";
+import * as NoteActions from "./notes/NoteActions.ts";
+import * as NoteIntake from "./notes/NoteIntake.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
@@ -5081,6 +5085,8 @@ const layerUnusedRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(ProjectActionSuggestions.ProjectActionSuggestions)({}),
   Layer.mock(ThreadRecapService.ThreadRecapService)({}),
+  Layer.mock(NoteIntake.NoteIntake)({}),
+  Layer.mock(NoteActions.NoteActions)({}),
   Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(SlackService.SlackService)({}),
@@ -5157,6 +5163,100 @@ it.effect(
       assert.deepEqual(yield* client[WS_METHODS.serverProbe]({}), {
         serverTime: "1970-01-01T00:00:00.000Z",
       });
+    }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+const noteRpcs = pickWsRpcs([WS_METHODS.notesList, WS_METHODS.notesAdd]);
+
+it.effect(
+  "listing notes asks for each missing Open write-up if the caller may write, and a note added over the socket is the user's",
+  () =>
+    Effect.gen(function* () {
+      const row = (key: string, status: "open" | "picked-up", filling: boolean) => ({
+        key,
+        title: key,
+        status,
+        someday: false,
+        filling,
+        repository: null,
+        source: null,
+        comesBack: null,
+        blocks: null,
+        built: null,
+        checking: false,
+        brokeAgain: false,
+        heldTwice: false,
+        created: "2026-08-01T00:00:00.000Z",
+        closedAt: null,
+      });
+      const listed = {
+        rows: [
+          row("waiting", "open", false),
+          row("filling", "open", true),
+          row("picked", "picked-up", false),
+          row("written", "open", false),
+        ],
+        nextCursor: null,
+        pickedUp: [],
+      };
+      const asked: string[] = [];
+      const added: unknown[] = [];
+      const noteServices = Layer.merge(
+        Layer.succeed(NoteIntake.NoteIntake, {
+          requestFill: (key: string) =>
+            Effect.sync(() => {
+              asked.push(key);
+              return key === "waiting";
+            }),
+          add: (input: unknown) =>
+            Effect.suspend(() => {
+              added.push(input);
+              return Effect.fail(new NoteError({ reason: "failed", detail: "stop here" }));
+            }),
+        } as unknown as NoteIntake.NoteIntake["Service"]),
+        Layer.succeed(NoteActions.NoteActions, {
+          list: () => Effect.succeed(listed),
+        } as unknown as NoteActions.NoteActions["Service"]),
+      );
+      const connect = Effect.fnUntraced(function* (
+        ...scopes: ReadonlyArray<
+          typeof AuthOrchestrationReadScope | typeof AuthSourceControlWriteScope
+        >
+      ) {
+        return yield* RpcTest.makeClient(noteRpcs).pipe(
+          Effect.provide(
+            Ws.layerWsRpc(
+              {
+                sessionId: AuthSessionId.make("notes-test"),
+                subject: "notes-test",
+                method: "browser-session-cookie",
+                scopes,
+              },
+              {},
+              yield* ServerBrowser.ServerBrowser,
+              () => Effect.void,
+              { secretReferences: true },
+            ).pipe(Layer.merge(RpcAuthorization.layer(scopes)), Layer.provide(noteServices)),
+          ),
+        );
+      });
+
+      const reader = yield* connect(AuthOrchestrationReadScope);
+      assert.deepEqual(
+        yield* reader[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }),
+        listed,
+      );
+      assert.deepEqual(asked, []);
+
+      const client = yield* connect(AuthOrchestrationReadScope, AuthSourceControlWriteScope);
+      // The queued note is reported as being filled, so the page keeps refreshing.
+      assert.deepEqual(yield* client[WS_METHODS.notesList]({ tab: "open", today: "2026-08-01" }), {
+        ...listed,
+        rows: [{ ...listed.rows[0]!, filling: true }, ...listed.rows.slice(1)],
+      });
+      assert.deepEqual(asked, ["waiting", "written"]);
+      yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
+      assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 

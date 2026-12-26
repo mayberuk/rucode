@@ -35,6 +35,8 @@ import type { Tool } from "effect/ai";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../issue/IssueTrackerRegistry.ts";
+import * as NoteActions from "../../../notes/NoteActions.ts";
+import * as NoteIntake from "../../../notes/NoteIntake.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
@@ -315,9 +317,15 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
     ),
   ).pipe(Layer.provide(ThreadIssueService.layer), Layer.provideMerge(layerIssueService));
 
+  const layerNotes = Layer.mergeAll(
+    Layer.succeed(NoteIntake.NoteIntake, {} as NoteIntake.NoteIntake["Service"]),
+    Layer.succeed(NoteActions.NoteActions, {} as NoteActions.NoteActions["Service"]),
+  );
+
   const built = yield* Layer.build(
     McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
       Layer.provideMerge(layerThreadIssues),
+      Layer.provideMerge(layerNotes),
     ),
   );
   const toolkit = yield* IssuesToolkit.pipe(Effect.provideContext(built));
@@ -487,13 +495,13 @@ describe("issue toolkit handlers", () => {
         Effect.gen(function* () {
           const { harness, created } = yield* makeGitHostAndNotes;
 
-          yield* harness.call("set_issue_state", { key: created.key, state: "Done" });
+          yield* harness.call("set_issue_state", { key: created.key, state: "Closed" });
           expect(yield* harness.call("read_issue", { key: created.key })).toMatchObject({
-            state: { category: "closed", name: "Done" },
+            state: { category: "closed", name: "Closed" },
           });
-          yield* harness.call("set_issue_state", { url: created.url, state: "In progress" });
+          yield* harness.call("set_issue_state", { url: created.url, state: "Picked up" });
           expect(yield* harness.call("read_issue", { url: created.url })).toMatchObject({
-            state: { category: "open", name: "In progress" },
+            state: { category: "open", name: "Picked up" },
           });
         }),
       ),

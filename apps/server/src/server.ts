@@ -125,6 +125,8 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as NoteActions from "./notes/NoteActions.ts";
+import * as NoteIntake from "./notes/NoteIntake.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -312,7 +314,9 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as SettledThreadNotes from "./notes/SettledThreadNotes.ts";
+import * as NoteCompletion from "./notes/NoteCompletion.ts";
+import * as NoteRepeats from "./notes/NoteRepeats.ts";
+import * as NoteRepeatTry from "./notes/NoteRepeatTry.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -566,6 +570,11 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
 
+// One instance for the WebSocket and the agent tools, so both feed one write-up queue.
+const layerNotes = Layer.merge(NoteIntake.layer, NoteActions.layer).pipe(
+  Layer.provide(Layer.merge(IssueTrackerRegistry.layer, T3ProjectFileLoader.layer)),
+);
+
 const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
@@ -804,13 +813,23 @@ const layerThreadSettlementWorker = Layer.effectDiscard(
   ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService), Layer.provide(ProjectionStoreV2.layer));
 
-const layerSettledThreadNotesWorker = Layer.effectDiscard(
-  SettledThreadNotes.make.pipe(Effect.flatMap((service) => service.start())),
+const layerNoteCompletionWorker = Layer.effectDiscard(
+  NoteCompletion.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(
   Layer.provide(
-    Layer.mergeAll(layerIssueService, ProjectionStoreV2.layer, RuntimeLayer.layerEventSink),
+    Layer.mergeAll(
+      IssueTrackerRegistry.layer,
+      layerPullRequestService,
+      ProjectionStoreV2.layer,
+      RuntimeLayer.layerEventSink,
+    ),
   ),
 );
+
+// Built with the routes below, which hold the one NoteIntake and NoteActions it has to share.
+const layerNoteRepeatsWorker = Layer.effectDiscard(
+  NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
+).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -928,7 +947,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
-  layerSettledThreadNotesWorker,
+  layerNoteCompletionWorker,
   layerIdleCompactionWorker,
   // Records account switches as they happen and answers the Usage page's reads.
   AccountSwitchLog.layer,
@@ -1260,6 +1279,9 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // Writes up notes saved just before a restart, and those saved from now on.
+  Layer.effectDiscard(NoteIntake.NoteIntake.pipe(Effect.flatMap((intake) => intake.start()))),
+  layerNoteRepeatsWorker,
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1284,7 +1306,8 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
-  Layer.provide(layerThreadIssueService),
+  // Merged into one step because `.pipe` is only typed up to 20.
+  Layer.provide(layerNotes.pipe(Layer.provideMerge(layerThreadIssueService))),
   Layer.provide(layerIssueService),
   Layer.provide(SlackLayer.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.

@@ -414,3 +414,69 @@ describe("command palette search return", () => {
     expect(state.views).toHaveLength(0);
   });
 });
+
+describe("notes in the search groups", () => {
+  const row = (value: string, title: string) => ({
+    kind: "action" as const,
+    value,
+    title,
+    searchTerms: [] as string[],
+    icon: null,
+    run: async () => undefined,
+  });
+  const named = (value: string, title: string) => ({ ...row(value, title), searchTerms: [title] });
+  const notes = Array.from({ length: 20 }, (_, index) => row(`note:${index}`, `Untitled ${index}`));
+  const search = (over: Partial<Parameters<typeof filterCommandPaletteGroups>[0]>) =>
+    filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "zebra",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: [],
+      noteItems: notes,
+      ...over,
+    }).map((group) => [group.label, group.items.length]);
+
+  it.each([
+    {
+      case: "all of them alone, though no title holds the words",
+      over: {},
+      groups: [["Notes", 20]],
+    },
+    {
+      case: "five after matching threads and before projects and settings",
+      over: {
+        threadSearchItems: [named("thread:1", "zebra thread")],
+        projectSearchItems: [named("project:1", "zebra project")],
+        settingsSearchItems: [named("setting:1", "zebra setting")],
+      },
+      groups: [
+        ["Threads", 1],
+        ["Notes", 5],
+        ["Projects", 1],
+        ["Settings", 1],
+      ],
+    },
+    {
+      case: "five when only thread messages match",
+      over: { threadMessageItems: [row("thread:2", "Elsewhere")] },
+      groups: [
+        ["Notes", 5],
+        ["In messages", 1],
+      ],
+    },
+    {
+      case: "all of them after a project when no thread matches",
+      over: { projectSearchItems: [named("project:1", "zebra project")] },
+      groups: [
+        ["Projects", 1],
+        ["Notes", 20],
+      ],
+    },
+    { case: "none in a submenu", over: { isInSubmenu: true }, groups: [] },
+    { case: "none among actions only", over: { query: ">zebra" }, groups: [] },
+    { case: "no group without notes", over: { noteItems: [] }, groups: [] },
+  ])("lists $case", ({ over, groups }) => {
+    expect(search(over)).toEqual(groups);
+  });
+});

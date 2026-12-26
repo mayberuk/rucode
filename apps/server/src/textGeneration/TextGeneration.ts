@@ -33,6 +33,10 @@ export type {
   ProjectActionsGenerationResult,
   HandoffSummaryGenerationInput,
   HandoffSummaryGenerationResult,
+  NoteRepeatCheckGenerationInput,
+  NoteRepeatCheckGenerationResult,
+  NoteWriteUpGenerationInput,
+  NoteWriteUpGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
   ThreadRecapGenerationInput,
@@ -54,6 +58,8 @@ type TextGenerationOp =
   | "generateProjectActions"
   | "generateThreadTitle"
   | "generateThreadRecap"
+  | "generateNoteWriteUp"
+  | "checkNoteRepeat"
   | "generateHandoffSummary"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
@@ -248,6 +254,36 @@ export const make = Effect.gen(function* () {
               operation: "generateThreadRecap",
               detail:
                 "This model's provider cannot write thread recaps. Choose another model for thread recaps in Settings.",
+            }),
+          ),
+      );
+    }),
+    generateNoteWriteUp: Effect.fn("TextGeneration.generateNoteWriteUp")(function (input) {
+      return generate(
+        "generateNoteWriteUp",
+        input.modelSelection,
+        null,
+        (service, modelSelection) =>
+          service.generateNoteWriteUp?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateNoteWriteUp",
+              detail: `This model's provider cannot write up notes (provider '${modelSelection.instanceId}'). Choose another model.`,
+            }),
+          ),
+      );
+    }),
+    checkNoteRepeat: Effect.fn("TextGeneration.checkNoteRepeat")(function (input) {
+      return generate(
+        "checkNoteRepeat",
+        input.modelSelection,
+        null,
+        (service, modelSelection) =>
+          service.checkNoteRepeat?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "checkNoteRepeat",
+              detail: `This model's provider cannot write up notes (provider '${modelSelection.instanceId}'). Choose another model.`,
             }),
           ),
       );

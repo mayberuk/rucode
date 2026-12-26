@@ -139,6 +139,10 @@
     "./state/projects": "./src/state/projects.ts",
     "./state/provider-instance-display": "./src/state/providerInstanceDisplay.ts",
     "./state/issues": "./src/state/issues.ts",
+    "./state/notes": {
+      "types": "./src/state/notes.ts",
+      "default": "./src/state/notes.ts"
+    },
     "./state/slack": {
       "types": "./src/state/slack.ts",
       "default": "./src/state/slack.ts"

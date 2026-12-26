@@ -828,22 +828,30 @@ it("closes on a click outside the drawer and the composer, and stays open on cli
 });
 
 it.each([
-  ["a note", "slow to answer"],
-  ["a note", "unreachable"],
+  ["an issue", "slow to answer"],
+  ["an issue", "unreachable"],
   ["nothing", "slow to answer"],
   ["nothing", "unreachable"],
 ] as const)(
-  "opens Notes on a saved list of %s while the environment is %s",
+  "opens Issues on a saved list of %s while the environment is %s",
   async (held, environmentState) => {
-    const notes = held === "a note" ? [releaseNote] : [];
-    using _environment = installMentionEnvironment("saved-notes");
+    const tracker = { tracker: IssueTrackerKind.make("github"), host: "github.com" };
+    const issue: IssueListEntry = { ...releaseNote, ...tracker, scope: "acme/widgets", key: "7" };
+    const issues = held === "an issue" ? [issue] : [];
+    const answer: IssueListResult = {
+      ...issueAnswer(issues),
+      trackers: [
+        { ...tracker, projectCount: 1, configured: true, capabilities: null, detail: null },
+      ],
+    };
+    using _environment = installMentionEnvironment("saved-issues");
     await clearSavedQueries();
-    const row = page.getByText(releaseNote.title, { exact: true });
-    const empty = page.getByText("No notes yet", { exact: true });
+    const row = page.getByText(issue.title, { exact: true });
+    const empty = page.getByText("No issues under these filters.", { exact: true });
     {
-      using _list = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer(notes)));
-      await using _firstStart = await openApp("/notes");
-      await expect.element(notes.length > 0 ? row : empty).toBeVisible();
+      using _list = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(answer));
+      await using _firstStart = await openApp("/issues");
+      await expect.element(issues.length > 0 ? row : empty).toBeVisible();
       await vi.waitFor(async () =>
         expect(await onSavedQueries("readonly", (store) => store.getAllKeys())).toContainEqual(
           expect.stringContaining("environment-data:issues:list"),
@@ -858,12 +866,12 @@ it.each([
       return Effect.never;
     });
     using _connection = environmentState === "unreachable" ? await dropConnection() : null;
-    await using _secondStart = await openApp("/notes");
+    await using _secondStart = await openApp("/issues");
     if (environmentState === "slow to answer") await vi.waitFor(() => expect(reads).toBe(1));
-    if (notes.length > 0) {
+    if (issues.length > 0) {
       await expect.element(row).toBeVisible();
     } else if (environmentState === "slow to answer") {
-      await expect.element(page.getByRole("status", { name: "Loading notes" })).toBeVisible();
+      await expect.element(page.getByRole("status", { name: "Loading issues" })).toBeVisible();
     } else {
       await expect.element(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
     }
