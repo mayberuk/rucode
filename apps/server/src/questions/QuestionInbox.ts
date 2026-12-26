@@ -60,6 +60,13 @@ export class QuestionInbox extends Context.Service<
     readonly older: Effect.Effect<ReadonlyArray<ReadyToTryItem>>;
     /** Returns once a read that began after this call is in `state`. */
     readonly refresh: Effect.Effect<void>;
+    /**
+     * Takes where the reason for a refused typed yes is read from. Set after construction, because
+     * the typed yes needs `refresh`.
+     */
+    readonly showRefusals: (
+      lastRefusal: Effect.Effect<QuestionInboxState["lastRefusal"]>,
+    ) => Effect.Effect<void>;
     readonly holds: (typeof SettlementHolds)["Service"];
   }
 >()("t3/questions/QuestionInbox") {}
@@ -313,6 +320,8 @@ const make = Effect.gen(function* () {
     return entries.flatMap((entry) => items.get(entry) ?? []);
   });
 
+  let refusalRead: Effect.Effect<QuestionInboxState["lastRefusal"]> = Effect.succeed(null);
+
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
     const forPerson = listed.filter((question) => question.for === "person");
@@ -363,7 +372,7 @@ const make = Effect.gen(function* () {
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,
-      lastRefusal: null,
+      lastRefusal: yield* refusalRead,
     } satisfies QuestionInboxState;
   });
 
@@ -592,6 +601,13 @@ const make = Effect.gen(function* () {
   );
   yield* forkParked(Effect.repeat(request, Schedule.spaced(LIST_INTERVAL)));
 
+  const showRefusals = Effect.fn("QuestionInbox.showRefusals")(function (
+    lastRefusal: Effect.Effect<QuestionInboxState["lastRefusal"]>,
+  ) {
+    refusalRead = lastRefusal;
+    return Effect.void;
+  });
+
   return QuestionInbox.of({
     state: updateOnceRead,
     changes: Stream.fromPubSub(states),
@@ -601,6 +617,7 @@ const make = Effect.gen(function* () {
       Effect.withSpan("QuestionInbox.older"),
     ),
     refresh: Effect.flatMap(request, Deferred.await),
+    showRefusals,
     holds: {
       read: Effect.andThen(Deferred.await(firstRead), readHolds),
       changes: Stream.fromPubSub(holdChanges),

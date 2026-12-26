@@ -143,6 +143,10 @@
       "types": "./src/state/notes.ts",
       "default": "./src/state/notes.ts"
     },
+    "./state/question-inbox": {
+      "types": "./src/state/questionInbox.ts",
+      "default": "./src/state/questionInbox.ts"
+    },
     "./state/question-inbox-view": {
       "types": "./src/state/questionInboxView.ts",
       "default": "./src/state/questionInboxView.ts"

@@ -26,6 +26,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -1157,5 +1158,25 @@ it.effect("names a linked pull request that was never read until its state is kn
     ]);
     yield* h.putThread(linked("merged"));
     expect((yield* h.inbox.state).ready).toStrictEqual([shown]);
+  }),
+);
+
+it.effect("sends why a typed yes was refused, until the reason is gone", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [] });
+    const refusal = yield* Ref.make<{ detail: string; at: string } | null>(null);
+    yield* h.inbox.showRefusals(Ref.get(refusal));
+    expect((yield* h.nextState).lastRefusal).toBeNull();
+
+    yield* Ref.set(refusal, { detail: "That question is already answered.", at: START });
+    yield* h.inbox.refresh;
+    expect((yield* h.nextState).lastRefusal).toEqual({
+      detail: "That question is already answered.",
+      at: START,
+    });
+
+    yield* Ref.set(refusal, null);
+    yield* h.inbox.refresh;
+    expect((yield* h.nextState).lastRefusal).toBeNull();
   }),
 );
