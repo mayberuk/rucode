@@ -3052,6 +3052,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         chief.chiefKeys.has(item.key) &&
         !(projectFolders !== null && item.section === "active"),
     ) ||
+      // The workspace draws these itself, with project folders on too.
+      waitingRows.some(({ thread }) => chief.chiefKeys.has(threadShellKey(thread))) ||
       (projectFolders ?? []).some((folder) =>
         folder.threads.some((thread) => chief.chiefKeys.has(threadShellKey(thread))),
       ) ||

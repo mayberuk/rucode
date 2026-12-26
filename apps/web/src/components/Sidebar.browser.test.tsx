@@ -18,6 +18,8 @@ import { threadFamilies } from "../state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ServerSettings,
   type CoordinatorProfile,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
@@ -115,7 +117,16 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+2", command: "thread.jump.2" },
     { key: "mod+shift+[", command: "thread.previous" },
   ]);
-  return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
+  const actual = await original();
+  const settings = Atom.make<ServerSettings | null>(null).pipe(Atom.keepAlive);
+  coordinatorTest.serverSettings = settings;
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: Atom.make(keybindings),
+    primaryServerSettingsAtom: Atom.make(
+      (get) => get(settings) ?? get(actual.primaryServerSettingsAtom),
+    ),
+  };
 });
 vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
@@ -146,6 +157,7 @@ type CoordinatorConnectionResult = AsyncResult.AsyncResult<
 >;
 
 const coordinatorTest = vi.hoisted(() => ({
+  serverSettings: null! as Atom.Writable<ServerSettings | null>,
   environments: null! as Atom.Writable<ReadonlyArray<EnvironmentId> | null>,
   snapshotAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorSnapshotResult>,
   connectionAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorConnectionResult>,
@@ -2637,6 +2649,41 @@ describe("sidebar coordinator", () => {
     await expect.element(label).toBeVisible();
     expect(label.elements()).toHaveLength(1);
     expect(place()).toBe(open);
+  });
+
+  it("shows Chief's counts once on its waiting row in a workspace with project folders", async () => {
+    const asking = { ...plain, hasPendingUserInput: true };
+    const { stack } = setup([coordinatorShell, asking], { folders: true });
+    using _stack = stack;
+    appAtomRegistry.set(coordinatorTest.serverSettings, {
+      ...DEFAULT_SERVER_SETTINGS,
+      sidebarProfiles: [
+        {
+          id: "personal",
+          name: "Personal",
+          icon: "house",
+          iconColor: "violet",
+          theme: null,
+          environmentIds: [environmentId],
+          coordinatorEnvironmentId: environmentId,
+        },
+      ],
+    });
+    stack.defer(() => appAtomRegistry.set(coordinatorTest.serverSettings, null));
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[environmentId, { settings: { chiefThreadId: asking.id } }]]) as never,
+    );
+    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
+    inbox.view = { ...inbox.empty, needsYou: 3 };
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+    });
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, asking)).not.toBeNull());
+    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(row(screen.container, asking)!.contains(label.element())).toBe(true);
   });
 
   it("starts a new thread, not one a coordinator runs, when the last own thread is settled", async () => {
