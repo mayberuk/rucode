@@ -13239,6 +13239,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " run"], "other": [["count"], " runs"] }]],
   "5c150959cec68613": "Nothing to oversee yet. Threads you hand to the coordinator are listed here.",
   "a6bb74ea6e6015a2": "Review",
+  "9f1ed423148bc91a": ["Threads run by ", ["name"], ": ", ["count"]],
   "ca5d9f371323d47a": ["Unknown since ", ["time"]],
   "55b5a56b6aca8be0": "Overseen by the coordinator, needs attention",
   "9be07b0fd8666deb": "Overseen by the coordinator",

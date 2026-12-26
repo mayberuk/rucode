@@ -33,6 +33,7 @@ import { runThreadGroupHeadingAction, ungroupThreadGroup } from "./threadGroupAc
 import { chooseCustomSnooze } from "./threadListActions.ts";
 
 const SHELF_LABELS = {
+  coordinated: msg({ context: "thread list section" })`Coordinator`,
   working: msg({ context: "thread list section" })`Working`,
   snoozed: msg({ context: "thread list section" })`Snoozed`,
   settled: msg({ context: "thread list section" })`Settled`,

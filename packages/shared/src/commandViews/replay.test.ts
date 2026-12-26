@@ -179,11 +179,14 @@ const cases: ReadonlyArray<ReplayCase> = [
     "an iter8 version check chained with other commands",
     "/usr/bin/zsh -lc '/home/example/.local/bin/iter8 version --json && diff -qr -x .in_use /home/example/.claude/plugins/cache/iter8/iter8/0.4.1 plugins/iter8 && git status --short && git tag --contains abc1234 | head'",
   ),
-  noCard(
-    "Claude's dp initiative show followed by an echo",
-    'dp initiative show friction-fixes-1208 --json; echo "exit=$?"',
-    initiativeOutput,
-  ),
+  {
+    name: "Claude's dp initiative show followed by an echo",
+    command: 'dp initiative show friction-fixes-1208 --json; echo "exit=$?"',
+    output: initiativeOutput,
+    summary: { view: "dp.initiative.show", subject: "friction-fixes-1208", chips: [] },
+    view: undefined,
+    chips: [],
+  },
   {
     name: "Codex's dp initiative show under zsh",
     command: "/usr/bin/zsh -lc 'dp initiative show friction-fixes-1208 --json'",
@@ -208,11 +211,14 @@ const cases: ReadonlyArray<ReplayCase> = [
     view: "dp.initiative.show",
     chips: [],
   },
-  noCard(
-    "a gateway call reading its input from a pipe",
-    "cat payload.json | mcp-gateway call jira_get_issue -a issueKey=ABC-1",
-    jiraOutput,
-  ),
+  {
+    name: "a gateway call reading its input from a pipe",
+    command: "cat payload.json | mcp-gateway call jira_get_issue -a issueKey=ABC-1",
+    output: jiraOutput,
+    summary: { view: "mcp-gateway.call", subject: "ABC-1", service: "Jira", chips: [] },
+    view: undefined,
+    chips: [],
+  },
 ];
 
 describe("recorded agent commands", () => {

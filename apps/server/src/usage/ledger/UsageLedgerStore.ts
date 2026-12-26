@@ -200,6 +200,19 @@ export class UsageLedgerStore extends Context.Service<
     readonly sessionsActiveSince: (
       since: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<LedgerActiveSession>, Failure>;
+    /**
+     * Sessions with rows under `initiative`, none of them from before `since`. Sessions the registry
+     * named as the coordinator are left out: it names one at a time, so it can't confirm them later.
+     */
+    readonly initiativeSessionsSince: (
+      initiative: string,
+      since: DateTime.Utc,
+    ) => Effect.Effect<ReadonlyArray<string>, Failure>;
+    readonly moveSessionInitiative: (input: {
+      readonly sessionId: string;
+      readonly from: string;
+      readonly to: string | null;
+    }) => Effect.Effect<void, Failure>;
     /** Prices again the `modelPriced` and `unpriced` rows of each model; returns rows changed. */
     readonly repriceModels: (input: {
       readonly models: ReadonlyArray<string>;
@@ -764,6 +777,40 @@ const make = Effect.gen(function* () {
     }));
   });
 
+  const initiativeSessionsSince = Effect.fn("UsageLedgerStore.initiativeSessionsSince")(function* (
+    initiative: string,
+    since: DateTime.Utc,
+  ) {
+    const rows = yield* withSql(
+      "initiativeSessionsSince",
+      (sql) => sql<{ readonly session_id: string }>`
+        SELECT session_id FROM usage_records
+        WHERE initiative = ${initiative} AND session_id IS NOT NULL
+        GROUP BY session_id
+        HAVING min(at) >= ${DateTime.toEpochMillis(since)} AND max(source = 'coordinator') = 0
+      `,
+    );
+    return rows.map((row) => row.session_id);
+  });
+
+  const moveSessionInitiative = Effect.fn("UsageLedgerStore.moveSessionInitiative")(
+    function* (input: {
+      readonly sessionId: string;
+      readonly from: string;
+      readonly to: string | null;
+    }) {
+      yield* withSql(
+        "moveSessionInitiative",
+        (sql) => sql`
+          UPDATE usage_records SET
+            initiative = ${input.to},
+            source = CASE WHEN ${input.to} IS NULL AND source = 'dispatch' THEN 'terminal' ELSE source END
+          WHERE session_id = ${input.sessionId} AND initiative = ${input.from}
+        `,
+      );
+    },
+  );
+
   const repriceModels = Effect.fn("UsageLedgerStore.repriceModels")(function* (input: {
     readonly models: ReadonlyArray<string>;
     readonly rates: RateTable;
@@ -862,6 +909,8 @@ const make = Effect.gen(function* () {
     query,
     limitSamples,
     sessionsActiveSince,
+    initiativeSessionsSince,
+    moveSessionInitiative,
     repriceModels,
     prune,
   });

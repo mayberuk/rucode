@@ -1,5 +1,6 @@
 import { CommandId, type OrchestrationV2Run, type ThreadId } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -77,7 +78,34 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // Until v0.1.81 a delegated child was created with a copy of its parent's open questions. Nothing
+  // answers a copy, so the child asks forever and never settles.
+  const dismissCopiedQuestions = Effect.fn("NeedsYouQuestionReactor.dismissCopiedQuestions")(
+    function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
+      for (const { threadId, key } of yield* projections.getSubagentOpenQuestions()) {
+        yield* engine
+          .dispatch({
+            type: "thread.question.dismiss",
+            // A failed command keeps a rejected receipt, so each start needs its own id.
+            commandId: CommandId.make(
+              `server:dismiss-copied-question:${threadId}:${key}:${startedAt}`,
+            ),
+            threadId,
+            questionKey: key,
+          })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Failed to dismiss a copied question", { threadId, cause }),
+            ),
+          );
+      }
+    },
+    Effect.catch((cause) => Effect.logWarning("Failed to read copied questions", { cause })),
+  );
+
   const start = Effect.fn("NeedsYouQuestionReactor.start")(function* () {
+    yield* forkParked(dismissCopiedQuestions());
     const startSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
     const afterSequence = Math.max(0, startSequence - REPLAYED_EVENTS);
     const reactions = yield* KeyedLock.makeRunner<ThreadId>();

@@ -1197,6 +1197,8 @@ it.each([
   await vi.waitFor(() => expect(getComputedStyle(row(at.to)).pointerEvents).toBe("none"));
   press.release();
 
+  // Each command waits on its own device storage write, and the pressed row's leaves first.
+  await vi.waitFor(() => expect(sentTo(at.command)).toContain(at.from));
   await vi.waitFor(() => expect(sentTo(at.command)).toEqual(at.swept));
 });
 

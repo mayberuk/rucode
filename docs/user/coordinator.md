@@ -41,7 +41,12 @@ You can also choose **Coordinate this** in a thread's menu to give it to that se
 
 While a coordinator holds a thread, the thread is snoozed until the hold ends. Once a watched thread's pull requests are all merged or closed, with at least one merged, and it has been quiet for a while, it is settled. You can unsettle it.
 
-Threads the coordinator starts, and the ones dispatch starts for it, stay out of your thread list and don't notify you. Find them on the coordinator's desk and board, in search or in the command palette. One shows in the list while it needs an approval, a secret or a sign-in from you, and **Stop coordinating** brings it back for good.
+Threads the coordinator starts, and the ones dispatch starts for it, are folded under the coordinator and don't notify you. To list them:
+
+- **Web and desktop**: Choose the arrow at the end of the coordinator's row in the sidebar.
+- **Mobile**: Tap **Coordinator** in the thread list.
+
+They stay folded until you open them, and each device remembers your choice. The thread you have open stays visible. Settled ones leave the list; find those on the coordinator's desk and board, in search or in the command palette. A thread moves to your own list while it needs an approval, a secret or a sign-in from you, and **Stop coordinating** brings it back for good.
 
 ## The desk
 

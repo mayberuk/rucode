@@ -13856,6 +13856,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " exécution"], "many": [["count"], " exécutions"], "other": [["count"], " exécutions"] }]],
   "5c150959cec68613": "Rien à superviser pour l’instant. Les fils que vous confiez au coordinateur apparaissent ici.",
   "a6bb74ea6e6015a2": "Examiner",
+  "9f1ed423148bc91a": ["Fils gérés par ", ["name"], " : ", ["count"]],
   "ca5d9f371323d47a": ["Inconnu depuis ", ["time"]],
   "55b5a56b6aca8be0": "Supervisé par le coordinateur, demande de l’attention",
   "9be07b0fd8666deb": "Supervisé par le coordinateur",

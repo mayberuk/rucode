@@ -6,7 +6,7 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { OrbitIcon, SignalZeroIcon } from "lucide-react";
+import { ChevronDownIcon, OrbitIcon, SignalZeroIcon } from "lucide-react";
 import { memo, type KeyboardEvent, type ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -28,6 +28,7 @@ import {
   resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
 } from "../Sidebar.logic";
+import { Button } from "../ui/button";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -90,7 +91,53 @@ function RunMarks({ summary }: { readonly summary: RunMarkSummary }) {
   );
 }
 
-function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHomes>[number] }) {
+interface RowThreads {
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}
+
+/** The sidebar row that a coordinator's threads name as their parent. */
+export const coordinatedThreadsRowId = (environmentId: EnvironmentId) =>
+  `coordinated:${environmentId}`;
+
+function ThreadsToggle({
+  environmentId,
+  name,
+  threads,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly threads: RowThreads;
+}) {
+  const gt = useGT();
+  const label = gt`Threads run by ${{ name }}: ${{ count: threads.count }}`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          data-sidebar-row={coordinatedThreadsRowId(environmentId)}
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-expanded={threads.expanded}
+          aria-label={label}
+          onClick={threads.onToggle}
+        />
+      }
+    >
+      <ChevronDownIcon className={cn(!threads.expanded && "-rotate-90")} />
+    </SharedTooltipTrigger>
+  );
+}
+
+function PinnedRow({
+  home,
+  threads = null,
+}: {
+  readonly home: ReturnType<typeof useCoordinatorHomes>[number];
+  readonly threads?: RowThreads | null;
+}) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
@@ -152,7 +199,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
   };
 
   return (
-    <li>
+    <>
       <PreviewCard>
         <PreviewCardTrigger
           delay={250}
@@ -173,6 +220,7 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
                 "flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-(--sidebar-row-content-inset) text-sidebar-muted-foreground outline-none select-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 active && "bg-sidebar-row-active text-sidebar-foreground",
                 state.kind === "lost" && "opacity-65",
+                threads !== null && "pe-9",
               )}
             />
           }
@@ -237,7 +285,34 @@ function PinnedRow({ home }: { readonly home: ReturnType<typeof useCoordinatorHo
           />
         </PreviewCardPopup>
       </PreviewCard>
-    </li>
+      {threads === null ? null : (
+        <span className="absolute inset-y-0 end-1.5 flex h-9 items-center">
+          <ThreadsToggle environmentId={environmentId} name={name} threads={threads} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Heads the threads of a coordinator whose own state has not arrived or cannot be read. */
+function UnreachedRow({
+  environmentId,
+  threads,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threads: RowThreads;
+}) {
+  const gt = useGT();
+  const name = gt`Coordinator`;
+  return (
+    <div
+      data-coordinator-row="unreached"
+      className="flex h-9 min-w-0 items-center gap-2.5 px-(--sidebar-row-content-inset) pe-1.5 text-sidebar-muted-foreground"
+    >
+      <OrbitIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+      <ThreadsToggle environmentId={environmentId} name={name} threads={threads} />
+    </div>
   );
 }
 
@@ -247,26 +322,62 @@ export const SidebarCoordinatorRow = memo(function SidebarCoordinatorRow() {
   return (
     <ul
       data-coordinator-pinned=""
-      className="sticky top-0 z-[2] mb-0.5 flex list-none flex-col gap-0.5 bg-sidebar"
+      className="sticky top-0 z-[2] mb-0.5 flex list-none flex-col gap-0.5 bg-sidebar surface-grain"
     >
       {homes.map((home) => (
-        <PinnedRow key={home.environmentId} home={home} />
+        <li key={home.environmentId}>
+          <PinnedRow home={home} />
+        </li>
       ))}
     </ul>
   );
 });
 
+/**
+ * One coordinator's row as an item of the thread list, with its threads listed after it. Each
+ * row sticks below the ones before it, so `index` counts the coordinators above this one.
+ */
+export function SidebarCoordinatorListItem({
+  environmentId,
+  index,
+  threads,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly index: number;
+  readonly threads: RowThreads;
+}) {
+  const home = useCoordinatorHomes().find((entry) => entry.environmentId === environmentId);
+  return (
+    // The list animates and guards items by their offset, which a stuck item changes on scroll.
+    <li className="contents">
+      <div
+        data-coordinator-pinned=""
+        className="sticky z-[2] bg-sidebar surface-grain pb-0.5"
+        style={{ top: `calc(var(--spacing) * ${index * 9.5})` }}
+      >
+        {home === undefined ? (
+          <UnreachedRow environmentId={environmentId} threads={threads} />
+        ) : (
+          <PinnedRow home={home} threads={threads.count === 0 ? null : threads} />
+        )}
+      </div>
+    </li>
+  );
+}
+
 function MarkIcon({
   home,
   threadId,
+  warningOnly,
 }: {
   readonly home: CoordinatorHome;
   readonly threadId: ThreadId;
+  readonly warningOnly: boolean;
 }) {
   const gt = useGT();
   const now = useCoordinatorNow(home.environmentId);
   const mark = coordinatedMark(home, home.environmentId, threadId, now);
-  if (mark === null) return null;
+  if (mark === null || (warningOnly && !mark.warning)) return null;
   const label = mark.warning
     ? gt`Overseen by the coordinator, needs attention`
     : gt`Overseen by the coordinator`;
@@ -294,13 +405,15 @@ function MarkIcon({
 export function SidebarCoordinatedMark({
   environmentId,
   threadId,
+  warningOnly = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly warningOnly?: boolean | undefined;
 }) {
   const home = useCoordinatorHome(environmentId);
   if (home === null || coordinatedRecord(home, environmentId, threadId) === null) return null;
-  return <MarkIcon home={home} threadId={threadId} />;
+  return <MarkIcon home={home} threadId={threadId} warningOnly={warningOnly} />;
 }
 
 function StaleStatus({

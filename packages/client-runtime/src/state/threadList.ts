@@ -160,6 +160,23 @@ function filterThreadsInScope<T extends VisibleThreadListThread>(
   );
 }
 
+/**
+ * The threads to list under their coordinator, in the active list's order. Settled ones leave
+ * it, except the one on screen.
+ */
+export function listCoordinatedThreads<T extends PartitionableThread>(
+  coordinatedThreads: readonly T[],
+  openThreadKey: string | null = null,
+): T[] {
+  return sortActiveThreadsByOrderKey(
+    coordinatedThreads.filter(
+      (thread) =>
+        thread.settledOverride !== "settled" ||
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === openThreadKey,
+    ),
+  );
+}
+
 /** Threads in the list's scope, split into the ones it lists and the ones left to a coordinator. */
 export function splitThreadListThreads<T extends VisibleThreadListThread>(
   threads: readonly T[],
@@ -407,9 +424,11 @@ function routeThreadOnly<T extends Pick<EnvironmentThreadShell, "environmentId" 
 export interface DeriveThreadListShelvesInput<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
 > {
+  readonly coordinatedThreads?: readonly T[] | undefined;
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
+  readonly coordinatedShelfExpanded?: boolean | undefined;
   readonly workingShelfExpanded: boolean;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
@@ -426,6 +445,8 @@ export interface DerivedThreadListShelves<T> {
   readonly renderedSettledThreads: readonly T[];
   readonly visibleSnoozedThreads: readonly T[];
   readonly visibleWorkingThreads: readonly T[];
+  readonly visibleCoordinatedThreads: readonly T[];
+  readonly coordinatedCount: number;
   readonly workingCount: number;
   readonly snoozedCount: number;
   readonly settledCount: number;
@@ -473,6 +494,10 @@ export function deriveThreadListShelves<
   const visibleWorkingThreads = input.workingShelfExpanded
     ? input.workingThreads
     : routeThreadOnly(input.workingThreads, input.workingRouteThreadKey);
+  const coordinatedThreads = input.coordinatedThreads ?? EMPTY_THREADS;
+  const visibleCoordinatedThreads = input.coordinatedShelfExpanded
+    ? coordinatedThreads
+    : routeThreadOnly(coordinatedThreads, input.workingRouteThreadKey);
 
   return {
     listedSettledThreads,
@@ -480,6 +505,8 @@ export function deriveThreadListShelves<
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
+    visibleCoordinatedThreads,
+    coordinatedCount: coordinatedThreads.length,
     workingCount: input.workingThreads.length,
     snoozedCount: input.snoozedThreads.length,
     settledCount,

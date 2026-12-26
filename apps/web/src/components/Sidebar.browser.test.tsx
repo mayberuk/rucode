@@ -48,7 +48,7 @@ import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
-import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { readThreadRouteTarget, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
@@ -2510,29 +2510,174 @@ describe("sidebar coordinator", () => {
     expect(coordinatorRow(screen.container)).toBeNull();
   });
 
-  it("lists a thread the coordinator runs only while it is open, and still finds it by search", async () => {
-    const driver = {
-      ...audit,
-      source: { ...audit.source, overseenByThreadId: COORDINATOR },
-    };
-    const { stack } = setup([driver, plain]);
+  it("folds the threads each coordinator runs under its own row", async () => {
+    const overseen = (thread: EnvironmentThreadShell) => ({
+      ...thread,
+      source: { ...thread.source, overseenByThreadId: COORDINATOR },
+    });
+    const driver = overseen(audit);
+    const sibling = overseen(gateway);
+    const settled = overseen({
+      ...shell("settled", "Settled driver"),
+      settledOverride: "settled",
+      settledAt: AT,
+    });
+    const remote = overseen(
+      makeThreadFixture({
+        environmentId: remoteEnvironmentId,
+        projectId: project("scratch").id,
+        id: ThreadId.make("remote-driver"),
+        title: "Remote driver",
+      }),
+    );
+    const { stack } = setup([driver, sibling, settled, remote, plain], { multiple: true });
     using _stack = stack;
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:coordinated-threads-expanded"));
+    const listed = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>("[data-thread-item], [data-coordinator-pinned]"),
+        (item) =>
+          item.dataset.threadItem ??
+          (item.querySelector("[data-sidebar-row=coordinator]")?.ariaLabel ?? item.textContent)
+            .split(",")
+            .at(0),
+      );
     await using screen = await render(ui());
-    await vi.waitFor(() => expect(row(screen.container, plain)).not.toBeNull());
-    expect(row(screen.container, driver)).toBeNull();
+    await vi.waitFor(() => expect(listed()).toEqual(["Personal", "Work", keyOf(plain)]));
 
+    // The open thread keeps its row, in its place under the coordinator.
     vi.mocked(useThreadRouteTarget).mockReturnValue({
       kind: "server",
       threadRef: scopeThreadRef(environmentId, driver.id),
     });
     await screen.rerender(ui());
-    expect(row(screen.container, driver)).not.toBeNull();
+    expect(listed()).toEqual(["Personal", keyOf(driver), "Work", keyOf(plain)]);
+
+    const personal = screen.getByRole("button", { name: "Threads run by Personal: 2" });
+    await expect.element(personal).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(personal);
+    await expect.element(personal).toHaveAttribute("aria-expanded", "true");
+    expect(listed()).toEqual([
+      "Personal",
+      ...[driver, sibling].map(keyOf).toSorted(),
+      "Work",
+      keyOf(plain),
+    ]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Threads run by Work: 1" }));
+    expect(listed().slice(-3)).toEqual(["Work", keyOf(remote), keyOf(plain)]);
+
+    row(screen.container, driver)!.focus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    await expect.element(personal).toHaveFocus();
+    await expect.element(personal).toHaveAttribute("aria-expanded", "false");
 
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     await screen.rerender(ui());
     await vi.waitFor(() => expect(row(screen.container, driver)).toBeNull());
     await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "Audit");
     await expect.element(screen.getByText("Audit fixes", { exact: true })).toBeInTheDocument();
+
+    // A coordinator that cannot be read loses its row, not the way to its threads.
+    await userEvent.fill(screen.getByRole("combobox", { name: "Search threads" }), "");
+    await act(() =>
+      appAtomRegistry.set(
+        coordinatorTest.snapshotAtom(environmentId),
+        AsyncResult.failure(Cause.fail("store failure")),
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(listed()).toEqual(["Work", keyOf(remote), "Coordinator", keyOf(plain)]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Threads run by Coordinator: 2" }));
+    expect(row(screen.container, driver)).not.toBeNull();
+  });
+
+  it.each([
+    { name: "a thread the coordinator runs", chief: audit.id, folded: "above", open: "in its row" },
+    {
+      name: "the coordinator itself",
+      chief: COORDINATOR,
+      folded: "under the coordinator",
+      open: "under the coordinator",
+    },
+  ])("shows Chief's counts once when Chief is $name", async ({ chief, folded, open }) => {
+    const driver = { ...audit, source: { ...audit.source, overseenByThreadId: COORDINATOR } };
+    const { stack } = setup([driver, plain]);
+    using _stack = stack;
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:coordinated-threads-expanded"));
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[environmentId, { settings: { chiefThreadId: chief } }]]) as never,
+    );
+    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
+    inbox.view = { ...inbox.empty, needsYou: 3 };
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+    });
+    await using screen = await render(ui());
+    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    const isBefore = (first: Element, second: Element) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const place = () => {
+      const node = label.element();
+      const driverRow = row(screen.container, driver);
+      if (driverRow?.contains(node)) return "in its row";
+      if (isBefore(node, coordinatorRow(screen.container)!)) return "above";
+      return isBefore(node, driverRow ?? row(screen.container, plain)!)
+        ? "under the coordinator"
+        : "elsewhere";
+    };
+
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(place()).toBe(folded);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Threads run by .*: 1$/ }));
+    await vi.waitFor(() => expect(row(screen.container, driver)).not.toBeNull());
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(place()).toBe(open);
+  });
+
+  it("starts a new thread, not one a coordinator runs, when the last own thread is settled", async () => {
+    const driver = { ...audit, source: { ...audit.source, overseenByThreadId: COORDINATOR } };
+    const { stack } = setup([driver, plain]);
+    using _stack = stack;
+    localStorage.setItem(
+      "t3code:sidebar:coordinated-threads-expanded",
+      JSON.stringify([environmentId]),
+    );
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:coordinated-threads-expanded"));
+    stack.defer(() => ThreadUndo.invalidate("settle", keyOf(plain)));
+    const threadRef = scopeThreadRef(environmentId, plain.id);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(readThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    const { handleNewThread } = useHandleNewThread();
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    const settle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useOrchestrationCommand).mockReturnValue(settle);
+    vi.mocked(readThreadShell).mockImplementation((ref) =>
+      ref.threadId === driver.id
+        ? driver
+        : { ...plain, settledOverride: settle.mock.calls.length > 0 ? "settled" : null },
+    );
+    stack.defer(() => {
+      vi.mocked(readThreadRouteTarget).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+    });
+
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, driver)).not.toBeNull());
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await userEvent.click(
+      page
+        .elementLocator(row(screen.container, plain)!)
+        .getByRole("button", { name: "Settle thread", exact: true }),
+    );
+    await vi.waitFor(() => expect(handleNewThread).toHaveBeenCalledOnce());
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("keeps a thread with the same local ID on a server without a coordinator", async () => {
