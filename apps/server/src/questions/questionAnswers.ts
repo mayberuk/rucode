@@ -113,6 +113,8 @@ interface PostedAnswer extends QuotedTurnRef {
 
 interface AnswerPost {
   readonly text: string;
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
   readonly turn: Effect.Effect<PostedAnswer, QuestionInboxError, FileSystem.FileSystem>;
   /** False once the message can no longer reach the transcript, as when it was taken off the queue. */
   readonly isUsable: Effect.Effect<boolean>;
@@ -179,8 +181,11 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<void>();
   let progress: ReadonlyMap<string, QuestionAnswerProgress> = new Map();
   const running = new Map<string, Deferred.Deferred<void, QuestionInboxError>>();
-  // Kept after a failure, so a retry quotes the same message instead of posting another.
-  const lastPosts = new Map<string, AnswerPost>();
+  // Kept after a failure: a retry quotes the same message, or corrects it if the question has closed.
+  const lastPosts = new Map<
+    string,
+    AnswerPost & { readonly question: DpQuestion; readonly choice: Choice }
+  >();
   const { shellOf, send, passOn } = yield* makeAnswerMessages;
 
   const setProgress = (id: string, next: QuestionAnswerProgress | null) =>
@@ -218,26 +223,6 @@ const make = Effect.gen(function* () {
         return yield* restore(Deferred.await(posted));
       }),
     );
-
-  const openQuestion = Effect.fnUntraced(function* (id: string) {
-    const read = yield* listQuestions;
-    switch (read.kind) {
-      case "missing":
-        return yield* new QuestionInboxError({ reason: "dp-missing" });
-      case "incompatible":
-        return yield* new QuestionInboxError({ reason: "dp-too-old", detail: read.detail });
-      case "failed":
-        return yield* new QuestionInboxError({ reason: "failed", detail: read.detail });
-    }
-    const question = read.value.find((candidate) => candidate.id === id);
-    if (question === undefined) {
-      lastPosts.delete(id);
-      yield* setProgress(id, null);
-      return yield* new QuestionInboxError({ reason: "closed" });
-    }
-    if (question.for !== "person") return yield* new QuestionInboxError({ reason: "not-found" });
-    return question;
-  });
 
   /** The coordinator's text goes in front of these threads' messages, so none can be quoted. */
   const hasCoordinatorText = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -316,6 +301,8 @@ const make = Effect.gen(function* () {
     if (earlier.uuid !== null && !otherAnswerPosted) {
       return {
         text,
+        threadId,
+        projectId,
         turn: Effect.succeed(posted(earlier.uuid)),
         isUsable: Effect.succeed(true),
       } satisfies AnswerPost;
@@ -327,6 +314,8 @@ const make = Effect.gen(function* () {
     );
     return {
       text,
+      threadId,
+      projectId,
       turn: awaitQuotedTurn(
         transcriptPath,
         text,
@@ -350,7 +339,7 @@ const make = Effect.gen(function* () {
   const standsAsPosted = Effect.fnUntraced(function* (
     question: DpQuestion,
     choice: Choice,
-    answer: PostedAnswer,
+    answer: Pick<PostedAnswer, "threadId" | "projectId">,
   ) {
     const closed = yield* showQuestion(question.id).pipe(Effect.orElseSucceed(() => null));
     if (
@@ -409,11 +398,12 @@ const make = Effect.gen(function* () {
       last !== undefined && isSameAnswer && (yield* last.isUsable)
         ? last
         : yield* post(question, text, last !== undefined && !isSameAnswer);
-    lastPosts.set(id, current);
+    const kept = { ...current, question, choice };
+    lastPosts.set(id, kept);
     return Effect.gen(function* () {
       const answer = yield* current.turn;
       lastPosts.set(id, {
-        text,
+        ...kept,
         turn: Effect.succeed(answer),
         isUsable: Effect.succeed(true),
       });
@@ -423,6 +413,28 @@ const make = Effect.gen(function* () {
         yield* passOn(question, text, answer.threadId);
       }
     });
+  });
+
+  const openQuestion = Effect.fnUntraced(function* (id: string) {
+    const read = yield* listQuestions;
+    switch (read.kind) {
+      case "missing":
+        return yield* new QuestionInboxError({ reason: "dp-missing" });
+      case "incompatible":
+        return yield* new QuestionInboxError({ reason: "dp-too-old", detail: read.detail });
+      case "failed":
+        return yield* new QuestionInboxError({ reason: "failed", detail: read.detail });
+    }
+    const question = read.value.find((candidate) => candidate.id === id);
+    if (question === undefined) {
+      const last = lastPosts.get(id);
+      lastPosts.delete(id);
+      yield* setProgress(id, null);
+      if (last !== undefined) yield* standsAsPosted(last.question, last.choice, last);
+      return yield* new QuestionInboxError({ reason: "closed" });
+    }
+    if (question.for !== "person") return yield* new QuestionInboxError({ reason: "not-found" });
+    return question;
   });
 
   const respond = (

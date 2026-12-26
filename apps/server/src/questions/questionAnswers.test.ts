@@ -771,6 +771,26 @@ it.effect("waits for the queued message on a retry instead of posting it twice",
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+it.effect.each([
+  {
+    name: "another choice",
+    choice: "red",
+    corrections: [[ASKER, correction("The question was already answered: Red")]],
+  },
+  { name: "the same choice", choice: "blue", corrections: [] },
+])("checks an unseen answer on a retry when the question closed with $name", (closed) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ writesTranscript: false });
+    yield* answerUnseen(h, "blue");
+    yield* h.script("[]");
+    yield* h.scriptVerb("show", closedAs({ outcome: "answered", choice: closed.choice }));
+    expect(yield* reasonOf(h.answers.answer(ID, "blue"))).toBe("closed");
+    // A second retry must not correct it again.
+    expect(yield* reasonOf(h.answers.answer(ID, "blue"))).toBe("closed");
+    expect(h.sent()).toEqual([[ASKER, BLUE_TEXT], ...closed.corrections]);
+  }),
+);
+
 it.effect("posts again on a retry when the queued message was withdrawn", () =>
   Effect.gen(function* () {
     const run: Options["run"] = { status: "queued" };
