@@ -3074,7 +3074,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") }
         : selfSignedIdentity
           ? // electron-builder's own lookup rejects untrusted certificates; "-" skips it and still calls the hook.
-            { identity: "-", sign: path.join(repoRoot, "scripts/sign-macos-self-signed.ts") }
+            {
+              identity: "-",
+              sign: path.join(repoRoot, "scripts/sign-macos-self-signed.ts"),
+              // electron-builder's default entitlements omit the microphone, which macOS then denies without a prompt.
+              entitlements: path.join(
+                repoRoot,
+                "scripts/sign-macos-self-signed.entitlements.plist",
+              ),
+            }
           : { identity: "-" }),
       ...(macPasskeySigning
         ? {
