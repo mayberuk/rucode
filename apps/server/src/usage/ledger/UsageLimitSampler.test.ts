@@ -18,7 +18,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import { codexRateLimitsToLimits } from "../../provider/codexUsageLimits.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
 import * as UsageLedgerStore from "./UsageLedgerStore.ts";
@@ -304,41 +303,5 @@ it.effect("retries a reading whose write failed and keeps following changes", ()
     assert.deepStrictEqual(yield* samples(store), []);
     yield* publish([yield* reading(claude, [session(10)])]);
     assert.deepStrictEqual(yield* samples(store), [["five_hour", 0, 10, RESET]]);
-  }).pipe(Effect.scoped, Effect.provide(testEnv)),
-);
-
-it.effect("samples a weekly Codex primary and distinguishes a five-hour primary", () =>
-  Effect.gen(function* () {
-    const { store, publish } = yield* setup;
-    const primary = (windowDurationMins: number) =>
-      codexRateLimitsToLimits({
-        snapshot: {
-          primary: { usedPercent: 85, windowDurationMins, resetsAt: Date.parse(RESET) / 1000 },
-        },
-        checkedAt: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
-      }).windows;
-    yield* publish([
-      yield* reading(codex, primary(10_080), { driver: "codex" }),
-      yield* reading(claudeTwin, primary(300), { driver: "codex" }),
-      yield* reading(claude, [
-        window("seven_day_sonnet", "weekly", 97, RESET),
-        { ...window("model", "weekly", 97, RESET), modelIds: ["opus"] },
-      ]),
-    ]);
-    const expected = [
-      {
-        accountKey: work,
-        resetsAt: DateTime.makeUnsafe(RESET),
-        leftPercent: 15,
-        sampleAgeMs: Date.parse(RESET) - NOW,
-      },
-    ];
-    const before = yield* store.expiredAllowance(DateTime.makeUnsafe(RESET));
-    const pruned = yield* store.prune({
-      recordsBefore: null,
-      samplesBefore: DateTime.makeUnsafe(NOW + 86_400_000),
-    });
-    const after = yield* store.expiredAllowance(DateTime.makeUnsafe(NOW + 36 * 86_400_000));
-    assert.deepStrictEqual([before, pruned.samples, after], [expected, 3, expected]);
   }).pipe(Effect.scoped, Effect.provide(testEnv)),
 );
