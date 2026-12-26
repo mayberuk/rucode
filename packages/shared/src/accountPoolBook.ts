@@ -354,16 +354,19 @@ export function applyPoolEdit(
     (row) => row.poolId === pool.id && row.accountKey === account.key,
   );
   const credit = account.kind === "apiCredit";
+  const nextBackupOrder = () =>
+    book.memberships.reduce(
+      (next, row) =>
+        row.poolId === pool.id && !row.existence.removed && row.settings.backup
+          ? Math.max(next, row.settings.order + 1)
+          : next,
+      0,
+    );
   if (edit._tag === "addMember") {
     const crossing = owner !== null && owner !== account.owner;
     if (crossing && !edit.crossingAccepted) return refuse("crossingNotAccepted");
     const companyBackup = crossing && owner === "personal";
-    let order = 0;
-    for (const row of book.memberships) {
-      if (row.poolId === pool.id && !row.existence.removed && row.settings.backup) {
-        order = Math.max(order, row.settings.order + 1);
-      }
-    }
+    const order = nextBackupOrder();
     const keep = edit.keep === undefined ? (companyBackup ? COMPANY_BACKUP_KEEP : null) : edit.keep;
     const added: PoolBookMembership = {
       ...member,
@@ -398,7 +401,10 @@ export function applyPoolEdit(
     ...member.settings,
     stamp: stamp(member.settings.stamp),
     ...(edit._tag === "setMemberBackup"
-      ? { backup: credit || edit.backup }
+      ? {
+          backup: credit || edit.backup,
+          ...(edit.backup && !member.settings.backup ? { order: nextBackupOrder() } : {}),
+        }
       : { keep: withKeepFields(edit.keep, member.settings.keep) }),
   };
   return { ...book, memberships: replace(book.memberships, member, { ...member, settings }) };

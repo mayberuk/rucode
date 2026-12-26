@@ -609,6 +609,16 @@ describe("pool edits", () => {
     });
   });
 
+  it("puts a member moved into Backup after those already there", () => {
+    const first = { ...member, settings: { ...member.settings, backup: false } };
+    const second = { ...member, accountKey: spare };
+    const moved = edit(
+      { ...book, memberships: [first, second] },
+      { _tag: "setMemberBackup", ...target, backup: true },
+    );
+    expect(moved.memberships.map((row) => row.settings.order)).toStrictEqual([1, 0]);
+  });
+
   it("keeps API credit in Backup even after a promotion request", () => {
     const credit = { ...account, kind: "apiCredit" as const };
     const added = edit(
