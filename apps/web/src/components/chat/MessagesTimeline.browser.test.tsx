@@ -3888,3 +3888,22 @@ it("fills a secret request field that holds only whitespace from a composer past
   expect(filled).toBe(true);
   expect(input.value).toBe("sk-test-dummy-value");
 });
+
+describe("completed compaction line", () => {
+  it("can be opened in a Claude thread", async () => {
+    const screen = await renderTimeline([
+      work("compaction", {
+        label: "Context compacted",
+        tone: "info",
+        sourceActivityKind: "context-compaction",
+        projectedItem: v2Item("compaction", {
+          driver: "claudeAgent",
+          completedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      }),
+    ]);
+    await expect.poll(() => screen.button(/Context compact/)).toBeTruthy();
+    expect(screen.button(/Context compact/).getAttribute("aria-expanded")).toBe("false");
+    await screen.unmount();
+  });
+});

@@ -9,6 +9,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,7 +29,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import type * as RpcSession from "../rpc/session.ts";
-import { createQuestionInboxEnvironmentAtoms } from "./questionInbox.ts";
+import { createQuestionInboxEnvironmentAtoms, keptSummaryTarget } from "./questionInbox.ts";
 
 const ENVIRONMENT = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("inbox-environment"),
@@ -331,4 +332,36 @@ describe("the question calls", () => {
       expect(server.sent).toEqual([input]);
     }),
   );
+});
+
+describe("keptSummaryTarget", () => {
+  const completedAt = "2026-03-17T19:20:00.000Z";
+  const row = (item: Record<string, unknown>) =>
+    ({
+      sourceThreadId: "thread-parent",
+      item: {
+        type: "compaction",
+        driver: "claudeAgent",
+        status: "completed",
+        threadId: "thread-fork",
+        completedAt: DateTime.makeUnsafe(completedAt),
+        ...item,
+      },
+    }) as never;
+
+  it("asks the thread that compacted, at the completion time", () => {
+    expect(keptSummaryTarget(row({}))).toEqual({ threadId: "thread-parent", completedAt });
+  });
+
+  it.each([
+    { name: "a running compaction", item: { status: "running", completedAt: null } },
+    { name: "a failed one", item: { status: "failed" } },
+    { name: "an interrupted one", item: { status: "interrupted" } },
+    { name: "one without a completion time", item: { completedAt: null } },
+    { name: "a Codex one", item: { driver: "codex" } },
+    { name: "an unknown provider's", item: { driver: null } },
+    { name: "another kind of item", item: { type: "reasoning" } },
+  ])("offers nothing for $name", ({ item }) => {
+    expect(keptSummaryTarget(row(item))).toBeNull();
+  });
 });

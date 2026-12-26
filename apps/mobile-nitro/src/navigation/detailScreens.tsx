@@ -47,6 +47,7 @@ import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
+import { CompactionKeptSheet } from "../features/thread/CompactionKeptSheet.tsx";
 import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
@@ -333,6 +334,11 @@ export function detailScreens(m: MessageResolver) {
               ? m(msg("Change project folder"))
               : m(msg("Choose a workspace folder")),
         })}
+      />
+      <DetailStack.Screen
+        name="CompactionKept"
+        component={CompactionKeptSheet}
+        options={{ title: m(msg("Context compacted")) }}
       />
       <DetailStack.Screen
         name="NativeChildWork"

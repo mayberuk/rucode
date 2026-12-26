@@ -1,10 +1,18 @@
-import { type EnvironmentId, type QuestionInboxState, WS_METHODS } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type KeptSummaryInput,
+  type KeptSummaryResult,
+  type OrchestrationV2ProjectedTurnItem,
+  type QuestionInboxState,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, type Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
@@ -63,6 +71,74 @@ const perThread = {
     readonly input: { readonly threadId: string };
   }) => JSON.stringify([target.environmentId, target.input.threadId]),
 } as const;
+
+/** What to ask for when this item is a compaction whose kept text can be opened, else null. */
+export function keptSummaryTarget(
+  projected: OrchestrationV2ProjectedTurnItem | undefined,
+): KeptSummaryInput | null {
+  const item = projected?.item;
+  if (item?.type !== "compaction" || item.driver !== "claudeAgent") return null;
+  if (item.status !== "completed" || item.completedAt === null) return null;
+  // An inherited row's text is in the transcript of the thread that compacted.
+  return { threadId: projected!.sourceThreadId, completedAt: DateTime.formatIso(item.completedAt) };
+}
+
+export type KeptSummaryAnswer =
+  | { readonly status: "failed" }
+  | { readonly status: "empty" }
+  | { readonly status: "text"; readonly text: string };
+
+/** What a finished request shows. A server without the call is a failure like any other. */
+export function keptSummaryAnswer(
+  result: AsyncResult.AsyncResult<KeptSummaryResult, unknown>,
+): KeptSummaryAnswer {
+  if (!AsyncResult.isSuccess(result)) return { status: "failed" };
+  const { text } = result.value;
+  return text?.trim() ? { status: "text", text } : { status: "empty" };
+}
+
+/** A phone's kept texts, held outside its sheets so reopening one does not ask again. */
+export function createKeptSummaryStore() {
+  const answers = new Map<string, KeptSummaryAnswer>();
+  const asking = new Set<string>();
+  const listeners = new Set<() => void>();
+  const keyOf = (environmentId: EnvironmentId, target: KeptSummaryInput) =>
+    JSON.stringify([environmentId, target.threadId, target.completedAt]);
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Undefined until the server has answered. */
+    peek: (environmentId: EnvironmentId, target: KeptSummaryInput) =>
+      answers.get(keyOf(environmentId, target)),
+    /** Asks unless an answer is held or on its way. A failure is asked again. */
+    load: async (
+      environmentId: EnvironmentId,
+      target: KeptSummaryInput,
+      ask: (request: {
+        readonly environmentId: EnvironmentId;
+        readonly input: KeptSummaryInput;
+      }) => Promise<AsyncResult.AsyncResult<KeptSummaryResult, unknown>>,
+    ) => {
+      const key = keyOf(environmentId, target);
+      const held = answers.get(key);
+      if (asking.has(key) || (held && held.status !== "failed")) return;
+      asking.add(key);
+      answers.delete(key);
+      changed();
+      const answer = keptSummaryAnswer(await ask({ environmentId, input: target }));
+      asking.delete(key);
+      answers.set(key, answer);
+      changed();
+    },
+  };
+}
 
 export function createQuestionInboxEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,

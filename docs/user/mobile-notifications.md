@@ -18,3 +18,4 @@ Get push alerts, Live Activities, and home-screen widgets on iOS and Android whe
 
 - Ordinary alerts are muted while the mobile app is in the foreground, though viewing a thread on another device does not silence your phone.
 - Force-stopping RuCode in Android system Settings pauses push delivery until you reopen the app.
+- **Quiet hours**: Alerts are held overnight. See [Needs you](./needs-you.md#quiet-hours).

@@ -26,6 +26,12 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+import {
+  CompactionKeptMark,
+  CompactionKeptProvider,
+  CompactionKeptText,
+  useCompactionKept,
+} from "./CompactionKept";
 import { CommandNoteRow } from "./commandViews/CommandNoteRow";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -72,6 +78,7 @@ import {
   type ReactNode,
   type Ref,
   type SyntheticEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
   LegendList,
@@ -425,11 +432,17 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
   const findOpen = find?.findOpen ?? props.findOpen;
   return (
     <McpServerIconsProvider environmentId={props.activeThreadEnvironmentId}>
-      <ConversationTimeline
-        {...props}
-        {...find}
-        liveFollowEnabled={!findOpen && props.liveFollowEnabled}
-      />
+      <CompactionKeptProvider
+        environmentId={props.activeThreadEnvironmentId}
+        threadKey={props.routeThreadKey}
+        entries={props.timelineEntries}
+      >
+        <ConversationTimeline
+          {...props}
+          {...find}
+          liveFollowEnabled={!findOpen && props.liveFollowEnabled}
+        />
+      </CompactionKeptProvider>
     </McpServerIconsProvider>
   );
 }
@@ -2351,6 +2364,8 @@ function ContextCompactionTimelineRow({
   row: Extract<TimelineRow, { kind: "context-compaction" }>;
 }) {
   const gt = useGT();
+  const ctx = use(TimelineRowCtx);
+  const kept = useCompactionKept(row.id);
   const label =
     row.title && row.compacted
       ? row.tokenCounts
@@ -2404,6 +2419,44 @@ function ContextCompactionTimelineRow({
       wrapLabel
     />
   );
+  if (kept) {
+    const toggle = () => {
+      ctx.onToggleWorkEntry(row.id);
+      kept.toggle();
+    };
+    const toggleProps = {
+      role: "button",
+      tabIndex: 0,
+      "aria-expanded": kept.open,
+      "data-scroll-anchor-ignore": true,
+      onClick: toggle,
+      onKeyDown: (event: ReactKeyboardEvent) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggle();
+      },
+    };
+    // Not a separator: assistive tech hides a separator's children, the toggle among them.
+    return (
+      <div className="cursor-pointer py-1">
+        <WorkLogRow
+          icon={<Icon aria-hidden className="block size-4 shrink-0 stroke-2 text-icon-muted" />}
+          label={content}
+          trailing={<CompactionKeptMark kept={kept} />}
+          wrapLabel
+          toggle={toggleProps}
+        >
+          {kept.open ? (
+            <CompactionKeptText
+              kept={kept}
+              cwd={ctx.markdownCwd}
+              threadRef={ctx.threadRef ?? undefined}
+            />
+          ) : null}
+        </WorkLogRow>
+      </div>
+    );
+  }
   return (
     <div
       role="separator"

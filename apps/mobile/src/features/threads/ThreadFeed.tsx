@@ -8,6 +8,7 @@ import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { keptSummaryTarget } from "@t3tools/client-runtime/state/question-inbox";
 import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
@@ -17,6 +18,7 @@ import {
   registerReadAloudFeed,
 } from "../read-aloud/readAloudFollow";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
+import { CompactionKeptSheet, useLoadKeptSummary } from "./CompactionKept";
 import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
@@ -101,6 +103,7 @@ import {
   type ChatFileAttachment,
   type ChatImageAttachment,
   type EnvironmentId,
+  type KeptSummaryInput,
   isThreadMoveMessage,
   MessageId,
   type OrchestrationV2ProjectedTurnItem,
@@ -2334,6 +2337,7 @@ function renderFeedEntry(
     | "workspaceRoot"
     | "worktreeSetup"
   > & {
+    readonly onOpenKeptSummary: (target: KeptSummaryInput) => void;
     /** The fold row of the turn the worktree setup handed off to. */
     readonly setupFoldRowId: string | null;
     readonly setupDetailsOpen: boolean;
@@ -2671,6 +2675,7 @@ function renderFeedEntry(
   }
 
   if (entry.type === "activity-group" && isContextCompactionActivityGroup(entry)) {
+    const kept = keptSummaryTarget(entry.activities[0]!.projectedItem);
     const label = entry.activities[0]!.summary;
     const item = entry.activities[0]!.projectedItem.item;
     const active =
@@ -2680,7 +2685,7 @@ function renderFeedEntry(
     const labels = props.compactionLabelsByEntryId.get(entry.id);
     const failure =
       item.type === "compaction" && item.status === "failed" ? item.summary?.trim() : undefined;
-    return (
+    const divider = (
       <ThreadContextDivider
         label={
           failure
@@ -2696,6 +2701,17 @@ function renderFeedEntry(
         active={active}
         failed={item.status === "failed"}
       />
+    );
+    return kept ? (
+      <Pressable
+        accessibilityRole="button"
+        className="active:opacity-70"
+        onPress={() => props.onOpenKeptSummary(kept)}
+      >
+        {divider}
+      </Pressable>
+    ) : (
+      divider
     );
   }
 
@@ -4556,6 +4572,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [setupDetailsThreadId, setSetupDetailsThreadId] = useState<string | null>(null);
   const setupDetailsOpen = setupDetailsThreadId === props.threadId && !!props.worktreeSetup;
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
+  // Held above the list: a recycled row must not close the sheet being read.
+  const [keptSummary, setKeptSummary] = useState<{
+    readonly threadId: ThreadId;
+    readonly target: KeptSummaryInput;
+  } | null>(null);
+  const loadKeptSummary = useLoadKeptSummary(props.environmentId);
+  const openKeptSummary = (target: KeptSummaryInput) => {
+    loadKeptSummary(target);
+    setKeptSummary({ threadId: props.threadId, target });
+  };
   // LegendList caches rows across renderItem changes. Keep their shared inputs current,
   // including turn completion when the last message arrives before the turn settles.
   const listAppearanceData = {
@@ -5462,6 +5488,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             worktreeSetup: props.worktreeSetup,
             setupDetailsOpen,
             onOpenSetupDetails: openSetupDetails,
+            onOpenKeptSummary: openKeptSummary,
             onEditPendingMessage: props.onEditPendingMessage,
             onOpenAgents: props.onOpenAgents,
             onUseArtifactTemplate: props.onUseArtifactTemplate,
@@ -5722,6 +5749,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           <WorktreeSetupDetails
             {...props.worktreeSetup}
             onClose={() => setSetupDetailsThreadId(null)}
+          />
+        ) : null}
+        {keptSummary?.threadId === props.threadId ? (
+          <CompactionKeptSheet
+            environmentId={props.environmentId}
+            target={keptSummary.target}
+            onClose={() => setKeptSummary(null)}
           />
         ) : null}
         <FilePreviewModal
