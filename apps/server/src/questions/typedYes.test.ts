@@ -466,8 +466,8 @@ const storeMessage = (projections: Projections, sent: Message) =>
     payload: sent,
   });
 
-/** The real store, because its shell drops a waiting link card as soon as the person writes. */
-const chiefWithLinkCard = Effect.gen(function* () {
+/** The real store, because its shell drops an open card as soon as the person writes. */
+const chief = Effect.gen(function* () {
   const context = yield* Layer.build(
     ProjectionStore.layer.pipe(
       Layer.provide(NodeCrypto.layerDigest),
@@ -505,40 +505,66 @@ const chiefWithLinkCard = Effect.gen(function* () {
       deletedAt: null,
     },
   });
-  const nodeId = NodeId.make("node:link");
-  yield* projections.apply({
-    id: EventId.make("event:link"),
+  return projections;
+});
+
+const nodeId = NodeId.make("node:card");
+const card = {
+  id: TurnItemId.make("item:card"),
+  threadId: CHIEF,
+  runId: null,
+  nodeId,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: 1,
+  title: null,
+  startedAt: CARD_AT,
+};
+const LINK_CARD = {
+  ...card,
+  type: "link_request",
+  status: "waiting",
+  completedAt: null,
+  updatedAt: CARD_AT,
+  reason: "Link the sample host",
+  linkStatus: "pending",
+} as const;
+/** Writing into the turn that waits on a secret card cancels the card with the message's time. */
+const secretCardClosedAt = (at: DateTime.Utc) =>
+  ({
+    ...card,
+    type: "secret_request",
+    status: "cancelled",
+    completedAt: at,
+    updatedAt: at,
+    label: "Sample token",
+    reason: "To open the sample host",
+    secretStatus: "cancelled",
+  }) as const;
+
+const storeCard = (
+  projections: Projections,
+  payload: typeof LINK_CARD | ReturnType<typeof secretCardClosedAt>,
+) =>
+  projections.apply({
+    id: EventId.make("event:card"),
     type: "turn-item.updated",
     threadId: CHIEF,
     nodeId,
     driver,
-    occurredAt: CARD_AT,
-    payload: {
-      id: TurnItemId.make("item:link"),
-      threadId: CHIEF,
-      runId: null,
-      nodeId,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 1,
-      status: "waiting",
-      title: null,
-      startedAt: CARD_AT,
-      completedAt: null,
-      updatedAt: CARD_AT,
-      type: "link_request",
-      reason: "Link the sample host",
-      linkStatus: "pending",
-    },
+    occurredAt: payload.updatedAt,
+    payload,
   });
-  return projections;
-});
 
-it.effect("leaves the yes to Chief while a link card waits, and only that yes", () =>
+it.effect.each([
+  { name: "a link card waits", open: LINK_CARD },
+  { name: "a secret card was open", open: secretCardClosedAt(FIRST_YES.createdAt) },
+])("leaves the yes to Chief when $name, and only that yes", ({ open }) =>
   Effect.gen(function* () {
-    const projections = yield* chiefWithLinkCard;
+    const projections = yield* chief;
+    yield* storeCard(projections, open);
     const h = yield* harness({ projections });
     for (const sent of [FIRST_YES, SECOND_YES]) {
       yield* storeMessage(projections, sent);
@@ -553,12 +579,19 @@ const runId = RunId.make("run-1");
 
 it.effect.each([
   {
-    name: "the person wrote",
+    name: "a secret card closed",
+    card: secretCardClosedAt(MOVED_ON_AT),
+    moveOn: () => Effect.void,
+  },
+  {
+    name: "the person wrote past a link card",
+    card: LINK_CARD,
     moveOn: (projections: Projections) =>
       storeMessage(projections, typedAt("message-0", MOVED_ON_AT)),
   },
   {
-    name: "Chief finished another run",
+    name: "Chief finished another run past a link card",
+    card: LINK_CARD,
     moveOn: (projections: Projections) =>
       projections.apply({
         id: EventId.make("event:run"),
@@ -587,9 +620,10 @@ it.effect.each([
         },
       }),
   },
-])("answers with a yes typed after $name past the link card", ({ moveOn }) =>
+])("answers with a yes typed after $name", ({ card, moveOn }) =>
   Effect.gen(function* () {
-    const projections = yield* chiefWithLinkCard;
+    const projections = yield* chief;
+    yield* storeCard(projections, card);
     yield* moveOn(projections);
     const h = yield* harness({ projections });
     yield* storeMessage(projections, FIRST_YES);

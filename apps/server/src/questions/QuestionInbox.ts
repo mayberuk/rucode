@@ -513,6 +513,11 @@ const make = Effect.gen(function* () {
     }
     loggedStatus = nextStatus;
     status = nextStatus;
+    // After a failed read too: the timer that led to it is spent, and another answer may be pending.
+    yield* wakeAfterPending(
+      result.kind === "ok" ? result.value : (lastGood?.questions ?? []),
+      startedAt,
+    );
     if (result.kind !== "ok") return yield* update;
     const before = openInDp;
     const readable = new Set(result.value.map((question) => question.id));
@@ -531,7 +536,6 @@ const make = Effect.gen(function* () {
         laidProgress = progressBefore;
       }),
     );
-    yield* wakeAfterPending(result.value, startedAt);
     yield* update;
     yield* dismissClosed(before, openInDp);
   });

@@ -119,18 +119,26 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   });
 
   /**
-   * Whether a link card still asked when this message arrived. The shell cannot tell: it drops the
-   * card once the person writes, which this message did.
+   * Whether a link or secret card still asked when this message arrived. The shell cannot tell: the
+   * message itself moves past a link card, and closes a secret card at its own `createdAt`.
    */
-  const answersLinkCard = Effect.fnUntraced(function* (
-    message: OrchestrationV2ConversationMessage,
-  ) {
+  const answersCard = Effect.fnUntraced(function* (message: OrchestrationV2ConversationMessage) {
     const { turnItems: cards } = yield* projections.getThreadRecords(
       message.threadId,
       ["turnItems"],
-      { turnItemTypes: ["link_request"], turnItemStatuses: ["waiting"] },
+      { turnItemTypes: ["link_request", "secret_request"] },
     );
-    if (cards.length === 0) return false;
+    const wasClosedSince = cards.some(
+      (card) =>
+        card.completedAt !== null &&
+        DateTime.isLessThanOrEqualTo(card.startedAt ?? card.updatedAt, message.createdAt) &&
+        DateTime.isGreaterThanOrEqualTo(card.completedAt, message.createdAt),
+    );
+    if (wasClosedSince) return true;
+    const waitingLinks = cards.filter(
+      (card) => card.type === "link_request" && card.status === "waiting",
+    );
+    if (waitingLinks.length === 0) return false;
     const { messages, runs } = yield* projections.getThreadRecords(
       message.threadId,
       ["messages", "runs"],
@@ -153,7 +161,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
         .filter((run) => run.status === "completed" && !compactions.has(run.userMessageId))
         .map((run) => run.requestedAt),
     ];
-    return cards.some((card) => {
+    return waitingLinks.some((card) => {
       const askedAt = card.startedAt ?? card.updatedAt;
       return !movedOnAt.some((at) => DateTime.isGreaterThan(at, askedAt));
     });
@@ -255,7 +263,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
         if (message.threadId !== chiefThreadId || handled.has(message.id)) return;
         handled.add(message.id);
         const shell = yield* projections.getThreadShell(message.threadId);
-        if (shell === null || asksItself(shell) || (yield* answersLinkCard(message))) return;
+        if (shell === null || asksItself(shell) || (yield* answersCard(message))) return;
         // Also keeps a missing or old dp, and an ordinary yes to Chief, from leaving a message.
         const read = yield* listQuestions;
         if (read.kind === "failed") {

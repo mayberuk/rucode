@@ -667,6 +667,30 @@ it.effect("calls dp one second after a delayed answer's time ends", () =>
   }),
 );
 
+it.effect(
+  "still calls dp for the next delayed answer when the call for the one before failed",
+  () =>
+    Effect.gen(function* () {
+      const pending = (until: string) => ({ pending: { choice: "yes", by: "person", until } });
+      const h = yield* harness({
+        questions: [question(Q1, pending(after(50_000))), question(Q2, pending(after(30_000)))],
+      });
+      yield* h.nextState;
+      yield* h.script("", "disk trouble\n", 1);
+      yield* TestClock.adjust(31_000);
+      expect((yield* h.nextState).status).toBe("failed");
+
+      yield* h.list();
+      yield* TestClock.adjust(20_000);
+      expect(yield* h.nextState).toMatchObject({
+        status: "ok",
+        questions: [],
+        asOf: after(51_000),
+      });
+      expect(yield* h.listCalls).toBe(3);
+    }),
+);
+
 it.effect("lists once a minute, also while dp still shows an answer whose time has passed", () =>
   Effect.gen(function* () {
     const h = yield* harness({
