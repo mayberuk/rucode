@@ -622,25 +622,17 @@ it.live(
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-plugin-cards-summary-" });
       const dp = `${dir}/dp`;
-      yield* fs.copyFile(`${import.meta.dirname}/../runs/fixtures/fake-dp.sh`, dp);
+      yield* fs.writeFileString(dp, `#!/bin/sh\ncat '${dir}/summary.json'\n`);
       yield* fs.chmod(dp, 0o755);
       const fixture = yield* fs.readFileString(
         `${import.meta.dirname}/../summary/fixtures/summary.json`,
       );
-      yield* fs.writeFileString(`${dir}/1.out`, fixture);
-      yield* fs.writeFileString(
-        `${dir}/2.out`,
-        fixture.replace("Pick a rollout window", "Confirm the rollout"),
-      );
-      yield* fs.writeFileString(`${dir}/next`, "1\n");
+      yield* fs.writeFileString(`${dir}/summary.json`, fixture);
       const { service } = yield* makeHarness({
         summary: { identity: { machine: "laptop", account: "biruk" }, pollInterval: "1 second" },
         runner: Layer.provide(ProcessRunner.layer, NodeServices.layer),
       }).pipe(
-        Effect.provideService(HostProcess.Environment, {
-          PATH: `${dir}:/usr/bin:/bin`,
-          FAKE_DP_DIR: dir,
-        }),
+        Effect.provideService(HostProcess.Environment, { PATH: `${dir}:/usr/bin:/bin` }),
         Effect.provideService(HostProcess.HomeDirectory, dir),
       );
       const states = yield* subscribeStates(service);
@@ -674,6 +666,12 @@ it.live(
           ["worker", false],
         ],
       );
+      // Changed only now: a poll between the two reads would otherwise replace the first state.
+      yield* fs.writeFileString(
+        `${dir}/changed.json`,
+        fixture.replace("Pick a rollout window", "Confirm the rollout"),
+      );
+      yield* fs.rename(`${dir}/changed.json`, `${dir}/summary.json`);
       assert.strictEqual(
         (yield* Queue.take(states)).summary?.attention[0]?.text,
         "Confirm the rollout",
