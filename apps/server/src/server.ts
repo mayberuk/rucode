@@ -159,6 +159,8 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
+import * as NightFinished from "./questions/nightFinished.ts";
+import * as ReadyToTry from "./questions/ReadyToTry.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
 import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as SafeRestart from "./restart/SafeRestart.ts";
@@ -831,6 +833,16 @@ const layerNoteRepeatsWorker = Layer.effectDiscard(
   NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
+// ReadyToTry is a reference, so a server built without this still typechecks and refuses every report.
+const layerReadyToTry = Layer.effectDiscard(
+  Effect.flatMap(NightFinished.NightFinished, (service) => service.start()),
+).pipe(
+  Layer.provide(NightFinished.layer),
+  Layer.provideMerge(ReadyToTry.layer),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+);
+
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
@@ -949,6 +961,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerNoteCompletionWorker,
   layerIdleCompactionWorker,
+  layerReadyToTry,
   // Records account switches as they happen and answers the Usage page's reads.
   AccountSwitchLog.layer,
   layerPluginCards,

@@ -49,6 +49,21 @@ export const CoordinatorDirectoryResult = Schema.Struct({
 });
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
+export const ReadyToTryReport = Schema.Struct({
+  what: Text(120),
+  how: Text(280),
+  link: Schema.optionalKey(Text(2048).check(Schema.isPattern(/^https?:\/\/\S+$/))),
+  installedOn: Schema.Array(
+    Schema.Struct({
+      place: Text(60),
+      item: Text(60),
+      version: Schema.optionalKey(Text(40)),
+      readBack: Schema.optionalKey(Text(40)),
+    }),
+  ).check(Schema.isBetweenLength(1, 8)),
+});
+export type ReadyToTryReport = typeof ReadyToTryReport.Type;
+
 export const ReportStatusParameters = Schema.Struct({
   stage: Schema.optionalKey(CoordinatorStage),
   step: Schema.optionalKey(Text(120)),
@@ -58,11 +73,13 @@ export const ReportStatusParameters = Schema.Struct({
   nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
   nextReportBy: Schema.optionalKey(IsoDateTime),
   spendCeilingUsd: Schema.optionalKey(Schema.Number),
+  readyToTry: Schema.optionalKey(ReadyToTryReport),
 });
 export type ReportStatusParameters = typeof ReportStatusParameters.Type;
 
 export const ReportStatusResult = Schema.Struct({
-  recorded: Schema.Literal(true),
+  /** False when only the ready report was handled, because the thread may not report a status. */
+  recorded: Schema.Boolean,
   overseer: Schema.NullOr(OverseerRef),
   stageIgnored: Schema.NullOr(Schema.Literals(["dispatch-owns-stage", ...StageRefusal.literals])),
   woke: Schema.Boolean,

@@ -385,6 +385,9 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
       expect(description("coordinator_report_status")).toContain(
         "Questions reach a coordinator on another server too.",
       );
+      expect(description("coordinator_report_status")).toContain(
+        "Any thread, when its work is merged and installed, adds readyToTry: what it is, how to try it and where it is installed. Give readBack only for a version you read from the installed copy. It appears in the person's Ready to try list.",
+      );
     }),
   );
 

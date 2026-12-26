@@ -1,9 +1,15 @@
-import { CoordinatorError } from "@t3tools/contracts";
+import {
+  CoordinatorError,
+  type ReportStatusParameters,
+  type ReportStatusResult,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import { McpInvocationContext } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -33,6 +39,48 @@ const handler = <P, A, R>(
     }),
   );
 
+/**
+ * The ready report belongs to the thread, so it is kept first and whoever oversees the thread never
+ * receives it: a coordinator on an older server would not know the field.
+ */
+const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
+  readyToTry,
+  ...status
+}: ReportStatusParameters) {
+  const { thread } = yield* McpInvocationContext;
+  const reporter = Effect.gen(function* () {
+    const caller = yield* requireRole("reporter");
+    return { caller, service: yield* coordinatorService };
+  });
+  if (readyToTry === undefined || thread === undefined) {
+    const { caller, service } = yield* reporter;
+    return yield* service.reportStatus(caller, caller.threadId, status);
+  }
+  const kept = yield* Effect.result((yield* ReadyToTry).report(thread.threadId, readyToTry));
+  const refusal = Result.isSuccess(kept)
+    ? null
+    : (kept.failure.detail ?? "The ready to try report could not be saved. Send it again.");
+  const role = yield* Effect.result(reporter);
+  if (Result.isFailure(role)) {
+    const { reason, detail } = role.failure;
+    if (reason !== "grant_refused" && reason !== "not_configured") return yield* role.failure;
+    return {
+      recorded: false,
+      overseer: null,
+      stageIgnored: null,
+      woke: false,
+      message: `${refusal ?? "The ready to try report was kept."} No status was recorded: ${detail}`,
+    } satisfies ReportStatusResult;
+  }
+  const { caller, service } = role.success;
+  const result = yield* service.reportStatus(caller, caller.threadId, status);
+  if (refusal === null) return result;
+  return {
+    ...result,
+    message: result.message === undefined ? refusal : `${result.message} ${refusal}`,
+  };
+});
+
 const handlers = {
   coordinator_directory: McpToolAccess.reads(() =>
     Effect.gen(function* () {
@@ -57,9 +105,7 @@ const handlers = {
       }),
     { linkedCallers: "allowed" },
   ),
-  coordinator_report_status: handler("reporter", (service, caller, input) =>
-    service.reportStatus(caller, caller.threadId, input),
-  ),
+  coordinator_report_status: McpToolAccess.writesWithCapability(reportStatus),
   coordinator_overview: handler("coordinator", (service, caller) =>
     Effect.map(service.snapshot(caller), (snapshot) => ({ snapshot })),
   ),

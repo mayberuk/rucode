@@ -1,0 +1,308 @@
+import {
+  QuestionInboxError,
+  ReadyToTryItem,
+  type ReadyToTryReport,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
+
+import * as ServerConfig from "../config.ts";
+import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import type * as ProcessRunner from "../processRunner.ts";
+import { checkInstalled } from "./installCheck.ts";
+
+const DAY_MS = 24 * 60 * 60_000;
+const SHOWN_MS = 14 * DAY_MS;
+
+const StoredEntry = Schema.Struct(Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled"]));
+export interface StoredReady extends Schema.Schema.Type<typeof StoredEntry> {}
+
+const ReadyFile = Schema.fromJsonString(
+  Schema.Struct({ version: Schema.Literal(1), entries: Schema.Array(StoredEntry) }),
+);
+const decodeReadyFile = Schema.decodeEffect(ReadyFile);
+const encodeReadyFile = Schema.encodeEffect(ReadyFile);
+
+type Entries = ReadonlyArray<StoredReady>;
+
+const notAvailable = Effect.fail(
+  new QuestionInboxError({ reason: "failed", detail: "Ready to try is not available here." }),
+);
+
+/** What each thread has ready for the person to try. The default refuses, for tests and tools-only servers. */
+export class ReadyToTry extends Context.Reference<{
+  readonly report: (
+    threadId: ThreadId,
+    report: ReadyToTryReport,
+  ) => Effect.Effect<void, QuestionInboxError>;
+  /** Lists a finish that nobody was told about, unless the thread's own report is still open. */
+  readonly noteFinished: (
+    threadId: ThreadId,
+    completedAt: DateTime.Utc,
+    options?: { readonly failed: boolean },
+  ) => Effect.Effect<void, QuestionInboxError>;
+  readonly markDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
+  readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
+  /** Every entry ever stored, oldest first; the older ones have `agedOutAt`. */
+  readonly list: Effect.Effect<Entries>;
+  readonly changes: Stream.Stream<ThreadId>;
+}>("t3/questions/ReadyToTry", {
+  defaultValue: () => ({
+    report: () => notAvailable,
+    noteFinished: () => notAvailable,
+    markDone: () => notAvailable,
+    undoDone: () => notAvailable,
+    list: Effect.succeed([]),
+    changes: Stream.empty,
+  }),
+}) {}
+
+export const readyToTryPath = (stateDir: string) => `${stateDir}/ready-to-try.json`;
+
+/** Returns `entries` itself when none is due. */
+const ageOut = (entries: Entries, now: DateTime.Utc): Entries => {
+  const olderThan = (at: string, ms: number) => DateTime.toEpochMillis(now) - Date.parse(at) > ms;
+  const isDue = (entry: StoredReady) =>
+    entry.agedOutAt === null &&
+    (olderThan(entry.reportedAt, SHOWN_MS) ||
+      (entry.doneAt !== null && olderThan(entry.doneAt, DAY_MS)));
+  if (!entries.some(isDue)) return entries;
+  const agedOutAt = DateTime.formatIso(now);
+  return entries.map((entry) => (isDue(entry) ? { ...entry, agedOutAt } : entry));
+};
+
+const currentOf = (entries: Entries, threadId: ThreadId) =>
+  entries.find((entry) => entry.threadId === threadId && entry.agedOutAt === null);
+
+const replace = (entries: Entries, old: StoredReady, next: StoredReady) =>
+  entries.map((entry) => (entry === old ? next : entry));
+
+const withNewCurrent = (entries: Entries, next: StoredReady) => {
+  const current = currentOf(entries, next.threadId);
+  return [...entries.filter((entry) => entry !== current), next];
+};
+
+const withFinish = (entries: Entries, finish: StoredReady, now: DateTime.Utc) => {
+  const finishedMs = Date.parse(finish.reportedAt);
+  // A restart reads old finishes again; one the person has already dealt with must not come back.
+  const isKnown = entries.some(
+    (entry) =>
+      entry.threadId === finish.threadId &&
+      (Date.parse(entry.reportedAt) >= finishedMs ||
+        (entry.doneAt !== null && Date.parse(entry.doneAt) >= finishedMs)),
+  );
+  if (isKnown) return entries;
+  const current = currentOf(entries, finish.threadId);
+  if (current?.source !== "report") return withNewCurrent(entries, finish);
+  if (current.doneAt === null) return entries;
+  return [...replace(entries, current, { ...current, agedOutAt: DateTime.formatIso(now) }), finish];
+};
+
+const withoutDone = (entries: Entries, threadId: ThreadId) => {
+  const current = currentOf(entries, threadId);
+  if (current !== undefined && current.doneAt !== null) {
+    return replace(entries, current, { ...current, doneAt: null });
+  }
+  const aged = entries.findLast(
+    (entry) => entry.threadId === threadId && entry.agedOutAt !== null && entry.doneAt !== null,
+  );
+  if (aged === undefined) return current === undefined ? null : entries;
+  // It becomes current again only when nothing newer has taken its place.
+  const agedOutAt = current === undefined ? null : aged.agedOutAt;
+  return replace(entries, aged, { ...aged, doneAt: null, agedOutAt });
+};
+
+export const make = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const projections = yield* ProjectionStoreV2;
+  const filePath = readyToTryPath((yield* ServerConfig.ServerConfig).stateDir);
+  const installServices = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner | ServerEnvironment
+  >();
+  const permit = yield* Semaphore.make(1);
+  const changes = yield* Effect.acquireRelease(PubSub.unbounded<ThreadId>(), PubSub.shutdown);
+
+  // Only this server writes the file, and it never shrinks, so it is read once.
+  let loaded: Entries | null = null;
+
+  const setAside = Effect.fnUntraced(function* (error: { readonly _tag: string }) {
+    const at = DateTime.formatIso(yield* DateTime.now).replaceAll(":", "-");
+    const movedTo = `${filePath}.unreadable-${at}`;
+    // Without the move the next write would destroy what the file still holds.
+    yield* fs.rename(filePath, movedTo);
+    // A schema error quotes the file's text, so only its kind is logged.
+    yield* Effect.logWarning("The ready to try file could not be read and was set aside", {
+      movedTo,
+      reason: error._tag,
+    });
+    return [] satisfies Entries;
+  });
+
+  const load = Effect.gen(function* () {
+    if (loaded !== null) return loaded;
+    loaded = yield* fs.readFileString(filePath).pipe(
+      Effect.flatMap((contents) => decodeReadyFile(contents)),
+      Effect.map((file): Entries => file.entries),
+      Effect.catchTags({
+        PlatformError: (error) =>
+          error.reason._tag === "NotFound" ? Effect.succeed<Entries>([]) : setAside(error),
+        SchemaError: setAside,
+      }),
+    );
+    return loaded;
+  }).pipe(
+    Effect.tapError((cause) =>
+      Effect.logWarning("The ready to try file could not be read or set aside", { cause }),
+    ),
+    Effect.mapError(() => new QuestionInboxError({ reason: "failed" })),
+  );
+
+  const save = (entries: Entries) =>
+    encodeReadyFile({ version: 1, entries }).pipe(
+      Effect.flatMap((contents) =>
+        writeFileStringAtomically({ filePath, contents: `${contents}\n` }),
+      ),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.tap(() => Effect.sync(() => void (loaded = entries))),
+      Effect.tapError((error) =>
+        Effect.logWarning("The ready to try file could not be saved", { reason: error._tag }),
+      ),
+      Effect.mapError(() => new QuestionInboxError({ reason: "failed" })),
+      // An interrupt between the write and the assignment would leave memory behind the file.
+      Effect.uninterruptible,
+    );
+
+  /** `update` returns null when the thread has no entry it could act on. */
+  const change = (
+    threadId: ThreadId,
+    update: (entries: Entries, now: DateTime.Utc) => Entries | null,
+  ) =>
+    permit.withPermits(1)(
+      Effect.gen(function* () {
+        const entries = yield* load;
+        const now = yield* DateTime.now;
+        const updated = update(entries, now);
+        if (updated === null) return yield* new QuestionInboxError({ reason: "not-found" });
+        const next = ageOut(updated, now);
+        if (next === entries) return;
+        yield* save(next);
+        yield* PubSub.publish(changes, threadId);
+      }),
+    );
+
+  const report = Effect.fn("ReadyToTry.report")(function* (
+    threadId: ThreadId,
+    input: ReadyToTryReport,
+  ) {
+    const thread = yield* projections.getThread(threadId).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Could not read a thread that reported ready to try", {
+          threadId,
+          cause,
+        }),
+      ),
+      Effect.mapError(() => new QuestionInboxError({ reason: "failed" })),
+    );
+    const isOpen = visibleThreadPullRequests(thread.pullRequests ?? []).some(
+      // A link that was never read has no state yet, and may well be open.
+      (link) => (link.snapshot?.state ?? "open") === "open",
+    );
+    if (isOpen) {
+      return yield* new QuestionInboxError({
+        reason: "refused",
+        detail:
+          "A linked pull request is still open. Report ready to try after it is merged and installed.",
+      });
+    }
+    const installedOn = yield* checkInstalled(input.installedOn).pipe(
+      Effect.provideContext(installServices),
+    );
+    yield* change(threadId, (entries, now) =>
+      withNewCurrent(ageOut(entries, now), {
+        threadId,
+        source: "report",
+        failed: false,
+        what: input.what,
+        how: input.how,
+        link: input.link ?? null,
+        installedOn,
+        reportedAt: DateTime.formatIso(now),
+        doneAt: null,
+        agedOutAt: null,
+      }),
+    );
+  });
+
+  const noteFinished = Effect.fn("ReadyToTry.noteFinished")(function* (
+    threadId: ThreadId,
+    completedAt: DateTime.Utc,
+    options?: { readonly failed: boolean },
+  ) {
+    yield* change(threadId, (entries, now) =>
+      withFinish(
+        ageOut(entries, now),
+        {
+          threadId,
+          source: "night",
+          failed: options?.failed ?? false,
+          what: null,
+          how: null,
+          link: null,
+          installedOn: [],
+          reportedAt: DateTime.formatIso(completedAt),
+          doneAt: null,
+          agedOutAt: null,
+        },
+        now,
+      ),
+    );
+  });
+
+  const markDone = Effect.fn("ReadyToTry.markDone")((threadId: ThreadId) =>
+    change(threadId, (entries, now) => {
+      const current = currentOf(entries, threadId);
+      if (current === undefined) return null;
+      return current.doneAt !== null
+        ? entries
+        : replace(entries, current, { ...current, doneAt: DateTime.formatIso(now) });
+    }),
+  );
+
+  const undoDone = Effect.fn("ReadyToTry.undoDone")((threadId: ThreadId) =>
+    change(threadId, (entries) => withoutDone(entries, threadId)),
+  );
+
+  const list = permit
+    .withPermits(1)(
+      Effect.gen(function* () {
+        const entries = yield* load;
+        const next = ageOut(entries, yield* DateTime.now);
+        // Unsaved ages are worked out again on the next read, so a failed save loses nothing.
+        if (next !== entries) yield* Effect.ignore(save(next));
+        return next;
+      }),
+    )
+    .pipe(
+      Effect.orElseSucceed((): Entries => []),
+      Effect.withSpan("ReadyToTry.list"),
+    );
+
+  return { report, noteFinished, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
+});
+
+export const layer = Layer.effect(ReadyToTry, make);

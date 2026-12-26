@@ -51,6 +51,9 @@ const instant = (iso: string) => {
   return BigInt(millis) * 1_000_000n + BigInt(subMillis);
 };
 
+/** `exact` takes only a message that is nothing but the text, so "yes" never matches "yesterday". */
+export type QuoteMatch = "contains" | "exact";
+
 /**
  * Applies the same tests `dp decision answer --from-turn` applies to the quoted line, so a uuid
  * returned here is one dp accepts as a person's own turn.
@@ -60,6 +63,7 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
   text: string,
   after: string,
   fromOffset: number,
+  match: QuoteMatch = "contains",
 ) {
   const { lines, nextOffset } = yield* readCompleteLines(transcriptPath, fromOffset);
   const raisedAt = instant(after);
@@ -75,7 +79,8 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
       typeof content === "string"
         ? content
         : content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n");
-    if (!body.includes(text) || body.trim().startsWith("<")) continue;
+    const matches = match === "exact" ? body.trim() === text : body.includes(text);
+    if (!matches || body.trim().startsWith("<")) continue;
     const at = instant(line.timestamp);
     if (raisedAt === null || at === null || at <= raisedAt) continue;
     return { uuid: line.uuid as string | null, nextOffset };

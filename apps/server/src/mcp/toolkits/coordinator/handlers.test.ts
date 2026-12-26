@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   MessageId,
   ProviderInstanceId,
+  QuestionInboxError,
   RunId,
   ThreadId,
   type CoordinatorErrorReason,
@@ -25,6 +26,7 @@ import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
+import { ReadyToTry } from "../../../questions/ReadyToTry.ts";
 import * as CoordinatorHandlers from "./handlers.ts";
 import * as CoordinatorHandover from "./handover.ts";
 import { CoordinatorToolkit } from "./tools.ts";
@@ -191,7 +193,13 @@ const makeHarness = (script: Script = {}) => {
     Layer.provide(liveThreadsLayer),
     Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
   );
-  return { calls, sends, service, layer: toolkit.pipe(Layer.provide(service)) };
+  return {
+    calls,
+    sends,
+    service,
+    layer: toolkit.pipe(Layer.provide(service)),
+    withoutCoordinator: toolkit,
+  };
 };
 
 const withHarness = <A, E>(
@@ -1249,4 +1257,184 @@ it.effect("passes the remote environment through release without routing the com
       ]);
     }),
   ),
+);
+
+const readyToTry = {
+  what: "CSV export on the reports page",
+  how: "Open Reports and press Export.",
+  link: "https://acme.test/reports",
+  installedOn: [{ place: "Staging", item: "acme-reports", version: "1.8.0", readBack: "1.8.0" }],
+};
+const statusOnly = { stage: "done", update: "Merged and installed.", needs: "nothing" } as const;
+const withReady = { ...statusOnly, readyToTry };
+const recordedStatus = {
+  recorded: true,
+  overseer: { threadId: coordinatorThread, title: "Coordinator" },
+  stageIgnored: null,
+  woke: false,
+};
+const openPullRequest = new QuestionInboxError({
+  reason: "refused",
+  detail: "A linked pull request is still open.",
+});
+
+/** Reports a status with `args`; `calls` lists the ready report and the status in call order. */
+const reportWith = Effect.fnUntraced(function* (
+  args: unknown,
+  scope: McpInvocationContext.McpInvocationScope,
+  options: {
+    readonly refuse?: QuestionInboxError;
+    readonly result?: object;
+    readonly coordinator?: false;
+  } = {},
+) {
+  const calls: Array<Call> = [];
+  const harness = makeHarness({
+    reportStatus: (...input) => {
+      calls.push(["reportStatus", ...input]);
+      return Effect.succeed({ ...recordedStatus, ...options.result });
+    },
+  });
+  const layerReady = Layer.succeed(ReadyToTry, {
+    ...(yield* ReadyToTry),
+    report: (...input) => {
+      calls.push(["ready", ...input]);
+      return options.refuse === undefined ? Effect.void : Effect.fail(options.refuse);
+    },
+  });
+  const layer = options.coordinator === false ? harness.withoutCoordinator : harness.layer;
+  const result = yield* call("coordinator_report_status", args, scope).pipe(
+    Effect.provide(layer.pipe(Layer.provide(layerReady))),
+  );
+  return { calls, result };
+});
+
+const statusCall = (threadId: ThreadId): Call => [
+  "reportStatus",
+  { kind: "thread", threadId },
+  threadId,
+  statusOnly,
+];
+
+it.effect.each([
+  ["a coordinator here", callers.overseen, overseenThread],
+  ["a coordinator on another server", threadScope(otherThread), otherThread],
+] as const)("keeps the ready report and leaves it out of the status for %s", ([, scope, id]) =>
+  Effect.gen(function* () {
+    const { calls, result } = yield* reportWith(withReady, scope);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual(recordedStatus);
+    expect(calls).toStrictEqual([["ready", id, readyToTry], statusCall(id)]);
+  }),
+);
+
+it.effect.each<readonly [string, Parameters<typeof reportWith>[2], string]>([
+  ["the reason", { refuse: openPullRequest }, "A linked pull request is still open."],
+  [
+    "the reason after the status's own message",
+    { refuse: openPullRequest, result: { message: "Recorded here." } },
+    "Recorded here. A linked pull request is still open.",
+  ],
+  [
+    "that a failed save must be sent again",
+    { refuse: new QuestionInboxError({ reason: "failed" }) },
+    "The ready to try report could not be saved. Send it again.",
+  ],
+])("still records the status of a refused ready report and says %s", ([, options, message]) =>
+  Effect.gen(function* () {
+    const { calls, result } = yield* reportWith(withReady, callers.overseen, options);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({ ...recordedStatus, message });
+    expect(calls).toStrictEqual([
+      ["ready", overseenThread, readyToTry],
+      statusCall(overseenThread),
+    ]);
+  }),
+);
+
+const overseenOnly = "only a thread the coordinator oversees may call this";
+
+it.effect.each([
+  [
+    "a thread nobody oversees",
+    callers.stranger,
+    strangerThread,
+    {},
+    `The ready to try report was kept. No status was recorded: ${overseenOnly}`,
+  ],
+  [
+    "the coordinator itself",
+    callers.coordinator,
+    coordinatorThread,
+    {},
+    `The ready to try report was kept. No status was recorded: ${overseenOnly}`,
+  ],
+  [
+    "a thread where no coordinator runs",
+    callers.stranger,
+    strangerThread,
+    { coordinator: false },
+    "The ready to try report was kept. No status was recorded: The coordinator is not running here.",
+  ],
+  [
+    "a thread nobody oversees whose pull request is open",
+    callers.stranger,
+    strangerThread,
+    { refuse: openPullRequest },
+    `A linked pull request is still open. No status was recorded: ${overseenOnly}`,
+  ],
+] as const)("answers %s with what became of its ready report", ([, scope, id, options, message]) =>
+  Effect.gen(function* () {
+    const { calls, result } = yield* reportWith(withReady, scope, options);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toStrictEqual({
+      recorded: false,
+      overseer: null,
+      stageIgnored: null,
+      woke: false,
+      message,
+    });
+    expect(calls).toStrictEqual([["ready", id, readyToTry]]);
+  }),
+);
+
+it.effect("refuses a status without a ready report where no coordinator runs", () =>
+  Effect.gen(function* () {
+    const { calls, result } = yield* reportWith(statusOnly, callers.stranger, {
+      coordinator: false,
+    });
+    expect(declaredFailure(result)).toMatchObject({
+      reason: "not_configured",
+      detail: "The coordinator is not running here.",
+    });
+    expect(calls).toEqual([]);
+  }),
+);
+
+const [installedCopy] = readyToTry.installedOn;
+
+it.effect.each([
+  ["a link that is not http or https", { link: "javascript:alert(1)" }, ["link"]],
+  ["no installed copy", { installedOn: [] }, ["installedOn"]],
+  [
+    "nine installed copies",
+    { installedOn: Array.from({ length: 9 }, () => installedCopy) },
+    ["installedOn"],
+  ],
+  ["121 characters of what", { what: "x".repeat(121) }, ["what"]],
+  ["281 characters of how", { how: "x".repeat(281) }, ["how"]],
+] as const)("refuses a ready report with %s", ([, fields, [field]]) =>
+  Effect.gen(function* () {
+    const args = { ...statusOnly, readyToTry: { ...readyToTry, ...fields } };
+    const error = yield* Effect.flip(reportWith(args, callers.overseen));
+    expect(error.message).toContain(`at ["readyToTry"]["${field}"]`);
+  }),
+);
+
+it.effect("drops a thread's own claim that a copy was checked", () =>
+  Effect.gen(function* () {
+    const claimed = { ...readyToTry, installedOn: [{ ...installedCopy, checked: true }] };
+    const { calls } = yield* reportWith({ ...statusOnly, readyToTry: claimed }, callers.overseen);
+    expect(calls[0]).toStrictEqual(["ready", overseenThread, readyToTry]);
+  }),
 );
