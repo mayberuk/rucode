@@ -14,6 +14,7 @@ import type {
 } from "@t3tools/contracts";
 import { EnvironmentHttpCommonError, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import type { EnvironmentHttpCommonError as EnvironmentHttpCommonErrorType } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClientError } from "effect/http";
@@ -24,6 +25,8 @@ import {
 } from "@t3tools/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
+import { readSavedPrimary, rememberPrimarySession, SAVED_PRIMARY_TIMEOUT_MS } from "./savedPrimary";
+import { chunkLoadState } from "../../lib/chunkReloadGuard";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { getMessages, msg } from "gt-react";
 
@@ -196,22 +199,29 @@ function getDesktopBootstrapCredential(): string | null {
     : null;
 }
 
-export async function fetchSessionState(): Promise<AuthSessionState> {
-  return retryTransientBootstrap(async () => {
-    try {
-      return await runPrimaryHttp(
-        PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.session({ headers: {} })),
-        ),
-      );
-    } catch (error) {
-      throw PrimaryEnvironmentRequestError.fromCause({
-        operation: "fetch-session-state",
-        cause: error,
-      });
-    }
-  });
+const requestSessionState = PrimaryEnvironmentHttpClient.pipe(
+  Effect.flatMap((client) => client.auth.session({ headers: {} })),
+);
+
+async function readSessionState<E>(
+  request: Effect.Effect<AuthSessionState, E, PrimaryEnvironmentHttpClient>,
+): Promise<AuthSessionState> {
+  try {
+    return await runPrimaryHttp(request);
+  } catch (error) {
+    throw PrimaryEnvironmentRequestError.fromCause({
+      operation: "fetch-session-state",
+      cause: error,
+    });
+  }
 }
+
+export async function fetchSessionState(): Promise<AuthSessionState> {
+  return retryTransientBootstrap(() => readSessionState(requestSessionState));
+}
+
+const readSessionStateWithin = (timeoutMs: number) =>
+  readSessionState(requestSessionState.pipe(Effect.timeout(timeoutMs)));
 
 function readHttpApiStatus(error: unknown): number | null {
   if (isEnvironmentHttpCommonError(error)) {
@@ -290,6 +300,8 @@ async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionS
 const TRANSIENT_BOOTSTRAP_STATUS_CODES = new Set([502, 503, 504]);
 const BOOTSTRAP_RETRY_TIMEOUT_MS = 15_000;
 const BOOTSTRAP_RETRY_STEP_MS = 500;
+const SESSION_CONFIRM_STEP_MS = 3_000;
+const SESSION_CONFIRM_TIMEOUT_MS = 10_000;
 
 async function retryTransientBootstrap<T>(operation: () => Promise<T>): Promise<T> {
   const startedAt = Date.now();
@@ -318,7 +330,11 @@ function waitForBootstrapRetry(delayMs: number): Promise<void> {
 
 function isTransientBootstrapError(error: unknown): boolean {
   if (isPrimaryEnvironmentRequestError(error)) {
-    return TRANSIENT_BOOTSTRAP_STATUS_CODES.has(error.status) || isTransportError(error.cause);
+    return (
+      TRANSIENT_BOOTSTRAP_STATUS_CODES.has(error.status) ||
+      Cause.isTimeoutError(error.cause) ||
+      isTransportError(error.cause)
+    );
   }
 
   if (error instanceof TypeError) {
@@ -328,12 +344,64 @@ function isTransientBootstrapError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+/** Cloudflare answers 520 to 530 when it can't reach the server. */
+function isGatewayFailure(error: unknown): boolean {
+  return isPrimaryEnvironmentRequestError(error) && error.status > 500;
+}
+
 function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
+/** Null when the server can't be reached and this browser can open from what it saved. */
+async function readInitialSessionState(
+  urlCredential: string | null,
+): Promise<AuthSessionState | null> {
+  if (urlCredential || readSavedPrimary() === null) return fetchSessionState();
+  try {
+    return await readSessionStateWithin(SAVED_PRIMARY_TIMEOUT_MS);
+  } catch (error) {
+    if (isTransientBootstrapError(error) || isGatewayFailure(error)) return null;
+    throw error;
+  }
+}
+
+let sessionConfirmation: Promise<void> | null = null;
+let confirmAgain = false;
+
+/**
+ * Asks whether this browser is still signed in as soon as the server answers, and reloads into
+ * pairing if not. A lost connection never says it was revoked, so only this ends offline opening.
+ */
+export function confirmPrimarySession(): void {
+  confirmAgain = true;
+  sessionConfirmation ??= confirmSessionOnceReachable().finally(() => {
+    sessionConfirmation = null;
+  });
+}
+
+async function confirmSessionOnceReachable(): Promise<void> {
+  while (true) {
+    await waitForBootstrapRetry(SESSION_CONFIRM_STEP_MS);
+    confirmAgain = false;
+    const session = await readSessionStateWithin(SESSION_CONFIRM_TIMEOUT_MS).catch(() => null);
+    if (session === null || (session.authenticated && confirmAgain)) continue;
+    if (!session.authenticated) {
+      rememberPrimarySession(false);
+      window.location.reload();
+    }
+    chunkLoadState.openedOffline = false;
+    return;
+  }
+}
+
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
-  const currentSession = await fetchSessionState();
+  const currentSession = await readInitialSessionState(urlCredential);
+  if (currentSession === null) {
+    chunkLoadState.openedOffline = true;
+    confirmPrimarySession();
+    return { status: "authenticated" };
+  }
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
   }
@@ -414,6 +482,7 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
   bootstrapPromise = nextPromise;
   return nextPromise
     .then((result) => {
+      if (!chunkLoadState.openedOffline) rememberPrimarySession(result.status === "authenticated");
       if (bootstrapPromise === nextPromise && result.status === "authenticated") {
         resolvedAuthenticatedGateState = result;
       }
