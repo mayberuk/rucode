@@ -435,6 +435,7 @@ jobs:
           '
 
       - name: Save test results
+        if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
@@ -640,7 +641,7 @@ jobs:
           --verify-hits 1 apps/server
 
       - name: Save test results
-        if: steps.changes.outputs.test_server != 'false'
+        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
