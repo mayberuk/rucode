@@ -45,6 +45,8 @@ const LIST_CALL = "question\tlist\t--all\t--json";
 
 const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button instead.";
 const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
+const LATEST_UNREADABLE =
+  "The latest question could not be read, so your yes answered nothing. Press the button instead.";
 const LATEST_CHANGED =
   "The latest question changed before your yes was read. Press the button instead.";
 
@@ -77,6 +79,7 @@ const message = (overrides: Record<string, unknown> = {}) =>
     creationSource: "web",
     text: "yes",
     attachments: [],
+    runId: RunId.make("run-queued"),
     createdAt: DateTime.makeUnsafe(SENT_AT),
     ...overrides,
   }) as unknown as Message;
@@ -147,8 +150,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   /** One entry per read of Chief's shell, run before it; later reads see an idle shell. */
   const shellReads: Array<{ readonly before?: Step; readonly shell?: Record<string, unknown> }> =
     [];
+  const stored = new Map<MessageId, Message>();
+  /** The run every sent message belongs to; a test changes it as the queue moves on. */
+  const run = { id: RunId.make("run-queued"), status: "queued", startedAt: null };
   const scriptedProjections = {
-    getThreadRecords: () => Effect.succeed({ turnItems: [] } as never),
+    getThreadRecords: () => Effect.succeed({ turnItems: [], runs: [run] } as never),
+    getMessagesById: () => Effect.succeed(stored),
     getThreadShell: (threadId) =>
       Effect.suspend(() => {
         if (threadId !== CHIEF) return Effect.die(`read the shell of ${threadId}`);
@@ -162,7 +169,10 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
           } as unknown as OrchestrationV2ThreadShell),
         );
       }),
-  } satisfies Pick<Projections, "getThreadShell" | "getThreadRecords"> as unknown as Projections;
+  } satisfies Pick<
+    Projections,
+    "getThreadShell" | "getThreadRecords" | "getMessagesById"
+  > as unknown as Projections;
 
   const doubles = Layer.mergeAll(
     Layer.succeed(EventSink.EventSinkV2, {
@@ -237,10 +247,15 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   return {
     lastRefusal: typedYes.lastRefusal,
     send: (sent: Message) =>
-      Queue.offer(events, {
-        sequence: ++sequence,
-        event: { type: "message.updated", threadId: sent.threadId, payload: sent },
-      } as unknown as OrchestrationV2StoredEvent),
+      Effect.suspend(() => {
+        stored.set(sent.id, sent);
+        return Queue.offer(events, {
+          sequence: ++sequence,
+          event: { type: "message.updated", threadId: sent.threadId, payload: sent },
+        } as unknown as OrchestrationV2StoredEvent);
+      }),
+    stored,
+    run,
     changed: Queue.take(changed),
     watched: Queue.take(watched),
     shellReads,
@@ -258,6 +273,8 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
 
 const harness = (options: Options = {}) =>
   makeHarness(options).pipe(Effect.provide(NodeServices.layer));
+
+type Harness = Effect.Success<ReturnType<typeof harness>>;
 
 it.effect.each(["yes", "Yes.", " YES! "])("answers the latest question with a typed %j", (text) =>
   Effect.gen(function* () {
@@ -282,6 +299,7 @@ it.effect("answers from a phone once the line reaches the transcript", () =>
 
 const NEWER = question({ id: "aaaaaaaaaaaa-2", question: "Which string?" });
 const OLDER = question({ id: "bbbbbbbbbbbb-3", question: "Which tail?" });
+const UNREADABLE_QUESTION = question({ id: "cccccccccccc-4", for: "a new kind" });
 
 it.effect.each([
   {
@@ -293,6 +311,11 @@ it.effect.each([
     name: "its question closed and an older one waits",
     out: JSON.stringify([OLDER]),
     refusal: LATEST_CHANGED,
+  },
+  {
+    name: "a newer question that cannot be read came in",
+    out: JSON.stringify([UNREADABLE_QUESTION, question()]),
+    refusal: LATEST_UNREADABLE,
   },
   { name: "its question closed and none waits", out: "[]", refusal: undefined },
   { name: "dp stopped working", out: "", err: "dp: disk trouble", refusal: "dp: disk trouble" },
@@ -318,6 +341,101 @@ it.effect("answers with a queued yes when a newer question is not for the person
     yield* h.append(userLine("u-queued", "yes"));
     yield* h.changed;
     expect(yield* h.calls).toStrictEqual(h.answered("u-queued"));
+  }),
+);
+
+it.effect.each([
+  { name: "is newer than the one that waits", questions: [UNREADABLE_QUESTION, question()] },
+  {
+    name: "comes between one with an answer on its way and the one that waits",
+    questions: [
+      { ...NEWER, pending: { choice: "yes", by: "person", until: "2026-01-01" } },
+      UNREADABLE_QUESTION,
+      question(),
+    ],
+  },
+  { name: "is the only one", questions: [UNREADABLE_QUESTION] },
+])("answers nothing and says so when a question it cannot read $name", ({ questions }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions });
+    yield* h.send(message());
+    yield* h.changed;
+    expect((yield* h.lastRefusal)?.detail).toBe(LATEST_UNREADABLE);
+    expect(yield* h.calls).toStrictEqual([LIST_CALL]);
+  }),
+);
+
+it.effect("answers the latest question when only an older one cannot be read", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(), UNREADABLE_QUESTION] });
+    yield* h.send(message());
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
+  }),
+);
+
+/** Two yeses to the same question, sent while Chief is busy. */
+const twoQueued = Effect.gen(function* () {
+  const h = yield* harness({ transcript: "", questions: [question(), OLDER] });
+  yield* h.send(message());
+  yield* h.send(later());
+  yield* h.watched;
+  yield* h.watched;
+  return h;
+});
+
+it.effect("answers one question with one line when two yeses wait for it", () =>
+  Effect.gen(function* () {
+    const h = yield* twoQueued;
+    yield* h.append(userLine("u-1", "yes"));
+    yield* h.changed;
+    yield* h.list([
+      question({ pending: { choice: "yes", by: "person", until: "2026-01-01" } }),
+      OLDER,
+    ]);
+    yield* h.append(userLine("u-2", "yes"));
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual([LIST_CALL, ...h.answered("u-1"), LIST_CALL]);
+    expect(yield* h.lastRefusal).toBeNull();
+  }),
+);
+
+it.effect("lists again only after the answer before it was recorded", () =>
+  Effect.gen(function* () {
+    const h = yield* twoQueued;
+    yield* h.append(userLine("u-1", "yes") + userLine("u-2", "yes"));
+    yield* h.changed;
+    yield* h.changed;
+    expect((yield* h.calls).slice(2).map((call) => call.split("\t")[1])).toStrictEqual([
+      "list",
+      "answer",
+      "list",
+      "answer",
+    ]);
+  }),
+);
+
+it.effect.each([
+  {
+    name: "withdrawn",
+    change: (h: Harness) => Object.assign(h.run, { status: "cancelled" }),
+  },
+  {
+    name: "edited",
+    change: (h: Harness) => h.stored.set(message().id, message({ text: "no, wait" })),
+  },
+])("leaves a later yes its line when the queued one was $name", ({ change }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ transcript: "" });
+    yield* h.send(message());
+    yield* h.watched;
+    change(h);
+    yield* h.list([NEWER]);
+    yield* h.append(userLine("u-1", "yes"));
+    yield* h.send(message({ id: MessageId.make("message-later"), runId: null }));
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual([LIST_CALL, ...h.answered("u-1")]);
+    expect(yield* h.lastRefusal).toBeNull();
   }),
 );
 
@@ -532,14 +650,14 @@ it.effect.each([
 
 it.effect("answers once when the same message arrives twice", () =>
   Effect.gen(function* () {
-    const h = yield* harness();
+    const h = yield* harness({ transcript: userLine("u-1", "yes") + userLine("u-2", "yes") });
     yield* h.send(message());
     yield* h.send(message());
     yield* h.send(later());
     yield* h.changed;
     yield* h.changed;
     expect((yield* h.calls).toSorted()).toStrictEqual(
-      [...h.answered("u-1"), ...h.answered("u-1")].toSorted(),
+      [...h.answered("u-1"), ...h.answered("u-2")].toSorted(),
     );
   }),
 );
@@ -650,6 +768,7 @@ it.effect("drops an earlier refusal once a yes is recorded", () =>
     yield* h.send(message());
     yield* h.changed;
     yield* h.scriptAnswer("recorded\n");
+    yield* h.append(userLine("u-2", "yes"));
     yield* h.send(later());
     yield* h.changed;
     expect(yield* h.lastRefusal).toBeNull();

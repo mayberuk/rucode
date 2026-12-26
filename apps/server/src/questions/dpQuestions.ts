@@ -120,7 +120,8 @@ const toQuestion = (listed: typeof ListedQuestion.Type): DpQuestion => ({
 
 interface ListRead {
   readonly questions: ReadonlyArray<DpQuestion>;
-  readonly skipped: ReadonlyArray<string | null>;
+  /** Open in dp, though this server cannot read them. `after` counts the `questions` dp listed first. */
+  readonly skipped: ReadonlyArray<{ readonly id: string | null; readonly after: number }>;
 }
 
 /** Decodes record by record, so one odd record never hides the others. */
@@ -130,11 +131,14 @@ function decodeQuestionList(stdout: string): DpJsonRead<ListRead> {
     return { kind: "incompatible", detail: "dp did not print a list of questions." };
   }
   const questions: Array<DpQuestion> = [];
-  const skipped: Array<string | null> = [];
+  const skipped: Array<ListRead["skipped"][number]> = [];
   for (const record of records.value) {
     const listed = decodeListed(record);
     if (Option.isSome(listed)) questions.push(toQuestion(listed.value));
-    else skipped.push(Option.getOrNull(decodeId(record))?.id ?? null);
+    else {
+      const id = Option.getOrNull(decodeId(record))?.id ?? null;
+      skipped.push({ id, after: questions.length });
+    }
   }
   return { kind: "ok", value: { questions, skipped } };
 }
@@ -151,13 +155,12 @@ export const listQuestions = Effect.gen(function* () {
     return { kind: "incompatible", detail: read.detail } satisfies DpJsonRead<never>;
   }
   if (read.kind !== "ok") return read;
-  for (const id of read.value.skipped) {
+  for (const { id } of read.value.skipped) {
     yield* Effect.logWarning("skipped a question dp listed that this server cannot read", { id });
   }
   return {
     kind: "ok",
     value: read.value.questions,
-    /** Still open in dp, though this server cannot read them; null for one without a readable id. */
     skipped: read.value.skipped,
   } satisfies DpJsonRead<ReadonlyArray<DpQuestion>> & Pick<ListRead, "skipped">;
 }).pipe(Effect.withSpan("Questions.list"));

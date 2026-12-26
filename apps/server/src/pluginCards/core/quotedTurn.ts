@@ -11,18 +11,22 @@ import { findQuotedTurn, type QuoteMatch } from "../dispatch/decisionAnswer.ts";
 /** A queued message is written to the transcript only when the active turn ends. */
 const QUOTE_DEADLINE = Duration.minutes(15);
 
-/** Waits for the person's posted message to reach the transcript and returns its line's uuid. */
+/**
+ * Waits for the person's posted message to reach the transcript and returns its line's uuid, which
+ * is never one in `used`.
+ */
 export const awaitQuotedTurn = Effect.fn("PluginCards.awaitQuotedTurn")(function* (
   transcriptPath: string,
   text: string,
   after: string,
   fromOffset: number,
   match: QuoteMatch,
+  used?: ReadonlySet<string>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   let offset = fromOffset;
   const scan = Effect.suspend(() =>
-    findQuotedTurn(transcriptPath, text, after, offset, match),
+    findQuotedTurn(transcriptPath, text, after, offset, match, undefined, used),
   ).pipe(
     Effect.tap((found) => Effect.sync(() => void (offset = found.nextOffset))),
     Effect.map((found) => found.uuid),

@@ -184,7 +184,11 @@ it.layer(services)("listQuestions", (it) => {
       yield* dp.script(yield* fs.readFileString(LIST));
       const logs: Array<unknown> = [];
       const read = yield* dp.run(capturingLogs(logs, listQuestions));
-      expect(read).toEqual({ kind: "ok", value: SAMPLE, skipped: ["eeeeeeeeeeee-9"] });
+      expect(read).toEqual({
+        kind: "ok",
+        value: SAMPLE,
+        skipped: [{ id: "eeeeeeeeeeee-9", after: 3 }],
+      });
       expect(yield* dp.calls).toEqual(["question\tlist\t--all\t--json"]);
       expect(logs).toEqual([
         ["skipped a question dp listed that this server cannot read", { id: "eeeeeeeeeeee-9" }],
@@ -203,7 +207,11 @@ it.layer(services)("listQuestions", (it) => {
       expect(read).toEqual({
         kind: "ok",
         value: [{ ...bare, id: ID, question: "Q?", raisedAt: "r" }],
-        skipped: [null, null, null],
+        skipped: [
+          { id: null, after: 0 },
+          { id: null, after: 0 },
+          { id: null, after: 0 },
+        ],
       });
       const skipped = ["skipped a question dp listed that this server cannot read", { id: null }];
       expect(logs).toEqual([skipped, skipped, skipped]);

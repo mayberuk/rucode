@@ -130,6 +130,16 @@ it.layer(NodeServices.layer)("findQuotedTurn", (it) => {
     }),
   );
 
+  it.effect("passes over a turn that was used", () =>
+    Effect.gen(function* () {
+      const file = yield* transcript(jsonl([userLine("u-1", "yes"), userLine("u-2", "yes")]));
+      const next = (...used: ReadonlyArray<string>) =>
+        findQuotedTurn(file, "yes", RAISED_AT, 0, "exact", undefined, new Set(used));
+      assert.strictEqual((yield* next("u-1")).uuid, "u-2");
+      assert.isNull((yield* next("u-1", "u-2")).uuid);
+    }),
+  );
+
   it.effect("compares below the millisecond against a nanosecond raise time", () =>
     Effect.gen(function* () {
       const file = yield* transcript(

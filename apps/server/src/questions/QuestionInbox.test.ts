@@ -776,6 +776,50 @@ it.effect("lays an answer's progress over its question until dp has been read ag
   }),
 );
 
+const RECORDING = { status: "recording", label: "Red", detail: null } as const;
+
+it.effect("keeps an answered question from looking open while dp is read again", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1)] });
+    yield* h.inbox.state;
+    yield* Queue.take(h.runStarted);
+    h.world.progress.set(Q1, { ...RECORDING, reason: null });
+    expect((yield* h.inbox.state).questions[0]?.progress).toEqual(RECORDING);
+
+    const gate = yield* Deferred.make<void>();
+    h.world.gate = gate;
+    h.world.progress.clear();
+    yield* h.answersChanged;
+    yield* Queue.take(h.runStarted);
+    expect((yield* h.inbox.state).questions[0]?.progress).toEqual(RECORDING);
+
+    yield* h.list();
+    yield* Deferred.succeed(gate, undefined);
+    expect((yield* h.reread).questions).toEqual([]);
+  }),
+);
+
+it.effect("does not take a list read before the answer for one read after it", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1)] });
+    yield* h.inbox.state;
+    yield* Queue.take(h.runStarted);
+    h.world.progress.set(Q1, { ...RECORDING, reason: null });
+
+    const gate = yield* Deferred.make<void>();
+    h.world.gate = gate;
+    const during = yield* Effect.forkChild(h.inbox.refresh, { startImmediately: true });
+    yield* Queue.take(h.runStarted);
+    h.world.progress.clear();
+    yield* Deferred.succeed(gate, undefined);
+    yield* Fiber.join(during);
+    expect((yield* h.inbox.state).questions[0]?.progress).toEqual(RECORDING);
+
+    // An undone answer: dp, read after it was cleared, still has the question open.
+    expect((yield* h.reread).questions[0]?.progress).toBeNull();
+  }),
+);
+
 const FAILURES = [
   { status: "dp-missing", fail: (h: Harness) => h.uninstall },
   {

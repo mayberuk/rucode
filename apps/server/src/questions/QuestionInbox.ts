@@ -260,6 +260,7 @@ const make = Effect.gen(function* () {
   /** What dp last listed, and what it still lists but this server can no longer read. */
   let openInDp: ReadonlyArray<DpQuestion> = [];
   let latest: QuestionInboxState | null = null;
+  /** Also keeps what was cleared since dp was read: without it an answered question looks open. */
   let laidProgress: Progress = new Map();
   let lastHeld: Held | null = null;
 
@@ -325,7 +326,8 @@ const make = Effect.gen(function* () {
         dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
     );
     const { chiefThreadId } = yield* settings.getSettings;
-    const progress = yield* answers.progress;
+    laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
+    const progress = laidProgress;
     const { shown, older } = yield* splitReady;
     const ready = yield* readyItems(shown);
 
@@ -349,7 +351,6 @@ const make = Effect.gen(function* () {
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
 
-    laidProgress = progress;
     return {
       status,
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
@@ -501,6 +502,7 @@ const make = Effect.gen(function* () {
     // Watching first, so a change made during the read is seen and leads to another.
     yield* watcher.watchWhenPresent(openFolder);
     const startedAt = yield* Clock.currentTimeMillis;
+    const progressBefore = yield* answers.progress;
     const result = yield* listQuestions.pipe(Effect.provideContext(dpServices));
     const nextStatus = STATUS_OF_READ[result.kind];
     if (nextStatus !== "ok" && nextStatus !== loggedStatus) {
@@ -516,12 +518,19 @@ const make = Effect.gen(function* () {
     const readable = new Set(result.value.map((question) => question.id));
     // One without an id could be any question that is missing.
     const mayBeSkipped = (id: string) =>
-      result.skipped.includes(id) || result.skipped.includes(null);
+      result.skipped.some((skipped) => skipped.id === id || skipped.id === null);
     openInDp = [
       ...result.value,
       ...before.filter(({ id }) => !readable.has(id) && mayBeSkipped(id)),
     ];
-    lastGood = { questions: result.value, readAt: yield* Clock.currentTimeMillis };
+    const readAt = yield* Clock.currentTimeMillis;
+    // Never while a state is being built, which would mix the old questions with the new progress.
+    yield* permit.withPermits(1)(
+      Effect.sync(() => {
+        lastGood = { questions: result.value, readAt };
+        laidProgress = progressBefore;
+      }),
+    );
     yield* wakeAfterPending(result.value, startedAt);
     yield* update;
     yield* dismissClosed(before, openInDp);
@@ -550,14 +559,7 @@ const make = Effect.gen(function* () {
 
   yield* forkParked(Stream.runForEach(watcher.changes, () => request));
   yield* forkParked(
-    Stream.runForEach(answers.changes, () =>
-      Effect.gen(function* () {
-        yield* request;
-        const progress = yield* answers.progress;
-        // Without its progress an answered question would look open again until dp is read.
-        if ([...laidProgress.keys()].every((id) => progress.has(id))) yield* updateOnceRead;
-      }),
-    ),
+    Stream.runForEach(answers.changes, () => Effect.andThen(request, updateOnceRead)),
   );
   const signal = <A, E>(stream: Stream.Stream<A, E>) => Stream.map(stream, () => undefined);
   yield* forkParked(

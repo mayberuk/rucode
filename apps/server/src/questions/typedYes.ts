@@ -13,11 +13,13 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -33,6 +35,8 @@ const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button inst
 const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
 const LATEST_CHANGED =
   "The latest question changed before your yes was read. Press the button instead.";
+const LATEST_UNREADABLE =
+  "The latest question could not be read, so your yes answered nothing. Press the button instead.";
 
 const isBareYes = (text: string) => text.trim().toLowerCase().replace(/[.!]$/, "") === "yes";
 
@@ -53,12 +57,21 @@ const asksItself = (shell: OrchestrationV2ThreadShell) =>
   shell.possibleQuestionAt != null ||
   shell.pendingRuntimeRequest !== null;
 
-/** The question `dp question answer --latest` would answer: dp lists the newest first. */
-const latestWaiting = (questions: ReadonlyArray<DpQuestion>) =>
-  questions.find(
-    (question) =>
-      question.for === "person" && question.parkedAt === null && question.pending === null,
-  );
+const isWaiting = (question: DpQuestion) =>
+  question.for === "person" && question.parkedAt === null && question.pending === null;
+
+/**
+ * The question `dp question answer --latest` would answer, or null when none waits. dp lists the
+ * newest first, so an unreadable one above the first that waits could be the latest itself.
+ */
+const latestWaiting = ({
+  value,
+  skipped,
+}: Extract<Effect.Success<typeof listQuestions>, { readonly kind: "ok" }>) => {
+  const at = value.findIndex(isWaiting);
+  if (skipped.some(({ after }) => at === -1 || after <= at)) return "unreadable";
+  return value[at] ?? null;
+};
 
 /** Answers the latest recorded question when the person types only "yes" in Chief's chat. */
 export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effect<void>) {
@@ -82,6 +95,9 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   const fs = Context.get(services, FileSystem.FileSystem);
 
   const handled = new Set<MessageId>();
+  /** Lines that were taken for a yes, so that none is quoted for a second question. */
+  const usedLines = new Set<string>();
+  const answering = yield* Semaphore.make(1);
   let refusal: { readonly detail: string; readonly at: number } | null = null;
 
   const refuse = Effect.fn("TypedYes.refuse")(function* (detail: string) {
@@ -143,26 +159,36 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     });
   });
 
-  const record = Effect.fnUntraced(function* (
+  /** False once a queued message was edited or withdrawn: a line found for it is another's. */
+  const isStillSent = Effect.fnUntraced(function* ({
+    threadId,
+    id,
+    text,
+  }: OrchestrationV2ConversationMessage) {
+    const message = (yield* projections.getMessagesById(threadId, [id])).get(id);
+    if (message?.text !== text) return false;
+    if (message.runId === null) return true;
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+      runIds: [message.runId],
+    });
+    return !runs.some(cancelledBeforeStart);
+  });
+
+  const answerWith = Effect.fnUntraced(function* (
     message: OrchestrationV2ConversationMessage,
     asked: DpQuestion,
     transcriptPath: string,
-    fromOffset: number,
+    uuid: string,
   ) {
-    const uuid = yield* awaitQuotedTurn(
-      transcriptPath,
-      message.text.trim(),
-      DateTime.formatIso(message.createdAt),
-      fromOffset,
-      "exact",
-    ).pipe(Effect.orElseSucceed(() => null));
-    if (uuid === null) return yield* refuse(UNREADABLE);
     // The line can be written a whole turn later, and dp answers whatever is the latest by then.
     const read = yield* listQuestions;
     if (read.kind === "failed") return yield* refuse(read.detail);
     if (read.kind !== "ok") return;
-    const latest = latestWaiting(read.value);
-    if (latest === undefined) return yield* onChanged;
+    const latest = latestWaiting(read);
+    if (latest === "unreadable") return yield* refuse(LATEST_UNREADABLE);
+    // An answer on its way can be from an earlier yes to the same question.
+    const isAnswered = read.value.some(({ id, pending }) => id === asked.id && pending !== null);
+    if (latest === null || isAnswered) return yield* onChanged;
     if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED);
     yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
       Effect.matchEffect({
@@ -181,6 +207,39 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
               }).pipe(Effect.andThen(refuse(error.detail))),
       }),
     );
+  });
+
+  const record = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+    asked: DpQuestion,
+    transcriptPath: string,
+    fromOffset: number,
+  ) {
+    let isDone = false;
+    while (!isDone) {
+      const uuid = yield* awaitQuotedTurn(
+        transcriptPath,
+        message.text.trim(),
+        DateTime.formatIso(message.createdAt),
+        fromOffset,
+        "exact",
+        usedLines,
+      ).pipe(Effect.orElseSucceed(() => null));
+      // One at a time, or two could both find the same question the latest and dp would give the
+      // second answer to the next one.
+      isDone = yield* answering.withPermits(1)(
+        Effect.gen(function* () {
+          if (uuid !== null && usedLines.has(uuid)) return false;
+          if (!(yield* isStillSent(message))) return true;
+          if (uuid === null) yield* refuse(UNREADABLE);
+          else {
+            usedLines.add(uuid);
+            yield* answerWith(message, asked, transcriptPath, uuid);
+          }
+          return true;
+        }),
+      );
+    }
   });
 
   const start = Effect.fn("TypedYes.start")(function* () {
@@ -204,8 +263,10 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
             threadId: message.threadId,
           });
         }
-        const asked = read.kind === "ok" ? latestWaiting(read.value) : undefined;
-        if (asked === undefined) return;
+        if (read.kind !== "ok") return;
+        const asked = latestWaiting(read);
+        if (asked === "unreadable") return yield* refuse(LATEST_UNREADABLE);
+        if (asked === null) return;
         if (yield* hasCoordinatorText(message.threadId)) return yield* refuse(CANNOT_QUOTE);
         const transcript = yield* index.claudeTranscript(message.threadId);
         if (transcript === null) return yield* refuse(UNREADABLE);
