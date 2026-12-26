@@ -14,18 +14,28 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageResolver } from "../../i18n/messages";
 import {
+  askedLine,
   chiefRowHidesStatus,
   chiefRowShowsLabels,
-  installedWord,
+  earlierLead,
+  failureDetail,
+  heldAnswer,
+  IDLE,
+  installedLine,
+  isRecording,
   listShowsLabels,
+  liveRequest,
   nightWord,
+  notCountedLine,
+  openReady,
+  pageSections,
   problemLine,
-  questionControls,
-  questionStatus,
   readQuestionInboxes,
-  readyAction,
-  refusalLine,
+  rowRefusal,
+  type RowRequest,
   screenNotices,
+  showsSettled,
+  timeLeftLine,
   webLink,
 } from "./needsYou.logic";
 
@@ -38,6 +48,7 @@ const question = (overrides: Partial<QuestionInboxItem> = {}) =>
   ({
     id: "q1",
     raisedAt: "2026-12-26T11:00:00.000Z",
+    threads: [],
     pending: null,
     progress: null,
     ...overrides,
@@ -166,6 +177,44 @@ describe("what the screen says about an environment", () => {
     expect(view.inbox.questions.map((item) => item.environmentId)).toEqual([remote]);
   });
 
+  const two = (first: Result, firstPhase: string, second: Result, secondPhase: string) =>
+    screenNotices(
+      readQuestionInboxes([
+        { environmentId: local, result: first },
+        { environmentId: remote, result: second },
+      ]),
+      [
+        { environmentId: local, label: "Laptop", phase: firstPhase, enabled: true },
+        { environmentId: remote, label: "Devbox", phase: secondPhase, enabled: true },
+      ],
+      true,
+    );
+
+  it("claims that nothing waits while another environment is offline, not while one loads", () => {
+    const empty = listed(inbox());
+    expect(two(empty, "connected", nothingYet, "offline")).toMatchObject({
+      problems: [{ label: "Devbox", problem: "offline" }],
+      nothingWaiting: true,
+    });
+    expect(two(empty, "connected", nothingYet, "connected")).toMatchObject({
+      problems: [],
+      loading: false,
+      nothingWaiting: false,
+    });
+  });
+
+  it("names a connecting environment as offline once another has answered", () => {
+    expect(two(listed(one), "connected", nothingYet, "connecting")).toMatchObject({
+      problems: [{ label: "Devbox", problem: "offline" }],
+      loading: false,
+    });
+  });
+
+  it("lists offline environments before the ones that answered with a problem", () => {
+    const found = two(listed(inbox({ status: "dp-missing" })), "connected", nothingYet, "offline");
+    expect(found.problems.map(({ problem }) => problem)).toEqual(["offline", "dp-missing"]);
+  });
+
   it("is loading until the environments are known, and skips a disabled one", () => {
     const view = readQuestionInboxes([]);
     const disabled = { environmentId: local, label: "Laptop", phase: "offline", enabled: false };
@@ -272,82 +321,215 @@ describe("the two labels", () => {
   });
 });
 
-describe("a question's controls", () => {
-  const held = question({ pending: { label: "Postgres", until: "2026-12-26T12:00:07.000Z" } });
+describe("the page", () => {
+  const quiet = { loading: false, nothingWaiting: false };
+  const done = ready({ threadId: ThreadId.make("done"), doneAt: "2026-12-26T11:00:00.000Z" });
+
+  it("shows its parts in the web page's order", () => {
+    const view = read(
+      listed(
+        inbox({
+          questions: [question()],
+          parked: [question({ id: "q2" })],
+          ready: [ready()],
+          notCounted: { coordinator: 2, agents: 1 },
+          lastRefusal: { detail: "dp: locked" } as QuestionInboxState["lastRefusal"],
+        }),
+      ),
+    );
+    expect(pageSections(view, quiet)).toEqual([
+      "refusal",
+      "questions",
+      "parked",
+      "ready",
+      "not-counted",
+    ]);
+    expect(pageSections(read(nothingYet), { loading: true, nothingWaiting: false })).toEqual([
+      "loading",
+    ]);
+  });
+
+  it("says that nothing waits above what ran out of time", () => {
+    const view = read(listed(inbox({ parked: [question()] })));
+    expect(pageSections(view, { loading: false, nothingWaiting: true })).toEqual([
+      "nothing",
+      "parked",
+    ]);
+  });
+
+  it("drops an entry from Ready to try as soon as it is done", () => {
+    expect(
+      openReady(read(listed(inbox({ ready: [done, ready()] })))).map((x) => x.threadId),
+    ).toEqual(["work"]);
+    expect(pageSections(read(listed(inbox({ ready: [done] }))), quiet)).toEqual([]);
+    expect(pageSections(read(listed(inbox({ ready: [done], olderTotal: 1 }))), quiet)).toEqual([
+      "ready",
+    ]);
+  });
+
+  it("counts what is not counted in one line", () => {
+    expect(notCountedLine({ coordinator: 2, agents: 1 }, words)).toBe(
+      "Not counted: 2 with the coordinator, 1 between agents.",
+    );
+  });
+
+  it("has a count for its title only after a list arrived", () => {
+    expect(read(nothingYet).hasList).toBe(false);
+    expect(read(olderServer).hasList).toBe(false);
+    expect(read(listed(inbox())).hasList).toBe(true);
+  });
+});
+
+describe("a question's row", () => {
+  const now = Date.parse("2026-12-26T12:00:00.000Z");
 
   it.each([
-    ["an open question", question(), 0, "options"],
-    ["a held answer", held, 7, "undo"],
-    ["a hold that ran out", held, 0, "held"],
-    [
-      "an answer being recorded",
-      question({ progress: { status: "recording", label: "Postgres", detail: null } }),
-      0,
-      "recording",
-    ],
-    [
-      "a failed recording",
-      question({ progress: { status: "failed", label: "Postgres", detail: "dp: locked" } }),
-      0,
-      "options",
-    ],
-  ])("for %s", (_name, item, secondsLeft, controls) => {
-    expect(questionControls(item, secondsLeft)).toBe(controls);
+    [1, "asked in 1 thread"],
+    [3, "asked in 3 threads"],
+  ])("says that %s asked", (count, line) => {
+    expect(askedLine(count, words)).toBe(line);
   });
 
   it.each([
-    ["Postgres", "Recording"],
-    // Not needed records no answer.
-    [null, "Recording"],
-  ])("says that it is recording %s", (label, line) => {
-    const item = question({ progress: { status: "recording", label, detail: null } });
-    expect(questionStatus(item, 0, words)).toBe(line);
+    ["2026-12-26T14:59:00.000Z", "ends in 2 h"],
+    ["2026-12-26T13:00:00.000Z", "ends in 1 h"],
+    ["2026-12-26T12:59:00.000Z", "ends in 59 min"],
+    ["2026-12-26T12:00:30.000Z", null],
+    ["2026-12-26T11:00:00.000Z", null],
+    [null, null],
+  ])("with an end at %s says %s", (endsAt, line) => {
+    expect(timeLeftLine(endsAt, now, words)).toBe(line);
   });
 
-  it("names a held answer, with the seconds while it can be undone", () => {
-    expect(questionStatus(held, 7, words)).toBe("Postgres · 7 s");
-    expect(questionStatus(held, 0, words)).toBe("Postgres");
-    expect(questionStatus(question(), 0, words)).toBeNull();
+  it("dates what the user said before", () => {
+    expect(earlierLead("2026-12-20T12:00:00.000Z", "en-US", words)).toBe("You said on Dec 20:");
+  });
+
+  it("names a held answer and offers Undo while seconds remain", () => {
+    expect(heldAnswer("Postgres", 7, words)).toEqual({
+      line: "Answered “Postgres”",
+      undo: "Undo (7 s)",
+    });
+    expect(heldAnswer("Postgres", 0, words)).toEqual({ line: "Answered “Postgres”", undo: null });
+  });
+});
+
+describe("a press on a question's row", () => {
+  const pending = { label: "Postgres", until: "2026-12-26T12:00:07.000Z" };
+  const recording = { status: "recording", label: "Postgres", detail: null } as const;
+  const failed = { status: "failed", label: "Postgres", detail: "dp: locked" } as const;
+  const sent = (before: QuestionInboxItem, undoing = false): RowRequest => ({
+    kind: "sent",
+    undoing,
+    before,
+  });
+
+  it("keeps the buttons disabled from an accepted answer until the list shows it", () => {
+    const open = question();
+    const answered = sent(open);
+    expect(isRecording(answered, open)).toBe(true);
+    expect(isRecording(answered, question())).toBe(true);
+    expect(isRecording(answered, question({ progress: recording }))).toBe(true);
+    expect(liveRequest(answered, question())).toBe(answered);
+    expect(liveRequest(answered, question({ pending }))).toEqual(IDLE);
+  });
+
+  it("keeps them disabled when a retry was accepted but the old failure still shows", () => {
+    const before = question({ progress: failed });
+    // The list rebuilds its items whenever any environment changes.
+    expect(isRecording(sent(before), { ...before })).toBe(true);
+    expect(rowRefusal(sent(before), { ...before }, words)).toBeNull();
+    const again = question({ progress: { ...failed, detail: "dp: still locked" } });
+    expect(isRecording(sent(before), again)).toBe(false);
+    expect(liveRequest(sent(before), again)).toEqual(IDLE);
+    expect(liveRequest(sent(question()), before)).toEqual(IDLE);
+    expect(rowRefusal(sent(before), again, words)?.text).toBe("dp: still locked");
+  });
+
+  it("keeps Undo disabled until the held answer changes, and never reads as recording", () => {
+    const held = question({ pending });
+    const undone = sent(held, true);
+    expect(liveRequest(undone, { ...held })).toBe(undone);
+    expect(liveRequest(undone, question())).toEqual(IDLE);
+    expect(isRecording({ kind: "sending", undoing: true }, question())).toBe(false);
+  });
+
+  it("is recording while an answer is on its way, and not at rest", () => {
+    expect(isRecording({ kind: "sending", undoing: false }, question())).toBe(true);
+    expect(isRecording(IDLE, question())).toBe(false);
+    expect(isRecording(IDLE, question({ progress: failed }))).toBe(false);
+  });
+
+  const refused = (error: unknown, undoing = false): RowRequest => ({
+    kind: "refused",
+    undoing,
+    error,
   });
 
   it.each([
     [{ reason: "refused", detail: "dp: the question moved" }, "dp: the question moved"],
-    [{ reason: "not-found" }, "This question is no longer there."],
     [{ reason: "closed" }, "This question is already closed"],
     [{ reason: "too-late" }, "Too late to undo"],
-    [{ reason: "nowhere-to-answer" }, "Open the thread to answer"],
-    [{ reason: "not-recorded" }, "The answer wasn't recorded. Try again."],
     [{ reason: "dp-missing" }, "dispatch is not installed"],
-    [{ reason: "dp-too-old" }, "dispatch needs an update"],
-    [{ reason: "refused" }, "The answer was refused."],
-    [{ reason: "failed" }, "That didn't work. Try again."],
-  ] as const)("says why %o was refused", (error, line) => {
-    expect(refusalLine(new QuestionInboxError(error), words)).toBe(line);
+    [{ reason: "not-recorded" }, "The answer wasn't recorded. Try again."],
+    [{ reason: "failed" }, "The answer wasn't recorded. Try again."],
+  ] as const)("says why %o was refused", (error, text) => {
+    expect(rowRefusal(refused(new QuestionInboxError(error)), question(), words)).toEqual({
+      text,
+      threadId: null,
+    });
   });
 
-  it("leaves other errors to the app's own wording", () => {
-    expect(refusalLine(new Error("socket closed"), words)).toBeNull();
+  it("says that an Undo failed in its own words", () => {
+    expect(rowRefusal(refused(new Error("socket closed"), true), question(), words)?.text).toBe(
+      "Couldn't undo. Try again.",
+    );
+  });
+
+  it("opens the first thread when there is nowhere to answer", () => {
+    const nowhere = refused(new QuestionInboxError({ reason: "nowhere-to-answer" }));
+    const threads = [{ threadId: ThreadId.make("work"), title: "Work" }];
+    expect(rowRefusal(nowhere, question({ threads }), words)).toEqual({
+      text: "Open the thread to answer",
+      threadId: "work",
+    });
+    expect(rowRefusal(nowhere, question(), words)?.threadId).toBeNull();
+  });
+
+  it("shows a failed recording until the next press", () => {
+    const item = question({ progress: failed });
+    expect(rowRefusal(IDLE, item, words)?.text).toBe("dp: locked");
+    expect(rowRefusal(IDLE, question({ progress: { ...failed, detail: null } }), words)?.text).toBe(
+      "The answer wasn't recorded. Try again.",
+    );
+    expect(rowRefusal({ kind: "sending", undoing: false }, item, words)).toBeNull();
   });
 });
 
 describe("a ready entry", () => {
-  const doneAt = "2026-12-26T11:00:00.000Z";
-
-  it.each([
-    ["an open one", null, false, "done"],
-    ["a done one", doneAt, false, "undo"],
-    ["an older one", null, true, null],
-    ["an older done one", doneAt, true, null],
-  ])("gives %s its button", (_name, at, older, action) => {
-    expect(readyAction(ready({ doneAt: at }), older)).toBe(action);
+  it("shows Settled until the user unsettles the thread", () => {
+    const settled = ready({ settled: true });
+    expect(showsSettled(settled, null)).toBe(true);
+    expect(showsSettled(settled, { settledOverride: "settled" })).toBe(true);
+    expect(showsSettled(settled, { settledOverride: "active" })).toBe(false);
+    expect(showsSettled(ready({ settled: false }), null)).toBe(false);
   });
 
   it.each([
-    [true, "Installed"],
-    [false, "Says it's installed"],
-  ])("words a copy with checked=%s", (checked, word) => {
-    const copy = { place: "Devbox", item: "dispatch", version: null, checked };
-    expect(words(installedWord(copy))).toBe(word);
+    [true, "1.2.0", "Installed: dispatch 1.2.0 on Devbox"],
+    [false, null, "Says it's installed: dispatch on Devbox"],
+  ])("words a copy with checked=%s", (checked, version, line) => {
+    expect(installedLine({ place: "Devbox", item: "dispatch", version, checked }, words)).toBe(
+      line,
+    );
+  });
+
+  it("explains a failure with the server's words only", () => {
+    expect(
+      failureDetail(new QuestionInboxError({ reason: "refused", detail: "dp: locked" }), words),
+    ).toBe("dp: locked");
+    expect(failureDetail(new QuestionInboxError({ reason: "failed" }), words)).toBeUndefined();
+    expect(failureDetail(new Error("socket closed"), words)).toBe("socket closed");
   });
 
   it.each([

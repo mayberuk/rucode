@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
 import {
-  isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
   type EnvironmentId,
   type QuestionInboxItem,
@@ -15,26 +14,37 @@ import {
 } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { RelativeTime } from "../../components/RelativeTime";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useThreadShell } from "../../state/entities";
 import { questionInboxAtom, questionInboxEnvironment } from "../../state/questionInbox";
+import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useVisibleSecondClock } from "../threads/use-visible-second-clock";
 import {
-  installedWord,
+  askedLine,
+  earlierLead,
+  failureDetail,
+  heldAnswer,
+  IDLE,
+  installedLine,
+  isRecording,
   listShowsLabels,
+  liveRequest,
   nightWord,
-  questionControls,
-  questionStatus,
-  readyAction,
-  refusalLine,
+  rowRefusal,
+  type RowRequest,
+  showsSettled,
+  timeLeftLine,
   webLink,
 } from "./needsYou.logic";
 
@@ -110,55 +120,45 @@ export function useNeedsYouListLine(
   ) : null;
 }
 
-/** One command at a time for a row, holding the reason the last one failed. */
-function useRowAction() {
-  const gt = useGT();
-  const m = useMessages();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Taken in the handler: a second tap can land before the busy state renders.
-  const acting = useRef(false);
-  const run = async <A, E>(work: () => Promise<AtomCommandResult<A, E>>) => {
-    if (acting.current) return;
-    acting.current = true;
-    setBusy(true);
-    setError(null);
-    const result = await work();
-    acting.current = false;
-    setBusy(false);
-    if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(
-        refusalLine(failure, m) ??
-          errorDisplayMessage(failure, m) ??
-          gt`That didn't work. Try again.`,
-      );
-    }
-  };
-  return { busy, error, run };
-}
-
 function useOpenThread(environmentId: EnvironmentId) {
   const navigation = useNavigation();
   return (threadId: ThreadId) =>
     navigation.dispatch(StackActions.push("Thread", { environmentId, threadId }));
 }
 
-function ThreadLink(props: { readonly title: string; readonly onPress: () => void }) {
+function TextLink(props: {
+  readonly title: string;
+  readonly className?: string;
+  readonly onPress: () => void;
+}) {
   return (
-    <Pressable accessibilityRole="link" hitSlop={6} onPress={props.onPress}>
-      <Text className="text-sm text-primary-text">{props.title}</Text>
+    <Pressable
+      accessibilityRole="link"
+      className="active:opacity-60"
+      hitSlop={6}
+      onPress={props.onPress}
+    >
+      <Text className={props.className ?? "text-xs text-primary-text"}>{props.title}</Text>
     </Pressable>
   );
 }
 
-function ErrorLine(props: { readonly text: string | null }) {
-  return props.text === null ? null : (
-    <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
-      {props.text}
-    </Text>
+function Facts(props: { readonly children: ReadonlyArray<ReactNode> }) {
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-1.5">
+      {props.children.filter(Boolean).map((fact, index) => (
+        // The list is rebuilt whole from fixed positions.
+        // oxlint-disable-next-line react/no-array-index-key
+        <Fragment key={index}>
+          {index > 0 ? <Text className={FACT}>·</Text> : null}
+          {typeof fact === "string" ? <Text className={FACT}>{fact}</Text> : fact}
+        </Fragment>
+      ))}
+    </View>
   );
 }
+
+const FACT = "shrink text-xs text-foreground-muted";
 
 export interface RowPlace {
   readonly environmentId: EnvironmentId;
@@ -167,7 +167,15 @@ export interface RowPlace {
   readonly connected: boolean;
 }
 
-export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem }) {
+export interface RowNotice {
+  readonly message: string;
+  readonly description?: string;
+  readonly onUndo?: () => void;
+}
+
+export function QuestionRow(
+  props: RowPlace & { readonly item: QuestionInboxItem; readonly now: number },
+) {
   const { item, environmentId } = props;
   const gt = useGT();
   const m = useMessages();
@@ -186,90 +194,102 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
     label: "question undo",
     reportFailure: false,
   });
-  const { busy, error, run } = useRowAction();
-  const { pending, progress, earlier } = item;
+  const [lastRequest, setRequest] = useState<RowRequest>(IDLE);
+  const request = liveRequest(lastRequest, item);
+  if (request !== lastRequest) setRequest(request);
+  // Taken in the handler: a second tap can land before the disabled state renders.
+  const acting = useRef(false);
+  const send = async (run: () => Promise<AtomCommandResult<unknown, unknown>>, undoing = false) => {
+    if (acting.current) return;
+    acting.current = true;
+    setRequest({ kind: "sending", undoing });
+    const result = await run();
+    acting.current = false;
+    setRequest(
+      result._tag === "Success"
+        ? { kind: "sent", undoing, before: item }
+        : { kind: "refused", undoing, error: squashAtomCommandFailure(result) },
+    );
+  };
+  const { pending, earlier, threads } = item;
   const secondsLeft = useVisibleSecondClock(pending !== null, (nowMs) =>
     pending === null ? 0 : undoSecondsLeft(pending.until, toServerClock(environmentId, nowMs)),
   );
-  const controls = questionControls(item, secondsLeft);
-  const status = questionStatus(item, secondsLeft, m);
-  const disabled = busy || !permitted || !props.connected;
+  const held = pending === null ? null : heldAnswer(pending.label, secondsLeft, m);
+  const recording = isRecording(request, item);
+  const disabled =
+    recording || request.kind === "sending" || request.kind === "sent" || !props.connected;
+  const refusal = rowRefusal(request, item, m);
+  const refusalThread = refusal?.threadId ?? null;
   const target = { environmentId, input: { id: item.id } };
-  const meta = [
-    item.initiative,
-    props.environmentLabel,
-    item.estimateUsd === null ? null : `$${item.estimateUsd.toFixed(2)}`,
-  ].filter(Boolean);
-  const pick = item.options.find((option) => option.key === item.wouldPick)?.label;
-  const unlisted = item.threadCount - item.threads.length;
+  const asked = item.threadCount > 0 ? askedLine(item.threadCount, m) : null;
   return (
-    <View className="gap-2 border-b border-border-subtle px-5 py-3">
-      <Text className="text-xs text-foreground-muted">
-        {meta.length > 0 ? `${meta.join(" · ")} · ` : null}
-        <RelativeTime timestamp={item.raisedAt} />
-      </Text>
-      <Text className="font-t3-medium text-base text-foreground">{item.question}</Text>
-      {item.changed === null ? null : (
-        <Text className="text-sm text-foreground-muted">{item.changed}</Text>
-      )}
-      {item.wouldPick === null ? null : (
-        <Text className="text-sm text-foreground-muted">
-          {gt`Would pick ${{ option: pick ?? item.wouldPick }}`}
-        </Text>
-      )}
-      {item.endsAt === null || item.parkedAt !== null ? null : (
-        <Text className="text-sm text-foreground-muted">
-          {gt`Ends ${{
-            time: new Date(item.endsAt).toLocaleString(locale, {
-              dateStyle: "short",
-              timeStyle: "short",
-            }),
-          }}`}
-        </Text>
-      )}
+    <View className="gap-2 border-b border-border-subtle px-5 py-4">
+      <Text className="text-base text-foreground">{item.question}</Text>
+      <Facts>
+        {[
+          item.initiative,
+          asked !== null && threads.length > 0 ? (
+            <Menu
+              actions={threads.map(({ threadId, title }) => ({ id: threadId, title }))}
+              onPressAction={({ nativeEvent }) => {
+                const thread = threads.find(({ threadId }) => threadId === nativeEvent.event);
+                if (thread) openThread(thread.threadId);
+              }}
+            >
+              <Pressable accessibilityRole="button" hitSlop={6}>
+                <Text className={cn(FACT, "underline")}>{asked}</Text>
+              </Pressable>
+            </Menu>
+          ) : (
+            asked
+          ),
+          timeLeftLine(item.endsAt, props.now, m),
+          item.estimateUsd === null ? null : `$${item.estimateUsd}`,
+          props.environmentLabel,
+        ]}
+      </Facts>
       {earlier === null ? null : (
-        <ThreadLink title={`“${earlier.quote}”`} onPress={() => openThread(earlier.threadId)} />
+        <View className="flex-row flex-wrap gap-x-1">
+          <Text className="text-xs text-foreground-muted">
+            {earlierLead(earlier.at, locale, m)}
+          </Text>
+          <TextLink
+            title={`“${earlier.quote}”`}
+            onPress={() => {
+              requestThreadMessageJump(
+                scopedThreadKey(environmentId, earlier.threadId),
+                earlier.messageId,
+              );
+              openThread(earlier.threadId);
+            }}
+          />
+        </View>
       )}
-      {item.threads.map((thread) => (
-        <ThreadLink
-          key={thread.threadId}
-          title={thread.title}
-          onPress={() => openThread(thread.threadId)}
-        />
-      ))}
-      {unlisted > 0 ? (
-        <Text className="text-xs text-foreground-muted">{`+${unlisted}`}</Text>
-      ) : null}
-      {progress?.status === "failed" ? (
-        <ErrorLine text={progress.detail ?? gt`The answer wasn't recorded. Try again.`} />
-      ) : null}
-      <ErrorLine text={error} />
-      {pending !== null ? (
-        <View className="flex-row items-center gap-3">
-          <Text className="min-w-0 flex-1 text-sm text-foreground">{status}</Text>
-          {controls === "undo" ? (
+      {held !== null ? (
+        <View className="flex-row flex-wrap items-center gap-3">
+          <Text className="min-w-0 shrink text-sm text-foreground">{held.line}</Text>
+          {held.undo !== null && permitted ? (
             <Button
               size="compact"
-              label={gt`Undo`}
+              label={held.undo}
               disabled={disabled}
-              onPress={() => void run(() => undo(target))}
+              onPress={() => void send(() => undo(target), true)}
             />
           ) : null}
         </View>
-      ) : controls === "recording" ? (
-        <Text className="text-sm text-foreground-muted">{status}</Text>
-      ) : (
+      ) : permitted ? (
         <>
           <View className="flex-row flex-wrap gap-2">
             {item.options.map((option) => (
-              <View key={option.key} className="grow">
+              <View key={option.key} className="max-w-full grow">
                 <Button
                   fullWidth
                   size="compact"
                   label={option.label}
                   disabled={disabled}
                   onPress={() =>
-                    void run(() =>
+                    void send(() =>
                       answer({ environmentId, input: { id: item.id, optionKey: option.key } }),
                     )
                   }
@@ -282,91 +302,147 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
             size="compact"
             label={gt`Not needed`}
             disabled={disabled}
-            onPress={() => void run(() => notNeeded(target))}
+            onPress={() => void send(() => notNeeded(target))}
           />
         </>
+      ) : null}
+      {recording ? (
+        <Text accessibilityLiveRegion="polite" className="text-xs text-foreground-muted">
+          {gt`Recording`}
+        </Text>
+      ) : null}
+      {refusal === null ? null : refusalThread === null ? (
+        <Text accessibilityRole="alert" className="text-xs text-danger-foreground">
+          {refusal.text}
+        </Text>
+      ) : (
+        <TextLink
+          className="text-xs text-danger-foreground underline"
+          title={refusal.text}
+          onPress={() => openThread(refusalThread)}
+        />
       )}
-      {permitted ? null : <Text className="text-xs text-foreground-muted">{gt`Read-only`}</Text>}
     </View>
   );
 }
 
 export function ReadyRow(
-  props: RowPlace & { readonly item: ReadyToTryItem; readonly older?: boolean },
+  props: RowPlace & {
+    readonly item: ReadyToTryItem;
+    readonly onNotice: (notice: RowNotice) => void;
+    readonly older?: boolean;
+  },
 ) {
-  const { item, environmentId } = props;
+  const { item, environmentId, onNotice } = props;
+  const { threadId } = item;
   const gt = useGT();
   const m = useMessages();
   const openThread = useOpenThread(environmentId);
+  const thread = useThreadShell({ environmentId, threadId });
   const permitted = useAtomValue(questionInboxEnvironment.readyDone.permissionAtom(environmentId));
-  const done = useAtomCommand(questionInboxEnvironment.readyDone, {
+  const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, {
     label: "ready to try done",
     reportFailure: false,
   });
-  const undoDone = useAtomCommand(questionInboxEnvironment.readyUndoDone, {
+  const readyUndoDone = useAtomCommand(questionInboxEnvironment.readyUndoDone, {
     label: "ready to try undo",
     reportFailure: false,
   });
-  const { busy, error, run } = useRowAction();
+  const unsettle = useAtomCommand(threadEnvironment.unsettle, {
+    label: "ready to try unsettle",
+    reportFailure: false,
+  });
+  const [sending, setSending] = useState(false);
+  const report = (result: AtomCommandResult<unknown, unknown>, message: string) => {
+    if (result._tag === "Success") return true;
+    onNotice({ message, description: failureDetail(squashAtomCommandFailure(result), m) });
+    return false;
+  };
+  const done = async () => {
+    setSending(true);
+    const input = { environmentId, input: { threadId } };
+    const marked = report(await readyDone(input), gt`Couldn't mark it done`);
+    setSending(false);
+    if (!marked) return;
+    onNotice({
+      message: gt`Marked done`,
+      onUndo: () =>
+        void readyUndoDone(input).then((result) => report(result, gt`Couldn't undo Done`)),
+    });
+  };
+  const undoSettled = async () => {
+    ThreadUndo.invalidate("settle", scopedThreadKey(environmentId, threadId));
+    // Reason "user" keeps the thread active until real activity, so it does not settle again.
+    const result = await unsettle({ environmentId, input: { threadId, reason: "user" } });
+    report(result, gt`Couldn't unsettle the thread`);
+  };
   const link = webLink(item.link);
   const night = nightWord(item);
-  const action = readyAction(item, props.older === true);
   return (
-    <View className="gap-1 border-b border-border-subtle px-5 py-3">
-      <Text className="text-xs text-foreground-muted">
-        {props.environmentLabel === null ? null : `${props.environmentLabel} · `}
-        <RelativeTime timestamp={item.reportedAt} />
+    <View className="gap-1.5 border-b border-border-subtle px-5 py-4">
+      <Text className="font-t3-medium text-base text-foreground">
+        {item.what ?? item.threadTitle}
       </Text>
-      <ThreadLink title={item.threadTitle} onPress={() => openThread(item.threadId)} />
       {night === null ? null : (
         <Text
           className={cn(
-            "text-sm",
+            "text-xs",
             item.failed ? "text-danger-foreground" : "text-foreground-muted",
           )}
         >
           {m(night)}
         </Text>
       )}
-      {item.what === null ? null : <Text className="text-base text-foreground">{item.what}</Text>}
-      {item.how === null ? null : <Text className="text-sm text-foreground-muted">{item.how}</Text>}
+      {item.how ? <Text className="text-sm text-foreground">{item.how}</Text> : null}
       {link === null ? null : (
-        <Pressable accessibilityRole="link" onPress={() => void tryOpenExternalUrl(link)}>
-          <Text className="text-sm text-primary-text" numberOfLines={1}>
-            {link}
-          </Text>
-        </Pressable>
-      )}
-      {item.installedOn.map((copy) => (
-        <Text key={`${copy.place}:${copy.item}`} className="text-sm text-foreground-muted">
-          {[
-            m(installedWord(copy)),
-            [copy.item, copy.version].filter(Boolean).join(" "),
-            copy.place,
-          ].join(" · ")}
-        </Text>
-      ))}
-      {item.unreadPullRequests?.map((pullRequest) => (
-        <Text key={pullRequest} className="text-sm text-foreground-muted">
-          {gt`Couldn't read the state of ${{ pullRequest }}`}
-        </Text>
-      ))}
-      <ErrorLine text={error} />
-      {action === null ? null : (
-        <Button
-          size="compact"
-          label={action === "done" ? gt`Done` : gt`Undo`}
-          disabled={busy || !permitted || !props.connected}
+        <TextLink
+          title={link}
           onPress={() =>
-            void run(() =>
-              (action === "done" ? done : undoDone)({
-                environmentId,
-                input: { threadId: item.threadId },
-              }),
-            )
+            void tryOpenExternalUrl(link).then((opened) => {
+              if (!opened) onNotice({ message: gt`Could not open the link` });
+            })
           }
         />
       )}
+      {item.installedOn.map((copy) => (
+        <Text key={`${copy.place}:${copy.item}`} className="text-xs text-foreground-muted">
+          {installedLine(copy, m)}
+        </Text>
+      ))}
+      {item.unreadPullRequests?.map((url) => (
+        <Text key={url} className="text-xs text-foreground-muted">
+          {gt`Couldn't read the state of ${{ url }}`}
+        </Text>
+      ))}
+      {props.environmentLabel === null ? null : (
+        <Text className="text-xs text-foreground-muted">{props.environmentLabel}</Text>
+      )}
+      {showsSettled(item, thread) ? (
+        <View className="flex-row items-center gap-2">
+          <Text className="text-xs text-foreground-muted">{gt`Settled`}</Text>
+          {permitted ? (
+            <Button
+              tone="text"
+              size="compact"
+              label={gt`Undo`}
+              disabled={!props.connected}
+              onPress={() => void undoSettled()}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      <View className="flex-row flex-wrap gap-2">
+        <Button size="compact" label={gt`Open thread`} onPress={() => openThread(threadId)} />
+        {permitted && !props.older ? (
+          <Button
+            tone="text"
+            size="compact"
+            label={gt`Done`}
+            disabled={sending || !props.connected}
+            onPress={() => void done()}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

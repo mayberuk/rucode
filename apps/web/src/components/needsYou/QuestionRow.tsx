@@ -23,8 +23,12 @@ import type { InboxQuestion } from "./useQuestionInbox";
 
 type Request =
   | { readonly kind: "idle" }
-  | { readonly kind: "sending" }
-  | { readonly kind: "sent"; readonly item: InboxQuestion }
+  | { readonly kind: "sending"; readonly undoing: boolean }
+  | {
+      readonly kind: "sent";
+      readonly undoing: boolean;
+      readonly before: Pick<InboxQuestion, "pending" | "progress">;
+    }
   | { readonly kind: "refused"; readonly error: unknown; readonly undoing: boolean };
 
 const IDLE: Request = { kind: "idle" };
@@ -74,23 +78,29 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
   const undo = useAtomCommand(questionInboxEnvironment.undo, { reportFailure: false });
   const [request, setRequest] = useState<Request>(IDLE);
 
-  // A delayed answer replaces the buttons, so this request is over.
-  if (request.kind === "sent" && pending !== null) setRequest(IDLE);
+  // The list now shows what the request did, so it is over.
+  if (
+    request.kind === "sent" &&
+    (request.undoing ? pending !== request.before.pending : pending !== null)
+  ) {
+    setRequest(IDLE);
+  }
 
   const busy =
     pending === null &&
-    (request.kind === "sending" ||
-      (request.kind === "sent" && (request.item === question || progress === null)) ||
-      progress?.status === "recording");
+    (progress?.status === "recording" ||
+      (request.kind === "sending" && !request.undoing) ||
+      // Any environment's change rebuilds the question itself, so only its progress tells.
+      (request.kind === "sent" && (progress === null || progress === request.before.progress)));
 
   const send = async (run: () => Promise<AtomCommandResult<unknown, unknown>>, undoing = false) => {
-    setRequest({ kind: "sending" });
+    setRequest({ kind: "sending", undoing });
     const result = await run();
-    if (result._tag !== "Success") {
-      setRequest({ kind: "refused", error: squashAtomCommandFailure(result), undoing });
-    } else {
-      setRequest(undoing ? IDLE : { kind: "sent", item: question });
-    }
+    setRequest(
+      result._tag === "Success"
+        ? { kind: "sent", undoing, before: { pending, progress } }
+        : { kind: "refused", error: squashAtomCommandFailure(result), undoing },
+    );
   };
 
   const openThread = (threadId: ThreadId) =>
@@ -213,7 +223,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
           {canOperate ? (
             <UndoButton
               until={pending.until}
-              disabled={request.kind === "sending"}
+              disabled={request.kind === "sending" || request.kind === "sent"}
               onUndo={() => void send(() => undo({ environmentId, input: { id } }), true)}
             />
           ) : null}
@@ -226,7 +236,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
               size="multiline"
               variant="outline"
               className="max-w-full wrap-anywhere"
-              disabled={busy}
+              disabled={busy || request.kind === "sending"}
               onClick={() =>
                 void send(() => answer({ environmentId, input: { id, optionKey: option.key } }))
               }
@@ -238,7 +248,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
             tone="muted"
             touchTarget="padded"
             className="ml-auto"
-            disabled={busy}
+            disabled={busy || request.kind === "sending"}
             onClick={() => void send(() => notNeeded({ environmentId, input: { id } }))}
           >
             {gt`Not needed`}

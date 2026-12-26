@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
 import {
   QuestionInboxError,
@@ -6,6 +7,7 @@ import {
   type QuestionInboxItem,
   type QuestionInboxState,
   type ReadyToTryItem,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -44,7 +46,14 @@ export function readQuestionInboxes(
       sources.push({ environmentId, state: null });
     }
   }
-  return { inbox: combineQuestionInboxes(sources), chiefKeys, withoutList, failed, withOlder };
+  return {
+    inbox: combineQuestionInboxes(sources),
+    hasList: sources.some(({ state }) => state !== null),
+    chiefKeys,
+    withoutList,
+    failed,
+    withOlder,
+  };
 }
 
 export type QuestionInboxesView = ReturnType<typeof readQuestionInboxes>;
@@ -67,22 +76,30 @@ interface ScreenProblem {
   readonly asOf: string | null;
 }
 
+const PROBLEM_ORDER = ["offline", "needs-update"] as const;
+const problemRank = ({ problem }: ScreenProblem) => {
+  const rank = PROBLEM_ORDER.findIndex((first) => first === problem);
+  return rank === -1 ? PROBLEM_ORDER.length : rank;
+};
+
 /** What the screen says about each environment, and whether it may claim the list is empty. */
 export function screenNotices(
   view: QuestionInboxesView,
   environments: ReadonlyArray<ScreenEnvironment>,
   isReady: boolean,
 ) {
-  let loading = !isReady;
+  const enabled = environments.filter((environment) => environment.enabled);
+  const isWaiting = (environmentId: EnvironmentId) => view.inbox.loading.includes(environmentId);
+  // A first connection is still loading; once anything has answered, it is an unknown state.
+  const answered = enabled.some(({ environmentId }) => !isWaiting(environmentId));
+  let starting = false;
   let unread = false;
   let read = false;
   const problems: Array<ScreenProblem> = [];
-  for (const { environmentId, label, phase, enabled } of environments) {
-    if (!enabled) continue;
+  for (const { environmentId, label, phase } of enabled) {
     const found = view.inbox.problems.find((problem) => problem.environmentId === environmentId);
     const status = found?.status;
     const lost = view.failed.get(environmentId);
-    const waiting = view.inbox.loading.includes(environmentId);
     const report = (problem: EnvironmentProblem, retry: boolean) =>
       problems.push({
         environmentId,
@@ -91,10 +108,9 @@ export function screenNotices(
         retry,
         asOf: (found ?? lost)?.asOf ?? null,
       });
-    if (phase === "connecting" && waiting) {
-      loading = true;
+    if (phase === "connecting" && !answered) {
+      starting = true;
     } else if (phase !== "connected") {
-      unread = true;
       report("offline", true);
     } else if (view.withoutList.includes(environmentId)) {
       report("needs-update", false);
@@ -105,18 +121,57 @@ export function screenNotices(
       report("dp-missing", false);
     } else if (status === "dp-too-old") {
       report("dp-too-old", false);
-    } else if (waiting) {
-      loading = true;
+    } else if (isWaiting(environmentId)) {
+      starting = true;
+      unread = true;
     } else {
       read = true;
     }
   }
   return {
-    problems,
-    loading,
-    nothingWaiting: view.inbox.questions.length === 0 && read && !loading && !unread,
+    problems: problems.sort((left, right) => problemRank(left) - problemRank(right)),
+    loading: !isReady || (starting && !answered),
+    nothingWaiting: view.inbox.questions.length === 0 && read && !unread,
   };
 }
+
+type PageSection =
+  | "loading"
+  | "refusal"
+  | "questions"
+  | "nothing"
+  | "parked"
+  | "ready"
+  | "not-counted";
+
+/** The parts of the page that have something to show, in the web page's order. */
+export function pageSections(
+  { inbox }: QuestionInboxesView,
+  notices: { readonly loading: boolean; readonly nothingWaiting: boolean },
+): ReadonlyArray<PageSection> {
+  const shown: ReadonlyArray<readonly [PageSection, boolean]> = [
+    ["loading", notices.loading],
+    ["refusal", inbox.lastRefusal !== null],
+    ["questions", inbox.questions.length > 0],
+    ["nothing", notices.nothingWaiting],
+    ["parked", inbox.parked.length > 0],
+    ["ready", inbox.readyCount > 0 || inbox.olderTotal > 0],
+    ["not-counted", inbox.notCounted.coordinator + inbox.notCounted.agents > 0],
+  ];
+  return shown.flatMap(([section, visible]) => (visible ? [section] : []));
+}
+
+/** The server keeps a done entry in the list for a day. */
+export const openReady = ({ inbox }: QuestionInboxesView) =>
+  inbox.ready.filter((item) => item.doneAt === null);
+
+export const notCountedLine = (
+  { coordinator, agents }: QuestionInboxState["notCounted"],
+  translate: MessageResolver,
+) =>
+  translate(
+    msg`Not counted: ${{ coordinator }} with the coordinator, ${{ agents }} between agents.`,
+  );
 
 /** One environment's problem; `several` says there are others to tell it apart from. */
 export function problemLine(
@@ -168,47 +223,120 @@ export const listShowsLabels = (
   anythingCounted(view) &&
   !rows.some((row) => view.chiefKeys.has(chiefThreadKey(row.environmentId, row.id)));
 
-/** A held answer offers Undo while seconds remain; a recording one offers nothing. */
-export function questionControls(item: QuestionInboxItem, secondsLeft: number) {
-  if (item.pending !== null) return secondsLeft > 0 ? "undo" : "held";
-  return item.progress?.status === "recording" ? "recording" : "options";
+type Progress = Pick<QuestionInboxItem, "pending" | "progress">;
+
+/** The row's last press, until the list shows what came of it. */
+export type RowRequest =
+  | { readonly kind: "idle" }
+  | { readonly kind: "sending"; readonly undoing: boolean }
+  | { readonly kind: "sent"; readonly undoing: boolean; readonly before: Progress }
+  | { readonly kind: "refused"; readonly undoing: boolean; readonly error: unknown };
+
+export const IDLE: RowRequest = { kind: "idle" };
+
+/** The request while the list has not caught up with it, otherwise idle. */
+export function liveRequest(request: RowRequest, item: Progress): RowRequest {
+  if (request.kind !== "sent") return request;
+  const caughtUp = request.undoing
+    ? item.pending !== request.before.pending
+    : item.pending !== null ||
+      (item.progress?.status === "failed" && item.progress !== request.before.progress);
+  return caughtUp ? IDLE : request;
 }
 
-/** What the row says in place of its buttons, or null while it has them. */
-export function questionStatus(
-  item: QuestionInboxItem,
-  secondsLeft: number,
-  translate: MessageResolver,
-) {
-  if (item.pending !== null) {
-    const { label } = item.pending;
-    return secondsLeft > 0 ? `${label} · ${translate(msg`${{ seconds: secondsLeft }} s`)}` : label;
-  }
-  return item.progress?.status === "recording" ? translate(msg("Recording")) : null;
+/** True from the press until the answer is recorded or refused: the buttons stay disabled. */
+export function isRecording(request: RowRequest, { pending, progress }: Progress) {
+  if (pending !== null) return false;
+  return (
+    progress?.status === "recording" ||
+    (request.kind === "sending" && !request.undoing) ||
+    (request.kind === "sent" && (progress === null || progress === request.before.progress))
+  );
 }
 
 const isQuestionInboxError = Schema.is(QuestionInboxError);
 
-const REASONS: Record<QuestionInboxError["reason"], string> = {
-  "not-found": msg("This question is no longer there."),
-  closed: msg("This question is already closed"),
-  "too-late": msg("Too late to undo"),
-  "nowhere-to-answer": msg("Open the thread to answer"),
-  "not-recorded": msg("The answer wasn't recorded. Try again."),
-  "dp-missing": msg("dispatch is not installed"),
-  "dp-too-old": msg("dispatch needs an update"),
-  refused: msg("The answer was refused."),
-  failed: msg("That didn't work. Try again."),
-};
-
-/** Why a command was refused, in dispatch's own words when it gave any. Null for other errors. */
-export function refusalLine(failure: unknown, translate: (encoded: string) => string) {
-  if (!isQuestionInboxError(failure)) return null;
-  return failure.detail ?? translate(REASONS[failure.reason]);
+/** Why the last press or recording failed, and the thread to open when the answer needs one. */
+export function rowRefusal(
+  request: RowRequest,
+  item: Pick<QuestionInboxItem, "pending" | "progress" | "threads">,
+  translate: MessageResolver,
+): { readonly text: string; readonly threadId: ThreadId | null } | null {
+  if (isRecording(request, item)) return null;
+  const say = (text: string, threadId: ThreadId | null = null) => ({ text, threadId });
+  const notRecorded = msg("The answer wasn't recorded. Try again.");
+  if (request.kind !== "refused") {
+    if (item.pending !== null || item.progress?.status !== "failed") return null;
+    return say(item.progress.detail ?? translate(notRecorded));
+  }
+  const error = isQuestionInboxError(request.error) ? request.error : null;
+  if (error?.reason === "nowhere-to-answer") {
+    return say(translate(msg("Open the thread to answer")), item.threads[0]?.threadId ?? null);
+  }
+  if (error?.detail) return say(error.detail);
+  if (error?.reason === "closed") return say(translate(msg("This question is already closed")));
+  if (error?.reason === "too-late") return say(translate(msg("Too late to undo")));
+  if (error?.reason === "dp-missing") return say(translate(msg("dispatch is not installed")));
+  return say(translate(request.undoing ? msg("Couldn't undo. Try again.") : notRecorded));
 }
 
-export const installedWord = (copy: InstalledCopy) =>
-  copy.checked ? msg("Installed") : msg("Says it's installed");
+/** What a notice adds below its title: the server's own words, never its error code. */
+export const failureDetail = (failure: unknown, translate: MessageResolver) =>
+  (isQuestionInboxError(failure) ? failure.detail : errorDisplayMessage(failure, translate)) ??
+  undefined;
+
+export const askedLine = (count: number, translate: MessageResolver) =>
+  translate(
+    msg`${plural(
+      { count },
+      {
+        one: part`asked in ${{ count }} thread`,
+        other: part`asked in ${{ count }} threads`,
+      },
+    )}`,
+  );
+
+export function timeLeftLine(endsAt: string | null, now: number, translate: MessageResolver) {
+  if (endsAt === null) return null;
+  const minutes = Math.floor((Date.parse(endsAt) - now) / 60_000);
+  if (minutes <= 0) return null;
+  return minutes >= 60
+    ? translate(msg`ends in ${{ hours: Math.floor(minutes / 60) }} h`)
+    : translate(msg`ends in ${{ minutes }} min`);
+}
+
+export const earlierLead = (at: string, locale: string, translate: MessageResolver) =>
+  translate(
+    msg`You said on ${{
+      date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(
+        new Date(at),
+      ),
+    }}:`,
+  );
+
+/** A held answer, and the label of its Undo while seconds remain. */
+export const heldAnswer = (label: string, seconds: number, translate: MessageResolver) => ({
+  line: translate(msg`Answered “${{ answer: label }}”`),
+  undo: seconds > 0 ? translate(msg`Undo (${{ seconds }} s)`) : null,
+});
+
+export function installedLine(
+  { item, version, place, checked }: InstalledCopy,
+  translate: MessageResolver,
+) {
+  const copy = version === null ? item : `${item} ${version}`;
+  return translate(
+    checked
+      ? msg`Installed: ${{ copy }} on ${{ place }}`
+      : msg`Says it's installed: ${{ copy }} on ${{ place }}`,
+  );
+}
+
+/** The entry is not sent again when its thread unsettles, so the thread's own state wins. */
+export const showsSettled = (
+  item: ReadyToTryItem,
+  thread: { readonly settledOverride?: string | null } | null,
+) => item.settled && thread?.settledOverride !== "active";
 
 export const nightWord = (item: ReadyToTryItem) =>
   item.source !== "night"
@@ -216,12 +344,6 @@ export const nightWord = (item: ReadyToTryItem) =>
     : item.failed
       ? msg("Failed overnight")
       : msg("Finished overnight");
-
-/** An older entry has no button: the server refuses Done once an entry has aged out. */
-export function readyAction(item: ReadyToTryItem, older: boolean) {
-  if (older) return null;
-  return item.doneAt === null ? "done" : "undo";
-}
 
 /** The link to offer: agents wrote it, so only a web address opens. */
 export const webLink = (link: string | null) =>

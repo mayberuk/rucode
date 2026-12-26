@@ -36,6 +36,7 @@ const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { environmentCatalog } = await import("~/connection/catalog");
+const { toastManager } = await import("~/components/ui/toast");
 const { useThreadFindStore } = await import("~/components/chat/threadFindStore");
 
 const WORK = ThreadId.make("thread-work");
@@ -254,6 +255,35 @@ describe("answering", () => {
     await expect.element(text("Answered “Merge it”")).not.toBeInTheDocument();
   });
 
+  it("keeps Undo disabled after it was accepted until the list changes", async () => {
+    const pending = { label: "Merge it", until: fromNow(42_000) };
+    await using app = await openPage(inbox({ questions: [question("q1", { pending })] }));
+    await userEvent.click(button("Undo (42 s)"));
+    await expect.poll(() => app.calls.undo).toEqual([{ id: "q1" }]);
+    await act(async () => {});
+    await expect.element(button("Undo (42 s)")).toBeDisabled();
+    await expect.element(text("Recording")).not.toBeInTheDocument();
+  });
+
+  it("keeps the buttons disabled after an accepted retry while another list changes", async () => {
+    const progress = { status: "failed" as const, label: "Merge it", detail: "Disk full." };
+    let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
+    await using app = await openPage(inbox({ questions: [question("q1", { progress })] }), {
+      beforeOpen: async () =>
+        (second = await laptop(inbox({ questions: [question("remote", { options: [] })] }))()),
+    });
+    await expect.element(text("Should we merge remote?")).toBeVisible();
+    await userEvent.click(button("Merge it"));
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
+
+    await act(() => second.drop());
+    await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
+
+    await expect.element(button("Merge it")).toBeDisabled();
+    await expect.element(text("Recording")).toBeVisible();
+    await expect.element(text("Disk full.")).not.toBeInTheDocument();
+  });
+
   it("shows why a recording was refused and gives the buttons back", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await userEvent.click(button("Merge it"));
@@ -411,15 +441,22 @@ describe("a question row", () => {
 });
 
 describe("ready to try", () => {
-  it("removes a row on Done and offers Undo", async () => {
+  it("removes a row on Done and offers Undo, which closes the notice", async () => {
+    const add = toastManager.add;
+    // Without its timeout, only Undo can close the notice.
+    using _add = vi
+      .spyOn(toastManager, "add")
+      .mockImplementation((toast) => add({ ...toast, timeout: 0 }));
     await using app = await openPage(inbox({ ready: [ready("thread-work")] }));
     await userEvent.click(button("Done"));
     await expect.poll(() => app.calls.done).toEqual([{ threadId: WORK }]);
     await app.push(inbox({ ready: [ready("thread-work", { doneAt: fromNow(0) })] }));
     await expect.element(text("Change from thread-work")).not.toBeInTheDocument();
+    await expect.element(text("Marked done")).toBeVisible();
 
     await userEvent.click(button("Undo"));
     await expect.poll(() => app.calls.undoDone).toEqual([{ threadId: WORK }]);
+    await expect.element(text("Marked done")).not.toBeInTheDocument();
   });
 
   it("keeps the row and says so when Done fails", async () => {

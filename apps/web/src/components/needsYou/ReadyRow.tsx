@@ -56,13 +56,15 @@ export function ReadyRow(props: {
     const marked = report(await readyDone(input), gt`Couldn't mark it done`);
     setSending(false);
     if (!marked) return;
-    toastManager.add({
+    const toastId = toastManager.add({
       type: "success",
       title: gt`Marked done`,
       actionProps: {
         children: gt`Undo`,
-        onClick: () =>
-          void readyUndoDone(input).then((result) => report(result, gt`Couldn't undo Done`)),
+        onClick: () => {
+          toastManager.close(toastId);
+          void readyUndoDone(input).then((result) => report(result, gt`Couldn't undo Done`));
+        },
       },
       data: { actionVariant: "outline" },
     });
