@@ -1,14 +1,23 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +31,7 @@ import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeTypedYes } from "./typedYes.ts";
@@ -35,6 +45,8 @@ const LIST_CALL = "question\tlist\t--all\t--json";
 
 const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button instead.";
 const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
+const LATEST_CHANGED =
+  "The latest question changed before your yes was read. Press the button instead.";
 
 const question = (overrides: Record<string, unknown> = {}) => ({
   id: "0123456789ab-1",
@@ -54,6 +66,7 @@ const userLine = (uuid: string, text: string) =>
   })}\n`;
 
 type Message = OrchestrationV2ConversationMessage;
+type Projections = ProjectionStore.ProjectionStoreV2["Service"];
 
 const message = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -78,6 +91,8 @@ interface Options {
   readonly transcript?: string;
   readonly noTranscript?: boolean;
   readonly coordinator?: "thread" | "overseen" | "overseen from another server";
+  /** Replaces the scripted shell reads. */
+  readonly projections?: Projections;
 }
 
 type Step = Effect.Effect<void>;
@@ -91,12 +106,19 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const installDp = fs.symlink(FAKE_DP, path.join(bin, "dp")).pipe(Effect.orDie);
   if (options.dpInstalled !== false) yield* installDp;
 
-  const script = (out: string, err = "", code = 0) =>
-    Effect.all([
-      fs.writeFileString(path.join(root, "out"), out),
-      fs.writeFileString(path.join(root, "err"), err),
-      fs.writeFileString(path.join(root, "code"), `${code}\n`),
-    ]).pipe(Effect.asVoid, Effect.orDie);
+  const scriptIn =
+    (folder: string) =>
+    (out: string, err = "", code = 0) =>
+      Effect.all([
+        fs.writeFileString(path.join(folder, "out"), out),
+        fs.writeFileString(path.join(folder, "err"), err),
+        fs.writeFileString(path.join(folder, "code"), `${code}\n`),
+      ]).pipe(Effect.asVoid, Effect.orDie);
+  const script = scriptIn(root);
+  const answers = path.join(root, "answer");
+  yield* fs.makeDirectory(answers);
+  const scriptAnswer = scriptIn(answers);
+  yield* scriptAnswer("recorded\n");
   const list = (questions: ReadonlyArray<Record<string, unknown>>) =>
     script(JSON.stringify(questions));
   yield* list(options.questions ?? [question()]);
@@ -125,7 +147,22 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   /** One entry per read of Chief's shell, run before it; later reads see an idle shell. */
   const shellReads: Array<{ readonly before?: Step; readonly shell?: Record<string, unknown> }> =
     [];
-  let beforeQuote: Step = Effect.void;
+  const scriptedProjections = {
+    getThreadRecords: () => Effect.succeed({ turnItems: [] } as never),
+    getThreadShell: (threadId) =>
+      Effect.suspend(() => {
+        if (threadId !== CHIEF) return Effect.die(`read the shell of ${threadId}`);
+        const read = shellReads.shift();
+        return (read?.before ?? Effect.void).pipe(
+          Effect.as({
+            openQuestionCount: 0,
+            possibleQuestionAt: null,
+            pendingRuntimeRequest: null,
+            ...read?.shell,
+          } as unknown as OrchestrationV2ThreadShell),
+        );
+      }),
+  } satisfies Pick<Projections, "getThreadShell" | "getThreadRecords"> as unknown as Projections;
 
   const doubles = Layer.mergeAll(
     Layer.succeed(EventSink.EventSinkV2, {
@@ -138,32 +175,13 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       EventSink.EventSinkV2["Service"],
       "latestSequence" | "stream"
     > as unknown as EventSink.EventSinkV2["Service"]),
-    Layer.succeed(ProjectionStore.ProjectionStoreV2, {
-      getThreadShell: (threadId) =>
-        Effect.suspend(() => {
-          if (threadId !== CHIEF) return Effect.die(`read the shell of ${threadId}`);
-          const read = shellReads.shift();
-          return (read?.before ?? Effect.void).pipe(
-            Effect.as({
-              openQuestionCount: 0,
-              possibleQuestionAt: null,
-              pendingRuntimeRequest: null,
-              ...read?.shell,
-            } as unknown as OrchestrationV2ThreadShell),
-          );
-        }),
-    } satisfies Pick<
-      ProjectionStore.ProjectionStoreV2["Service"],
-      "getThreadShell"
-    > as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+    Layer.succeed(ProjectionStore.ProjectionStoreV2, options.projections ?? scriptedProjections),
     Layer.succeed(PluginThreadIndex, {
       claudeTranscript: (threadId) =>
-        Effect.suspend(() => beforeQuote).pipe(
-          Effect.as(
-            options.noTranscript === true || threadId !== CHIEF
-              ? null
-              : { sessionId: "session-chief", transcriptPath },
-          ),
+        Effect.succeed(
+          options.noTranscript === true || threadId !== CHIEF
+            ? null
+            : { sessionId: "session-chief", transcriptPath },
         ),
     } satisfies Pick<
       PluginThreadIndex["Service"],
@@ -199,6 +217,18 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   );
   yield* typedYes.start();
 
+  const answerCall = (uuid: string) =>
+    [
+      "question",
+      "answer",
+      "--latest",
+      "yes",
+      "--actor",
+      "person",
+      "--from-turn",
+      `${transcriptPath}:${uuid}`,
+    ].join("\t");
+
   const log = fs.readFileString(path.join(root, "calls.log")).pipe(
     Effect.map((text) => text.trimEnd().split("\n")),
     Effect.orElseSucceed((): Array<string> => []),
@@ -217,23 +247,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     list,
     installDp,
     script,
-    set beforeQuote(step: Step) {
-      beforeQuote = step;
-    },
+    scriptAnswer,
     append: (text: string) =>
       fs.writeFileString(transcriptPath, text, { flag: "a" }).pipe(Effect.orDie),
     calls: log,
-    answerCall: (uuid: string) =>
-      [
-        "question",
-        "answer",
-        "--latest",
-        "yes",
-        "--actor",
-        "person",
-        "--from-turn",
-        `${transcriptPath}:${uuid}`,
-      ].join("\t"),
+    /** The calls of one recorded yes: the questions are listed again just before it is. */
+    answered: (uuid: string) => [LIST_CALL, LIST_CALL, answerCall(uuid)],
   };
 });
 
@@ -245,7 +264,7 @@ it.effect.each(["yes", "Yes.", " YES! "])("answers the latest question with a ty
     const h = yield* harness({ transcript: userLine("u-1", text) });
     yield* h.send(message({ text }));
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
     expect(yield* h.lastRefusal).toBeNull();
   }),
 );
@@ -257,8 +276,209 @@ it.effect("answers from a phone once the line reaches the transcript", () =>
     yield* h.watched;
     yield* h.append(userLine("u-queued", "yes"));
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-queued")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-queued"));
   }),
+);
+
+const NEWER = question({ id: "aaaaaaaaaaaa-2", question: "Which string?" });
+const OLDER = question({ id: "bbbbbbbbbbbb-3", question: "Which tail?" });
+
+it.effect.each([
+  {
+    name: "a newer question came in",
+    out: JSON.stringify([NEWER, question(), OLDER]),
+    refusal: LATEST_CHANGED,
+  },
+  {
+    name: "its question closed and an older one waits",
+    out: JSON.stringify([OLDER]),
+    refusal: LATEST_CHANGED,
+  },
+  { name: "its question closed and none waits", out: "[]", refusal: undefined },
+  { name: "dp stopped working", out: "", err: "dp: disk trouble", refusal: "dp: disk trouble" },
+])("answers nothing when $name before a queued yes is read", ({ out, err, refusal }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ transcript: "", questions: [question(), OLDER] });
+    yield* h.send(message());
+    yield* h.watched;
+    yield* h.script(out, err, err === undefined ? 0 : 1);
+    yield* h.append(userLine("u-queued", "yes"));
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual([LIST_CALL, LIST_CALL]);
+    expect((yield* h.lastRefusal)?.detail).toBe(refusal);
+  }),
+);
+
+it.effect("answers with a queued yes when a newer question is not for the person", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ transcript: "" });
+    yield* h.send(message());
+    yield* h.watched;
+    yield* h.list([{ ...NEWER, for: "agent" }, question()]);
+    yield* h.append(userLine("u-queued", "yes"));
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual(h.answered("u-queued"));
+  }),
+);
+
+const instanceId = ProviderInstanceId.make("claude");
+const modelSelection = { instanceId, model: "claude-sonnet-5" };
+const driver = ProviderDriverKind.make("claudeAgent");
+const CARD_AT = DateTime.makeUnsafe(12_000);
+const MOVED_ON_AT = DateTime.makeUnsafe(15_000);
+
+const typedAt = (id: string, at: DateTime.Utc) =>
+  message({
+    id: MessageId.make(id),
+    runId: null,
+    nodeId: null,
+    streaming: false,
+    createdAt: at,
+    updatedAt: at,
+  });
+const FIRST_YES = typedAt("message-1", DateTime.makeUnsafe(SENT_AT));
+const SECOND_YES = typedAt("message-2", DateTime.makeUnsafe(SENT_AT + 1_000));
+
+const storeMessage = (projections: Projections, sent: Message) =>
+  projections.apply({
+    id: EventId.make(`event:${sent.id}`),
+    type: "message.updated",
+    threadId: CHIEF,
+    occurredAt: sent.createdAt,
+    payload: sent,
+  });
+
+/** The real store, because its shell drops a waiting link card as soon as the person writes. */
+const chiefWithLinkCard = Effect.gen(function* () {
+  const context = yield* Layer.build(
+    ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provide(SqlitePersistence.layerMemory),
+    ),
+  );
+  const projections = Context.get(context, ProjectionStore.ProjectionStoreV2);
+  const createdAt = DateTime.makeUnsafe(0);
+  yield* projections.apply({
+    id: EventId.make("event:thread"),
+    type: "thread.created",
+    threadId: CHIEF,
+    occurredAt: createdAt,
+    payload: {
+      id: CHIEF,
+      projectId: ProjectId.make("project"),
+      title: "Chief",
+      createdBy: "user",
+      creationSource: "web",
+      providerInstanceId: instanceId,
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: CHIEF },
+      forkedFrom: null,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      createdAt,
+      updatedAt: createdAt,
+      archivedAt: null,
+      settledAt: null,
+      settledOverride: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  });
+  const nodeId = NodeId.make("node:link");
+  yield* projections.apply({
+    id: EventId.make("event:link"),
+    type: "turn-item.updated",
+    threadId: CHIEF,
+    nodeId,
+    driver,
+    occurredAt: CARD_AT,
+    payload: {
+      id: TurnItemId.make("item:link"),
+      threadId: CHIEF,
+      runId: null,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "waiting",
+      title: null,
+      startedAt: CARD_AT,
+      completedAt: null,
+      updatedAt: CARD_AT,
+      type: "link_request",
+      reason: "Link the sample host",
+      linkStatus: "pending",
+    },
+  });
+  return projections;
+});
+
+it.effect("leaves the yes to Chief while a link card waits, and only that yes", () =>
+  Effect.gen(function* () {
+    const projections = yield* chiefWithLinkCard;
+    const h = yield* harness({ projections });
+    for (const sent of [FIRST_YES, SECOND_YES]) {
+      yield* storeMessage(projections, sent);
+      yield* h.send(sent);
+    }
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const runId = RunId.make("run-1");
+
+it.effect.each([
+  {
+    name: "the person wrote",
+    moveOn: (projections: Projections) =>
+      storeMessage(projections, typedAt("message-0", MOVED_ON_AT)),
+  },
+  {
+    name: "Chief finished another run",
+    moveOn: (projections: Projections) =>
+      projections.apply({
+        id: EventId.make("event:run"),
+        type: "run.created",
+        threadId: CHIEF,
+        runId,
+        driver,
+        providerInstanceId: instanceId,
+        occurredAt: MOVED_ON_AT,
+        payload: {
+          id: runId,
+          threadId: CHIEF,
+          ordinal: 1,
+          providerInstanceId: instanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make("message-of-an-agent"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed",
+          requestedAt: MOVED_ON_AT,
+          startedAt: MOVED_ON_AT,
+          completedAt: MOVED_ON_AT,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      }),
+  },
+])("answers with a yes typed after $name past the link card", ({ moveOn }) =>
+  Effect.gen(function* () {
+    const projections = yield* chiefWithLinkCard;
+    yield* moveOn(projections);
+    const h = yield* harness({ projections });
+    yield* storeMessage(projections, FIRST_YES);
+    yield* h.send(FIRST_YES);
+    yield* h.changed;
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const LEFT_ALONE: ReadonlyArray<{ readonly name: string; readonly sent: Message }> = [
@@ -288,7 +508,7 @@ it.effect.each(LEFT_ALONE)("does not answer $name", ({ sent }) =>
     yield* h.send(sent);
     yield* h.send(later());
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
   }),
 );
 
@@ -305,7 +525,7 @@ it.effect.each([
     yield* h.send(message());
     yield* h.send(later());
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
     expect(yield* h.lastRefusal).toBeNull();
   }),
 );
@@ -319,7 +539,7 @@ it.effect("answers once when the same message arrives twice", () =>
     yield* h.changed;
     yield* h.changed;
     expect((yield* h.calls).toSorted()).toStrictEqual(
-      [LIST_CALL, LIST_CALL, h.answerCall("u-1"), h.answerCall("u-1")].toSorted(),
+      [...h.answered("u-1"), ...h.answered("u-1")].toSorted(),
     );
   }),
 );
@@ -342,19 +562,19 @@ it.effect.each([
     yield* h.send(later());
     yield* h.changed;
     expect(yield* h.calls).toStrictEqual(
-      coordinator ? [LIST_CALL, LIST_CALL] : [LIST_CALL, LIST_CALL, h.answerCall("u-1")],
+      coordinator ? [LIST_CALL, LIST_CALL] : [LIST_CALL, ...h.answered("u-1")],
     );
   }),
 );
 
 it.effect.each([
-  { name: "is missing", dpInstalled: false, code: "unknown_command", calls: [LIST_CALL] },
-  { name: "is too old", dpInstalled: true, code: "unknown_command", calls: [LIST_CALL, LIST_CALL] },
+  { name: "is missing", dpInstalled: false, code: "unknown_command", calls: [] },
+  { name: "is too old", dpInstalled: true, code: "unknown_command", calls: [LIST_CALL] },
   {
     name: "cannot list",
     dpInstalled: true,
     code: "question_unreadable",
-    calls: [LIST_CALL, LIST_CALL],
+    calls: [LIST_CALL],
   },
 ])("does nothing when dp $name", ({ dpInstalled, code, calls }) =>
   Effect.gen(function* () {
@@ -372,7 +592,7 @@ it.effect.each([
     yield* h.send(message());
     yield* h.send(later());
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([...calls, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual([...calls, ...h.answered("u-1")]);
     expect(yield* h.lastRefusal).toBeNull();
   }),
 );
@@ -384,7 +604,7 @@ it.effect("keeps reading messages after one cannot be handled", () =>
     yield* h.send(message());
     yield* h.send(later());
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
   }),
 );
 
@@ -400,7 +620,7 @@ it.effect.each([
 ])("keeps dp's refusal for ten minutes: $detail", ({ detail, code }) =>
   Effect.gen(function* () {
     const h = yield* harness();
-    h.beforeQuote = h.script("", `${detail}\nERROR_CODE=${code}\n`, 2);
+    yield* h.scriptAnswer("", `${detail}\nERROR_CODE=${code}\n`, 2);
     yield* h.send(message());
     yield* h.changed;
     const refusal = { detail, at: "1970-01-01T00:00:10.000Z" };
@@ -415,10 +635,10 @@ it.effect.each([
 it.effect("keeps no message when dp says nothing is waiting", () =>
   Effect.gen(function* () {
     const h = yield* harness();
-    h.beforeQuote = h.script("", "dp: nothing is waiting for an answer\nERROR_CODE=not_found\n", 2);
+    yield* h.scriptAnswer("", "dp: nothing is waiting for an answer\nERROR_CODE=not_found\n", 2);
     yield* h.send(message());
     yield* h.changed;
-    expect(yield* h.calls).toStrictEqual([LIST_CALL, h.answerCall("u-1")]);
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
     expect(yield* h.lastRefusal).toBeNull();
   }),
 );
@@ -426,11 +646,10 @@ it.effect("keeps no message when dp says nothing is waiting", () =>
 it.effect("drops an earlier refusal once a yes is recorded", () =>
   Effect.gen(function* () {
     const h = yield* harness();
-    h.beforeQuote = h.script("", `${REFUSALS[0]}\nERROR_CODE=arg_error\n`, 2);
+    yield* h.scriptAnswer("", `${REFUSALS[0]}\nERROR_CODE=arg_error\n`, 2);
     yield* h.send(message());
     yield* h.changed;
-    h.beforeQuote = h.script("recorded\n");
-    h.shellReads.push({ before: h.list([question()]) });
+    yield* h.scriptAnswer("recorded\n");
     yield* h.send(later());
     yield* h.changed;
     expect(yield* h.lastRefusal).toBeNull();

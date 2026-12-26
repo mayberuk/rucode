@@ -7,10 +7,10 @@ import {
   EventId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
-  type OrchestrationV2OpenQuestion,
   ProjectId,
   ProviderInstanceId,
   QuestionInboxState,
+  RunId,
   type ServerSettings,
   ThreadId,
   type ThreadPullRequestLink,
@@ -32,8 +32,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
+import { callQuestion, detectAsks, recordAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
@@ -145,13 +147,15 @@ const appThread = (
   ...overrides,
 });
 
-const askedInThread = (key: string, text: string): OrchestrationV2OpenQuestion => ({
-  key,
-  text,
-  summary: "Sample",
-  kind: "needs-your-call",
-  firstAskedAt: createdAt,
-});
+/** What a thread keeps of the questions its agent's answer ends on. */
+const askedInThread = (...texts: ReadonlyArray<string>) =>
+  recordAsks(
+    { openQuestions: [], dismissedQuestionKeys: [], possibleQuestionAt: null },
+    detectAsks(
+      texts.map((text, index) => `**Needs your call — ${index + 1}. ${text}**`).join("\n"),
+    ),
+    { runId: RunId.make("run-1"), completedAt: createdAt, answered: false },
+  ).openQuestions;
 
 const pullRequest = (
   number: number,
@@ -192,6 +196,8 @@ interface Options {
   /** Folders under the scratch home that exist before the server starts. */
   readonly folder?: string;
   readonly refuseDismissIn?: ThreadId;
+  /** Holds the first dp call. */
+  readonly gate?: Deferred.Deferred<void>;
 }
 
 const makeHarness = Effect.fnUntraced(function* (options: Options) {
@@ -239,7 +245,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     overseen: options.overseen ?? [],
     progress: new Map<string, QuestionAnswerProgress>(),
     /** Holds dp calls that start while it is set. */
-    gate: null as Deferred.Deferred<void> | null,
+    gate: options.gate ?? null,
   };
   const callChanges = yield* PubSub.unbounded<CallChange>();
   const readyChanges = yield* PubSub.unbounded<ThreadId>();
@@ -284,15 +290,30 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
             }),
         } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
         Layer.succeed(CoordinatorCalls, {
-          list: (filter) =>
-            filter.status === "waits-for-you"
-              ? Effect.sync(() => world.cards)
-              : Effect.die(`unexpected status ${filter.status}`),
           changes: Stream.fromPubSub(callChanges),
         } satisfies Pick<
           CoordinatorCalls["Service"],
-          "list" | "changes"
+          "changes"
         > as unknown as CoordinatorCalls["Service"]),
+        Layer.succeed(CoordinatorStore, {
+          // As in SQLite, a negative limit is none.
+          listRecords: ({
+            kind,
+            status,
+            limit,
+          }: {
+            kind: string;
+            status?: string;
+            limit: number;
+          }) =>
+            kind === "call" && status === "waits-for-you"
+              ? Effect.sync(() =>
+                  world.cards
+                    .slice(0, limit < 0 ? undefined : limit)
+                    .map((body) => ({ id: body.id, body })),
+                )
+              : Effect.die(`unexpected records ${kind} ${status}`),
+        } as unknown as CoordinatorStore["Service"]),
         Layer.succeed(CoordinatorRegistry, {
           overseenThreadIds: Effect.sync(() => world.overseen),
           changes: Stream.fromPubSub(registryChanges),
@@ -589,6 +610,40 @@ it.effect("shows a card and a question about the same decision once", () =>
   }),
 );
 
+it.effect("counts every coordinator card that waits", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1)],
+      cards: Array.from({ length: 250 }, (_, index) => card(`call_${index}`)),
+    });
+    const state = yield* h.inbox.state;
+    expect(state.questions).toHaveLength(200);
+    expect(state.questionTotal).toBe(251);
+  }),
+);
+
+it.effect.each([
+  { name: "a card", change: (h: Harness) => h.cardsChanged },
+  { name: "a ready entry", change: (h: Harness) => h.readyChanged(KITE) },
+  { name: "an answer", change: (h: Harness) => h.answersChanged },
+  {
+    name: "Chief",
+    change: (h: Harness) => h.settings.updateSettings({ chiefThreadId: KITE }),
+  },
+])("sends nothing when $name changes before dp was first read", ({ change }) =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const h = yield* harness({ questions: [question(Q1)], gate });
+    yield* Queue.take(h.runStarted);
+    yield* change(h);
+    yield* TestClock.adjust(1);
+    yield* Deferred.succeed(gate, undefined);
+    const first = yield* h.nextState;
+    expect(first.status).toBe("ok");
+    expect(idsOf(first)).toEqual([Q1]);
+  }),
+);
+
 it.effect("calls dp one second after a delayed answer's time ends", () =>
   Effect.gen(function* () {
     const pending = (until: string) => ({ pending: { choice: "yes", by: "person", until } });
@@ -783,6 +838,8 @@ it.effect("shows cards and ready entries when dp was never read, and recovers", 
 );
 
 const TEXT = "Which colour should the sample kite be?";
+const LONG_TEXT = `Which ${"very ".repeat(100)}long string fits the sample kite?`;
+const keyOf = (text: string) => askedInThread(text)[0]?.key;
 const dismissals = (h: Harness) =>
   h.dispatched.map((command) =>
     command.type === "thread.question.dismiss"
@@ -797,17 +854,17 @@ it.effect("dismisses exactly the same question in the threads a closed one names
       threads: [
         appThread(KITE, {
           openQuestions: [
-            askedInThread("same", "Which colour  should the\tsample kite be?"),
-            askedInThread("other-case", TEXT.toLowerCase()),
-            askedInThread("longer", `${TEXT} Soon?`),
-            askedInThread("call-1234", TEXT),
+            ...askedInThread(
+              "Which colour  should the\tsample kite be?",
+              TEXT.toLowerCase(),
+              `${TEXT} Soon?`,
+            ),
+            callQuestion({ id: CoordinatorCallId.make("call_1"), question: TEXT, createdAt }),
           ],
         }),
-        appThread(STRING, { openQuestions: [askedInThread("same-too", TEXT)] }),
-        appThread(BOAT, { openQuestions: [askedInThread("refused", TEXT)] }),
-        appThread(ThreadId.make("thread-unnamed"), {
-          openQuestions: [askedInThread("unnamed", TEXT)],
-        }),
+        appThread(STRING, { openQuestions: askedInThread(TEXT) }),
+        appThread(BOAT, { openQuestions: askedInThread(TEXT) }),
+        appThread(ThreadId.make("thread-unnamed"), { openQuestions: askedInThread(TEXT) }),
       ],
       refuseDismissIn: BOAT,
     });
@@ -817,10 +874,45 @@ it.effect("dismisses exactly the same question in the threads a closed one names
     yield* h.list();
     yield* h.reread;
     expect(dismissals(h)).toEqual([
-      [BOAT, "refused"],
-      [KITE, "same"],
-      [STRING, "same-too"],
+      [BOAT, keyOf(TEXT)],
+      [KITE, keyOf(TEXT)],
+      [STRING, keyOf(TEXT)],
     ]);
+  }),
+);
+
+it.effect("tells long questions apart by the part a thread does not keep", () =>
+  Effect.gen(function* () {
+    const other = `${LONG_TEXT} And the tail?`;
+    const h = yield* harness({
+      questions: [question(Q1, { question: LONG_TEXT })],
+      threads: [appThread(KITE, { openQuestions: askedInThread(other, LONG_TEXT) })],
+    });
+    yield* h.inbox.state;
+    yield* h.list();
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([[KITE, keyOf(LONG_TEXT)]]);
+  }),
+);
+
+it.effect.each([
+  { name: "a question it can no longer read", unreadable: { id: Q1, for: "a new kind" } },
+  { name: "a record without an id", unreadable: { for: "a new kind" } },
+])("keeps the question in its thread while dp lists $name", ({ unreadable }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1)],
+      threads: [appThread(KITE, { openQuestions: askedInThread(TEXT) })],
+    });
+    yield* h.inbox.state;
+    yield* h.list(unreadable);
+    expect(idsOf(yield* h.reread)).toEqual([]);
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([]);
+
+    yield* h.list();
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([[KITE, keyOf(TEXT)]]);
   }),
 );
 
@@ -831,7 +923,7 @@ it.effect.each([
   Effect.gen(function* () {
     const h = yield* harness({
       questions: [question(Q1)],
-      threads: [appThread(KITE, { openQuestions: [askedInThread("same", TEXT)] })],
+      threads: [appThread(KITE, { openQuestions: askedInThread(TEXT) })],
     });
     yield* h.inbox.state;
     yield* h.list(next);
@@ -844,7 +936,7 @@ it.effect.each(FAILURES)("dismisses nothing after a read that ends $status", ({ 
   Effect.gen(function* () {
     const h = yield* harness({
       questions: [question(Q1)],
-      threads: [appThread(KITE, { openQuestions: [askedInThread("same", TEXT)] })],
+      threads: [appThread(KITE, { openQuestions: askedInThread(TEXT) })],
     });
     yield* h.inbox.state;
     yield* fail(h);
@@ -856,7 +948,7 @@ it.effect.each(FAILURES)("dismisses nothing after a read that ends $status", ({ 
     if (status === "dp-missing") yield* h.install;
     yield* h.list();
     expect((yield* h.reread).status).toBe("ok");
-    expect(dismissals(h)).toEqual([[KITE, "same"]]);
+    expect(dismissals(h)).toEqual([[KITE, keyOf(TEXT)]]);
   }),
 );
 

@@ -157,7 +157,9 @@ export const listQuestions = Effect.gen(function* () {
   return {
     kind: "ok",
     value: read.value.questions,
-  } satisfies DpJsonRead<ReadonlyArray<DpQuestion>>;
+    /** Still open in dp, though this server cannot read them; null for one without a readable id. */
+    skipped: read.value.skipped,
+  } satisfies DpJsonRead<ReadonlyArray<DpQuestion>> & Pick<ListRead, "skipped">;
 }).pipe(Effect.withSpan("Questions.list"));
 
 const runCommand = Effect.fn("Questions.runCommand")(function* (args: ReadonlyArray<string>) {

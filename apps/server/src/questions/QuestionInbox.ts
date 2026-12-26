@@ -13,10 +13,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Equal from "effect/Equal";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
@@ -33,10 +35,10 @@ import * as Stream from "effect/Stream";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { truncate } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
-import { CALL_KEY } from "../orchestration-v2/needsYouQuestions.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
 import type { DpJsonRead } from "../pluginCards/runs/dpCommand.ts";
 import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
@@ -77,7 +79,6 @@ const OPTIONS_MAX = 8;
 const QUESTION_MAX_LENGTH = 2000;
 const LABEL_MAX_LENGTH = 120;
 const QUOTE_MAX_LENGTH = 1000;
-const CALLS_MAX = 100;
 
 const STATUS_OF_READ = {
   ok: "ok",
@@ -224,6 +225,8 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService;
   const projections = yield* ProjectionStoreV2;
   const calls = yield* CoordinatorCalls;
+  const coordinatorStore = yield* CoordinatorStore;
+  const digest = yield* Digest.Digest;
   const registry = yield* CoordinatorRegistry;
   const answers = yield* QuestionAnswers;
   const readyToTry = yield* ReadyToTry;
@@ -254,6 +257,8 @@ const make = Effect.gen(function* () {
   let loggedStatus: QuestionInboxStatus = "ok";
   let lastGood: { readonly questions: ReadonlyArray<DpQuestion>; readonly readAt: number } | null =
     null;
+  /** What dp last listed, and what it still lists but this server can no longer read. */
+  let openInDp: ReadonlyArray<DpQuestion> = [];
   let latest: QuestionInboxState | null = null;
   let laidProgress: Progress = new Map();
   let lastHeld: Held | null = null;
@@ -269,6 +274,11 @@ const make = Effect.gen(function* () {
     projections
       .getThreadTitles([...new Set(threadIds)])
       .pipe(Effect.map((titles): Titles => new Map(Object.entries(titles))));
+
+  // `calls.list` stops at 100, which would make the total too low.
+  const waitingCards = coordinatorStore
+    .listRecords({ kind: "call", status: "waits-for-you", limit: -1 })
+    .pipe(Effect.map((records) => records.map((record) => record.body)));
 
   const splitReady = Effect.gen(function* () {
     const entries = yield* readyToTry.list;
@@ -310,7 +320,7 @@ const make = Effect.gen(function* () {
     const listedDecisions = new Set(
       forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
     );
-    const cards = (yield* calls.list({ status: "waits-for-you", limit: CALLS_MAX })).filter(
+    const cards = (yield* waitingCards).filter(
       ({ dispatchDecision }) =>
         dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
     );
@@ -401,6 +411,13 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  // The key `detectAsks` gives the same text. The text kept beside it is cut at 500 characters.
+  const threadKeyOf = (text: string) =>
+    digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
+      Effect.map((hash) => Hex.encode(hash).slice(0, 16)),
+      Effect.orDie,
+    );
+
   const dismissCopy = Effect.fn("QuestionInbox.dismissCopy")(function* (
     questionId: string,
     text: string,
@@ -408,9 +425,9 @@ const make = Effect.gen(function* () {
   ) {
     const thread = yield* projections.findThread(threadId);
     if (thread === null || thread.deletedAt !== null) return;
+    const key = yield* threadKeyOf(text);
     for (const asked of thread.openQuestions ?? []) {
-      // A coordinator card waits for its own answer, whatever else asks the same.
-      if (asked.key.startsWith(CALL_KEY) || normalizeText(asked.text) !== text) continue;
+      if (asked.key !== key) continue;
       const askedAt = DateTime.toEpochMillis(asked.firstAskedAt);
       yield* threads.dispatch({
         type: "thread.question.dismiss",
@@ -495,11 +512,19 @@ const make = Effect.gen(function* () {
     loggedStatus = nextStatus;
     status = nextStatus;
     if (result.kind !== "ok") return yield* update;
-    const before = lastGood?.questions ?? [];
+    const before = openInDp;
+    const readable = new Set(result.value.map((question) => question.id));
+    // One without an id could be any question that is missing.
+    const mayBeSkipped = (id: string) =>
+      result.skipped.includes(id) || result.skipped.includes(null);
+    openInDp = [
+      ...result.value,
+      ...before.filter(({ id }) => !readable.has(id) && mayBeSkipped(id)),
+    ];
     lastGood = { questions: result.value, readAt: yield* Clock.currentTimeMillis };
     yield* wakeAfterPending(result.value, startedAt);
     yield* update;
-    yield* dismissClosed(before, result.value);
+    yield* dismissClosed(before, openInDp);
   });
 
   yield* forkParked(
@@ -520,6 +545,9 @@ const make = Effect.gen(function* () {
       );
     }).pipe(Effect.forever),
   );
+  // A state built before the first read ends would say that dp failed.
+  const updateOnceRead = Effect.andThen(Deferred.await(firstRead), update);
+
   yield* forkParked(Stream.runForEach(watcher.changes, () => request));
   yield* forkParked(
     Stream.runForEach(answers.changes, () =>
@@ -527,7 +555,7 @@ const make = Effect.gen(function* () {
         yield* request;
         const progress = yield* answers.progress;
         // Without its progress an answered question would look open again until dp is read.
-        if ([...laidProgress.keys()].every((id) => progress.has(id))) yield* update;
+        if ([...laidProgress.keys()].every((id) => progress.has(id))) yield* updateOnceRead;
       }),
     ),
   );
@@ -546,7 +574,7 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded" },
     ).pipe(
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
-      Stream.runForEach(() => update),
+      Stream.runForEach(() => updateOnceRead),
     ),
   );
   yield* forkParked(
@@ -559,7 +587,7 @@ const make = Effect.gen(function* () {
   yield* forkParked(Effect.repeat(request, Schedule.spaced(LIST_INTERVAL)));
 
   return QuestionInbox.of({
-    state: Effect.andThen(Deferred.await(firstRead), update),
+    state: updateOnceRead,
     changes: Stream.fromPubSub(states),
     older: splitReady.pipe(
       Effect.flatMap(({ older }) => readyItems(older)),

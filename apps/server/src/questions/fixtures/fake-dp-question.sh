@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stand-in for `dp question` and `dp decision answer`. Logs each call's arguments, tab-joined, to
-# calls.log in FAKE_DP_DIR and replays the out, err and code files there.
+# calls.log in FAKE_DP_DIR and replays the out, err and code files there, or those in its folder
+# named after the verb, such as answer.
 dir=${FAKE_DP_DIR:?}
 tab=$(printf '\t')
 line=""
@@ -18,6 +19,7 @@ case "$1 $2" in
     exit 64
     ;;
 esac
+if [ -d "$dir/$2" ]; then dir=$dir/$2; fi
 if [ ! -f "$dir/out" ]; then
   printf 'fake dp: no scripted outcome for: %s\n' "$*" >&2
   exit 64

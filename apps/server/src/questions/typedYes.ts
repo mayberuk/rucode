@@ -1,8 +1,9 @@
-import type {
-  MessageId,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ThreadShell,
-  ThreadId,
+import {
+  idleCompactionOf,
+  type MessageId,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -30,6 +31,8 @@ const TAIL_BYTES = 4 * 1024 * 1024;
 
 const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button instead.";
 const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
+const LATEST_CHANGED =
+  "The latest question changed before your yes was read. Press the button instead.";
 
 const isBareYes = (text: string) => text.trim().toLowerCase().replace(/[.!]$/, "") === "yes";
 
@@ -50,9 +53,12 @@ const asksItself = (shell: OrchestrationV2ThreadShell) =>
   shell.possibleQuestionAt != null ||
   shell.pendingRuntimeRequest !== null;
 
-/** The questions `dp question answer --latest` would pick from. */
-const isWaiting = (question: DpQuestion) =>
-  question.for === "person" && question.parkedAt === null && question.pending === null;
+/** The question `dp question answer --latest` would answer: dp lists the newest first. */
+const latestWaiting = (questions: ReadonlyArray<DpQuestion>) =>
+  questions.find(
+    (question) =>
+      question.for === "person" && question.parkedAt === null && question.pending === null,
+  );
 
 /** Answers the latest recorded question when the person types only "yes" in Chief's chat. */
 export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effect<void>) {
@@ -96,8 +102,50 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     );
   });
 
+  /**
+   * Whether a link card still asked when this message arrived. The shell cannot tell: it drops the
+   * card once the person writes, which this message did.
+   */
+  const answersLinkCard = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+  ) {
+    const { turnItems: cards } = yield* projections.getThreadRecords(
+      message.threadId,
+      ["turnItems"],
+      { turnItemTypes: ["link_request"], turnItemStatuses: ["waiting"] },
+    );
+    if (cards.length === 0) return false;
+    const { messages, runs } = yield* projections.getThreadRecords(
+      message.threadId,
+      ["messages", "runs"],
+      { messageRoles: ["user"] },
+    );
+    const compactions = new Set(
+      messages.flatMap((other) => (idleCompactionOf(other) === undefined ? [] : [other.id])),
+    );
+    const movedOnAt = [
+      ...messages
+        .filter(
+          (other) =>
+            other.createdBy === "user" &&
+            other.scheduledTaskId === undefined &&
+            !compactions.has(other.id) &&
+            DateTime.isLessThan(other.createdAt, message.createdAt),
+        )
+        .map((other) => other.updatedAt),
+      ...runs
+        .filter((run) => run.status === "completed" && !compactions.has(run.userMessageId))
+        .map((run) => run.requestedAt),
+    ];
+    return cards.some((card) => {
+      const askedAt = card.startedAt ?? card.updatedAt;
+      return !movedOnAt.some((at) => DateTime.isGreaterThan(at, askedAt));
+    });
+  });
+
   const record = Effect.fnUntraced(function* (
     message: OrchestrationV2ConversationMessage,
+    asked: DpQuestion,
     transcriptPath: string,
     fromOffset: number,
   ) {
@@ -109,6 +157,13 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
       "exact",
     ).pipe(Effect.orElseSucceed(() => null));
     if (uuid === null) return yield* refuse(UNREADABLE);
+    // The line can be written a whole turn later, and dp answers whatever is the latest by then.
+    const read = yield* listQuestions;
+    if (read.kind === "failed") return yield* refuse(read.detail);
+    if (read.kind !== "ok") return;
+    const latest = latestWaiting(read.value);
+    if (latest === undefined) return yield* onChanged;
+    if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED);
     yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
       Effect.matchEffect({
         onSuccess: () =>
@@ -141,7 +196,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
         if (message.threadId !== chiefThreadId || handled.has(message.id)) return;
         handled.add(message.id);
         const shell = yield* projections.getThreadShell(message.threadId);
-        if (shell === null || asksItself(shell)) return;
+        if (shell === null || asksItself(shell) || (yield* answersLinkCard(message))) return;
         // Also keeps a missing or old dp, and an ordinary yes to Chief, from leaving a message.
         const read = yield* listQuestions;
         if (read.kind === "failed") {
@@ -149,7 +204,8 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
             threadId: message.threadId,
           });
         }
-        if (read.kind !== "ok" || !read.value.some(isWaiting)) return;
+        const asked = read.kind === "ok" ? latestWaiting(read.value) : undefined;
+        if (asked === undefined) return;
         if (yield* hasCoordinatorText(message.threadId)) return yield* refuse(CANNOT_QUOTE);
         const transcript = yield* index.claudeTranscript(message.threadId);
         if (transcript === null) return yield* refuse(UNREADABLE);
@@ -159,7 +215,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
           Effect.orElseSucceed(() => 0),
         );
         // The line can take a whole turn to appear, which must not hold up later messages.
-        yield* record(message, transcriptPath, Math.max(0, size - TAIL_BYTES)).pipe(
+        yield* record(message, asked, transcriptPath, Math.max(0, size - TAIL_BYTES)).pipe(
           Effect.catchCause(logFailure(message.threadId)),
           Effect.provideContext(services),
           Effect.forkIn(scope),
