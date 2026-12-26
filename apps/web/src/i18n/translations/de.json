@@ -13970,6 +13970,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " Lauf"], "other": [["count"], " Läufe"] }]],
   "5c150959cec68613": "Noch nichts zu beaufsichtigen. Threads, die du dem Koordinator übergibst, stehen hier.",
   "a6bb74ea6e6015a2": "Prüfen",
+  "9f1ed423148bc91a": ["Threads, die ", ["name"], " führt: ", ["count"]],
   "ca5d9f371323d47a": ["Unbekannt seit ", ["time"]],
   "55b5a56b6aca8be0": "Vom Koordinator beaufsichtigt, braucht Aufmerksamkeit",
   "9be07b0fd8666deb": "Vom Koordinator beaufsichtigt",

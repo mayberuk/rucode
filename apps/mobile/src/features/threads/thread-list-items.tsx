@@ -489,6 +489,19 @@ type ThreadListShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
+  coordinated: {
+    label: msg({ context: "thread list section" })`Coordinator`,
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} thread run by a coordinator`,
+          other: part`${{ count }} threads run by a coordinator`,
+        },
+      )}`,
+    collapse: msg("Collapses the coordinator's threads."),
+    expand: msg("Expands the coordinator's threads."),
+  },
   working: {
     label: msg({ context: "thread list section" })`Working`,
     count: ({ count }: { count: number }) =>
@@ -570,6 +583,12 @@ function ThreadListShelfHeader(
     </Pressable>
   );
 }
+
+export const ThreadListCoordinatedShelfHeader = memo(function ThreadListCoordinatedShelfHeader(
+  props: ThreadListShelfHeaderProps,
+) {
+  return <ThreadListShelfHeader {...props} kind="coordinated" />;
+});
 
 export const ThreadListWorkingShelfHeader = memo(function ThreadListWorkingShelfHeader(
   props: ThreadListShelfHeaderProps,

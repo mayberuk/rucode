@@ -826,6 +826,8 @@ type SidebarThreadRowProps = {
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
+  /** Listed under its coordinator's row, so its own mark shows only a warning. */
+  underCoordinator?: boolean | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
   variantAction: SidebarSweepAction;
@@ -1628,7 +1630,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   );
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
   const coordinatedMark = (
-    <SidebarCoordinatedMark environmentId={thread.environmentId} threadId={thread.id} />
+    <SidebarCoordinatedMark
+      environmentId={thread.environmentId}
+      threadId={thread.id}
+      warningOnly={props.underCoordinator}
+    />
   );
   const timeOrSilence = (time: ReactNode) => (
     <SidebarCoordinatedStatus

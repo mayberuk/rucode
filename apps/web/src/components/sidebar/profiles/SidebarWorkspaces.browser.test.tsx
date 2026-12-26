@@ -138,6 +138,8 @@ it("lists both logins in one list and draws no switcher while no workspace is se
   await expectRows([
     homeRow("home-notes"),
     homeRow("home-question"),
+    // Work's coordinator cannot be read here, so a plain heading holds the thread it runs.
+    `coordinated:${WORK_LOGIN}`,
     workRow("work-audit"),
     workRow("work-question"),
   ]);
