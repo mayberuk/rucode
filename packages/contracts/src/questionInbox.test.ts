@@ -91,7 +91,7 @@ describe("question inbox decision", () => {
     { name: "a linked decision", fields: { decision: { dir: "/repo", id: "decision-1" } } },
   ])("round-trips $name", ({ fields }) => {
     const input = { ...question, ...fields };
-    const decoded = Schema.decodeUnknownSync(questionCodec)(input);
+    const decoded = Schema.decodeSync(questionCodec)(input);
 
     expect(decoded).toStrictEqual(input);
     expect(Schema.encodeSync(questionCodec)(decoded)).toStrictEqual(input);

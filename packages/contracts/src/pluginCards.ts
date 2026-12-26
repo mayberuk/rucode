@@ -306,8 +306,8 @@ export type DispatchRunChild = typeof DispatchRunChild.Type;
 /** A phase lists at most this many children, the newest; the rest are only counted. */
 export const DISPATCH_RUN_CHILDREN_PER_PHASE = 6;
 
-export const DISPATCH_FIX_LOOP_FAULTS_MAX = 6;
-export const DISPATCH_FIX_LOOP_TRIES_MAX = 8;
+const DISPATCH_FIX_LOOP_FAULTS_MAX = 6;
+const DISPATCH_FIX_LOOP_TRIES_MAX = 8;
 
 export const DispatchFixTry = Schema.Struct({
   number: Schema.Number,

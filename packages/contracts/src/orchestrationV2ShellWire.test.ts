@@ -609,7 +609,11 @@ describe("compact shell wire codec", () => {
       expect(decodeStreamItem(wire)).toEqual(patched);
     }
 
-    const linked = makeFullThreadShell("thread:handoff-linked", { handedOffFrom, handedOffTo, driverFor });
+    const linked = makeFullThreadShell("thread:handoff-linked", {
+      handedOffFrom,
+      handedOffTo,
+      driverFor,
+    });
     const unlinked = makeFullThreadShell("thread:handoff-unlinked");
     const snapshot: OrchestrationV2ShellHttpSnapshot = {
       schemaVersion: 1,

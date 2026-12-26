@@ -905,7 +905,12 @@ describe("thread contracts", () => {
       } else {
         expect(decoded).toMatchObject(fields);
       }
-      for (const field of ["handedOffFrom", "handedOffTo", "driverFor", ...Object.keys(questions)]) {
+      for (const field of [
+        "handedOffFrom",
+        "handedOffTo",
+        "driverFor",
+        ...Object.keys(questions),
+      ]) {
         if (field in fields) continue;
         expect(encoded).not.toHaveProperty(field);
         expect(decoded).not.toHaveProperty(field);
