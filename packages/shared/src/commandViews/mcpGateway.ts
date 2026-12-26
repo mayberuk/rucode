@@ -2,7 +2,7 @@ import type { OrchestrationV2CommandSummaryChip } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { positionalArgs } from "./commandLine.ts";
+import { isExpansion, positionalArgs } from "./commandLine.ts";
 import {
   type CommandInvocation,
   type CommandViewDefinition,
@@ -99,7 +99,7 @@ export function gatewaySubjectArgument(
 ): readonly [key: string, value: string] | undefined {
   for (const key of SUBJECT_KEYS) {
     const value = args.get(key);
-    if (value) return [key, value];
+    if (value && !isExpansion(value)) return [key, value];
   }
   return undefined;
 }

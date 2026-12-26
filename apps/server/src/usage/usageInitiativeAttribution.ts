@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -11,7 +12,6 @@ export type InitiativeAttributionRule =
   | "pair-seat"
   | "registry-orchestrator"
   | "registry-worktree"
-  | "pair-dir"
   | "initiative-dir";
 
 export interface SessionTranscript {
@@ -33,7 +33,7 @@ const PairRole = Schema.Struct({
 
 const PairRecord = Schema.Struct({
   initiative: Schema.NonEmptyString,
-  dir: Schema.String,
+  closed_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
   roles: Schema.Record(Schema.String, Schema.NullOr(PairRole)),
 });
 
@@ -132,25 +132,12 @@ const readTranscriptCwd = Effect.fn("UsageInitiativeAttribution.readTranscriptCw
   Effect.orElseSucceed(() => undefined),
 );
 
-export const attributeSessionsToInitiatives = Effect.fn(
-  "UsageInitiativeAttribution.attributeSessionsToInitiatives",
-)(function* (
+const openRegistry = Effect.fn("UsageInitiativeAttribution.openRegistry")(function* (
   initiativesRoot: string,
-  sessions: ReadonlyArray<SessionTranscript>,
-  cwdCache?: TranscriptCwdCache,
-): Effect.fn.Return<
-  ReadonlyMap<string, InitiativeAttribution>,
-  never,
-  FileSystem.FileSystem | Path.Path
-> {
-  const result = new Map<string, InitiativeAttribution>();
-  if (sessions.length === 0) return result;
-
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.realPath(initiativesRoot).pipe(Effect.orElseSucceed(() => undefined));
-  const normalize = (location: string) =>
-    fs.realPath(location).pipe(Effect.orElseSucceed(() => location));
   const resolveRegistryPath = (location: string) =>
     fs.realPath(location).pipe(
       Effect.map((resolved) =>
@@ -174,6 +161,52 @@ export const attributeSessionsToInitiatives = Effect.fn(
     const info = yield* fs.stat(resolved);
     return info.type === "File" ? yield* fs.readFileString(resolved) : "";
   });
+  const readPairs = Effect.fn("UsageInitiativeAttribution.readPairs")(function* () {
+    const directory = path.join(initiativesRoot, ".pairs");
+    const records = yield* Effect.forEach(
+      (yield* readRegistryDirectory(directory)).toSorted(),
+      (name) =>
+        readRegistryFile(path.join(directory, name, "record.json")).pipe(
+          Effect.map(decodePairRecord),
+          Effect.orElseSucceed(Option.none),
+        ),
+    );
+    return records.flatMap(Option.toArray);
+  });
+  return { root, readRegistryDirectory, readRegistryFile, readPairs };
+});
+
+/** Pairs that ended, with the time each one closed. */
+export const listClosedPairs = Effect.fn("UsageInitiativeAttribution.listClosedPairs")(function* (
+  initiativesRoot: string,
+) {
+  const registry = yield* openRegistry(initiativesRoot);
+  return (yield* registry.readPairs()).flatMap(({ initiative: slug, closed_at }) => {
+    const closedAt = DateTime.make(closed_at ?? "");
+    return Option.isSome(closedAt) ? [{ slug, closedAt: closedAt.value }] : [];
+  });
+});
+
+export const attributeSessionsToInitiatives = Effect.fn(
+  "UsageInitiativeAttribution.attributeSessionsToInitiatives",
+)(function* (
+  initiativesRoot: string,
+  sessions: ReadonlyArray<SessionTranscript>,
+  cwdCache?: TranscriptCwdCache,
+): Effect.fn.Return<
+  ReadonlyMap<string, InitiativeAttribution>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
+  const result = new Map<string, InitiativeAttribution>();
+  if (sessions.length === 0) return result;
+
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { root, readRegistryDirectory, readRegistryFile, readPairs } =
+    yield* openRegistry(initiativesRoot);
+  const normalize = (location: string) =>
+    fs.realPath(location).pipe(Effect.orElseSucceed(() => location));
 
   // Keep the dispatch decoder while applying the same resolved-path boundary to both registries.
   const registryFs = FileSystem.FileSystem.of({
@@ -183,16 +216,7 @@ export const attributeSessionsToInitiatives = Effect.fn(
   });
 
   const seats = new Map<string, string>();
-  const pairDirs: Array<{ slug: string; directory: string }> = [];
-  const pairs = path.join(initiativesRoot, ".pairs");
-  for (const name of (yield* readRegistryDirectory(pairs)).toSorted()) {
-    const pair = yield* readRegistryFile(path.join(pairs, name, "record.json")).pipe(
-      Effect.map(decodePairRecord),
-      Effect.orElseSucceed(Option.none),
-    );
-    if (Option.isNone(pair)) continue;
-    const { initiative: slug, dir, roles } = pair.value;
-    if (dir) pairDirs.push({ slug, directory: yield* normalize(dir) });
+  for (const { initiative: slug, roles } of yield* readPairs()) {
     for (const role of Object.values(roles)) {
       if (!role) continue;
       for (const { session_id } of [role, ...(role.previous ?? [])]) {
@@ -250,12 +274,10 @@ export const attributeSessionsToInitiatives = Effect.fn(
 
         const cwd = yield* readTranscriptCwd(transcriptPath, normalize, cwdCache);
         if (cwd === undefined) return undefined;
-        const containsCwd = ({ directory }: { directory: string }) =>
-          relativeWithin(path, directory, cwd) !== undefined;
-        const worktree = worktrees.find(containsCwd);
+        const worktree = worktrees.find(
+          ({ directory }) => relativeWithin(path, directory, cwd) !== undefined,
+        );
         if (worktree !== undefined) return { slug: worktree.slug, rule: "registry-worktree" };
-        const pair = pairDirs.find(containsCwd);
-        if (pair !== undefined) return { slug: pair.slug, rule: "pair-dir" };
 
         const relative = relativeWithin(path, root ?? initiativesRoot, cwd);
         const slug = relative?.split(path.sep, 1)[0];

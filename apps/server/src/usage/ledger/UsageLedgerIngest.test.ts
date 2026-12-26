@@ -1130,6 +1130,83 @@ describe("UsageLedgerIngest", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect("takes back sessions a closed pair was charged for after it closed", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({});
+      const checkout = NodePath.join(world.home, "dev", "rucode");
+      const worktree = NodePath.join(world.home, "worktrees", "feature");
+      const sessionId = (name: string) => name.padEnd(36, "0");
+      yield* world.write(
+        "initiatives/.pairs/old-work/record.json",
+        json({
+          initiative: "old-work",
+          dir: checkout,
+          state: "closed",
+          closed_at: "2026-12-01T12:10:00.123456789Z",
+          roles: { driver: { session_id: sessionId("seat") } },
+        }),
+      );
+      yield* world.write(
+        "initiatives/.live/new-work.json",
+        json({
+          slug: "new-work",
+          closed: false,
+          totalWave: 1,
+          totalRunning: 0,
+          totalSettled: 0,
+          totalCostUsd: 0,
+          started: iso(T0),
+          touched: iso(T0),
+          liveUntil: iso(T0),
+          repos: [{ root: checkout, worktrees: [worktree] }],
+        }),
+      );
+      const charged = (name: string, minutes: number, provider = "claude") =>
+        world.withLedger(
+          (db) =>
+            db
+              .prepare(
+                `INSERT INTO usage_records (
+                  provider, request_id, at, model, speed, session_id, environment_id, origin, source,
+                  initiative, input_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
+                  cache_read_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+                ) VALUES (?, ?, ?, ?, 'standard', ?, ?, 'transcript', 'terminal', 'old-work', 1, 0, 0, 0, 1, 0, 1, 'modelPriced')`,
+              )
+              .run(provider, name, T0 + minutes * MINUTE, MODEL, sessionId(name), ENV),
+          false,
+        );
+      const claudeFile = (name: string, cwd = checkout) =>
+        world.write(`claude-main/projects/rucode/${sessionId(name)}.jsonl`, json({ cwd }));
+      charged("before", 5);
+      yield* claudeFile("before");
+      charged("later", 20);
+      yield* claudeFile("later");
+      charged("moved", 20);
+      yield* claudeFile("moved", worktree);
+      charged("seat", 20);
+      yield* claudeFile("seat");
+      charged("transcript-gone", 20);
+      charged("codex", 20, "codex");
+      yield* world.write(
+        `codex/sessions/2026/12/01/rollout-2026-12-01T12-20-00-${sessionId("codex")}.jsonl`,
+        json({ type: "session_meta", payload: { id: sessionId("codex"), cwd: checkout } }),
+      );
+
+      yield* world.ingest.ingestNow();
+      assert.deepStrictEqual(
+        Object.fromEntries(world.rows().map((row) => [row.request_id, row.initiative])),
+        {
+          before: "old-work",
+          later: null,
+          moved: "new-work",
+          seat: "old-work",
+          "transcript-gone": "old-work",
+          codex: null,
+        },
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("writes a terminal run's folder from home when it is outside every project", () =>
     Effect.gen(function* () {
       const world = yield* makeWorld({});

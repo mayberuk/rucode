@@ -77,15 +77,46 @@ describe("command view gating", () => {
   });
 
   it.each([
-    ["sequenced", `${MR_COMMAND}; echo done`],
     ["redirected", `${MR_COMMAND} > mr.json`],
-    ["substituted", "glab mr view $(cat id) -F json"],
-    ["input-piped", `cat mr.json | ${MR_COMMAND}`],
     ["xargs-piped", `${MR_COMMAND} | xargs echo`],
-    ["echo-prefixed", `echo hi && ${MR_COMMAND}`],
+    ["followed by a write", `${MR_COMMAND} | jq .title; rm mr.json`],
+    ["followed by a write on its own line", `${MR_COMMAND}\nrm mr.json`],
+    ["substituted by a write", "glab mr view $(rm mr.json) -F json"],
+    ["substituted by a write inside quotes", 'glab mr view "$(rm mr.json)" -F json'],
+    ["joined to an in-place edit", `${MR_COMMAND}; sed -i s/a/b/ mr.json`],
+    ["joined to a write in the background", `${MR_COMMAND} & rm mr.json`],
+    ["fed a here-document", `${MR_COMMAND} <<EOF\nrm mr.json\nEOF`],
+    ["defined in a function", `q() { ${MR_COMMAND}; }; q`],
+    ["joined to two gateway tools", `${MR_COMMAND}; mcp-gateway call a; mcp-gateway call b`],
   ])("gives no summary for a %s command", (_case, command) => {
     expect(settled(command, mrOutput, 0)).toBeUndefined();
     expect(parseCommandView(command, mrOutput)).toBeUndefined();
+  });
+
+  it.each([
+    ["an echo after it", `${MR_COMMAND}; echo done`, "!42", 0],
+    ["a file piped into it", `cat mr.json | ${MR_COMMAND}`, "!42", 0],
+    ["a pipe that is not a plain filter", `${MR_COMMAND} | sed -n 1,20p`, "!42", 0],
+    ["reads around it", `cat a.md\n${MR_COMMAND} 2>&1 | head -5\ngrep -n x b.md`, "!42", 2],
+    ["a time limit", `timeout 60 ${MR_COMMAND}; ls`, "!42", 1],
+    ["a loop variable", "for id in 1 2; do glab mr view $id -F json; done", undefined, 0],
+    ["a call after a lookup", `mcp-gateway tools; ${MR_COMMAND}`, "!42", 1],
+  ])("gives title only for %s", (_case, command, subject, others) => {
+    expect(settled(command, mrOutput, 1)).toEqual({
+      view: "glab.mr.view",
+      ...(subject === undefined ? {} : { subject }),
+      chips: [],
+    });
+    expect(parseCommandView(command, mrOutput)).toBeUndefined();
+    expect(commandCompoundChips(command)).toEqual(
+      others === 0 ? [] : [{ kind: "others", count: others }],
+    );
+  });
+
+  it("names the gateway call, which may write, ahead of a lookup on the same line", () => {
+    const command = `${MR_COMMAND}; mcp-gateway call slack_post_message -a channel_id=C1`;
+    expect(settled(command, "", 0)?.subject).toBe("slack_post_message");
+    expect(commandCompoundChips(command)).toEqual([{ kind: "others", count: 1 }]);
   });
 
   it.each([

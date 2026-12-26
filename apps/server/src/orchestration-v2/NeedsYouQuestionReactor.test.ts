@@ -377,6 +377,45 @@ it.effect("leaves a delegated child's question to its parent, so the child can s
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("dismisses at startup the questions a delegated child copied from its parent", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const parent = yield* completeRun(1, [decision, confirmation].join("\n"));
+    const childId = ThreadId.make("thread:needs-you-questions:old-child");
+    const { sequence } = (yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("create:old-child"),
+          type: "thread.created",
+          threadId: childId,
+          occurredAt: completion(1).completedAt,
+          payload: {
+            ...parent,
+            id: childId,
+            lineage: {
+              ...parent.lineage,
+              parentThreadId: threadId,
+              relationshipToParent: "subagent",
+            },
+          },
+        },
+      ],
+    })).at(-1)!;
+    expect((yield* projections.getThreadShell(childId))?.pendingRuntimeRequest).not.toBeNull();
+
+    yield* startReactor;
+    yield* eventSink
+      .stream({ threadId: childId, afterSequence: sequence, eventType: "thread.metadata-updated" })
+      .pipe(Stream.take(2), Stream.runDrain);
+
+    const child = yield* projections.getThreadShell(childId);
+    expect(child?.pendingRuntimeRequest).toBeNull();
+    expect((yield* readThread("read the parent")).openQuestions).toEqual(parent.openQuestions);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("ignores a late question record from an older completed run", () =>
   Effect.gen(function* () {
     yield* setup;
