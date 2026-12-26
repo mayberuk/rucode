@@ -23,6 +23,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type { McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -104,6 +105,7 @@ const layerAuthenticator = (baseDir: string) =>
     Layer.provideMerge(EnvironmentAuth.layerRuntime),
     Layer.provide(ServerEnvironment.layer),
     Layer.provide(ServerSecretStore.layer),
+    Layer.provide(ServerSettingsService.layerTest()),
     Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
     Layer.provide(testLayer),
   );

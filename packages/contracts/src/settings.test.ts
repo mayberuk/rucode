@@ -492,6 +492,24 @@ describe("ServerSettings notes directory", () => {
   });
 });
 
+describe("ServerSettings.linkAddress", () => {
+  it("needs access authority, since everyone's copied links lead there", () => {
+    expect(requiredScopesForServerSettingsPatch({ linkAddress: "https://box.example" })).toEqual([
+      "access:write",
+    ]);
+  });
+
+  it("accepts only web addresses, and never fails the settings file on a hand edit", () => {
+    for (const linkAddress of ["", "https://box.example", "http://10.0.0.4:3773/"]) {
+      expect(decodeServerSettingsPatch({ linkAddress })).toEqual({ linkAddress });
+    }
+    for (const linkAddress of ["box.example", "javascript:alert(1)", "https://a@b.example"]) {
+      expect(() => decodeServerSettingsPatch({ linkAddress })).toThrow();
+    }
+    expect(decodeServerSettings({ linkAddress: "box.example" }).linkAddress).toBe("box.example");
+  });
+});
+
 describe("ServerSettings.sourceControlWritingStyle", () => {
   it.each([
     { legacy: "", mode: "repo_conventions", customInstructions: "" },

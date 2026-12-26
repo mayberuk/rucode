@@ -25,9 +25,10 @@ describe("composerPromptLink", () => {
       threadModelSelection: null,
       threadStarted: false,
       withContext: false,
+      origin: "https://box.example",
     });
 
-    expect(link).not.toBeNull();
+    expect(link).toMatch(/^https:\/\/box\.example\//);
     const parsed = parseNewThreadLink(new URL(link!).search);
     expect(parsed).toMatchObject({
       ok: true,
@@ -46,6 +47,7 @@ describe("composerPromptLink", () => {
       threadModelSelection: null,
       threadStarted: false,
       withContext: false,
+      origin: "https://box.example",
     });
 
     expect(link).not.toBeNull();

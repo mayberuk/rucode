@@ -26,6 +26,7 @@ import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
 import { useThreadTitle } from "../../state/threadTitles";
 import { useEnvironmentLabel, useEnvironmentMachine } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { useLinkOrigin } from "../../state/linkAddress";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -514,7 +515,8 @@ function AutomationMessageRow({
     "";
 
   const revertTurnCount = row.revertTurnCount;
-  const promptLink = promptLinkFor(text);
+  const linkOrigin = useLinkOrigin(ctx.activeThreadEnvironmentId);
+  const promptLink = promptLinkFor(text, linkOrigin);
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
 
@@ -687,6 +689,7 @@ function UserTimelineRow({
   note: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
+  const linkOrigin = useLinkOrigin(ctx.activeThreadEnvironmentId);
   const gt = useGT();
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
@@ -850,7 +853,7 @@ function UserTimelineRow({
     resolvedContext.text,
     (reference) => reference.label,
   );
-  const promptLink = promptLinkFor(plainText);
+  const promptLink = promptLinkFor(plainText, linkOrigin);
   const foldSummary = folded
     ? composerFileLinksToPlainText(
         plainText

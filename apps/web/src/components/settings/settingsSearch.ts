@@ -1787,6 +1787,13 @@ const SETTINGS_SEARCH_ITEMS = [
     cloudOnly: true,
   },
   {
+    id: "link-address",
+    title: msg("Link address"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("thread prompt share url domain tailscale hosted app origin")],
+  },
+  {
     id: "preview-tunnel",
     title: msg("Preview tunnel"),
     to: "/settings/access",

@@ -12,6 +12,7 @@ import {
   hasThreadLinks,
   hostedThreadLink,
   parseThreadLinkHref,
+  registerThreadLinkAddresses,
   registerThreadLinkOrigin,
   replaceThreadLinks,
   threadLinkCandidates,
@@ -39,7 +40,10 @@ const japanese: M = (encodedMsg, options) => {
 };
 const DEVBOX = "https://devbox.example.ts.net";
 
-afterEach(() => registerThreadLinkOrigin("https://app.t3.codes"));
+afterEach(() => {
+  registerThreadLinkOrigin("https://app.t3.codes");
+  registerThreadLinkAddresses([]);
+});
 
 describe("thread link destinations", () => {
   it("names a v1 link's thread in the message's environment, as written and then decoded", () => {
@@ -564,6 +568,20 @@ describe("a registered thread link origin", () => {
     expect(threadLinkRefs(`See ${DEVBOX}/threads/there/t1`, local)).toEqual([]);
     expect(parseThreadLinkHref("https://laptop.example.ts.net/threads/there/t1")).toEqual(there);
     expect(parseThreadLinkHref("https://app.t3.codes/threads/there/t1")).toEqual(there);
+  });
+
+  it("reads links on every server's link address beside the app's own origin", () => {
+    const [work, laptop] = ["https://devbox.example.ts.net:8443", "https://laptop.example.ts.net"];
+    registerThreadLinkAddresses([`${work}/`, laptop, "", "not a url"]);
+    registerThreadLinkOrigin(DEVBOX);
+    const read = () =>
+      [DEVBOX, work, laptop].map((origin) =>
+        threadLinkRefs(`See ${origin}/threads/there/t1`, local),
+      );
+    expect(read()).toEqual([[ref("there", "t1")], [ref("there", "t1")], [ref("there", "t1")]]);
+
+    registerThreadLinkAddresses([work]);
+    expect(read()).toEqual([[ref("there", "t1")], [ref("there", "t1")], []]);
   });
 
   it("drops the registered origin when the legacy hosted app is registered", () => {

@@ -62,6 +62,7 @@
       "default": "./src/machineIdentity.ts"
     },
     "./scheduled-task-destination": "./src/scheduledTaskDestination.ts",
+    "./link-address": "./src/linkAddress.ts",
     "./linked-thread": "./src/linkedThread.ts",
     "./side-thread": "./src/sideThread.ts",
     "./thread-origin": "./src/threadOrigin.ts",

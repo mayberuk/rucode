@@ -81,6 +81,7 @@
       "locked": true
     },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
+    "linkAddress": { "value": "https://links.example.com", "locked": true },
     "mcpGatewayEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
