@@ -73,6 +73,10 @@ describe("commandSummaryRowModel variant", () => {
     const model = commandSummaryRowModel(summary([]), "failed", true, 2);
     expect(model?.variant).toBe("failed");
     expect(model?.title.tense).toBe("failed");
+    // Another command on the line may be the one that failed.
+    const mixed = commandSummaryRowModel(summary([]), "failed", true, 2, true);
+    expect(mixed?.variant).toBe("failed");
+    expect(mixed?.title.tense).toBe("past");
   });
 
   it("shows Failed for a completed item flagged as failed", () => {

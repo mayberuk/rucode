@@ -5,8 +5,9 @@ import type {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { analyzeCommandLine } from "./commandLine.ts";
+import { analyzeCommandLine, isExpansion, mixedInvocations } from "./commandLine.ts";
 import { commandViewDefinitions } from "./definitions.ts";
+import { gatewayTool } from "./mcpGateway.ts";
 import type {
   CommandInvocation,
   CommandMatch,
@@ -15,7 +16,7 @@ import type {
 } from "./types.ts";
 
 export type { CommandCompound, CommandInvocation, CommandView } from "./types.ts";
-export { analyzeCommandLine, optionValue } from "./commandLine.ts";
+export { optionValue } from "./commandLine.ts";
 export {
   gatewayCallArguments,
   gatewayService,
@@ -35,15 +36,12 @@ const MAX_SERVICE_LENGTH = 24;
 const MAX_VALUE_LENGTH = 40;
 const ELLIPSIS = "…";
 
-const programs = new Set(commandViewDefinitions.map((definition) => definition.program));
+const programs = [...new Set(commandViewDefinitions.map((definition) => definition.program))];
 const utf8 = new TextEncoder();
 
-export type CommandCompoundChipKind = "harmless" | "filter" | "runAs";
-
-export interface CommandCompoundChip {
-  readonly kind: CommandCompoundChipKind;
-  readonly text: string;
-}
+export type CommandCompoundChip =
+  | { readonly kind: "harmless" | "filter" | "runAs"; readonly text: string }
+  | { readonly kind: "others"; readonly count: number };
 
 export interface CommandSummaryInput {
   readonly command: string;
@@ -58,16 +56,49 @@ interface ResolvedCommand {
   readonly match: CommandMatch;
 }
 
-function resolveCommand(command: string): ResolvedCommand | undefined {
-  const invocation = analyzeCommandLine(command);
-  if (invocation === null || !programs.has(invocation.program)) return undefined;
+function resolveInvocation(invocation: CommandInvocation): ResolvedCommand | undefined {
   for (const definition of commandViewDefinitions) {
     if (definition.program !== invocation.program) continue;
     const match = definition.match(invocation);
-    if (match !== null) return { definition, invocation, match };
+    if (match === null) continue;
+    const { subject, ...rest } = match;
+    return subject !== undefined && isExpansion(subject)
+      ? { definition, invocation, match: rest }
+      : { definition, invocation, match };
   }
   return undefined;
 }
+
+function resolveCommand(command: string): ResolvedCommand | undefined {
+  // Runs for every command a thread sends, and few of them name a known program.
+  if (!programs.some((program) => command.includes(program))) return undefined;
+  const invocation = analyzeCommandLine(command);
+  const single = invocation === null ? undefined : resolveInvocation(invocation);
+  if (single !== undefined) return single;
+  const resolved = mixedInvocations(
+    command,
+    (mixed) => resolveInvocation(mixed) !== undefined,
+  ).flatMap((mixed) => resolveInvocation(mixed) ?? []);
+  // A gateway call can change something, so the row names it and never leaves a second tool out.
+  const calls = resolved.filter((mixed) => gatewayTool(mixed.invocation) !== undefined);
+  const [call] = calls;
+  if (call === undefined) {
+    return resolved.find(({ match }) => match.discovery === undefined) ?? resolved[0];
+  }
+  const tool = gatewayTool(call.invocation)!;
+  if (calls.some((other) => gatewayTool(other.invocation) !== tool)) return undefined;
+  // Several calls are named by their tool, because one call's arguments would hide the others.
+  return calls.length === 1
+    ? call
+    : resolveInvocation({ ...call.invocation, args: ["call", tool] });
+}
+
+/** The invocation a command's view is about. */
+export const commandViewInvocation = (command: string) => resolveCommand(command)?.invocation;
+
+/** Whether other commands share the line, so its exit code and output are not only the view's. */
+export const isMixedCommand = (command: string) =>
+  resolveCommand(command)?.invocation.compound?.others !== undefined;
 
 // UTF-8 never takes fewer bytes than UTF-16 code units, nor more than three per unit.
 function exceedsParseCap(output: string): boolean {
@@ -166,9 +197,8 @@ function buildSummary(
 }
 
 /**
- * The typed summary a command row shows, or undefined when the command is not a single known
- * subcommand. Chips require complete, unshaped JSON output. A failed command gets at most one
- * error chip.
+ * The typed summary a command row shows, or undefined when the command holds no known subcommand.
+ * Chips require complete, unshaped JSON output. A failed command gets at most one error chip.
  */
 export function summarizeCommandExecution(
   input: CommandSummaryInput,
@@ -199,7 +229,7 @@ export function parseCommandView(command: string, output: string): CommandView |
 
 /**
  * The shell text around a command that has a view, as chips in the order run-as user, harmless
- * pieces, filter; empty for a simple command or one with no view.
+ * pieces, filter, count of other commands; empty for a simple command or one with no view.
  */
 export function commandCompoundChips(command: string): ReadonlyArray<CommandCompoundChip> {
   const compound = resolveCommand(command)?.invocation.compound;
@@ -209,5 +239,6 @@ export function commandCompoundChips(command: string): ReadonlyArray<CommandComp
     chips.push({ kind: "runAs", text: `sudo -u ${compound.runAs}` });
   for (const text of compound.harmless) chips.push({ kind: "harmless", text });
   if (compound.filter !== undefined) chips.push({ kind: "filter", text: compound.filter });
+  if (compound.others) chips.push({ kind: "others", count: compound.others });
   return chips;
 }

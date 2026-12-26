@@ -2,8 +2,8 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
+import { analyzeCommandLine } from "./commandLine.ts";
 import {
-  analyzeCommandLine,
   gatewayCallArguments,
   gatewaySubjectArgument,
   parseCommandView,

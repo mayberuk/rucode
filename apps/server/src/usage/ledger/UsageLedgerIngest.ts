@@ -37,7 +37,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { mapUsageRecordModel, resolveModelAliases } from "../usageAggregation.ts";
 import {
   attributeSessionsToInitiatives,
-  type InitiativeAttribution,
+  listClosedPairs,
+  type SessionTranscript,
   type TranscriptCwdCache,
 } from "../usageInitiativeAttribution.ts";
 import { createOverrideRateTable, priceUsage, type RateTable } from "../usagePricing.ts";
@@ -70,6 +71,7 @@ const BATCH_FILES = 32;
 const DAY_MS = 86_400_000;
 const SAMPLE_RETENTION_DAYS = 35;
 const ADVISOR_SUFFIX = ":advisor:";
+const UUID_LENGTH = 36;
 
 export interface UsageLedgerIngestStatus {
   readonly state: "ready" | "backfilling" | "unavailable";
@@ -193,8 +195,14 @@ const make = Effect.gen(function* () {
   };
 
   const cwdCache: TranscriptCwdCache = new Map();
+  const attribute = (sessions: ReadonlyArray<SessionTranscript>) =>
+    attributeSessionsToInitiatives(initiativesRoot, sessions, cwdCache).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
   const warnedPaths = new Set<string>();
   let backfilled = false;
+  let releasedClosedPairs = false;
   let lastIngestAt: DateTime.Utc | null = null;
   let lastPruneAtMs: number | null = null;
   let pricedWith: { readonly rates: RateTable; readonly overrides: string } | null = null;
@@ -400,15 +408,9 @@ const make = Effect.gen(function* () {
       }
     }
     const joins = yield* joinSessions([...sessionIds]);
-    const initiatives: ReadonlyMap<string, InitiativeAttribution> =
-      yield* attributeSessionsToInitiatives(
-        initiativesRoot,
-        [...transcripts].map(([sessionId, transcriptPath]) => ({ sessionId, transcriptPath })),
-        cwdCache,
-      ).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      );
+    const initiatives = yield* attribute(
+      [...transcripts].map(([sessionId, transcriptPath]) => ({ sessionId, transcriptPath })),
+    );
 
     const resolvedSpeeds = yield* usage.resolveServiceTiers(
       files.flatMap(({ parsed }) =>
@@ -580,6 +582,36 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // Earlier versions charged a closed pair for every later session in its folder. A session with
+  // no transcript left keeps its initiative, because nothing tells where it ran.
+  const releaseClosedPairs = Effect.fn("UsageLedgerIngest.releaseClosedPairs")(function* (
+    files: ReadonlyArray<ListedFile>,
+  ) {
+    if (releasedClosedPairs) return;
+    const pairs = yield* listClosedPairs(initiativesRoot).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    // Claude names a transcript by its session id, and Codex ends the name with it.
+    const transcripts = new Map(
+      files.map((file) => [path.basename(file.path, ".jsonl").slice(-UUID_LENGTH), file.path]),
+    );
+    for (const { slug, closedAt } of pairs) {
+      const sessions = (yield* store.initiativeSessionsSince(slug, closedAt)).flatMap(
+        (sessionId) => {
+          const transcriptPath = transcripts.get(sessionId);
+          return transcriptPath === undefined ? [] : [{ sessionId, transcriptPath }];
+        },
+      );
+      const initiatives = yield* attribute(sessions);
+      for (const { sessionId } of sessions) {
+        const to = initiatives.get(sessionId)?.slug ?? null;
+        if (to !== slug) yield* store.moveSessionInitiative({ sessionId, from: slug, to });
+      }
+    }
+    releasedClosedPairs = true;
+  });
+
   const repriceIfChanged = Effect.fn("UsageLedgerIngest.repriceIfChanged")(function* (
     rates: RateTable,
     overrides: RateTable,
@@ -652,6 +684,7 @@ const make = Effect.gen(function* () {
         context,
       );
     }
+    yield* releaseClosedPairs(files);
     yield* pruneIfDue(retention, now);
     yield* repriceIfChanged(rates, overrides, overridesKey, now);
     lastIngestAt = now;

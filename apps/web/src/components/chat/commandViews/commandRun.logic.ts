@@ -1,6 +1,6 @@
 import type { OrchestrationV2CommandSummary } from "@t3tools/contracts";
 import {
-  analyzeCommandLine,
+  commandViewInvocation,
   gatewayCallArguments,
   gatewaySubjectArgument,
   gatewayTool,
@@ -143,8 +143,8 @@ function recallDetail(invocation: CommandInvocation): CommandCallDetail | null {
 
 /** How a row in a command run names its call; null when the CLI's own title already says it. */
 export function commandCallDetail(rawCommand: string): CommandCallDetail | null {
-  const invocation = analyzeCommandLine(rawCommand);
-  if (invocation === null) return null;
+  const invocation = commandViewInvocation(rawCommand);
+  if (invocation === undefined) return null;
   switch (invocation.program) {
     case "mcp-gateway":
       return gatewayDetail(invocation);
