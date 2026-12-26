@@ -127,7 +127,7 @@ const withoutDone = (entries: Entries, threadId: ThreadId) => {
   return replace(entries, aged, { ...aged, doneAt: null, agedOutAt });
 };
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projections = yield* ProjectionStoreV2;
