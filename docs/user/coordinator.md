@@ -85,6 +85,8 @@ Each call says whether it can be undone, sometimes with a rough cost. Hover over
 
 RuCode tells the coordinator when work it oversees goes quiet, when a decision is left waiting, or when the same check keeps failing. The coordinator answers what your permissions cover, gets the work going again, or pauses the thread and records why.
 
+A stuck fix loop asks the coordinator first; if it passes the question on to you, the question appears on the card.
+
 You hear about it only when something is yours to decide or do. When a piece of work has steps only you can take, they come on one card.
 
 ## Messages from agents

@@ -118,6 +118,8 @@ Workspaces split the sidebar into groups, such as **Personal** and **Work**. Eac
 | **Snooze**  | Defer until later    | Hides until wake time (thread keeps working in the background). Wakes early on approvals, questions, errors, or new messages.                  |
 | **Archive** | Out of the way       | Leaves sidebar and search; lives in **Settings → Archive**. Refuses new messages (including from agents and scheduled tasks) until unarchived. |
 
+A planning thread that starts a driver can sleep until the time the job should be done. It wakes at that time, or earlier if the driver is settled or archived. A snooze you set yourself is never changed.
+
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
 
 ### Settlement rules and hooks
