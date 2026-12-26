@@ -5309,8 +5309,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.createdBy !== "user" &&
       (crossing ||
         (choice?._tag === "picked" && choice.spendKept) ||
-        previous?._tag === "picked" ||
-        previous?._tag === "pinned")
+        (previous !== undefined && previous._tag !== "automatic") ||
+        thread?.accountPool?.from === "thread")
     ) {
       return yield* refuse("personRequired");
     }
