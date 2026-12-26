@@ -306,6 +306,49 @@ export type DispatchRunChild = typeof DispatchRunChild.Type;
 /** A phase lists at most this many children, the newest; the rest are only counted. */
 export const DISPATCH_RUN_CHILDREN_PER_PHASE = 6;
 
+export const DISPATCH_FIX_LOOP_FAULTS_MAX = 6;
+export const DISPATCH_FIX_LOOP_TRIES_MAX = 8;
+
+export const DispatchFixTry = Schema.Struct({
+  number: Schema.Number,
+  state: Schema.Literals(["waiting", "fixing", "checking", "reviewing", "failed", "fixed"]),
+  startedAt: IsoDateTime,
+  endedAt: Schema.NullOr(IsoDateTime),
+});
+export type DispatchFixTry = typeof DispatchFixTry.Type;
+
+export const DispatchFixFault = Schema.Struct({
+  taskId: Schema.String,
+  task: Schema.String,
+  text: Schema.String.check(Schema.isMaxLength(200)),
+  /** The newest tries, oldest first. */
+  tries: Schema.Array(DispatchFixTry).check(Schema.isMaxLength(DISPATCH_FIX_LOOP_TRIES_MAX)),
+});
+export type DispatchFixFault = typeof DispatchFixFault.Type;
+
+export const DispatchFixLoop = Schema.Struct({
+  state: Schema.Literals(["working", "stopped", "asked", "taken-over", "fixed"]),
+  step: Schema.Number,
+  stepsTotal: Schema.Number,
+  title: Schema.String,
+  /** The newest faults for this step. */
+  faults: Schema.Array(DispatchFixFault).check(Schema.isMaxLength(DISPATCH_FIX_LOOP_FAULTS_MAX)),
+  startedAt: IsoDateTime,
+  endedAt: Schema.NullOr(IsoDateTime),
+  /** Only set when the step's gate fails after the loop is fixed. */
+  gateFailedAt: Schema.NullOr(IsoDateTime),
+  asked: Schema.NullOr(
+    Schema.Struct({
+      at: IsoDateTime,
+      decision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
+      answer: Schema.NullOr(
+        Schema.Struct({ choice: Schema.String, byPerson: Schema.Boolean, at: IsoDateTime }),
+      ),
+    }),
+  ),
+});
+export type DispatchFixLoop = typeof DispatchFixLoop.Type;
+
 export const DispatchRunProgressCardData = Schema.Struct({
   runId: Schema.String,
   dir: Schema.String,
@@ -331,6 +374,7 @@ export const DispatchRunProgressCardData = Schema.Struct({
   children: Schema.optionalKey(Schema.Array(DispatchRunChild)),
   /** Children left out of `children` per phase id, because the phase has more than the cap. */
   childrenHidden: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  fixLoop: Schema.optionalKey(DispatchFixLoop),
 });
 export type DispatchRunProgressCardData = typeof DispatchRunProgressCardData.Type;
 export const DispatchRunProgressCard = Schema.Struct({

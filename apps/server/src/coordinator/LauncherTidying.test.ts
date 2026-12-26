@@ -186,11 +186,12 @@ interface LauncherSetup {
   coordinator?: ThreadId;
   streamFailures?: number;
   recordReadFailures?: number;
+  startedAt?: number;
 }
 
 const makeHarness = (setup: LauncherSetup = {}) =>
   Effect.gen(function* () {
-    yield* TestClock.setTime(start);
+    yield* TestClock.setTime(setup.startedAt ?? start);
     const domainEvents = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
     const commands: OrchestrationV2ServerCommand[] = [];
     const shellReads: ThreadId[] = [];
@@ -1302,5 +1303,265 @@ it.effect("reads the launch records again after the first reads fail", () =>
     expect(commands).toEqual([]);
     yield* TestClock.adjust(60_000);
     expect(commands).toEqual([firstSnooze]);
+  }),
+);
+
+const MINUTE = 60_000;
+const timedLaunch = (
+  threadId: ThreadId,
+  doneBy: string | null,
+  recordedAt = "2026-12-13T09:00:00.000Z",
+) => {
+  const fact = launchFact(threadId);
+  return { ...fact, value: { ...fact.value, recordedAt, doneBy } };
+};
+const inThreeHours = "2026-12-13T13:00:00.000Z";
+const tenMinutesLater = "2026-12-13T13:10:00.000Z";
+const timedWorking = {
+  facts: [timedLaunch(driverA, inThreeHours)],
+  drivers: [[driverA, driverShell(driverA)]],
+} satisfies LauncherSetup;
+const timedSnooze = launcherSnooze(inThreeHours);
+
+it.effect("sleeps until the expected time and wakes once, whatever the driver does", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish, launch } = yield* launching({
+      ...timedWorking,
+      drivers: [
+        [driverA, driverShell(driverA, { latestRunStartedAt: null, status: "queued" })],
+        [driverB, driverShell(driverB, { latestRunStartedAt: at(5 * HOUR) })],
+      ],
+    });
+    expect(commands).toEqual([]);
+    const activity = (offset: number) => {
+      state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(offset) }));
+      return publish(runUpdated(driverA, offset));
+    };
+    yield* activity(0);
+    expect(commands).toEqual([timedSnooze]);
+
+    yield* TestClock.adjust(HOUR);
+    const { facts } = state;
+    yield* activity(HOUR);
+    yield* publish(runUpdated(launcher, HOUR));
+    expect(commands).toEqual([timedSnooze]);
+    expect(state.facts).toBe(facts);
+
+    yield* TestClock.adjust(2 * HOUR - 1);
+    expect(commands).toEqual([timedSnooze]);
+    yield* TestClock.adjust(1);
+    expect(commands).toEqual([timedSnooze, launcherUnsnooze]);
+
+    yield* TestClock.adjust(HOUR);
+    yield* activity(4 * HOUR);
+    yield* publish(runUpdated(launcher, 4 * HOUR));
+    yield* TestClock.adjust(HOUR);
+    expect(commands).toEqual([timedSnooze, launcherUnsnooze]);
+
+    yield* launch(timedLaunch(driverB, "2026-12-13T17:00:00.000Z", "2026-12-13T15:00:00.000Z"));
+    expect(commands.slice(2)).toEqual([launcherSnooze("2026-12-13T17:00:00.000Z")]);
+  }),
+);
+
+it.effect.each([
+  ["settled", { settledOverride: "settled", settledAt: at(2 * HOUR) }],
+  ["archived", { archivedAt: at(2 * HOUR) }],
+] as const)("wakes the launcher at once when its driver is %s an hour early", ([kind, ended]) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(timedWorking);
+    yield* TestClock.adjust(2 * HOUR);
+    expect(commands).toEqual([timedSnooze]);
+    state.drivers.set(driverA, driverShell(driverA, ended));
+    yield* publish(driverEnded(driverA, `thread.${kind}`));
+    expect(commands).toEqual([timedSnooze, launcherUnsnooze, launcherSettlement]);
+  }),
+);
+
+it.effect("moves back ten minutes when the driver with the later expected time is settled", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [timedLaunch(driverA, inThreeHours), timedLaunch(driverB, tenMinutesLater)],
+      drivers: [
+        [driverA, driverShell(driverA)],
+        [driverB, driverShell(driverB)],
+      ],
+    });
+    expect(commands).toEqual([launcherSnooze(tenMinutesLater)]);
+    state.drivers.set(driverB, driverShell(driverB, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverB, "thread.settled"));
+    expect(commands).toEqual([launcherSnooze(tenMinutesLater), timedSnooze]);
+    yield* TestClock.adjust(3 * HOUR - 1);
+    expect(commands).toHaveLength(2);
+    yield* TestClock.adjust(1);
+    expect(commands.slice(2)).toEqual([launcherUnsnooze]);
+  }),
+);
+
+it.effect("moves on ten minutes for a second driver, and writes nothing while the time stays", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish, launch } = yield* launching(timedWorking);
+    state.drivers.set(driverB, driverShell(driverB));
+    yield* launch(timedLaunch(driverB, tenMinutesLater));
+    const moved = [timedSnooze, launcherSnooze(tenMinutesLater)];
+    expect(commands).toEqual(moved);
+    const { facts } = state;
+    yield* publish(runUpdated(driverA, 0));
+    yield* publish(runUpdated(driverB, 0));
+    expect(commands).toEqual(moved);
+    expect(state.facts).toBe(facts);
+    yield* TestClock.adjust(3 * HOUR);
+    expect(commands).toEqual(moved);
+    yield* TestClock.adjust(10 * MINUTE);
+    expect(commands).toEqual([...moved, launcherUnsnooze]);
+  }),
+);
+
+it.effect("sleeps on for a driver without an expected time, then until the other one's", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [timedLaunch(driverA, inThreeHours), launchFact(driverB)],
+      drivers: [
+        [driverA, driverShell(driverA)],
+        [driverB, driverShell(driverB)],
+      ],
+    });
+    expect(commands).toEqual([firstSnooze]);
+    state.drivers.set(driverB, driverShell(driverB, { latestRunCompletedAt: at(10 * MINUTE) }));
+    yield* publish(runUpdated(driverB, 10 * MINUTE));
+    expect(commands).toEqual([firstSnooze]);
+    state.drivers.set(
+      driverB,
+      driverShell(driverB, { latestRunCompletedAt: at(HOUR), settledOverride: "settled" }),
+    );
+    yield* publish(driverEnded(driverB, "thread.settled"));
+    expect(commands).toEqual([firstSnooze, timedSnooze]);
+  }),
+);
+
+it.effect("keeps an expected time that lies after the other driver's quiet day", () =>
+  Effect.gen(function* () {
+    const inTwoDays = "2026-12-15T10:00:00.000Z";
+    const { state, commands, publish } = yield* launching({
+      facts: [timedLaunch(driverA, inTwoDays), launchFact(driverB)],
+      drivers: [
+        [driverA, driverShell(driverA)],
+        [driverB, driverShell(driverB)],
+      ],
+    });
+    state.drivers.set(driverB, driverShell(driverB, { latestRunCompletedAt: at(HOUR) }));
+    yield* publish(runUpdated(driverB, HOUR));
+    expect(commands).toEqual([launcherSnooze(inTwoDays)]);
+  }),
+);
+
+it.effect.each([
+  { name: "a time before the launch", doneBy: "2026-12-13T08:59:59.999Z", expected: [firstSnooze] },
+  { name: "the time of the launch", doneBy: "2026-12-13T09:00:00.000Z", expected: [firstSnooze] },
+  { name: "an unreadable time", doneBy: "this afternoon", expected: [firstSnooze] },
+  { name: "null", doneBy: null, expected: [firstSnooze] },
+  { name: "a passed time just after the launch", doneBy: "2026-12-13T09:00:00.001Z", expected: [] },
+])(
+  "falls back to the quiet day only without a time after the launch: $name",
+  ({ doneBy, expected }) =>
+    Effect.gen(function* () {
+      const { commands } = yield* launching({
+        ...timedWorking,
+        facts: [timedLaunch(driverA, doneBy)],
+      });
+      expect(commands).toEqual(expected);
+    }),
+);
+
+it.effect.each([
+  { name: "before", hours: 2, onStart: [], atDeadline: [launcherUnsnooze] },
+  { name: "after", hours: 4, onStart: [launcherUnsnooze], atDeadline: [launcherUnsnooze] },
+])("goes on with the stored deadline after a restart $name it", ({ hours, onStart, atDeadline }) =>
+  Effect.gen(function* () {
+    const first = yield* launching(timedWorking);
+    expect(first.commands).toEqual([timedSnooze]);
+    const { state, commands, publish } = yield* launching({
+      facts: first.state.facts,
+      drivers: [[driverA, driverShell(driverA, { latestRunCompletedAt: at(hours * HOUR) })]],
+      launcherSnoozedUntil: first.state.launcherSnoozedUntil,
+      startedAt: start + hours * HOUR,
+    });
+    expect(commands).toEqual(onStart);
+    yield* TestClock.adjust(HOUR);
+    state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(5 * HOUR) }));
+    yield* publish(runUpdated(driverA, 5 * HOUR));
+    expect(commands).toEqual(atDeadline);
+  }),
+);
+
+it.effect.each([
+  { name: "before the expected time", until: at(HOUR) },
+  { name: "at the expected time", until: at(3 * HOUR) },
+  { name: "after the expected time", until: at(2 * DAY) },
+])("leaves a person's snooze that ends $name", ({ until }) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      ...timedWorking,
+      launcherSnoozedUntil: until,
+    });
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    expect(commands).toEqual([]);
+    expect(state.launcherSnoozedUntil).toEqual(until);
+  }),
+);
+
+it.effect.each([
+  { name: "wakes", lastSnoozeWakeAt: at(HOUR), launcherShell: {} },
+  {
+    name: "writes to",
+    lastSnoozeWakeAt: null,
+    launcherShell: { latestUserAuthoredMessageAt: at(HOUR) },
+  },
+])("keeps a launcher awake that a person $name before the expected time", ({ name: _, ...back }) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(timedWorking);
+    yield* TestClock.adjust(HOUR);
+    Object.assign(state, back, { launcherSnoozedUntil: null });
+    yield* publish(runUpdated(launcher, HOUR));
+    yield* publish(runUpdated(driverA, HOUR));
+    yield* TestClock.adjust(3 * HOUR);
+    expect(commands).toEqual([timedSnooze]);
+  }),
+);
+
+it.effect.each<{ name: string; launcherShell: Partial<OrchestrationV2ThreadShell> }>([
+  { name: "has an open question", launcherShell: { pendingRuntimeRequest: userQuestion } },
+  {
+    name: "has a question in the question list",
+    launcherShell: {
+      openQuestions: [
+        {
+          key: "81657b22af3ba842",
+          summary: "Which list?",
+          kind: "needs-your-call",
+          firstAskedAt: at(),
+        },
+      ],
+    },
+  },
+  { name: "has failed", launcherShell: { status: "failed" } },
+  { name: "is running", launcherShell: { activeRunId: RunId.make("run:launcher") } },
+])("sleeps until the expected time only once a launcher that $name is clear", ({ launcherShell }) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* makeHarness(timedWorking);
+    state.launcherShell = launcherShell;
+    yield* TestClock.adjust(0);
+    expect(commands).toEqual([]);
+    state.launcherShell = {};
+    yield* publish(runUpdated(launcher, HOUR));
+    expect(commands).toEqual([timedSnooze]);
+  }),
+);
+
+it.effect("never snoozes the coordinator's own thread to an expected time", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({ ...timedWorking, coordinator: launcher });
+    yield* TestClock.adjust(DAY);
+    expect(commands).toEqual([]);
   }),
 );

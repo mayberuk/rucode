@@ -444,6 +444,7 @@ describe("compact shell wire codec", () => {
       relationshipToParent: null,
       rootThreadId: ThreadId.make("thread:minimal"),
     });
+    expect(decoded.threads[0]).not.toHaveProperty("driverFor");
     expect(decoded.threads[0]).not.toHaveProperty("openQuestions");
     expect(decoded.threads[0]).not.toHaveProperty("openQuestionCount");
     expect(decoded.threads[0]).not.toHaveProperty("possibleQuestionAt");
@@ -576,7 +577,7 @@ describe("compact shell wire codec", () => {
     );
   });
 
-  it("carries hand-off links through thread patches and compact snapshots", () => {
+  it("carries hand-off and driver links through thread patches and compact snapshots", () => {
     const handedOffFrom = {
       environmentId: EnvironmentId.make("environment:source"),
       threadId: ThreadId.make("thread:handoff-source"),
@@ -588,8 +589,14 @@ describe("compact shell wire codec", () => {
       threadId: ThreadId.make("thread:handoff-destination"),
       title: "Destination thread",
     };
+    const driverFor = { threadId: ThreadId.make("thread:planning"), title: "Search page plan" };
 
-    for (const patch of [{ handedOffTo }, { handedOffFrom }, { handedOffFrom, handedOffTo }]) {
+    for (const patch of [
+      { handedOffTo },
+      { handedOffFrom },
+      { handedOffFrom, handedOffTo },
+      { driverFor },
+    ]) {
       const patched: OrchestrationV2ShellStreamItem = {
         kind: "thread.patched",
         sequence: 21,
@@ -602,7 +609,7 @@ describe("compact shell wire codec", () => {
       expect(decodeStreamItem(wire)).toEqual(patched);
     }
 
-    const linked = makeFullThreadShell("thread:handoff-linked", { handedOffFrom, handedOffTo });
+    const linked = makeFullThreadShell("thread:handoff-linked", { handedOffFrom, handedOffTo, driverFor });
     const unlinked = makeFullThreadShell("thread:handoff-unlinked");
     const snapshot: OrchestrationV2ShellHttpSnapshot = {
       schemaVersion: 1,
@@ -614,9 +621,12 @@ describe("compact shell wire codec", () => {
     const wire = JSON.parse(
       JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
     ) as { readonly threads: ReadonlyArray<Record<string, unknown>> };
+    expect(THREAD_SHELL_WIRE_POLICY.driverFor).toBe("keep");
+    expect(wire.threads[0]?.driverFor).toStrictEqual(driverFor);
+    expect("driverFor" in wire.threads[1]!).toBe(false);
     expect("handedOffFrom" in wire.threads[1]!).toBe(false);
     expect("handedOffTo" in wire.threads[1]!).toBe(false);
-    expect(decodeHttp(wire)).toEqual(snapshot);
+    expect(decodeHttp(wire)).toStrictEqual(snapshot);
   });
 
   it("carries a thread's account mode through thread patches and compact snapshots", () => {

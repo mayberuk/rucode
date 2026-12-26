@@ -676,6 +676,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
   handedOffTo: Schema.optional(OrchestrationV2HandoffLink),
   handoffLeftOut: Schema.optional(OrchestrationV2ThreadLeftOut),
+  driverFor: Schema.optional(OrchestrationV2ThreadReference),
   /** The thread whose agent launched this one as a thread of its own. Not on shells. */
   launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
@@ -2981,6 +2982,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
   handedOffTo: Schema.optional(OrchestrationV2HandoffLink),
   handoffLeftOut: Schema.optional(OrchestrationV2ThreadLeftOut),
+  driverFor: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   latestRunId: Schema.NullOr(RunId),
@@ -3092,6 +3094,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   handedOffFrom: OrchestrationV2ThreadShell.fields.handedOffFrom,
   handedOffTo: OrchestrationV2ThreadShell.fields.handedOffTo,
   handoffLeftOut: OrchestrationV2ThreadShell.fields.handoffLeftOut,
+  driverFor: OrchestrationV2ThreadShell.fields.driverFor,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
   latestRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestRunId),
@@ -3879,6 +3882,8 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a fresh thread started from another thread's handoff file. */
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
+    /** Only the server sets this, for a thread that runs another thread's approved plan. */
+    driverFor: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread another thread's agent launched. */
     launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */

@@ -48,7 +48,10 @@ const RECHECK_MS = 60_000;
 const SETTLE_QUIET_MS = 10 * 60_000;
 /** Matches the idle settle of an agent thread, so a launcher wakes when its last driver would settle. */
 const DRIVER_QUIET_MS = 24 * 60 * 60_000;
-/** Each move writes an event and pushes the thread to every client, and one driver turn has three. */
+/**
+ * Each move writes an event and pushes the thread to every client, and one driver turn has three.
+ * An expected time skips this: it changes only when a driver is launched or ends.
+ */
 const DEADLINE_MOVE_MS = 15 * 60_000;
 
 const DRIVER_EVENTS: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
@@ -126,6 +129,7 @@ const snoozeWouldHide = (shell: OrchestrationV2ThreadShell) =>
 interface Launch {
   readonly launcherId: ThreadId;
   readonly recordedAt: IsoDateTime;
+  readonly doneBy: IsoDateTime | null;
 }
 
 /** Snoozes the thread that launched an initiative's drivers while they work, and settles it after. */
@@ -214,16 +218,25 @@ const make = Effect.gen(function* () {
   const snooze = Effect.fn("LauncherTidying.snooze")(function* (
     launcher: OrchestrationV2AppThread,
     state: TidyingState,
-    deadline: number,
-    newestLaunchAt: number,
+    drivers: {
+      readonly deadline: number;
+      readonly deadlineIsExpected: boolean;
+      readonly newestLaunchAt: number;
+    },
     now: number,
   ) {
+    const { deadline, deadlineIsExpected, newestLaunchAt } = drivers;
     const stored = launcher.snoozedUntil == null ? null : msOf(launcher.snoozedUntil);
     if (stored !== null && stored > now) {
+      // An expected time is often a round hour, which a person may well have picked too, so there
+      // an equal time alone does not make the snooze this rule's.
       const own =
-        stored === deadline || state.deadlines.some((mine) => Date.parse(mine) === stored);
+        (!deadlineIsExpected && stored === deadline) ||
+        state.deadlines.some((mine) => Date.parse(mine) === stored);
       if (!own) return;
-      if (Math.abs(deadline - stored) < DEADLINE_MOVE_MS) {
+      if (
+        deadlineIsExpected ? stored === deadline : Math.abs(deadline - stored) < DEADLINE_MOVE_MS
+      ) {
         if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) {
           yield* save(launcher.id, { ...state, deadlines: [isoOf(stored)] });
         }
@@ -371,6 +384,8 @@ const make = Effect.gen(function* () {
     let open = 0;
     let anyStarted = false;
     let newestActivityAt = Number.NEGATIVE_INFINITY;
+    let latestExpectedAt = Number.NEGATIVE_INFINITY;
+    let latestQuietAt = Number.NEGATIVE_INFINITY;
     let newestLaunchAt = Number.NEGATIVE_INFINITY;
     let newestEndAt = Number.NEGATIVE_INFINITY;
     for (const [driverId, launch] of launches) {
@@ -396,6 +411,13 @@ const make = Effect.gen(function* () {
         continue;
       }
       open += 1;
+      const expectedAt = parsedMs(launch.doneBy);
+      // A time that has passed still counts: the quiet rule would put the launcher back to sleep.
+      if (expectedAt > Date.parse(launch.recordedAt)) {
+        latestExpectedAt = Math.max(latestExpectedAt, expectedAt);
+      } else {
+        latestQuietAt = Math.max(latestQuietAt, activityAt + DRIVER_QUIET_MS);
+      }
       // A run still preparing or starting can fail without ever having run.
       if (
         shell.latestRunStartedAt != null ||
@@ -406,7 +428,17 @@ const make = Effect.gen(function* () {
       }
       if (startedDrivers.has(driverId)) anyStarted = true;
     }
-    return { open, anyStarted, newestActivityAt, newestLaunchAt, newestEndAt };
+    const anyExpected = Number.isFinite(latestExpectedAt);
+    return {
+      open,
+      anyStarted,
+      deadline: anyExpected
+        ? Math.max(latestExpectedAt, latestQuietAt)
+        : newestActivityAt + DRIVER_QUIET_MS,
+      deadlineIsExpected: anyExpected && latestExpectedAt >= latestQuietAt,
+      newestLaunchAt,
+      newestEndAt,
+    };
   });
 
   const reconcile = Effect.fn("LauncherTidying.reconcile")(function* (launcherId: ThreadId) {
@@ -431,10 +463,9 @@ const make = Effect.gen(function* () {
         [drivers.newestEndAt, drivers.newestLaunchAt].find((at) => Number.isFinite(at)) ?? now;
       state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(endedAt) });
     }
-    const deadline = drivers.newestActivityAt + DRIVER_QUIET_MS;
-    if (drivers.anyStarted && deadline > now) {
-      yield* snooze(launcher, state, deadline, drivers.newestLaunchAt, now);
-      return yield* recheck(launcherId, deadline - now);
+    if (drivers.anyStarted && drivers.deadline > now) {
+      yield* snooze(launcher, state, drivers, now);
+      return yield* recheck(launcherId, drivers.deadline - now);
     }
     yield* release(launcher, state);
     if (drivers.open > 0) return;
@@ -452,6 +483,7 @@ const make = Effect.gen(function* () {
     launches.set(driverId, {
       launcherId: record.launcherThreadId,
       recordedAt: record.recordedAt,
+      doneBy: record.doneBy ?? null,
     });
     launcherIds.add(record.launcherThreadId);
   };

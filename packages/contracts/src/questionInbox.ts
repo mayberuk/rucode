@@ -17,6 +17,7 @@ export const QuestionInboxItem = Schema.Struct({
   id: QuestionId,
   /** `question` is a recorded one; `call` is a coordinator card that waits for the user. */
   source: Schema.Literals(["question", "call"]),
+  decision: Schema.optionalKey(Schema.Struct({ dir: Schema.String, id: Schema.String })),
   question: QuestionText,
   initiative: Schema.NullOr(Schema.String),
   options: Schema.Array(Schema.Struct({ key: TrimmedNonEmptyString, label: AnswerLabel })).check(

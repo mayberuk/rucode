@@ -64,7 +64,8 @@ const readyCodec = Schema.toCodecJson(ReadyToTryItem);
 const decodeReady = Schema.decodeSync(readyCodec);
 const encodeReady = Schema.encodeSync(readyCodec);
 
-const decodeQuestion = Schema.decodeUnknownOption(Schema.toCodecJson(QuestionInboxItem));
+const questionCodec = Schema.toCodecJson(QuestionInboxItem);
+const decodeQuestion = Schema.decodeUnknownOption(questionCodec);
 const decodeReadyOption = Schema.decodeUnknownOption(readyCodec);
 const decodeCopy = Schema.decodeUnknownOption(Schema.toCodecJson(InstalledCopy));
 const decodeState = Schema.decodeUnknownOption(Schema.toCodecJson(QuestionInboxState));
@@ -82,6 +83,27 @@ describe("InstalledCopy", () => {
       expect(decodeReady(sent).installedOn).toStrictEqual([installed]);
     },
   );
+});
+
+describe("question inbox decision", () => {
+  it.each([
+    { name: "an older question", fields: {} },
+    { name: "a linked decision", fields: { decision: { dir: "/repo", id: "decision-1" } } },
+  ])("round-trips $name", ({ fields }) => {
+    const input = { ...question, ...fields };
+    const decoded = Schema.decodeUnknownSync(questionCodec)(input);
+
+    expect(decoded).toStrictEqual(input);
+    expect(Schema.encodeSync(questionCodec)(decoded)).toStrictEqual(input);
+  });
+
+  it.each([
+    ["no directory", { id: "decision-1" }],
+    ["no id", { dir: "/repo" }],
+    ["a null value", null],
+  ])("refuses a decision with %s", (_name, decision) => {
+    expect(decodeQuestion({ ...question, decision })._tag).toBe("None");
+  });
 });
 
 describe("question inbox limits", () => {

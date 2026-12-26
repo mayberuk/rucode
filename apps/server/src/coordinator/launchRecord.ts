@@ -21,6 +21,8 @@ export const LaunchRecord = Schema.Struct({
   orchestratorSession: Schema.NullOr(Schema.String),
   providerInstance: Schema.NullOr(Schema.String),
   recordedAt: IsoDateTime,
+  /** When the job should be done. Absent and null both mean no expected time. */
+  doneBy: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
 export type LaunchRecord = typeof LaunchRecord.Type;
 
