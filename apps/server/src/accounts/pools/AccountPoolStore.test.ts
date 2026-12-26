@@ -1,0 +1,263 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { AccountPoolKey, EnvironmentId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ServerConfig from "../../config.ts";
+import * as AccountRegistryStore from "../AccountRegistryStore.ts";
+import * as AccountPoolStore from "./AccountPoolStore.ts";
+
+const layer = ServerConfig.layerTest(process.cwd(), { prefix: "account-pools-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+const environmentId = EnvironmentId.make("here");
+const poolId = AccountPoolKey.make("opaque");
+const stamp = { at: 100, by: EnvironmentId.make("there") };
+const empty = {
+  version: 1,
+  accounts: [],
+  pools: [],
+  memberships: [],
+  machineDefaults: [],
+  instances: [],
+} as const;
+const pool = {
+  id: poolId,
+  provider: "codex",
+  existence: { removed: false, replacedBy: null, stamp },
+  settings: {
+    owner: null,
+    name: "Home",
+    switchAutomatically: true,
+    keep: { _tag: "percent", left: 9 },
+    stamp,
+    future: "retained",
+  },
+} as const;
+const remote = { ...empty, pools: [pool], future: { setting: 1 } };
+const rename = { _tag: "renamePool", poolId, name: "Main" } as const;
+const open = Effect.fn("test.open")(function* () {
+  const store = yield* AccountRegistryStore.open();
+  let registry = store.initial;
+  const pools = yield* AccountPoolStore.open({
+    environmentId,
+    changes: yield* Semaphore.make(1),
+    registry: () => registry,
+    registryWritable: store.writable,
+    saveRegistry: (next) =>
+      store.write(next).pipe(
+        Effect.map(() => {
+          registry = next;
+        }),
+      ),
+  });
+  return pools.service;
+});
+const files = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const dir = path.join(stateDir, "accounts");
+  yield* fs.makeDirectory(dir, { recursive: true });
+  return { fs, file: path.join(dir, "pools.json") };
+});
+
+it.effect("merges and publishes once, skipping identical and stale copies on disk and stream", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    const store = yield* open();
+    const stream = yield* store.subscribe().pipe(Stream.toQueue({ capacity: 8 }));
+    expect(yield* Queue.take(stream)).toEqual({
+      state: "notConverted",
+      conversion: null,
+      book: empty,
+    });
+    yield* store.merge(empty);
+    expect(yield* fs.exists(file)).toBe(false);
+    yield* store.merge(remote);
+    const saved = { state: "ready", conversion: null, book: remote };
+    expect(yield* Queue.take(stream)).toEqual(saved);
+    expect(JSON.parse(yield* fs.readFileString(file))).toEqual(remote);
+    expect(yield* (yield* open()).read).toEqual(saved);
+    const ino = (yield* fs.stat(file)).ino;
+    yield* store.merge(remote);
+    yield* store.merge({
+      ...remote,
+      pools: [
+        { ...pool, settings: { ...pool.settings, name: "Old", stamp: { ...stamp, at: 99 } } },
+      ],
+    });
+    expect((yield* fs.stat(file)).ino).toEqual(ino);
+    yield* store.edit(rename, "person");
+    const renamed = {
+      ...pool,
+      settings: { ...pool.settings, name: "Main", stamp: { by: environmentId, at: 101 } },
+    };
+    expect(yield* Queue.take(stream)).toEqual({ ...saved, book: { ...remote, pools: [renamed] } });
+    expect(JSON.parse(yield* fs.readFileString(file))).toEqual({ ...remote, pools: [renamed] });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("does not rewrite locally appended pools just to sort them on merge", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    const store = yield* open();
+    yield* store.merge(remote);
+    yield* store.edit(
+      { _tag: "createPool", poolId: AccountPoolKey.make("a"), provider: "codex", name: "First" },
+      "person",
+    );
+    const before = yield* fs.readFileString(file);
+    const ino = (yield* fs.stat(file)).ino;
+    yield* store.merge(remote);
+    expect(yield* fs.readFileString(file)).toBe(before);
+    expect((yield* fs.stat(file)).ino).toEqual(ino);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps an unreadable path untouched and refuses writes", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    yield* fs.makeDirectory(file);
+    const store = yield* open();
+    expect((yield* store.read).state).toBe("readOnly");
+    expect((yield* Effect.flip(store.edit(rename, "person"))).reason).toBe("bookReadOnly");
+    expect((yield* fs.stat(file)).type).toBe("Directory");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["before", "after"] as const)(
+  "recovers the actual disk state when a write fails %s rename",
+  (when) =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* files;
+      yield* fs.writeFileString(file, JSON.stringify(remote));
+      const failure = PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "rename",
+        description: "I/O failure",
+      });
+      const flaky = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) => {
+          expect(to).toBe(file);
+          expect(from).toMatch(/t3-write-[^/]+\/contents.tmp$/);
+          return when === "before"
+            ? Effect.fail(failure)
+            : fs.rename(from, to).pipe(Effect.andThen(Effect.fail(failure)));
+        },
+      });
+      const store = yield* open().pipe(Effect.provideService(FileSystem.FileSystem, flaky));
+      const edit = store.edit(rename, "person");
+      if (when === "before") expect((yield* Effect.flip(edit)).reason).toBe("bookReadOnly");
+      else yield* edit;
+      const expected =
+        when === "before"
+          ? remote
+          : {
+              ...remote,
+              pools: [
+                {
+                  ...pool,
+                  settings: {
+                    ...pool.settings,
+                    name: "Main",
+                    stamp: { at: 101, by: environmentId },
+                  },
+                },
+              ],
+            };
+      expect((yield* store.read).book).toEqual(expected);
+      expect(JSON.parse(yield* fs.readFileString(file))).toEqual(expected);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("serializes concurrent edits and stamps both with the local clock", () =>
+  Effect.gen(function* () {
+    const store = yield* open();
+    yield* store.merge(remote);
+    yield* TestClock.adjust("1 second");
+    yield* Effect.all(
+      [
+        store.edit(rename, "person"),
+        store.edit({ _tag: "setPoolSwitch", poolId, switchAutomatically: false }, "person"),
+      ],
+      { concurrency: "unbounded" },
+    );
+    expect((yield* (yield* open()).read).book).toEqual({
+      ...remote,
+      pools: [
+        {
+          ...pool,
+          settings: {
+            ...pool.settings,
+            name: "Main",
+            switchAutomatically: false,
+            stamp: { by: environmentId, at: 1001 },
+          },
+        },
+      ],
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { name: "invalid JSON", contents: "{" },
+  { name: "invalid records", contents: JSON.stringify({ ...remote, accounts: [null] }) },
+  { name: "unsupported version", contents: JSON.stringify({ ...remote, version: 2 }) },
+])(
+  "protects a file containing $name both at startup and after an external change",
+  ({ contents }) =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* files;
+      const running = yield* open();
+      yield* fs.writeFileString(file, contents);
+      const reopened = yield* open();
+      expect((yield* reopened.read).state).toBe("readOnly");
+      for (const store of [running, reopened]) {
+        expect(
+          (yield* Effect.flip(
+            store.edit({ _tag: "createPool", poolId, provider: "codex", name: "Main" }, "person"),
+          )).reason,
+        ).toBe("bookReadOnly");
+        expect((yield* Effect.flip(store.merge(remote))).reason).toBe("bookReadOnly");
+        expect(yield* store.read).toEqual({ state: "readOnly", conversion: null, book: empty });
+        expect(yield* fs.readFileString(file)).toBe(contents);
+      }
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses agents and invalid edits without mutating a valid book", () =>
+  Effect.gen(function* () {
+    const store = yield* open();
+    yield* store.merge(remote);
+    expect((yield* Effect.flip(store.edit(rename, "agent"))).reason).toBe("personRequired");
+    expect(
+      (yield* Effect.flip(
+        store.edit({ ...rename, poolId: AccountPoolKey.make("missing") }, "person"),
+      )).reason,
+    ).toBe("poolNotFound");
+    expect((yield* store.read).book).toEqual(remote);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("has nothing to undo, repeat or dismiss before conversion", () =>
+  Effect.gen(function* () {
+    const store = yield* open();
+    expect((yield* Effect.flip(store.undoConversion())).reason).toBe("nothingToUndo");
+    expect((yield* Effect.flip(store.convertAgain())).reason).toBe("nothingToUndo");
+    yield* store.dismissNotice();
+    expect(yield* store.read).toEqual({ state: "notConverted", conversion: null, book: empty });
+    const { fs, file } = yield* files;
+    expect(yield* fs.exists(file)).toBe(false);
+  }).pipe(Effect.provide(layer)),
+);

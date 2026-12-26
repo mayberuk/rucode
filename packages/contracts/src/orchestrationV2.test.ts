@@ -108,6 +108,18 @@ describe("orchestration V2 contracts", () => {
       },
       { name: "an automatic account mode", fields: { accountMode: { _tag: "automatic" } } },
       { name: "a pinned account mode", fields: { accountMode: pinned } },
+      {
+        name: "a pick and its crossing",
+        fields: {
+          choice: { _tag: "picked", accountKey: "account:spare" },
+          poolId: "pool:personal",
+          crossing: {
+            target: { _tag: "account", accountKey: "account:spare" },
+            fromOwner: "personal",
+            toOwner: "org:work",
+          },
+        },
+      },
     ])("keeps $name in the command on decode and encode", ({ fields }) => {
       const command = { ...create, ...fields };
       expect(decode(command)).toStrictEqual(command);
@@ -152,6 +164,44 @@ describe("orchestration V2 contracts", () => {
     const codec = Schema.toCodecJson(OrchestrationV2Command);
     const decode = Schema.decodeUnknownSync(codec);
     const encode = Schema.encodeSync(codec);
+    const picked = { _tag: "picked", accountKey: "account:spare" };
+    const crossing = {
+      target: { _tag: "account", accountKey: "account:spare" },
+      fromOwner: "personal",
+      toOwner: "org:work",
+    };
+    it.each([
+      { choice: picked, poolId: "pool:a", crossing },
+      { poolId: "pool:b" },
+      { choice: { _tag: "automatic" }, createdBy: "agent" },
+    ])("round-trips an account choice %j", (fields) => {
+      const command = {
+        type: "thread.account-choice.set",
+        commandId: "choice-1",
+        threadId: "thread-1",
+        ...fields,
+      };
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
+    it("retains a named login when decoding a delegation", () => {
+      const command = {
+        type: "delegated_task.request",
+        commandId: "delegate",
+        parentThreadId: "parent",
+        parentRunId: "run",
+        parentNodeId: "node",
+        task: "Research",
+        modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+        accountChoice: picked,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      };
+      expect(encode(decode(command))).toStrictEqual(command);
+    });
+
     const setMode = {
       type: "thread.account-mode.set",
       commandId: "account-mode-1",

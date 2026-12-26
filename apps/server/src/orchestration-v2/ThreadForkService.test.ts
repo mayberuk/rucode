@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AccountKey,
+  AccountPoolKey,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -134,6 +136,65 @@ const planFork = (
       createdAt: forkCreatedAt,
     });
   }).pipe(Effect.provide(ThreadForkService.layer));
+
+const accountKey = AccountKey.make("spare");
+const poolId = AccountPoolKey.make("work");
+const pin = { _tag: "pinned", accountKey } as const;
+const original = ThreadId.make("original");
+it.effect.each([
+  {
+    name: "discards the pick and permission to spend kept usage",
+    source: {
+      accountChoice: { _tag: "picked", accountKey, spendKept: true },
+      accountMode: { _tag: "automatic" },
+    },
+    choice: undefined,
+    mode: undefined,
+  },
+  {
+    name: "keeps the source of an inherited pin",
+    source: { accountChoice: { ...pin, inheritedFrom: original }, accountMode: pin },
+    choice: { ...pin, inheritedFrom: original },
+    mode: pin,
+  },
+  {
+    name: "inherits an old pin from its source",
+    source: { accountMode: pin },
+    choice: { ...pin, inheritedFrom: sourceThreadId },
+    mode: pin,
+  },
+  {
+    name: "leaves a pending return on its source",
+    source: { accountMode: { _tag: "returnAtReset", accountKey, at: snoozedUntil } },
+    choice: undefined,
+    mode: undefined,
+  },
+] as const)("a fork $name and never copies a crossing", ({ source, choice, mode }) =>
+  Effect.gen(function* () {
+    const run = makeSourceRun("completed");
+    const { targetThread } = yield* planFork(run, {
+      ...makeSourceProjection(run),
+      thread: {
+        ...makeSourceThread(),
+        ...source,
+        accountPool: { from: "machine", poolId },
+        acceptedCrossings: [
+          {
+            target: { _tag: "account", accountKey },
+            fromOwner: "personal",
+            toOwner: "org:work",
+            at: sourceCreatedAt,
+          },
+        ],
+      },
+    });
+    assert.deepEqual(targetThread.accountPool, { from: "parent", poolId });
+    assert.deepEqual(targetThread.accountChoice, choice);
+    assert.deepEqual(targetThread.accountMode, mode);
+    assert.isUndefined(targetThread.acceptedCrossings);
+    assert.deepEqual(targetThread.modelSelection, modelSelection);
+  }),
+);
 
 it.effect.each([
   { from: true, to: true },

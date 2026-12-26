@@ -1,0 +1,535 @@
+import {
+  AccountPoolBook,
+  AccountPoolError,
+  AccountPoolKey,
+  COMPANY_BACKUP_KEEP,
+  DEFAULT_KEEP,
+  type AccountKey,
+  type AccountPool,
+  type AccountPoolEdit,
+  type AccountPoolSnapshot,
+  type AccountRegistryEntry,
+  type AccountRegistryError,
+  type EnvironmentId,
+  type PoolBookAccount,
+  type PoolBookPool,
+  type PoolBookStamp,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
+import { applyPoolEdit, emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
+import { derivedPoolKey, effectivePoolKey, poolScopeOf } from "@t3tools/shared/accountRegistry";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Record from "effect/Record";
+import * as Schema from "effect/Schema";
+import type * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as ServerConfig from "../../config.ts";
+import type { Registry } from "../AccountRegistryStore.ts";
+
+type Operation = Effect.Effect<void, AccountPoolError>;
+type Author = "person" | "agent";
+
+export class AccountPoolStore extends Context.Service<
+  AccountPoolStore,
+  {
+    readonly subscribe: () => Stream.Stream<AccountPoolSnapshot>;
+    readonly read: Effect.Effect<AccountPoolSnapshot>;
+    readonly merge: (book: AccountPoolBook) => Operation;
+    readonly edit: (edit: AccountPoolEdit, author: Author) => Operation;
+    readonly undoConversion: () => Operation;
+    readonly convertAgain: () => Operation;
+    readonly dismissNotice: () => Operation;
+  }
+>()("t3/accounts/pools/AccountPoolStore") {}
+
+const isPoolError = Schema.is(AccountPoolError);
+const file = Schema.fromJsonString(Schema.toCodecJson(AccountPoolBook));
+const decode = Schema.decodeEffect(file);
+const encode = Schema.encodeEffect(file);
+const readOnly = new AccountPoolError({
+  reason: "bookReadOnly",
+  message: "The account pools are read-only.",
+});
+const nothingToUndo = new AccountPoolError({
+  reason: "nothingToUndo",
+  message: "There is no conversion to undo.",
+});
+const accountOwner = (entry: AccountRegistryEntry) =>
+  entry.planKind === "individual" ? "personal" : `org:${entry.organizationId ?? "none"}`;
+
+export function registryPools(data: Registry) {
+  const pools = new Map<AccountPoolKey, AccountPool & { accountKeys: AccountKey[] }>();
+  for (const entry of Object.values(data.accounts)) {
+    const key = effectivePoolKey(entry);
+    const existing = pools.get(key);
+    if (existing) {
+      existing.accountKeys.push(entry.key);
+      continue;
+    }
+    const scope = poolScopeOf(key);
+    const org = key.slice(`${entry.provider}:org:`.length);
+    const saved = data.poolNames[key];
+    pools.set(key, {
+      key,
+      provider: entry.provider,
+      scope,
+      organizationId: scope === "personal" || org === "none" ? null : org,
+      name: saved?.name ?? null,
+      nameUpdatedAt: saved?.updatedAt ?? null,
+      accountKeys: [entry.key],
+    });
+  }
+  return pools;
+}
+
+function fromRegistry(data: Registry, environmentId: EnvironmentId): AccountPoolBook {
+  const stamp = { at: 0, by: environmentId };
+  const existence = { removed: false, stamp };
+  const entries = Object.values(data.accounts);
+  const pools = registryPools(data);
+  const backupOrder = new Map<AccountPoolKey, number>();
+  return {
+    version: 1,
+    accounts: entries.map((entry) => ({
+      key: entry.key,
+      provider: entry.provider,
+      kind: "plan",
+      owner: accountOwner(entry),
+      existence,
+      settings: { name: entry.label, icon: entry.icon, color: entry.color, stamp },
+    })),
+    pools: [...pools.values()].map(({ key, name, provider, scope, organizationId }) => ({
+      id: key,
+      provider,
+      existence: { ...existence, replacedBy: null },
+      settings: {
+        name,
+        owner: scope === "personal" ? "personal" : `org:${organizationId ?? "none"}`,
+        switchAutomatically: true,
+        keep: DEFAULT_KEEP,
+        stamp,
+      },
+    })),
+    memberships: entries.map((entry) => {
+      const poolId = effectivePoolKey(entry);
+      const crossing = poolId !== derivedPoolKey(entry);
+      const order = crossing ? (backupOrder.get(poolId) ?? 0) : 0;
+      if (crossing) backupOrder.set(poolId, order + 1);
+      return {
+        accountKey: entry.key,
+        poolId,
+        existence: {
+          ...existence,
+          crossingAcceptedAt: crossing ? DateTime.toEpochMillis(entry.updatedAt) : null,
+        },
+        settings: { backup: crossing, order, keep: crossing ? COMPANY_BACKUP_KEEP : null, stamp },
+      };
+    }),
+    machineDefaults: [],
+    instances: Record.keys(data.bindings).map((instanceId) => {
+      const { accountKey } = data.bindings[instanceId]!;
+      const entry = data.accounts[accountKey];
+      return {
+        environmentId,
+        instanceId,
+        accountKey,
+        poolId: entry ? effectivePoolKey(entry) : null,
+        sharesLoginOf: null,
+        stamp,
+      };
+    }),
+  };
+}
+
+function resolvePool(book: AccountPoolBook, key: AccountPoolKey) {
+  let pool = book.pools.find((p) => p.id === key);
+  const visited = new Set<AccountPoolKey>();
+  while (pool?.existence.removed) {
+    const next = pool.existence.replacedBy;
+    if (next === null || visited.has(next)) return undefined;
+    visited.add(next);
+    pool = book.pools.find((p) => p.id === next);
+  }
+  return pool;
+}
+
+export function primaryPools(book: AccountPoolBook) {
+  const pools = new Map(book.pools.filter((p) => !p.existence.removed).map((p) => [p.id, p]));
+  const accounts = new Map(
+    book.accounts.filter((a) => !a.existence.removed).map((a) => [a.key, a]),
+  );
+  const selected = new Map<AccountKey, PoolBookPool>();
+  for (const member of book.memberships) {
+    if (member.existence.removed) continue;
+    const account = accounts.get(member.accountKey);
+    const pool = pools.get(member.poolId);
+    if (!account || !pool || pool.provider !== account.provider) continue;
+    const current = selected.get(account.key);
+    const own = pool.settings.owner === account.owner;
+    if (
+      !current ||
+      (own === (current.settings.owner === account.owner) ? pool.id < current.id : own)
+    ) {
+      selected.set(account.key, pool);
+    }
+  }
+  return selected;
+}
+
+function withLoginOwners(book: AccountPoolBook, registry: Registry): AccountPoolBook {
+  return {
+    ...book,
+    accounts: book.accounts.map((account) => {
+      const entry = registry.accounts[account.key];
+      return entry && Object.hasOwn(registry.accounts, account.key)
+        ? { ...account, owner: accountOwner(entry), provider: entry.provider, kind: "plan" }
+        : account;
+    }),
+  };
+}
+
+function mirror(book: AccountPoolBook, data: Registry): Registry {
+  const accounts = { ...data.accounts };
+  const poolNames = { ...data.poolNames };
+  for (const { key, settings, existence } of book.accounts) {
+    const entry = accounts[key];
+    if (!entry || !Object.hasOwn(accounts, key) || existence.removed) continue;
+    const { name: label, icon, color, stamp } = settings;
+    if (entry.label === label && entry.icon === icon && entry.color === color) continue;
+    accounts[key] = { ...entry, label, icon, color, updatedAt: DateTime.makeUnsafe(stamp.at) };
+  }
+  const legacyPools = new Set(Object.values(accounts).map(effectivePoolKey));
+  for (const { id, settings, existence } of book.pools) {
+    if (!legacyPools.has(id) && !Object.hasOwn(poolNames, id)) continue;
+    if (existence.removed || (poolNames[id]?.name ?? null) === settings.name) continue;
+    poolNames[id] = { name: settings.name, updatedAt: DateTime.makeUnsafe(settings.stamp.at) };
+  }
+  return { ...data, accounts, poolNames };
+}
+
+type RegistryChange =
+  | {
+      readonly kind: "bind";
+      readonly instanceId: ProviderInstanceId;
+      readonly poolKey?: AccountPoolKey;
+    }
+  | { readonly kind: "update"; readonly accountKey: AccountKey; readonly poolKey?: AccountPoolKey }
+  | { readonly kind: "signOut"; readonly instanceId: ProviderInstanceId };
+
+export const open = Effect.fn("AccountPoolStore.open")(function* ({
+  environmentId,
+  changes,
+  registry,
+  registryWritable,
+  saveRegistry,
+}: {
+  environmentId: EnvironmentId;
+  changes: Semaphore.Semaphore;
+  registry: () => Registry;
+  registryWritable: Effect.Effect<void, AccountRegistryError>;
+  saveRegistry: (next: Registry) => Effect.Effect<void, AccountRegistryError>;
+}) {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const filePath = path.join(stateDir, "accounts", "pools.json");
+  const readFile = fs.readFileString(filePath).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.succeed(null),
+    ),
+  );
+  const loaded = yield* Effect.gen(function* () {
+    const contents = yield* readFile;
+    const book =
+      contents === null ? fromRegistry(registry(), environmentId) : yield* decode(contents);
+    return { contents, book: withLoginOwners(book, registry()) };
+  }).pipe(
+    Effect.catch(() =>
+      Effect.logWarning("Account pools are unreadable. Writes are disabled.").pipe(Effect.as(null)),
+    ),
+  );
+  let lastContents = loaded?.contents;
+  const snapshots = yield* SubscriptionRef.make<AccountPoolSnapshot>({
+    book: loaded?.book ?? fromRegistry(registry(), environmentId),
+    state: !loaded ? "readOnly" : loaded.contents === null ? "notConverted" : "ready",
+    conversion: null,
+  });
+  const read = SubscriptionRef.get(snapshots);
+  const subscribe = () => SubscriptionRef.changes(snapshots);
+  const writable = Effect.gen(function* () {
+    if (lastContents === undefined) return yield* readOnly;
+    const current = yield* readFile.pipe(Effect.orElseSucceed(() => undefined));
+    if (current !== lastContents) {
+      lastContents = undefined;
+      yield* SubscriptionRef.set(snapshots, { ...(yield* read), state: "readOnly" as const });
+      return yield* readOnly;
+    }
+  });
+  const write = Effect.fn("AccountPoolStore.write")(function* (book: AccountPoolBook) {
+    yield* writable;
+    const current = yield* read;
+    if (Equal.equals(book, current.book)) return;
+    const contents = yield* encode(book).pipe(Effect.mapError(() => readOnly));
+    yield* writeFileStringAtomically({ filePath, contents, beforeRename: writable }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.catch(() =>
+        Effect.gen(function* () {
+          if ((yield* readFile.pipe(Effect.orElseSucceed(() => null))) !== contents)
+            return yield* readOnly;
+        }),
+      ),
+    );
+    lastContents = contents;
+    yield* SubscriptionRef.set(snapshots, { ...current, state: "ready" as const, book });
+  });
+  const persist = Effect.fn("AccountPoolStore.persist")(function* (book: AccountPoolBook) {
+    const next = mirror(book, registry());
+    const changed = !Equal.equals(next, registry());
+    if (changed) yield* registryWritable.pipe(Effect.mapError(() => readOnly));
+    yield* write(book);
+    if (changed) yield* saveRegistry(next).pipe(Effect.mapError(() => readOnly));
+  });
+  const report = (error: AccountPoolError) =>
+    Effect.logWarning("Pool edit refused", { reason: error.reason });
+  const merge = Effect.fn("AccountPoolStore.merge")(
+    function* (book: AccountPoolBook) {
+      const current = yield* read;
+      if (current.state === "readOnly") return yield* readOnly;
+      if (Equal.equals(current.book, book)) return;
+      // A local edit appends rows. Merge orders them by id even when every stamp loses.
+      const local = mergePoolBooks(emptyPoolBook(), current.book);
+      const merged = withLoginOwners(mergePoolBooks(local, book), registry());
+      if (!Equal.equals(merged, local)) yield* persist(merged);
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+    Effect.tapError(report),
+  );
+
+  const apply = Effect.fn("AccountPoolStore.apply")(function* (
+    book: AccountPoolBook,
+    edit: AccountPoolEdit,
+    author: Author,
+  ) {
+    const result = applyPoolEdit(book, edit, {
+      environmentId,
+      person: author === "person",
+      now: yield* Clock.currentTimeMillis,
+    });
+    if (isPoolError(result)) return yield* result;
+    return result;
+  });
+  const edit = Effect.fn("AccountPoolStore.edit")(
+    function* (edit: AccountPoolEdit, author: Author) {
+      const current = yield* read;
+      if (current.state === "readOnly") return yield* readOnly;
+      yield* persist(yield* apply(current.book, edit, author));
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+    Effect.tapError(report),
+  );
+
+  const rename = Effect.fn("AccountPoolStore.rename")(
+    function* (key: AccountPoolKey, name: string | null) {
+      const { book } = yield* read;
+      const pool = resolvePool(book, key);
+      if (!pool)
+        return yield* new AccountPoolError({ reason: "poolNotFound", message: "Unknown pool." });
+      yield* persist(yield* apply(book, { _tag: "renamePool", poolId: pool.id, name }, "person"));
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+    Effect.tapError(report),
+  );
+
+  const place = Effect.fn("AccountPoolStore.place")(function* (
+    book: AccountPoolBook,
+    entry: AccountRegistryEntry,
+    key: AccountPoolKey,
+    move: boolean,
+  ) {
+    const owner = accountOwner(entry);
+    const requested = resolvePool(book, key);
+    const otherProvider = entry.provider === "codex" ? "claudeAgent" : "codex";
+    if (
+      (requested && requested.provider !== entry.provider) ||
+      (!requested && key === derivedPoolKey({ ...entry, provider: otherProvider }))
+    ) {
+      return yield* new AccountPoolError({
+        reason: "providerMismatch",
+        message: "Different provider.",
+      });
+    }
+    const current = primaryPools(book).get(entry.key);
+    let target =
+      requested && (requested.settings.owner === null || requested.settings.owner === owner)
+        ? requested
+        : book.pools.find(
+            (p) =>
+              !p.existence.removed && p.provider === entry.provider && p.settings.owner === owner,
+          );
+    if (!target) {
+      const stamp = { by: environmentId, at: Math.max(1, yield* Clock.currentTimeMillis) };
+      target = {
+        id: AccountPoolKey.make(SecureRandom.uuidV4Unsafe()),
+        provider: entry.provider,
+        existence: { removed: false, replacedBy: null, stamp },
+        settings: { name: null, owner, switchAutomatically: true, keep: DEFAULT_KEEP, stamp },
+      };
+      book = { ...book, pools: [...book.pools, target] };
+    }
+    if (move && current && current.id !== target.id) {
+      book = yield* apply(
+        book,
+        { _tag: "removeMember", accountKey: entry.key, poolId: current.id },
+        "person",
+      );
+    }
+    return yield* apply(
+      book,
+      { _tag: "addMember", accountKey: entry.key, poolId: target.id },
+      "person",
+    );
+  });
+
+  // The registry holds the same permit as merge and edit across the two file writes.
+  const prepare = Effect.fn("AccountPoolStore.prepare")(function* (
+    next: Registry,
+    change?: RegistryChange,
+  ): Effect.fn.Return<Operation, AccountPoolError> {
+    const current = yield* read;
+    const previous = registry();
+    if (!change && previous.accounts === next.accounts) return Effect.void;
+    if (current.state === "readOnly") {
+      if (change?.kind === "update" || change?.kind === "bind") return yield* readOnly;
+      return Effect.void;
+    }
+    yield* writable;
+    const accountKey =
+      change?.kind === "bind"
+        ? next.bindings[change.instanceId]!.accountKey
+        : change?.kind === "update"
+          ? change.accountKey
+          : undefined;
+    const entry = accountKey === undefined ? undefined : next.accounts[accountKey];
+    const canDerive =
+      !change ||
+      (change.kind === "bind" &&
+        entry &&
+        (change.poolKey === undefined || change.poolKey === derivedPoolKey(entry)) &&
+        Object.keys(previous.accounts).every((key) => Object.hasOwn(next.accounts, key)));
+    if (current.state === "notConverted" && canDerive) {
+      const derived = fromRegistry(next, environmentId);
+      return Equal.equals(current.book, derived)
+        ? Effect.void
+        : SubscriptionRef.set(snapshots, { ...current, book: derived });
+    }
+    let book = withLoginOwners(current.book, next);
+    const now = yield* Clock.currentTimeMillis;
+    const tick = (stamp?: PoolBookStamp) => ({
+      ...stamp,
+      by: environmentId,
+      at: Math.max(now, (stamp?.at ?? 0) + 1),
+    });
+    if (entry && (change?.kind === "bind" || change?.kind === "update")) {
+      const { key } = entry;
+      const existing = book.accounts.find((a) => a.key === key);
+      if (!existing || existing.existence.removed) {
+        if (change.kind === "update") {
+          return yield* new AccountPoolError({
+            reason: "accountNotFound",
+            message: "Unknown account.",
+          });
+        }
+        const account: PoolBookAccount = {
+          ...existing,
+          key,
+          provider: entry.provider,
+          kind: "plan",
+          owner: accountOwner(entry),
+          existence: {
+            ...existing?.existence,
+            removed: false,
+            stamp: tick(existing?.existence.stamp),
+          },
+          settings: {
+            ...existing?.settings,
+            name: entry.label,
+            icon: entry.icon,
+            color: entry.color,
+            stamp: tick(existing?.settings.stamp),
+          },
+        };
+        book = { ...book, accounts: [...book.accounts.filter((a) => a.key !== key), account] };
+        book = yield* place(book, entry, change.poolKey ?? derivedPoolKey(entry), false);
+      } else {
+        const { label: name, icon, color } = entry;
+        const settings = existing.settings;
+        if (settings.name !== name || settings.icon !== icon || settings.color !== color) {
+          book = yield* apply(
+            book,
+            { _tag: "updateAccount", accountKey: key, name, icon, color },
+            "person",
+          );
+        }
+        if (change.kind === "update" && change.poolKey !== undefined) {
+          book = yield* place(book, entry, change.poolKey, true);
+        }
+      }
+    }
+    if (change) {
+      const selected = primaryPools(book);
+      const instances = [...book.instances];
+      const ids =
+        change.kind === "update"
+          ? Record.keys(next.bindings).filter(
+              (id) => next.bindings[id]?.accountKey === change.accountKey,
+            )
+          : [change.instanceId];
+      for (const instanceId of ids) {
+        const index = instances.findIndex(
+          (row) => row.environmentId === environmentId && row.instanceId === instanceId,
+        );
+        const old = instances[index];
+        const accountKey = next.bindings[instanceId]?.accountKey ?? null;
+        const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
+        if (old?.accountKey === accountKey && old.poolId === poolId) continue;
+        instances[index < 0 ? instances.length : index] = {
+          ...old,
+          instanceId,
+          environmentId,
+          accountKey,
+          poolId,
+          sharesLoginOf: old?.sharesLoginOf ?? null,
+          stamp: tick(old?.stamp),
+        };
+      }
+      book = { ...book, instances };
+    }
+    return write(book).pipe(Effect.tapError(report));
+  }, Effect.tapError(report));
+
+  const service = AccountPoolStore.of({
+    subscribe,
+    read,
+    merge,
+    edit,
+    undoConversion: Effect.fn("AccountPoolStore.undoConversion")(() => Effect.fail(nothingToUndo)),
+    convertAgain: Effect.fn("AccountPoolStore.convertAgain")(() => Effect.fail(nothingToUndo)),
+    dismissNotice: Effect.fn("AccountPoolStore.dismissNotice")(() => Effect.void),
+  });
+  return { service, prepare, rename };
+});

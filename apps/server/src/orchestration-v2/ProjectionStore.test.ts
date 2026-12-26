@@ -3176,12 +3176,24 @@ it.effect.each([
         { readonly type: "thread.created" }
       >;
       yield* store.apply(created);
+      const account = {
+        accountChoice: accountMode,
+        accountPool: { poolId: AccountPoolKey.make("pool:work"), from: "thread" },
+        acceptedCrossings: [
+          {
+            target: { _tag: "pool", poolId: AccountPoolKey.make("pool:work") },
+            fromOwner: "personal",
+            toOwner: "org:work",
+            at: recordsAt(1),
+          },
+        ],
+      } as const;
       yield* store.apply({
         id: EventId.make("event:account-mode-reload:mode"),
         type: "thread.account-mode-updated",
         threadId: id,
         occurredAt: recordsAt(1),
-        payload: { ...created.payload, accountMode },
+        payload: { ...created.payload, accountMode, ...account },
       });
       const switchRecord: AccountSwitchRecord = {
         switchId: "switch:reload",
@@ -3242,6 +3254,16 @@ it.effect.each([
 
       assert.deepEqual(reopened.projection.thread.accountMode, accountMode);
       assert.deepEqual(reopened.shell?.accountMode, accountMode);
+      for (const thread of [
+        reopened.projection.thread,
+        reopened.window.thread,
+        reopened.shell,
+        ProjectionStore.threadShellFromProjection(reopened.projection),
+      ]) {
+        assert.deepEqual(thread?.accountChoice, account.accountChoice);
+        assert.deepEqual(thread?.accountPool, account.accountPool);
+        assert.deepEqual(thread?.acceptedCrossings, account.acceptedCrossings);
+      }
       assert.deepEqual(
         reopened.projection.turnItems.filter((item) => item.type === "account_switch"),
         [switchItem],

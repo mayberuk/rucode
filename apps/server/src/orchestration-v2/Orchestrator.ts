@@ -8,6 +8,7 @@ import type {
   OrchestrationV2ThreadHistoryPage,
   ProjectId,
   ServerSettings as ServerSettingsValue,
+  ThreadAccountChoice,
   ThreadAccountMode,
   ThreadGroup,
 } from "@t3tools/contracts";
@@ -99,6 +100,7 @@ import {
   ThreadId,
   TurnItemId,
   type AccountSwitchRecord,
+  threadAccountChoice,
   TrimmedNonEmptyString,
   WORKSPACE_MISSING_ERROR_CODE,
   managedRuntimeModeCeilingMessage,
@@ -292,6 +294,7 @@ import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePoli
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
+  inheritedThreadAccount,
   makeSubagentChildThread,
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
@@ -917,6 +920,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.group.set":
     case "thread.tool-overrides.set":
     case "thread.account-mode.set":
+    case "thread.account-choice.set":
     case "thread.account-switch.settle":
     case "thread.visit":
     case "thread.mark-unread":
@@ -1426,6 +1430,43 @@ function withModelSelection(
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     ...(launchInstanceId === undefined ? {} : { launchInstanceId }),
+  };
+}
+
+function accountChoiceFields(accountChoice: ThreadAccountChoice) {
+  const accountMode: ThreadAccountMode =
+    accountChoice._tag === "picked"
+      ? { _tag: "automatic" }
+      : accountChoice._tag === "pinned"
+        ? { _tag: "pinned", accountKey: accountChoice.accountKey }
+        : accountChoice;
+  return { accountChoice, accountMode };
+}
+
+function turnAccountUpdate(
+  thread: OrchestrationV2AppThread,
+  decision: TurnStartDecision,
+  now: DateTime.Utc,
+) {
+  const clear = decision._tag === "move" && decision.clearsMode;
+  const pool = decision.assignPool;
+  if (
+    !clear &&
+    (pool === undefined ||
+      (pool.poolId === thread.accountPool?.poolId && pool.from === thread.accountPool.from))
+  )
+    return;
+  return {
+    type: "thread.account-mode-updated" as const,
+    threadId: thread.id,
+    providerInstanceId: thread.providerInstanceId,
+    occurredAt: now,
+    payload: {
+      ...thread,
+      updatedAt: now,
+      ...(clear && accountChoiceFields({ _tag: "automatic" })),
+      ...(pool && { accountPool: pool }),
+    },
   };
 }
 
@@ -2954,6 +2995,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     cause: unknown,
     queuedRunId?: RunId,
+    decision?: TurnStartDecision,
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
@@ -2997,7 +3039,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           code: handoffUnsupported ? "context_handoff_unsupported" : "queued_start_failed",
           class: handoffUnsupported ? "validation_error" : "unknown",
         });
+    const accountUpdate = decision && turnAccountUpdate(projection.thread, decision, now);
     yield* writeSystemEvents([
+      ...(accountUpdate ? [accountUpdate] : []),
       ...retainedUserItems.map((item) => {
         const failedItem = {
           ...item,
@@ -3324,7 +3368,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failureClass = failure?.class;
       if (accountDecision._tag === "refuse") {
         if (failure?.code !== accountRefusalCode(accountDecision.error)) {
-          return yield* accountDecision.error;
+          return yield* failQueuedRunStart(
+            threadId,
+            accountDecision.error,
+            storedQueuedRun.id,
+            accountDecision,
+          );
         }
         // The run before this one already told the user. Failing each waiting message, or buffered
         // wake, in turn would consume them all.
@@ -4070,6 +4119,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRun.modelSelection,
         accountSwitch,
       );
+      const accountUpdate = turnAccountUpdate(switchedThread, accountDecision, now);
       yield* writeSystemEvents(
         [
           ...(selectionChanged ||
@@ -4087,21 +4137,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 },
               ]
             : []),
-          ...(accountSwitch?.clearsMode === true
-            ? [
-                {
-                  type: "thread.account-mode-updated" as const,
-                  threadId,
-                  providerInstanceId: queuedRun.providerInstanceId,
-                  occurredAt: now,
-                  payload: {
-                    ...switchedThread,
-                    accountMode: { _tag: "automatic" as const },
-                    updatedAt: now,
-                  },
-                },
-              ]
-            : []),
+          ...(accountUpdate ? [accountUpdate] : []),
           ...(accountSwitch === null
             ? []
             : [
@@ -5230,11 +5266,96 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nativeThreadId: ref.nativeId,
     });
 
+  const sameAccountProvider = Effect.fnUntraced(function* (
+    parent: OrchestrationV2AppThread,
+    instanceId: ProviderInstanceId,
+  ) {
+    if (parent.providerInstanceId === instanceId) return true;
+    if (!parent.accountPool && threadAccountChoice(parent)._tag !== "pinned") return false;
+    const driver = Effect.fnUntraced(
+      function* (id: ProviderInstanceId) {
+        const provider = yield* providerAdapters.getMetadata?.(id) ?? providerAdapters.get(id);
+        return provider.driver;
+      },
+      Effect.orElseSucceed(() => null),
+    );
+    const source = yield* driver(parent.providerInstanceId);
+    return source !== null && source === (yield* driver(instanceId));
+  });
+
+  const checkedAccountFields = Effect.fn("Orchestrator.checkedAccountFields")(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { type: "thread.create" | "thread.account-choice.set" }
+    >,
+    modelSelection: ModelSelection,
+    now: DateTime.Utc,
+    thread?: OrchestrationV2AppThread,
+  ) {
+    const { poolId, crossing } = command;
+    const choice =
+      command.choice ??
+      (command.type === "thread.create" ? command.accountMode : undefined) ??
+      (poolId === undefined ? undefined : { _tag: "automatic" as const });
+    const previous = thread && threadAccountChoice(thread);
+    const refuse = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    if (
+      command.createdBy !== undefined &&
+      command.createdBy !== "user" &&
+      (crossing ||
+        (choice?._tag === "picked" && choice.spendKept) ||
+        previous?._tag === "picked" ||
+        previous?._tag === "pinned")
+    ) {
+      return yield* refuse("personRequired");
+    }
+    const planner = accountPlanner.current;
+    if (crossing && planner?.checkCrossing) {
+      yield* planner
+        .checkCrossing({
+          modelSelection,
+          choice: choice ?? previous,
+          poolId: poolId ?? thread?.accountPool?.poolId,
+          crossing,
+        })
+        .pipe(Effect.mapError((error) => refuse(error.reason)));
+    }
+    const fields = choice && accountChoiceFields(choice);
+    if (
+      thread &&
+      planner &&
+      fields &&
+      choice?._tag !== "picked" &&
+      (poolId === undefined || fields.accountMode._tag !== "automatic")
+    ) {
+      yield* planner
+        .validateAccountMode(
+          thread,
+          fields.accountMode,
+          yield* disabledInstancesFor(thread.projectId),
+        )
+        .pipe(Effect.mapError((error) => refuse(error.message)));
+    }
+    return {
+      ...fields,
+      ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
+      ...(crossing && {
+        acceptedCrossings: [...(thread?.acceptedCrossings ?? []), { ...crossing, at: now }],
+      }),
+    };
+  });
+
   const planNewThreadSelection = Effect.fn("Orchestrator.planNewThreadSelection")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     projectId: ProjectId,
     modelSelection: ModelSelection,
     accountMode: ThreadAccountMode | undefined,
+    accountChoice: ThreadAccountChoice | undefined,
     launchInstanceId?: ProviderInstanceId,
   ) {
     const planner = accountPlanner.current;
@@ -5245,6 +5366,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .planThreadCreate({
         modelSelection,
         accountMode,
+        accountChoice,
         launchInstanceId,
         isInstanceDisabled: yield* disabledInstancesFor(projectId),
       })
@@ -5297,6 +5419,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    const now = yield* DateTime.now;
+    const inherited =
+      parent && (yield* sameAccountProvider(parent, command.modelSelection.instanceId))
+        ? inheritedThreadAccount(parent)
+        : undefined;
+    const account = yield* checkedAccountFields(command, command.modelSelection, now);
     // A native import resumes a conversation stored in the named instance's home.
     const planned =
       command.importedNativeThread === undefined
@@ -5304,11 +5432,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             command,
             command.projectId,
             command.modelSelection,
-            command.accountMode,
+            account.accountMode,
+            account.accountChoice,
           )
         : { modelSelection: command.modelSelection };
     const { modelSelection } = planned;
-    const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
     const group =
@@ -5330,7 +5458,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
-      ...(command.accountMode === undefined ? {} : { accountMode: command.accountMode }),
+      ...inherited,
+      ...account,
       ...(planned.launchInstanceId === undefined
         ? {}
         : { launchInstanceId: planned.launchInstanceId }),
@@ -5727,7 +5856,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
-          | "thread.account-mode.set"
+          | "thread.account-choice.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -6491,6 +6620,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    const accountUpdate =
+      command.type === "thread.account-choice.set"
+        ? yield* checkedAccountFields(command, thread.modelSelection, now, thread)
+        : undefined;
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -6621,8 +6754,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
-        case "thread.account-mode.set":
-          return { ...thread, accountMode: command.accountMode };
+        case "thread.account-choice.set":
+          return { ...thread, ...accountUpdate };
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -7178,7 +7311,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
-        case "thread.account-mode.set":
+        case "thread.account-choice.set":
           return "thread.account-mode-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
@@ -9217,7 +9350,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       leavingInstanceId !== undefined &&
       (yield* moveEndsBackgroundWork(projection, leavingInstanceId, decision))
     ) {
-      return { _tag: "stay" } as const;
+      return {
+        _tag: "stay",
+        ...(decision.assignPool && { assignPool: decision.assignPool }),
+      } as const;
     }
     return decision;
   });
@@ -10462,20 +10598,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (projection.thread.activeProviderThreadId !== null) {
           projection = yield* getProjectionWithPendingEvents(command.threadId, events);
         }
-        if (decision.clearsMode) {
-          const now = yield* DateTime.now;
-          const event = yield* emit(
-            events,
-            command,
-          )({
-            type: "thread.account-mode-updated",
-            threadId: command.threadId,
-            providerInstanceId: projection.thread.providerInstanceId,
-            occurredAt: now,
-            payload: { ...projection.thread, accountMode: { _tag: "automatic" }, updatedAt: now },
-          });
-          projection = applyToProjection(projection, event);
-        }
+      }
+      const accountUpdate = turnAccountUpdate(projection.thread, decision, yield* DateTime.now);
+      if (accountUpdate) {
+        const event = yield* emit(events, command)(accountUpdate);
+        projection = applyToProjection(projection, event);
       }
     }
     const emitAccountSwitch = (input: {
@@ -12695,11 +12822,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const { thread: parentThread } = parentProjection;
+      const sameProvider = yield* sameAccountProvider(
+        parentThread,
+        command.modelSelection.instanceId,
+      );
+      if (
+        command.accountChoice &&
+        (command.accountChoice.spendKept ||
+          (sameProvider &&
+            command.createdBy !== "user" &&
+            threadAccountChoice(parentThread)._tag === "pinned"))
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "personRequired",
+        });
+      }
       const { modelSelection, launchInstanceId } = yield* planNewThreadSelection(
         command,
         parentThread.projectId,
         command.modelSelection,
         undefined,
+        command.accountChoice,
         command.modelSelection.instanceId === parentThread.providerInstanceId
           ? parentThread.launchInstanceId
           : undefined,
@@ -12737,6 +12882,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
           parentThread,
+          sameProvider,
           childThreadId,
           parentNodeId: taskNodeId,
           activeProviderThreadId: null,
@@ -12747,6 +12893,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: command.createdBy,
           creationSource: command.creationSource,
         }),
+        ...(command.accountChoice && accountChoiceFields(command.accountChoice)),
         launchInstanceId,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
@@ -20314,33 +20461,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
       case "provider.switch":
+      case "thread.account-choice.set":
         yield* dispatchThreadMutation(command, events, effects);
         break;
-      case "thread.account-mode.set": {
-        const planner = accountPlanner.current;
-        const thread = planner === null ? null : yield* findThread(command.threadId);
-        // A missing or deleted thread fails in the mutation with its usual error.
-        if (planner !== null && thread !== null && thread.deletedAt === null) {
-          yield* planner
-            .validateAccountMode(
-              thread,
-              command.accountMode,
-              yield* disabledInstancesFor(thread.projectId),
-            )
-            .pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorDispatchError({
-                    commandId: command.commandId,
-                    commandType: command.type,
-                    cause: error.message,
-                  }),
-              ),
-            );
-        }
-        yield* dispatchThreadMutation(command, events, effects);
+      case "thread.account-mode.set":
+        yield* dispatchThreadMutation(
+          {
+            ...command,
+            type: "thread.account-choice.set",
+            choice: command.accountMode,
+          },
+          events,
+          effects,
+        );
         break;
-      }
       case "thread.metadata.update": {
         let continuation = metadataUpdateContinuation(command);
         if (command.continuation !== undefined && "resumeRunId" in command.continuation) {

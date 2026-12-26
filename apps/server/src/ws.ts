@@ -53,6 +53,9 @@ import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
+  type AccountKey,
+  type AccountPoolSnapshot,
+  type AccountRegistrySnapshot,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -347,6 +350,7 @@ import * as SlackActivity from "./slack/SlackActivity.ts";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
+import * as AccountPoolStore from "./accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1334,6 +1338,27 @@ const TERMINAL_WS_RPC_TAGS = [
 ] as const;
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
+const ACCOUNT_WS_RPC_TAGS = [
+  WS_METHODS.accountsSubscribe,
+  WS_METHODS.accountsPoolsSubscribe,
+  WS_METHODS.accountsPoolsMerge,
+  WS_METHODS.accountsPoolsEdit,
+  WS_METHODS.accountsPoolsUndoConversion,
+  WS_METHODS.accountsPoolsConvertAgain,
+  WS_METHODS.accountsPoolsDismissNotice,
+  WS_METHODS.accountsPrepareSignIn,
+  WS_METHODS.accountsReadBack,
+  WS_METHODS.accountsConfirm,
+  WS_METHODS.accountsDiscardSignIn,
+  WS_METHODS.accountsUpdate,
+  WS_METHODS.accountsRenamePool,
+  WS_METHODS.accountsSetMachineScope,
+  WS_METHODS.accountsResolveMismatch,
+  WS_METHODS.accountsSignOut,
+  WS_METHODS.accountsRecheck,
+] as const;
+const AccountWsRpcGroup = pickServerWsRpcGroup(ACCOUNT_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
@@ -1342,6 +1367,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
+  ...ACCOUNT_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1350,7 +1376,8 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
-  | (typeof TERMINAL_WS_RPC_TAGS)[number];
+  | (typeof TERMINAL_WS_RPC_TAGS)[number]
+  | (typeof ACCOUNT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3452,6 +3479,76 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
+function accountsForClient(
+  registry: AccountRegistrySnapshot,
+  { book }: AccountPoolSnapshot,
+): AccountRegistrySnapshot {
+  const selected = AccountPoolStore.primaryPools(book);
+  const members = new Map<string, AccountKey[]>();
+  for (const [key, pool] of selected) {
+    const keys = members.get(pool.id) ?? [];
+    keys.push(key);
+    members.set(pool.id, keys);
+  }
+  const accounts = registry.accounts.map((entry) => ({
+    ...entry,
+    poolOverride: selected.get(entry.key)?.id ?? null,
+  }));
+  return {
+    ...registry,
+    hasPools: true,
+    accounts,
+    pools: book.pools
+      .filter((pool) => !pool.existence.removed)
+      .map(({ id, provider, settings }) => {
+        const organizationId = settings.owner?.startsWith("org:") ? settings.owner.slice(4) : null;
+        return {
+          key: id,
+          provider,
+          scope: organizationId === null ? "personal" : "work",
+          organizationId: organizationId === "none" ? null : organizationId,
+          name: settings.name,
+          nameUpdatedAt:
+            settings.stamp.at === 0 && settings.name === null
+              ? null
+              : DateTime.makeUnsafe(settings.stamp.at),
+          accountKeys: members.get(id) ?? [],
+        };
+      }),
+  };
+}
+
+const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+  AccountWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const accounts = yield* AccountRegistry.AccountRegistry;
+      const pools = yield* AccountPoolStore.AccountPoolStore;
+      return {
+        [WS_METHODS.accountsSubscribe]: () =>
+          Stream.zipLatestWith(accounts.subscribe(), pools.subscribe(), accountsForClient).pipe(
+            Stream.changes,
+          ),
+        [WS_METHODS.accountsPoolsSubscribe]: () => pools.subscribe(),
+        [WS_METHODS.accountsPoolsMerge]: ({ book }) => pools.merge(book),
+        [WS_METHODS.accountsPoolsEdit]: ({ edit }) =>
+          pools.edit(edit, currentSession.subject === "mcp-client" ? "agent" : "person"),
+        [WS_METHODS.accountsPoolsUndoConversion]: () => pools.undoConversion(),
+        [WS_METHODS.accountsPoolsConvertAgain]: () => pools.convertAgain(),
+        [WS_METHODS.accountsPoolsDismissNotice]: () => pools.dismissNotice(),
+        [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
+        [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
+        [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
+        [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
+        [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
+        [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
+        [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
+        [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),
+        [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
+        [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
+      };
+    }),
+  );
+
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
@@ -3476,6 +3573,7 @@ export const layerWsRpc = (
     }),
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
+    layerAccountWsRpc(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
@@ -3552,7 +3650,6 @@ export const layerWsRpc = (
           () => ReviewAskService.unavailable,
         );
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
-        const accounts = yield* AccountRegistry.AccountRegistry;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const projectActionSuggestions = yield* ProjectActionSuggestions.ProjectActionSuggestions;
@@ -3883,17 +3980,6 @@ export const layerWsRpc = (
             }),
           [WS_METHODS.threadKeptSummary]: keptSummary,
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
-          [WS_METHODS.accountsSubscribe]: () => accounts.subscribe(),
-          [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
-          [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
-          [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
-          [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
-          [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
-          [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
-          [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
-          [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),
-          [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
-          [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
           [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),

@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import {
   AccountKey,
+  AccountPoolError,
+  MessageId,
   AccountPoolKey,
   type AccountSwitchRecord,
   CommandId,
@@ -11,6 +13,9 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  type ModelSelection,
+  type OrchestrationV2Run,
+  type ThreadAccountChoice,
   type ThreadAccountMode,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -22,6 +27,14 @@ import * as Schema from "effect/Schema";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import {
+  AccountSwitchRefusedError,
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+  type TurnStartDecision,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -33,6 +46,7 @@ const decodeUnknownCommand = Schema.decodeUnknownExit(OrchestrationV2Command);
 const projectId = ProjectId.make("project:account-mode");
 const instanceId = ProviderInstanceId.make("codex");
 const spareInstanceId = ProviderInstanceId.make("codex-spare");
+const otherInstanceId = ProviderInstanceId.make("claudeAgent");
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
@@ -46,7 +60,11 @@ const layerTest = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "account-mode" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    ProviderAdapterRegistry.layerFromAdapters([
+      adapter,
+      { ...adapter, instanceId: spareInstanceId },
+      { ...adapter, instanceId: otherInstanceId, driver: ProviderDriverKind.make("claudeAgent") },
+    ]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
@@ -97,13 +115,14 @@ it.effect("records a pin on the thread and its update event, then clears it", ()
     assert.strictEqual(event.type, "thread.account-mode-updated");
     if (event.type === "thread.account-mode-updated") {
       assert.deepEqual(event.payload.accountMode, pinnedToSpare);
+      assert.deepEqual(event.payload.accountChoice, pinnedToSpare);
     }
     assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, pinnedToSpare);
 
     yield* orchestrator.dispatch(setMode("clear", { _tag: "automatic" }));
-    assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, {
-      _tag: "automatic",
-    });
+    const cleared = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(cleared?.accountMode, { _tag: "automatic" });
+    assert.deepEqual(cleared?.accountChoice, { _tag: "automatic" });
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -117,7 +136,9 @@ it.effect("keeps a return-at-reset mode with its time", () =>
       at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
     };
     yield* orchestrator.dispatch(setMode("return", mode));
-    assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, mode);
+    const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.accountMode, mode);
+    assert.deepEqual(shell?.accountChoice, mode);
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -129,6 +150,7 @@ it.effect("creates a thread with its initial pinned mode", () =>
     assert.strictEqual(event?.type, "thread.created");
     if (event?.type === "thread.created") {
       assert.deepEqual(event.payload.accountMode, pinnedToSpare);
+      assert.deepEqual(event.payload.accountChoice, pinnedToSpare);
     }
     assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountMode, pinnedToSpare);
   }).pipe(Effect.provide(layerTest)),
@@ -277,4 +299,427 @@ it.effect("ignores a settle for an unknown switch", () =>
     assert.lengthOf(result.storedEvents, 0);
     assert.deepEqual(yield* switchItems, [switchRecord]);
   }).pipe(Effect.provide(layerTest)),
+);
+
+const poolId = AccountPoolKey.make("pool:work");
+const picked = { _tag: "picked", accountKey: spareKey } as const;
+const automatic = { _tag: "automatic" } as const;
+const crossing = {
+  target: { _tag: "account", accountKey: spareKey },
+  fromOwner: "personal",
+  toOwner: "org:work",
+} as const;
+const setChoice = {
+  type: "thread.account-choice.set",
+  threadId,
+  commandId: CommandId.make("set:choice"),
+} as const;
+const send = {
+  type: "message.dispatch",
+  threadId,
+  commandId: CommandId.make("send:parent"),
+  messageId: MessageId.make("message:parent"),
+  text: "Start",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" },
+  createdBy: "user",
+  creationSource: "web",
+} as const;
+
+it.effect.each([
+  { name: "pick", choice: picked, mode: automatic },
+  { name: "pin", choice: pinnedToSpare, mode: pinnedToSpare },
+])(
+  "stores a $name and crossing together, then clears the choice on a pool change",
+  ({ choice, mode }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({ ...create(), poolId: AccountPoolKey.make("pool:old") });
+      yield* TestClock.setTime(1000);
+      const result = yield* orchestrator.dispatch({ ...setChoice, choice, crossing });
+      const accepted = [{ ...crossing, at: DateTime.makeUnsafe(1000) }];
+      assert.deepEqual(
+        result.storedEvents.map(({ event }) => event.type),
+        ["thread.account-mode-updated"],
+      );
+      const event = result.storedEvents[0]!.event;
+      assert.strictEqual(event.type, "thread.account-mode-updated");
+      if (event.type !== "thread.account-mode-updated") return;
+      for (const thread of [event.payload, yield* orchestrator.getThreadShell(threadId)]) {
+        assert.deepEqual(thread?.accountMode, mode);
+        assert.deepEqual(thread?.accountChoice, choice);
+        assert.deepEqual(thread?.accountPool, { poolId: "pool:old", from: "thread" });
+        assert.deepEqual(thread?.acceptedCrossings, accepted);
+      }
+      yield* orchestrator.dispatch({ ...setChoice, commandId: CommandId.make("set:pool"), poolId });
+      const shell = yield* orchestrator.getThreadShell(threadId);
+      assert.deepEqual(shell?.accountMode, automatic);
+      assert.deepEqual(shell?.accountChoice, automatic);
+      assert.deepEqual(shell?.accountPool, { poolId, from: "thread" });
+      assert.deepEqual(shell?.acceptedCrossings, accepted);
+
+      yield* orchestrator.dispatch(setMode("pin", pinnedToSpare));
+      yield* orchestrator.dispatch({
+        ...setChoice,
+        commandId: CommandId.make("set:auto"),
+        choice: automatic,
+      });
+      const cleared = yield* orchestrator.getThreadShell(threadId);
+      assert.deepEqual(cleared?.accountMode, automatic);
+      assert.deepEqual(cleared?.accountChoice, automatic);
+      assert.deepEqual(cleared?.accountPool, { poolId, from: "thread" });
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { name: "replacing a pick", before: picked, command: { ...setChoice, choice: automatic } },
+  {
+    name: "replacing a pin through the pool",
+    before: pinnedToSpare,
+    command: { ...setChoice, poolId },
+  },
+  {
+    name: "clearing a pin through the old command",
+    before: pinnedToSpare,
+    command: setMode("clear", automatic),
+  },
+  {
+    name: "accepting a crossing",
+    before: automatic,
+    command: { ...setChoice, choice: picked, crossing },
+  },
+  {
+    name: "spending kept usage",
+    before: automatic,
+    command: { ...setChoice, choice: { ...picked, spendKept: true } },
+  },
+] as const)("requires a person when an agent tries $name", ({ before, command }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({ ...create(), choice: before });
+    const previous = yield* orchestrator.getThreadShell(threadId);
+    const error = yield* Effect.flip(orchestrator.dispatch({ ...command, createdBy: "agent" }));
+    assert.include(error, { _tag: "OrchestratorDispatchError", cause: "personRequired" });
+    assert.deepEqual(yield* orchestrator.getThreadShell(threadId), previous);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("refuses a crossing on an agent launch before creating a thread", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const error = yield* Effect.flip(
+      orchestrator.dispatch({
+        ...create(),
+        choice: picked,
+        crossing,
+        createdBy: "agent",
+        creationSource: "mcp",
+      }),
+    );
+    assert.include(error, { _tag: "OrchestratorDispatchError", cause: "personRequired" });
+    assert.isNull(yield* orchestrator.getThreadShell(threadId));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("an answer alone keeps the pin and earlier acceptances on its own thread", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({ ...create(), choice: pinnedToSpare, crossing, poolId });
+    const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
+    yield* TestClock.setTime(1000);
+    const answer = { ...crossing, target: { _tag: "pool", poolId } } as const;
+    yield* orchestrator.dispatch({ ...setChoice, crossing: answer });
+    const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.accountChoice, pinnedToSpare);
+    assert.deepEqual(shell?.acceptedCrossings, [
+      { ...crossing, at: parent.createdAt },
+      { ...answer, at: DateTime.makeUnsafe(1000) },
+    ]);
+    const childId = ThreadId.make("workflow-child");
+    yield* orchestrator.dispatch({
+      ...create(),
+      commandId: CommandId.make("create:workflow"),
+      threadId: childId,
+      parentThreadId: threadId,
+      createdBy: "system",
+      creationSource: "server",
+    });
+    const child = yield* orchestrator.getThreadShell(childId);
+    assert.deepEqual(child?.accountPool, { from: "parent", poolId });
+    assert.deepEqual(child?.accountChoice, { ...pinnedToSpare, inheritedFrom: threadId });
+    assert.deepEqual(child?.accountMode, pinnedToSpare);
+    assert.isUndefined(child?.acceptedCrossings);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const unexpectedPlannerCall = () => Effect.die("Unexpected account planning operation");
+const unusedPlanner = {
+  planThreadCreate: unexpectedPlannerCall,
+  planTurnStart: unexpectedPlannerCall,
+  validateAccountMode: unexpectedPlannerCall,
+} satisfies AccountTurnPlanner["Service"];
+
+it.effect.each(["create", "update"] as const)(
+  "checks owners before a crossing on %s",
+  (operation) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const slot = yield* AccountTurnPlannerSlot;
+      if (operation === "update") yield* orchestrator.dispatch(create());
+      const previous = yield* orchestrator.getThreadShell(threadId);
+      slot.current = {
+        ...unusedPlanner,
+        checkCrossing: (input) => {
+          assert.deepEqual(input, {
+            modelSelection: create().modelSelection,
+            choice: picked,
+            poolId,
+            crossing,
+          });
+          return Effect.fail(
+            new AccountPoolError({ reason: "crossingNotAccepted", message: "Owners changed" }),
+          );
+        },
+      };
+      const error = yield* Effect.flip(
+        orchestrator.dispatch({
+          ...(operation === "create" ? create() : setChoice),
+          choice: picked,
+          poolId,
+          crossing,
+        }),
+      );
+      assert.include(error, { _tag: "OrchestratorDispatchError", cause: "crossingNotAccepted" });
+      assert.deepEqual(yield* orchestrator.getThreadShell(threadId), previous);
+    }).pipe(
+      Effect.provide(layerTest),
+      Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+    ),
+);
+
+const delegation = (
+  run: OrchestrationV2Run,
+  modelSelection: ModelSelection,
+  accountChoice?: Extract<ThreadAccountChoice, { _tag: "picked" }>,
+) =>
+  ({
+    type: "delegated_task.request",
+    commandId: CommandId.make("delegate"),
+    parentThreadId: threadId,
+    parentRunId: run.id,
+    parentNodeId: run.rootNodeId!,
+    task: "Research",
+    modelSelection,
+    accountChoice,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  }) as const;
+
+it.effect.each([
+  { name: "spend kept usage", parent: automatic, named: { ...picked, spendKept: true } },
+  {
+    name: "override an inherited pin",
+    parent: pinnedToSpare,
+    named: { _tag: "picked", accountKey: mainKey },
+  },
+] as const)("refuses to let a delegated agent $name", ({ parent, named }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({ ...create(), choice: parent });
+    yield* orchestrator.dispatch(send);
+    const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const error = yield* Effect.flip(
+      orchestrator.dispatch(delegation(run!, create().modelSelection, named)),
+    );
+    assert.include(error, { _tag: "OrchestratorDispatchError", cause: "personRequired" });
+    assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).subagents, []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  {
+    name: "inherits a pin across instances",
+    parent: pinnedToSpare,
+    target: spareInstanceId,
+    named: undefined,
+    expected: { ...pinnedToSpare, inheritedFrom: threadId },
+    mode: pinnedToSpare,
+    inheritsPool: true,
+  },
+  {
+    name: "does not inherit a pick or spending permission",
+    parent: { ...picked, spendKept: true },
+    target: instanceId,
+    named: undefined,
+    expected: undefined,
+    mode: undefined,
+    inheritsPool: true,
+  },
+  {
+    name: "stores only the named pick",
+    parent: automatic,
+    target: spareInstanceId,
+    named: picked,
+    expected: picked,
+    mode: automatic,
+    inheritsPool: true,
+  },
+  {
+    name: "leaves a different provider to its defaults",
+    parent: pinnedToSpare,
+    target: otherInstanceId,
+    named: undefined,
+    expected: undefined,
+    mode: undefined,
+    inheritsPool: false,
+  },
+] as const)("a delegated child $name", ({ parent, target, named, expected, mode, inheritsPool }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({ ...create(), choice: parent, poolId, crossing });
+    yield* orchestrator.dispatch(send);
+    const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const modelSelection = { instanceId: target, model: "child" };
+    const slot = yield* AccountTurnPlannerSlot;
+    let planned = 0;
+    slot.current = {
+      ...unusedPlanner,
+      planTurnStart: ({ thread, run }) => {
+        assert.strictEqual(run.message.text, "Research");
+        assert.deepEqual(run.modelSelection, modelSelection);
+        assert.deepEqual(thread.thread.accountChoice, expected);
+        return Effect.succeed({ _tag: "stay" });
+      },
+      planThreadCreate: (input) => {
+        assert.deepEqual(input.modelSelection, modelSelection);
+        assert.deepEqual(input.accountChoice, named);
+        assert.isUndefined(input.accountMode);
+        assert.isUndefined(input.launchInstanceId);
+        assert.isFalse(input.isInstanceDisabled(target));
+        planned++;
+        return Effect.succeed({ modelSelection, accountMode: undefined });
+      },
+    };
+    const request = delegation(run!, modelSelection, named);
+    yield* orchestrator.dispatch(request);
+    assert.strictEqual(planned, 1);
+    const { subagents } = yield* orchestrator.getThreadProjection(threadId);
+    const { thread } = yield* orchestrator.getThreadProjection(subagents[0]!.childThreadId!);
+    assert.deepEqual(thread.accountPool, inheritsPool ? { poolId, from: "parent" } : undefined);
+    assert.deepEqual(thread.accountChoice, expected);
+    assert.deepEqual(thread.accountMode, mode);
+    assert.deepEqual(thread.modelSelection, modelSelection);
+    assert.isUndefined(thread.acceptedCrossings);
+  }).pipe(
+    Effect.provide(layerTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+  ),
+);
+
+const assignPool = { poolId, from: "account" } as const;
+const refusal = {
+  _tag: "refuse",
+  error: new AccountSwitchRefusedError({
+    reason: "signInMismatch",
+    provider: "codex",
+    accountLabel: "Main",
+  }),
+  assignPool,
+} as const;
+const waiting = {
+  _tag: "wait",
+  wait: { reason: "emptyPool", accountKey: null, until: null, canSpendKept: false },
+  assignPool,
+} as const;
+const move = {
+  _tag: "move",
+  modelSelection: { ...create().modelSelection, instanceId: spareInstanceId },
+  record: switchRecord,
+  clearsMode: true,
+  canStay: true,
+  assignPool,
+} as const;
+
+it.effect.each([
+  { name: "refusal", queued: false, decision: refusal, expected: instanceId, choice: picked },
+  { name: "queued refusal", queued: true, decision: refusal, expected: instanceId, choice: picked },
+  {
+    name: "stay",
+    queued: false,
+    decision: { _tag: "stay", assignPool },
+    expected: instanceId,
+    choice: picked,
+  },
+  { name: "wait", queued: false, decision: waiting, expected: instanceId, choice: picked },
+  { name: "move", queued: false, decision: move, expected: spareInstanceId, choice: automatic },
+  { name: "queued wait", queued: true, decision: waiting, expected: instanceId, choice: picked },
+  {
+    name: "queued move",
+    queued: true,
+    decision: move,
+    expected: spareInstanceId,
+    choice: automatic,
+  },
+] as const)("saves the planner's pool once on $name", ({ queued, decision, expected, choice }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const slot = yield* AccountTurnPlannerSlot;
+    yield* orchestrator.dispatch({ ...create(), choice: picked });
+    if (queued) {
+      yield* orchestrator.dispatch(send);
+      yield* orchestrator.dispatch({
+        ...send,
+        commandId: CommandId.make("queued"),
+        messageId: MessageId.make("queued"),
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("interrupt"),
+        threadId,
+        runId: runs[0]!.id,
+      });
+    }
+    const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+    slot.current = {
+      ...unusedPlanner,
+      planTurnStart: ({ thread, run }) => {
+        assert.strictEqual(thread.thread.id, threadId);
+        assert.isUndefined(thread.thread.accountPool);
+        assert.deepEqual(run.modelSelection, create().modelSelection);
+        assert.strictEqual(run.message.text, send.text);
+        return Effect.succeed(decision satisfies TurnStartDecision);
+      },
+    };
+    yield* orchestrator.dispatch(
+      queued ? { type: "queue.resume", commandId: CommandId.make("resume"), threadId } : send,
+    );
+    const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+    assert.strictEqual(runs.at(-1)?.status, decision._tag === "refuse" ? "failed" : "starting");
+    assert.strictEqual(runs.at(-1)?.providerInstanceId, expected);
+    assert.deepEqual(thread.accountPool, assignPool);
+    assert.deepEqual(thread.accountChoice, choice);
+    assert.deepEqual(thread.accountMode, automatic);
+    const events = yield* orchestrator
+      .streamStoredEventsFrom({
+        threadId,
+        afterSequence,
+        throughSequence: yield* orchestrator.getThreadEventSequence(threadId),
+      })
+      .pipe(Stream.runCollect);
+    assert.deepEqual(
+      events.flatMap(({ event, commandId }) =>
+        event.type === "thread.account-mode-updated"
+          ? [{ pool: event.payload.accountPool, commandId }]
+          : [],
+      ),
+      [{ pool: assignPool, commandId: queued ? null : send.commandId }],
+    );
+  }).pipe(
+    Effect.provide(layerTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+  ),
 );

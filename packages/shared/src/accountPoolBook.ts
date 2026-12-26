@@ -365,6 +365,7 @@ export function applyPoolEdit(
   if (edit._tag === "addMember") {
     const crossing = owner !== null && owner !== account.owner;
     if (crossing && !edit.crossingAccepted) return refuse("crossingNotAccepted");
+    if (member && !member.existence.removed) return book;
     const companyBackup = crossing && owner === "personal";
     const order = nextBackupOrder();
     const keep = edit.keep === undefined ? (companyBackup ? COMPANY_BACKUP_KEEP : null) : edit.keep;

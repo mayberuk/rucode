@@ -2526,6 +2526,20 @@ function pendingRuntimeRequestSummary(
   };
 }
 
+function shellAccountFields({
+  accountMode,
+  accountChoice,
+  accountPool,
+  acceptedCrossings,
+}: OrchestrationV2AppThread) {
+  return {
+    ...(accountMode === undefined ? {} : { accountMode }),
+    ...(accountChoice === undefined ? {} : { accountChoice }),
+    ...(accountPool === undefined ? {} : { accountPool }),
+    ...(acceptedCrossings === undefined ? {} : { acceptedCrossings }),
+  };
+}
+
 function shellQuestionFields(thread: OrchestrationV2AppThread) {
   if (thread.openQuestions === undefined && thread.possibleQuestionAt === undefined) return;
   return shellQuestions({
@@ -2839,9 +2853,7 @@ export function threadShellFromProjection(
     ...(projection.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
-    ...(projection.thread.accountMode === undefined
-      ? {}
-      : { accountMode: projection.thread.accountMode }),
+    ...shellAccountFields(projection.thread),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -3173,9 +3185,7 @@ function shellFromState(input: {
     ...(input.state.thread.toolOverrides === undefined
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
-    ...(input.state.thread.accountMode === undefined
-      ? {}
-      : { accountMode: input.state.thread.accountMode }),
+    ...shellAccountFields(input.state.thread),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,

@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   AccountKey,
+  AccountPoolKey,
   EnvironmentId,
   CommandId,
   MessageId,
@@ -407,6 +408,39 @@ it.live("creates a launched thread with its initial account mode", () =>
       });
 
       assert.deepEqual(launched.projection.thread.accountMode, accountMode);
+      assert.deepEqual(launched.projection.thread.accountChoice, accountMode);
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
+  ),
+);
+
+it.live("a draft saves its pool, pick and crossing at creation, once across retries", () =>
+  withGitRepo("launch-account-choice-", ({ repo }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const poolId = AccountPoolKey.make("pool:draft");
+      const choice = { _tag: "picked", accountKey: AccountKey.make("account:spare") } as const;
+      const crossing = {
+        target: { _tag: "pool", poolId },
+        fromOwner: "personal",
+        toOwner: "org:work",
+      } as const;
+      const input = {
+        ...launchInput({ command: "launch:draft", message: "Start" }),
+        choice,
+        poolId,
+        crossing,
+      };
+      const {
+        projection: { thread },
+      } = yield* launches.launch(input);
+      assert.deepEqual(thread.accountMode, { _tag: "automatic" });
+      assert.deepEqual(thread.accountChoice, choice);
+      assert.deepEqual(thread.accountPool, { poolId, from: "thread" });
+      const accepted = [{ ...crossing, at: thread.createdAt }];
+      assert.deepEqual(thread.acceptedCrossings, accepted);
+      const retry = yield* launches.launch(input);
+      assert.strictEqual(retry.projection.thread.id, thread.id);
+      assert.deepEqual(retry.projection.thread.acceptedCrossings, accepted);
     }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
   ),
 );

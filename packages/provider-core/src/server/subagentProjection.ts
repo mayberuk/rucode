@@ -26,7 +26,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
-import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  threadAccountChoice,
+} from "@t3tools/contracts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
@@ -46,19 +50,37 @@ export function subagentThreadTitle(input: {
   return detail.length <= 72 ? detail : `${graphemePrefix(detail, 69)}...`;
 }
 
-/** What a new thread takes over from its source, which is still the one waiting for its answers. */
-export function withoutQuestions({
-  openQuestions: _openQuestions,
-  questionAlertId: _questionAlertId,
-  dismissedQuestionKeys: _dismissedQuestionKeys,
-  possibleQuestionAt: _possibleQuestionAt,
-  ...thread
-}: OrchestrationV2AppThread) {
-  return thread;
+export function inheritedThreadAccount(parent: OrchestrationV2AppThread) {
+  const choice = threadAccountChoice(parent);
+  return {
+    ...(parent.accountPool && {
+      accountPool: { poolId: parent.accountPool.poolId, from: "parent" as const },
+    }),
+    ...(choice._tag === "pinned" && {
+      accountChoice: { ...choice, inheritedFrom: choice.inheritedFrom ?? parent.id },
+      accountMode: { _tag: "pinned" as const, accountKey: choice.accountKey },
+    }),
+  };
+}
+
+export function inheritedThreadFields(parent: OrchestrationV2AppThread, sameProvider = true) {
+  const {
+    openQuestions: _openQuestions,
+    questionAlertId: _questionAlertId,
+    dismissedQuestionKeys: _dismissedQuestionKeys,
+    possibleQuestionAt: _possibleQuestionAt,
+    accountMode: _accountMode,
+    accountChoice: _accountChoice,
+    accountPool: _accountPool,
+    acceptedCrossings: _acceptedCrossings,
+    ...thread
+  } = parent;
+  return sameProvider ? { ...thread, ...inheritedThreadAccount(parent) } : thread;
 }
 
 export function makeSubagentChildThread(input: {
   readonly parentThread: OrchestrationV2AppThread;
+  readonly sameProvider?: boolean;
   readonly childThreadId: ThreadId;
   readonly parentNodeId: NodeId;
   readonly activeProviderThreadId: ProviderThreadId | null;
@@ -78,7 +100,10 @@ export function makeSubagentChildThread(input: {
     group: _group,
     launchInstanceId,
     ...inherited
-  } = withoutQuestions(input.parentThread);
+  } = inheritedThreadFields(
+    input.parentThread,
+    input.sameProvider ?? input.providerInstanceId === input.parentThread.providerInstanceId,
+  );
   return {
     ...inherited,
     ...(launchInstanceId !== undefined &&

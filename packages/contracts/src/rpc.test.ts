@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { isStreamSchema } from "effect/rpc/RpcSchema";
 
+import { AccountPoolSnapshot } from "./accountPools.ts";
 import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
 import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
@@ -46,6 +47,11 @@ const accountStream = isStreamSchema(accountStreamSchema)
 const decodePrepareAccountSignInSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("accounts.prepareSignIn")!.successSchema,
 );
+const decodePoolPayload = new Map(
+  [...WsRpcGroup.requests]
+    .filter(([method]) => method.startsWith("accounts.pools"))
+    .map(([method, rpc]) => [method, Schema.decodeSync(rpc.payloadSchema)] as const),
+);
 const decodeAccountRpcErrors = new Map(
   [...WsRpcGroup.requests]
     .filter(([method]) => method.startsWith("accounts.") && method !== "accounts.subscribe")
@@ -84,6 +90,45 @@ describe("WebSocket RPC contracts", () => {
       expect(accountStream.success).toBe(AccountRegistrySnapshot);
       expect(accountStream.decodeError(failure)).toMatchObject(failure);
     });
+
+    it("streams the pool book and conversion state", () => {
+      expect(WS_METHODS.accountsPoolsSubscribe).toBe("accounts.poolsSubscribe");
+      const rpc = WsRpcGroup.requests.get("accounts.poolsSubscribe")!;
+      expect(decodePoolPayload.get("accounts.poolsSubscribe")!({})).toStrictEqual({});
+      if (!isStreamSchema(rpc.successSchema)) throw new Error("Expected a pool stream");
+      expect(rpc.successSchema.success).toBe(AccountPoolSnapshot);
+    });
+
+    const book = {
+      version: 1,
+      accounts: [],
+      pools: [],
+      memberships: [],
+      machineDefaults: [],
+      instances: [],
+    };
+    it.each([
+      ["accountsPoolsMerge", "accounts.poolsMerge", { book }],
+      [
+        "accountsPoolsEdit",
+        "accounts.poolsEdit",
+        { edit: { _tag: "renamePool", poolId: poolKey, name: "Home" } },
+      ],
+      ["accountsPoolsUndoConversion", "accounts.poolsUndoConversion", {}],
+      ["accountsPoolsConvertAgain", "accounts.poolsConvertAgain", {}],
+      ["accountsPoolsDismissNotice", "accounts.poolsDismissNotice", {}],
+    ] as const)(
+      "binds %s to %s with typed pool errors and provider management",
+      (key, method, input) => {
+        expect(WS_METHODS[key]).toBe(method);
+        const rpc = WsRpcGroup.requests.get(method)!;
+        expect(decodePoolPayload.get(method)!(input)).toStrictEqual(input);
+        expect(rpc.successSchema).toBe(Schema.Void);
+        const error = { _tag: "AccountPoolError", reason: "bookReadOnly", message: "Read only" };
+        expect(decodeAccountRpcErrors.get(method)!(error)).toMatchObject(error);
+        expect(clientRpcRequiredScopes(method, input)).toStrictEqual(["providers:manage"]);
+      },
+    );
 
     it.each([
       ["accountsPrepareSignIn", "accounts.prepareSignIn", { provider: "claudeAgent" }, null],

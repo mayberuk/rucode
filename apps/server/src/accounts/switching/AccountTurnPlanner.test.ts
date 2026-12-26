@@ -317,6 +317,35 @@ it.effect.each([
   ),
 );
 
+it.effect("a pick leaves the current planner's starting account unchanged", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const modelSelection = selection(mainInstance);
+      const accountChoice = { _tag: "picked", accountKey: mainKey } as const;
+      yield* planner.checkCrossing!({
+        modelSelection,
+        choice: accountChoice,
+        poolId: otherPoolKey,
+        crossing: {
+          target: { _tag: "pool", poolId: otherPoolKey },
+          fromOwner: "personal",
+          toOwner: "org:work",
+        },
+      });
+      const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
+        modelSelection,
+        accountMode: undefined,
+        accountChoice,
+      });
+      assert.deepEqual(planned, {
+        modelSelection: selection(spareInstance),
+        accountMode: undefined,
+      });
+    }),
+  ),
+);
+
 it.effect("thread creation leaves an instance with no registered account alone", () =>
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {

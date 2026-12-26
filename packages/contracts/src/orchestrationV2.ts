@@ -3878,6 +3878,12 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+const accountChoiceFields = {
+  choice: Schema.optional(ThreadAccountChoice),
+  poolId: Schema.optional(AccountPoolKey),
+  crossing: Schema.optional(CrossingAnswer),
+};
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -3906,6 +3912,7 @@ export const OrchestrationV2Command = Schema.Union([
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     toolOverrides: Schema.optional(ThreadToolOverrides),
     accountMode: Schema.optional(ThreadAccountMode),
+    ...accountChoiceFields,
     parentThreadId: Schema.optionalKey(ThreadId),
     reviewPullRequest: Schema.optional(
       Schema.Struct({
@@ -4072,6 +4079,14 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     accountMode: ThreadAccountMode,
+    createdBy: Schema.optional(OrchestrationV2Actor),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.account-choice.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    ...accountChoiceFields,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),
@@ -4430,6 +4445,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
+    accountChoice: Schema.optional(pickedChoice),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,
@@ -4985,9 +5001,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   group: Schema.optional(ThreadGroup),
   /** The new thread's initial account mode. Ignored for an existing thread. */
   accountMode: Schema.optional(ThreadAccountMode),
-  choice: Schema.optional(ThreadAccountChoice),
-  poolId: Schema.optional(AccountPoolKey),
-  crossing: Schema.optional(CrossingAnswer),
+  ...accountChoiceFields,
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

@@ -6,7 +6,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type AccountIdentity,
-  type AccountPool,
+  type AccountPoolError,
   type AccountPoolKey,
   type AccountProvider,
   type AccountReadBack,
@@ -21,12 +21,10 @@ import {
 } from "@t3tools/contracts";
 import {
   derivedPoolKey,
-  effectivePoolKey,
   machineVerdict,
   pickUnusedAccountColor,
   planKindFor,
   poolScopeOf,
-  poolVerdict,
 } from "@t3tools/shared/accountRegistry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -58,6 +56,7 @@ import { forkParked, withoutParentSpan } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import * as AccountRegistryStore from "./AccountRegistryStore.ts";
 import { signInStatusFor } from "./accountSignInStatus.ts";
+import * as AccountPoolStore from "./pools/AccountPoolStore.ts";
 import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
 
 type Input<K extends keyof typeof WS_METHODS> = Rpc.Payload<
@@ -169,31 +168,6 @@ function defaultEntry(
   );
 }
 
-function poolsFor(data: Registry) {
-  const pools = new Map<AccountPoolKey, AccountPool & { accountKeys: AccountKey[] }>();
-  for (const entry of Object.values(data.accounts)) {
-    const key = effectivePoolKey(entry);
-    const existing = pools.get(key);
-    if (existing) {
-      existing.accountKeys.push(entry.key);
-      continue;
-    }
-    const scope = poolScopeOf(key);
-    const org = key.slice(`${entry.provider}:org:`.length);
-    const saved = data.poolNames[key];
-    pools.set(key, {
-      key,
-      provider: entry.provider,
-      scope,
-      organizationId: scope === "personal" || org === "none" ? null : org,
-      name: saved?.name ?? null,
-      nameUpdatedAt: saved?.updatedAt ?? null,
-      accountKeys: [entry.key],
-    });
-  }
-  return pools;
-}
-
 function unbind(data: Registry, instanceId: ProviderInstanceId): Registry {
   const binding = data.bindings[instanceId];
   if (!Object.hasOwn(data.bindings, instanceId) || !binding) return data;
@@ -205,21 +179,14 @@ function unbind(data: Registry, instanceId: ProviderInstanceId): Registry {
   return { ...data, bindings, accounts };
 }
 
-const choosePool = Effect.fn("AccountRegistry.choosePool")(function* (
-  entry: AccountRegistryEntry,
-  key: AccountPoolKey,
-  override: boolean | undefined,
-) {
-  if (key !== `${entry.provider}:personal` && !key.startsWith(`${entry.provider}:org:`))
-    return yield* failure("unknownPool");
-  if (poolVerdict(entry, key) === "outsideBoundary" && !override)
-    return yield* failure("outsidePoolBoundary");
-  return {
-    ...entry,
-    scope: poolScopeOf(key),
-    poolOverride: key === derivedPoolKey(entry) ? null : key,
-  };
-});
+const registryError = (error: AccountPoolError) => {
+  if (error.reason === "accountNotFound") return failure("unknownAccount");
+  return failure(
+    error.reason === "poolNotFound" || error.reason === "providerMismatch"
+      ? "unknownPool"
+      : "probeFailed",
+  );
+};
 
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -241,7 +208,7 @@ const make = Effect.gen(function* () {
     environmentId,
     machineScope: data.machineScope,
     accounts: Object.values(data.accounts),
-    pools: [...poolsFor(data).values()],
+    pools: [...AccountPoolStore.registryPools(data).values()],
     signIns: Record.keys(data.bindings).map((instanceId) => {
       const { accountKey, origin, boundaryOverride } = data.bindings[instanceId]!;
       return (
@@ -266,7 +233,7 @@ const make = Effect.gen(function* () {
     Stream.unwrap,
   );
 
-  const save = Effect.fn("AccountRegistry.save")(function* (
+  const saveRegistry = Effect.fn("AccountRegistry.saveRegistry")(function* (
     next: Registry,
     reading?: AccountSignIn,
   ) {
@@ -277,6 +244,40 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.set(snapshots, snapshot());
   }, Effect.uninterruptible);
 
+  const pools = yield* AccountPoolStore.open({
+    environmentId,
+    changes,
+    registry: () => data,
+    registryWritable: store.writable,
+    saveRegistry,
+  });
+  const save = Effect.fn("AccountRegistry.save")(function* (
+    next: Registry,
+    change?: Parameters<typeof pools.prepare>[1],
+    beforeSave: Operation = Effect.void,
+    reading?: AccountSignIn,
+  ) {
+    if (change || data.accounts !== next.accounts) yield* store.writable;
+    const commitPools = yield* pools.prepare(next, change).pipe(Effect.mapError(registryError));
+    yield* beforeSave;
+    yield* commitPools.pipe(Effect.mapError(registryError));
+    yield* saveRegistry(next, reading);
+  }, Effect.uninterruptible);
+
+  const knownEntry = Effect.fn("AccountRegistry.knownEntry")(function* (
+    identity: AccountIdentity,
+    now: DateTime.Utc,
+  ) {
+    const entry = defaultEntry(data, identity, now);
+    if (data.accounts[identity.accountKey]) return entry;
+    const account = (yield* pools.service.read).book.accounts.find(
+      (a) => a.key === identity.accountKey && !a.existence.removed,
+    );
+    if (!account) return null;
+    const { name: label, icon, color, stamp } = account.settings;
+    return { ...entry, label, icon, color, updatedAt: DateTime.makeUnsafe(stamp.at) };
+  });
+
   const bind = Effect.fn("AccountRegistry.bind")(function* (
     instanceId: ProviderInstanceId,
     entry: AccountRegistryEntry,
@@ -284,6 +285,7 @@ const make = Effect.gen(function* () {
     origin: AccountSignIn["origin"],
     boundaryOverride: boolean,
     now: DateTime.Utc,
+    poolKey?: AccountPoolKey,
   ) {
     const current = unbind(data, instanceId);
     const pending = { ...current.pending };
@@ -296,6 +298,10 @@ const make = Effect.gen(function* () {
         accounts: { ...current.accounts, [entry.key]: entry },
         bindings: { ...current.bindings, [instanceId]: { ...binding, boundAt: now } },
       },
+      { kind: "bind", instanceId, ...(poolKey !== undefined ? { poolKey } : {}) },
+      origin === "addAccount" || poolKey !== undefined
+        ? renameAddedInstances(entry, origin === "addAccount" ? instanceId : undefined)
+        : Effect.void,
       { instanceId, ...binding, ...signInStatusFor(binding, login, now), checkedAt: now },
     );
     yield* watchAuth(instanceId);
@@ -452,12 +458,22 @@ const make = Effect.gen(function* () {
     const account = data.accounts[accountKey];
     if (probe._tag === "signedIn" && probe.accountKey === accountKey && account) {
       const planKind = planKindFor(probe.provider, probe.plan);
-      if (account.plan !== probe.plan || account.planKind !== planKind) {
+      if (
+        account.plan !== probe.plan ||
+        account.planKind !== planKind ||
+        account.organizationId !== probe.organizationId
+      ) {
         yield* save({
           ...data,
           accounts: {
             ...data.accounts,
-            [accountKey]: { ...account, plan: probe.plan, planKind, updatedAt: now },
+            [accountKey]: {
+              ...account,
+              plan: probe.plan,
+              organizationId: probe.organizationId,
+              planKind,
+              updatedAt: now,
+            },
           },
         }).pipe(
           Effect.catch((error) =>
@@ -534,7 +550,7 @@ const make = Effect.gen(function* () {
     return {
       instanceId,
       identity: observed,
-      registered: data.accounts[observed.accountKey] ?? null,
+      registered: yield* knownEntry(observed, yield* DateTime.now),
       derivedPoolKey: poolKey,
       machineVerdict: machineVerdict(data.machineScope, poolScopeOf(poolKey)),
     };
@@ -554,25 +570,20 @@ const make = Effect.gen(function* () {
         )
           return yield* failure("outsideMachineBoundary");
         const now = yield* DateTime.now;
-        const entry = yield* choosePool(
-          {
-            ...defaultEntry(data, observed, now),
-            label,
-            icon,
-            color,
-            plan: observed.plan,
-            planKind: observed.planKind,
-            updatedAt: now,
-          },
-          poolKey,
-          input.poolOverride,
-        );
+        const entry = {
+          ...defaultEntry(data, observed, now),
+          label,
+          icon,
+          color,
+          plan: observed.plan,
+          organizationId: observed.organizationId,
+          planKind: observed.planKind,
+          updatedAt: now,
+        };
         const origin = Object.hasOwn(data.pending, instanceId)
           ? "addAccount"
           : (data.bindings[instanceId]?.origin ?? "adopted");
-        yield* store.writable;
-        yield* renameAddedInstances(entry, origin === "addAccount" ? instanceId : undefined);
-        return yield* bind(instanceId, entry, login, origin, boundaryOverride, now);
+        return yield* bind(instanceId, entry, login, origin, boundaryOverride, now, poolKey);
       }).pipe(Effect.uninterruptible),
     );
   }, withInstance);
@@ -583,20 +594,20 @@ const make = Effect.gen(function* () {
       const current = data.accounts[accountKey];
       if (!current || !Object.hasOwn(data.accounts, accountKey))
         return yield* failure("unknownAccount");
-      const pooled =
-        poolKey === undefined ? current : yield* choosePool(current, poolKey, input.poolOverride);
       const entry = {
-        ...pooled,
+        ...current,
         label: label === undefined ? current.label : label,
         icon: icon ?? current.icon,
         color: color ?? current.color,
         updatedAt: yield* DateTime.now,
       };
-      yield* store.writable;
-      if (label !== undefined || icon !== undefined || color !== undefined) {
-        yield* renameAddedInstances(entry);
-      }
-      yield* save({ ...data, accounts: { ...data.accounts, [accountKey]: entry } });
+      yield* save(
+        { ...data, accounts: { ...data.accounts, [accountKey]: entry } },
+        { kind: "update", accountKey, ...(poolKey === undefined ? {} : { poolKey }) },
+        label !== undefined || icon !== undefined || color !== undefined
+          ? renameAddedInstances(entry)
+          : Effect.void,
+      );
       return entry;
     },
     Effect.uninterruptible,
@@ -607,12 +618,8 @@ const make = Effect.gen(function* () {
     poolKey,
     name,
   }: Input<"accountsRenamePool">) {
-    if (!poolsFor(data).has(poolKey)) return yield* failure("unknownPool");
-    yield* save({
-      ...data,
-      poolNames: { ...data.poolNames, [poolKey]: { name, updatedAt: yield* DateTime.now } },
-    });
-  }, changes.withPermit);
+    yield* pools.rename(poolKey, name).pipe(Effect.mapError(registryError));
+  });
 
   const setMachineScope = Effect.fn("AccountRegistry.setMachineScope")(function* ({
     scope,
@@ -733,11 +740,13 @@ const make = Effect.gen(function* () {
   const signOut = Effect.fn("AccountRegistry.signOut")(
     function* ({ instanceId }: Target) {
       if (!Object.hasOwn(data.bindings, instanceId)) return yield* failure("unknownInstance");
-      yield* store.writable;
-      if (yield* hasConfiguredProviderInstance(instanceId)) {
-        yield* auth.logout({ instanceId }).pipe(Effect.mapError(logoutError));
-      }
-      yield* save(unbind(data, instanceId));
+      yield* save(
+        unbind(data, instanceId),
+        { kind: "signOut", instanceId },
+        (yield* hasConfiguredProviderInstance(instanceId))
+          ? auth.logout({ instanceId }).pipe(Effect.mapError(logoutError))
+          : Effect.void,
+      );
       yield* FiberMap.remove(watchers, instanceId);
     },
     Effect.uninterruptible,
@@ -764,9 +773,7 @@ const make = Effect.gen(function* () {
         )
           return yield* failure("outsideMachineBoundary");
         const now = yield* DateTime.now;
-        const entry = defaultEntry(data, observed, now);
-        yield* store.writable;
-        if (binding.origin === "addAccount") yield* renameAddedInstances(entry, instanceId);
+        const entry = (yield* knownEntry(observed, now)) ?? defaultEntry(data, observed, now);
         return yield* bind(instanceId, entry, login, binding.origin, false, now);
       }).pipe(Effect.uninterruptible),
     );
@@ -782,7 +789,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (Object.hasOwn(data.pending, instanceId)) return;
         const now = yield* DateTime.now;
-        const entry = defaultEntry(data, identityFor(probe), now);
+        const observed = identityFor(probe);
+        const entry = (yield* knownEntry(observed, now)) ?? defaultEntry(data, observed, now);
         yield* bind(instanceId, entry, probe, "adopted", false, now);
       }),
     );
@@ -837,7 +845,7 @@ const make = Effect.gen(function* () {
     forkParked,
   );
 
-  return AccountRegistry.of({
+  const registry = AccountRegistry.of({
     subscribe,
     prepareSignIn,
     readBack,
@@ -850,6 +858,9 @@ const make = Effect.gen(function* () {
     signOut,
     recheck,
   });
+  return Context.make(AccountRegistry, registry).pipe(
+    Context.add(AccountPoolStore.AccountPoolStore, pools.service),
+  );
 });
 
-export const layer = Layer.effect(AccountRegistry, make);
+export const layer = Layer.effectContext(make);

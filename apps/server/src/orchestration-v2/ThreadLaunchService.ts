@@ -114,7 +114,10 @@ export interface ThreadLaunchInitialMessage {
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
 }
 
-export interface ThreadLaunchInput {
+export interface ThreadLaunchInput extends Pick<
+  OrchestrationV2ThreadLaunchInput,
+  "choice" | "poolId" | "crossing"
+> {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly parentThreadId?: ThreadId;
@@ -1744,6 +1747,9 @@ const make = Effect.gen(function* () {
                 : { reviewPullRequest: input.reviewPullRequest }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
               ...(input.accountMode === undefined ? {} : { accountMode: input.accountMode }),
+              ...(input.choice === undefined ? {} : { choice: input.choice }),
+              ...(input.poolId === undefined ? {} : { poolId: input.poolId }),
+              ...(input.crossing === undefined ? {} : { crossing: input.crossing }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}

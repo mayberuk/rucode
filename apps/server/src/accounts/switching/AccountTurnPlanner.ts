@@ -1,6 +1,12 @@
 import {
   AccountProvider,
   isCompactionCommandMessage,
+  type AccountPoolError,
+  type AccountPoolKey,
+  type AccountRunWait,
+  type CrossingAnswer,
+  type ThreadAccountChoice,
+  type ThreadPoolChoice,
   type AccountRegistrySnapshot,
   type AccountSwitchRecord,
   type ModelSelection,
@@ -84,8 +90,9 @@ export class AccountSwitchRefusedError extends Schema.TaggedError<AccountSwitchR
 
 export const isAccountSwitchRefusedError = Schema.is(AccountSwitchRefusedError);
 
-export type TurnStartDecision =
+export type TurnStartDecision = { readonly assignPool?: ThreadPoolChoice } & (
   | { readonly _tag: "stay" }
+  | { readonly _tag: "wait"; readonly wait: AccountRunWait }
   | {
       readonly _tag: "move";
       readonly modelSelection: ModelSelection;
@@ -96,10 +103,20 @@ export type TurnStartDecision =
       /** The instance whose launch settings move along; absent when the destination's own apply. */
       readonly launchInstanceId?: ProviderInstanceId;
     }
-  | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError };
+  | { readonly _tag: "refuse"; readonly error: AccountSwitchRefusedError }
+);
 
 /** Whether the thread's project, or this machine, turned a provider instance off. */
 type IsInstanceDisabled = (instanceId: ProviderInstanceId) => boolean;
+
+interface ThreadCreateInput {
+  readonly modelSelection: ModelSelection;
+  readonly accountMode: ThreadAccountMode | undefined;
+  readonly accountChoice?: ThreadAccountChoice | undefined;
+  /** Launch settings the thread starts with, when they are not the named instance's own. */
+  readonly launchInstanceId?: ProviderInstanceId | undefined;
+  readonly isInstanceDisabled: IsInstanceDisabled;
+}
 
 export interface TurnStartInput {
   readonly thread: Pick<
@@ -127,13 +144,7 @@ export class AccountTurnPlanner extends Context.Service<
   AccountTurnPlanner,
   {
     /** The instance a new thread starts on: the pool's pick, a pinned account's, or the one named. */
-    readonly planThreadCreate: (input: {
-      readonly modelSelection: ModelSelection;
-      readonly accountMode: ThreadAccountMode | undefined;
-      /** Launch settings the thread starts with, when they are not the named instance's own. */
-      readonly launchInstanceId?: ProviderInstanceId | undefined;
-      readonly isInstanceDisabled: IsInstanceDisabled;
-    }) => Effect.Effect<
+    readonly planThreadCreate: (input: ThreadCreateInput) => Effect.Effect<
       {
         readonly modelSelection: ModelSelection;
         readonly accountMode: ThreadAccountMode | undefined;
@@ -141,6 +152,12 @@ export class AccountTurnPlanner extends Context.Service<
       },
       AccountSwitchRefusedError
     >;
+    readonly checkCrossing?: (input: {
+      readonly modelSelection: ModelSelection;
+      readonly choice: ThreadAccountChoice | undefined;
+      readonly poolId: AccountPoolKey | undefined;
+      readonly crossing: CrossingAnswer;
+    }) => Effect.Effect<void, AccountPoolError>;
     readonly planTurnStart: (input: TurnStartInput) => Effect.Effect<TurnStartDecision>;
     readonly validateAccountMode: (
       thread: Pick<OrchestrationV2AppThread, "modelSelection">,
@@ -378,12 +395,9 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (input: {
-    readonly modelSelection: ModelSelection;
-    readonly accountMode: ThreadAccountMode | undefined;
-    readonly launchInstanceId?: ProviderInstanceId | undefined;
-    readonly isInstanceDisabled: IsInstanceDisabled;
-  }) {
+  const planThreadCreate = Effect.fn("AccountTurnPlanner.planThreadCreate")(function* (
+    input: ThreadCreateInput,
+  ) {
     const { registry, readings, settings } = yield* state.snapshot;
     const bound = boundAccountOf(registry, input.modelSelection.instanceId);
     const mode = input.accountMode;
@@ -624,7 +638,12 @@ const make = Effect.gen(function* () {
     } as const;
   });
 
-  const service = AccountTurnPlanner.of({ planThreadCreate, planTurnStart, validateAccountMode });
+  const service = AccountTurnPlanner.of({
+    planThreadCreate,
+    planTurnStart,
+    validateAccountMode,
+    checkCrossing: Effect.fn("AccountTurnPlanner.checkCrossing")(() => Effect.void),
+  });
   const slot = yield* AccountTurnPlannerSlot;
   const previous = slot.current;
   yield* Effect.acquireRelease(

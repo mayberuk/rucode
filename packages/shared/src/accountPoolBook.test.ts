@@ -609,6 +609,14 @@ describe("pool edits", () => {
     });
   });
 
+  it("keeps the place and keep amount of an existing Backup member on a repeated add", () => {
+    const settings = { backup: true, order: 4, keep: { ...keep, left: 18 }, stamp };
+    const input = { ...book, memberships: [{ ...member, settings }] };
+    expect(edit(input, { ...add, backup: false, keep: null }).memberships).toStrictEqual([
+      { ...member, settings },
+    ]);
+  });
+
   it("puts a member moved into Backup after those already there", () => {
     const first = { ...member, settings: { ...member.settings, backup: false } };
     const second = { ...member, accountKey: spare };
