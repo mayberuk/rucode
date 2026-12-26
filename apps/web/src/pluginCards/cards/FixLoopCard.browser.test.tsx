@@ -160,14 +160,16 @@ function setup(
   stack.defer(() => appAtomRegistry.reset());
 
   let latest = typeof initial === "string" ? null : initial;
-  const listeners = new Set<Queue.Queue<QuestionInboxState>>();
+  const listeners = new Set<(state: QuestionInboxState) => void>();
   const states = Stream.callback<QuestionInboxState>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        listeners.add(queue);
-        if (latest !== null) Queue.offerUnsafe(queue, latest);
+        const listener = (state: QuestionInboxState) => void Queue.offerUnsafe(queue, state);
+        listeners.add(listener);
+        if (latest !== null) listener(latest);
+        return listener;
       }),
-      () => Effect.sync(() => void listeners.delete(queue)),
+      (listener) => Effect.sync(() => void listeners.delete(listener)),
     ),
   );
   const subscribe = vi.fn((input: unknown) => {
@@ -222,7 +224,7 @@ function setup(
     push: (state: QuestionInboxState) =>
       act(() => {
         latest = state;
-        for (const listener of listeners) Queue.offerUnsafe(listener, state);
+        for (const listener of listeners) listener(state);
       }),
     [Symbol.dispose]: () => stack.dispose(),
   };
@@ -271,7 +273,7 @@ function Timeline({
           activeThreadEnvironmentId: environmentId,
           timestampFormat: "24-hour",
           onToggleWorkGroup: () => setExpanded((previous) => !previous),
-        } as React.ContextType<typeof TimelineRowCtx>
+        } as unknown as React.ContextType<typeof TimelineRowCtx>
       }
     >
       <PluginCardTimelineRow
@@ -633,7 +635,9 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
   await using _motion = {
-    [Symbol.asyncDispose]: () => session.send("Emulation.setEmulatedMedia", { features: [] }),
+    [Symbol.asyncDispose]: async () => {
+      await session.send("Emulation.setEmulatedMedia", { features: [] });
+    },
   };
   using _view = setup();
   await using screen = await render(card(fixed, true));
