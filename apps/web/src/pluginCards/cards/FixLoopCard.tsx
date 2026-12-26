@@ -294,7 +294,7 @@ function FixLoopContent({
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
         ) : view.question !== null ? (
           <div className="min-w-0 border-t border-foreground/10 pt-2.5">
-            <h3 className="font-medium text-primary dark:text-primary-foreground">{status}</h3>
+            <h3 className="font-medium text-foreground">{status}</h3>
             <ul>
               <QuestionRow
                 question={{ ...view.question, environmentId: threadRef.environmentId }}

@@ -669,15 +669,23 @@ export function useThreadRelationshipShells(
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
 }
 
+/** Drivers of `ref` on other environments; local ones are in its relationship shells. */
+export function selectRemoteDriverShells(
+  ref: ScopedThreadRef,
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return shells.filter(
+    (shell) =>
+      shell.environmentId !== ref.environmentId &&
+      shell.source.driverFor?.environmentId === ref.environmentId &&
+      shell.source.driverFor.threadId === ref.threadId,
+  );
+}
+
 const remoteDriverShellsAtom = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get) =>
-    get(environmentThreadShells.quietThreadShellsAtom).filter(
-      (shell) =>
-        shell.environmentId !== ref.environmentId &&
-        shell.source.driverFor?.environmentId === ref.environmentId &&
-        shell.source.driverFor.threadId === ref.threadId,
-    ),
+    selectRemoteDriverShells(ref, get(environmentThreadShells.quietThreadShellsAtom)),
   ).pipe(Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>));
 });
 

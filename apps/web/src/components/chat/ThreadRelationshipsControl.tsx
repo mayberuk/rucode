@@ -726,6 +726,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       : null;
   const parentProjection = useQuietThreadProjection(parentRef)?.projection;
   const navigate = useNavigate();
+  const router = useRouter();
+  const readPlanningThread = useAtomCommand(threadTitlesRead);
   const view = useOwnerWindow();
   const subagentsOpen = useRightPanelStore((state) => {
     const stored = selectThreadRightPanelState(state.byThreadKey, rightPanelHostRef(ref));
@@ -1030,6 +1032,28 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
   };
 
+  // The planning row stays listed after its thread is deleted, and that route redirects home.
+  const openPlanningThread = async (threadId: ThreadId) => {
+    if (unlistedThreadIds.includes(threadId) && !Object.hasOwn(resolvedThreadTitles, threadId)) {
+      const location = router.latestLocation;
+      const result = await readPlanningThread({
+        environmentId: props.environmentId,
+        input: { threadIds: [threadId] },
+      });
+      // A late answer must not pull back a user who has moved on.
+      if (router.latestLocation !== location) return;
+      if (result._tag === "Failure") {
+        toastManager.add({ type: "error", title: gt`Could not open the thread` });
+        return;
+      }
+      if (result.value[threadId] === undefined) {
+        toastManager.add({ type: "info", title: gt`The thread was deleted` });
+        return;
+      }
+    }
+    openThread(threadId);
+  };
+
   // A subagent or side chat of this thread opens beside it or in its place, as the click asks.
   const openSideThreadRow = (threadId: ThreadId, intent: SideThreadOpenIntent) => {
     openSideThread({
@@ -1208,7 +1232,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     const openProps =
       isSideChat || (isSubagent && !isParent)
         ? trigger((intent) => openSideThreadRow(threadId, intent))
-        : { onClick: () => openThread(threadId) };
+        : {
+            onClick: () =>
+              isDriver && threadId === planning?.threadId
+                ? void openPlanningThread(threadId)
+                : openThread(threadId),
+          };
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
