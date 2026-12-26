@@ -231,7 +231,7 @@ export function NeedsYouPage() {
             </Fold>
           ) : null}
           {ready.length > 0 || view.olderTotal > 0 ? (
-            <section className="pt-8">
+            <section id="ready-to-try" className="pt-8">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <CircleCheckIcon aria-hidden className="size-4 shrink-0" />
                 <h2 className="font-medium text-xs">{gt`Ready to try`}</h2>

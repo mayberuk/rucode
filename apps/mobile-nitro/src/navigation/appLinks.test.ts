@@ -45,6 +45,7 @@ describe("parseAppLink", () => {
       screen: { name: "Environment", environmentId: "env" },
     });
     expect(parseAppLink("t3nitro://workflows")).toEqual({ kind: "workflows" });
+    expect(parseAppLink("t3nitro://needs-you")).toEqual({ kind: "needs-you" });
     expect(parseAppLink("t3nitro://workflows/env/run")).toEqual({
       kind: "workflow-run",
       environmentId: "env",
@@ -202,6 +203,7 @@ describe("parseAppLink", () => {
     expect(parseAppLink("t3code://expo-development-client/?url=http://localhost:8081")).toBeNull();
     expect(parseAppLink("t3nitro://unknown/env/run")).toBeNull();
     expect(parseAppLink("t3nitro://workflows/env")).toBeNull();
+    expect(parseAppLink("t3nitro://needs-you/extra")).toBeNull();
     expect(parseAppLink("t3nitro://pull-requests/env/proj/repo/abc")).toBeNull();
     expect(parseAppLink("t3code://settings/constructor")).toBeNull();
     expect(parseAppLink("t3code://settings/voice/advanced/extra")).toBeNull();

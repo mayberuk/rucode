@@ -5,9 +5,14 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   type EnvironmentId,
+  isManagedSettingPath,
 } from "@t3tools/contracts";
-import { readEnvironmentScope } from "../../state/session";
+import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironments } from "../../state/environments";
+import { questionInboxAtom } from "../../state/questionInbox";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -19,11 +24,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useRef, useState, useSyncExternalStore } from "react";
-import { Linking, Platform } from "react-native";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Linking, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -190,6 +196,133 @@ function useNotificationsReady(): boolean {
   );
 }
 
+type QuietHoursPatch =
+  | { readonly phoneQuietHoursEnabled: boolean }
+  | { readonly phoneQuietHoursFrom: string }
+  | { readonly phoneQuietHoursTo: string };
+
+type QuietHoursTimeKey = "phoneQuietHoursFrom" | "phoneQuietHoursTo";
+
+/** One switch and two times, shown for every connected server and written to each one. */
+function QuietHoursSection() {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  const { withoutList } = useAtomValue(questionInboxAtom);
+  // A server without the question list is older than quiet hours and would drop the write.
+  const servers = useMemo(
+    () =>
+      environments.flatMap((environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig !== null &&
+        !withoutList.includes(environment.environmentId)
+          ? [{ environmentId: environment.environmentId, config: environment.serverConfig }]
+          : [],
+      ),
+    [environments, withoutList],
+  );
+  const permitted = useEnvironmentsWithScope(servers, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "quiet hours update",
+    reportFailure: true,
+  });
+  const [picking, setPicking] = useState<QuietHoursTimeKey | null>(null);
+  const [first] = servers;
+  if (first === undefined) return null;
+
+  // Null is a value the servers disagree on.
+  const shared = <K extends keyof typeof first.config.settings>(key: K) =>
+    servers.every((server) => server.config.settings[key] === first.config.settings[key])
+      ? first.config.settings[key]
+      : null;
+  const writers = (key: "phoneQuietHoursEnabled" | QuietHoursTimeKey) =>
+    servers.filter(
+      (server) =>
+        permitted.has(server.environmentId) &&
+        !isManagedSettingPath(server.config.managedPolicy, key),
+    );
+  const save = async (
+    key: "phoneQuietHoursEnabled" | QuietHoursTimeKey,
+    patch: QuietHoursPatch,
+  ) => {
+    const results = await Promise.all(
+      writers(key).map(({ environmentId }) => updateSettings({ environmentId, input: { patch } })),
+    );
+    if (results.some((result) => result._tag === "Failure" && !isAtomCommandInterrupted(result))) {
+      Dialog.alert(gt`Couldn't save quiet hours`);
+    }
+  };
+
+  const enabled = shared("phoneQuietHoursEnabled");
+  const timeRow = (key: QuietHoursTimeKey, label: string) => {
+    const value = shared(key);
+    const text = value ?? gt`Mixed`;
+    if (writers(key).length === 0) {
+      return (
+        <View className="bg-grouped-card">
+          <ListRowLayout icon="clock" label={label} detail={text} />
+        </View>
+      );
+    }
+    // Native pickers read local hours, and 2000-01-01 has no DST change in any zone.
+    const [hours = 0, minutes = 0] = (value ?? first.config.settings[key]).split(":").map(Number);
+    return (
+      <>
+        <SettingsRow
+          icon="clock"
+          label={label}
+          value={text}
+          valuePosition="trailing"
+          onPress={() => setPicking(picking === key ? null : key)}
+        />
+        {picking === key ? (
+          <DateTimePicker
+            value={new Date(2000, 0, 1, hours, minutes)}
+            mode="time"
+            display={Platform.OS === "ios" ? "spinner" : "default"}
+            onDismiss={() => setPicking(null)}
+            onValueChange={(_, selected) => {
+              if (Platform.OS === "android") setPicking(null);
+              const time = `${String(selected.getHours()).padStart(2, "0")}:${String(selected.getMinutes()).padStart(2, "0")}`;
+              void save(
+                key,
+                key === "phoneQuietHoursFrom"
+                  ? { phoneQuietHoursFrom: time }
+                  : { phoneQuietHoursTo: time },
+              );
+            }}
+          />
+        ) : null}
+      </>
+    );
+  };
+
+  return (
+    <SettingsSection>
+      {writers("phoneQuietHoursEnabled").length > 0 ? (
+        <SettingsSwitchRow
+          icon="moon"
+          label={gt`Quiet hours`}
+          {...(enabled === null ? { subtitle: gt`Mixed` } : {})}
+          value={enabled === true}
+          onValueChange={(value) =>
+            void save("phoneQuietHoursEnabled", { phoneQuietHoursEnabled: value })
+          }
+        />
+      ) : (
+        <View className="bg-grouped-card">
+          <ListRowLayout
+            icon="moon"
+            label={gt`Quiet hours`}
+            detail={enabled === null ? gt`Mixed` : enabled ? gt`On` : gt`Off`}
+          />
+        </View>
+      )}
+      {timeRow("phoneQuietHoursFrom", gt({ context: "start time of quiet hours" })`From`)}
+      {timeRow("phoneQuietHoursTo", gt({ context: "end time of quiet hours" })`To`)}
+    </SettingsSection>
+  );
+}
+
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
   if (!hasCloudPublicConfig()) {
@@ -197,11 +330,12 @@ export function SettingsNotificationsRouteScreen() {
       <SettingsScreen title={gt`Notifications`}>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="px-5 pt-4"
+          contentContainerClassName="gap-6 px-5 pt-4"
         >
           <Text className="text-base text-foreground-muted">
             {gt`Notifications require ${{ product: "T3 Connect" }} in this app build.`}
           </Text>
+          <QuietHoursSection />
         </ScrollView>
       </SettingsScreen>
     );
@@ -656,6 +790,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
             />
           ) : null}
         </SettingsSection>
+        <QuietHoursSection />
       </ScrollView>
     </SettingsScreen>
   );

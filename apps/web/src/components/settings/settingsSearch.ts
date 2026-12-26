@@ -946,6 +946,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "phone-quiet-hours",
+    title: msg("Quiet hours on the phone"),
+    to: "/settings/general",
+    searchTerms: [msg("notification mobile alerts night sleep do not disturb")],
+  },
+  {
     id: "claude-terminal-sessions",
     title: msg("Show Claude terminal sessions"),
     to: "/settings/general",

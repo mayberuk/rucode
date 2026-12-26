@@ -56,6 +56,7 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
+  useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import {
@@ -126,6 +127,8 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   ),
 }));
 
+const inbox = vi.hoisted(() => ({ view: { needsYou: 0, readyCount: 0 } }));
+vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
 type CoordinatorSnapshotResult = AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>;
@@ -2967,5 +2970,62 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
+  });
+});
+
+describe("sidebar Chief counts", () => {
+  const web = project("web");
+  const threads = [threadShell(web.id, 0), threadShell(web.id, 1)];
+  const chiefKey = scopedThreadKey(scopeThreadRef(threads[1]!.environmentId, threads[1]!.id));
+
+  it.each([
+    { name: "on Chief's row", chief: threads[1]!.id, onRow: true },
+    { name: "above the list when no Chief is set", chief: null, onRow: false },
+    {
+      name: "above the list when Chief was deleted",
+      chief: ThreadId.make("deleted"),
+      onRow: false,
+    },
+  ])("shows what waits $name", async ({ chief, onRow }) => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[threads[0]!.environmentId, { settings: { chiefThreadId: chief } }]]) as never,
+    );
+    inbox.view = { needsYou: 3, readyCount: 2 };
+    stack.defer(() => {
+      inbox.view = { needsYou: 0, readyCount: 0 };
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+      vi.mocked(useServerConfigs).mockRestore();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+    const needsYou = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    const ready = screen.getByRole("button", { name: "Ready to try 2", exact: true });
+    await expect.element(needsYou).toBeVisible();
+    await expect.element(ready).toBeVisible();
+    expect(needsYou.elements()).toHaveLength(1);
+    expect(ready.elements()).toHaveLength(1);
+    const row = screen.container.querySelector(`[data-thread-item="${chiefKey}"]`)!;
+    expect(row.contains(needsYou.element())).toBe(onRow);
+    expect(row.contains(ready.element())).toBe(onRow);
+    // The line above the list comes before the first row.
+    const first = screen.container.querySelector("[data-thread-item]")!;
+    if (!onRow) {
+      expect(needsYou.element().compareDocumentPosition(first)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
   });
 });

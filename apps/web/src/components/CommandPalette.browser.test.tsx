@@ -32,6 +32,8 @@ const entities = vi.hoisted(() => ({
   handleNewThread: vi.fn(async () => undefined),
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
+const inbox = vi.hoisted(() => ({ view: { needsYou: 0, readyCount: 0 } }));
+vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("./CommandPalette.logic", { spy: true });
 vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
   ...(await original<typeof import("./chat/rightPanelSurfacePreload")>()),
@@ -192,6 +194,26 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() =>
       expect(screen.router?.state.location.pathname).toBe("/coordinator/remote"),
     );
+  });
+
+  it.each([
+    { needsYou: 4, name: "Needs you 4" },
+    { needsYou: 0, name: "Needs you" },
+  ])("offers $name and opens the page from it", async ({ needsYou, name }) => {
+    setup();
+    inbox.view = { needsYou, readyCount: 2 };
+    using stack = new DisposableStack();
+    stack.defer(() => {
+      inbox.view = { needsYou: 0, readyCount: 0 };
+    });
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "needs you" });
+    const option = page.getByRole("option", { name: /Needs you/ });
+    await expect.element(option).toBeVisible();
+    expect(option.element().textContent).toBe(name.replace(" 4", "4"));
+    await option.click();
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
   });
 
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {

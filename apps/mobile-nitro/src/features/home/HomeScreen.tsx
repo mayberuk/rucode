@@ -159,6 +159,7 @@ import {
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { NeedsYouLabels, useListShowsLabels } from "../needsYou/NeedsYouScreen.tsx";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -215,6 +216,8 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
   shelfGap: null;
+  /** The two labels, for a list that leaves Chief's row out. */
+  needsYou: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
@@ -266,8 +269,17 @@ const SHELF_PREFERENCE = {
   settled: "threadListSettledShelfExpanded",
 } as const;
 
+function NeedsYouLine() {
+  return (
+    <View layout={{ paddingLeft: 20, paddingRight: 20, paddingTop: 8, paddingBottom: 8 }}>
+      <NeedsYouLabels />
+    </View>
+  );
+}
+
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
+  needsYou: () => <NeedsYouLine />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
@@ -358,6 +370,7 @@ function measureChatRows(
   }
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
+    needsYou: measured("needsYou"),
     chips: measured("chips"),
     group: measured("group"),
     thread: measured("thread"),
@@ -393,6 +406,7 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
+  needsYou: () => true,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
@@ -1079,6 +1093,7 @@ function ChatsContent() {
     [items],
   );
   const visibleKeys = useMemo(() => visibleThreads.map(threadSelectionKey), [visibleThreads]);
+  const showsNeedsYouLine = useListShowsLabels(visibleThreads);
   const visibleKeySet = useMemo(() => new Set(visibleKeys), [visibleKeys]);
   const visibleKeySetRef = useRef<ReadonlySet<string>>(visibleKeySet);
   useLayoutEffect(() => {
@@ -1589,6 +1604,7 @@ function ChatsContent() {
       });
     }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
+    if (showsNeedsYouLine) next.unshift({ type: "needsYou", key: "needs-you", data: null });
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1649,6 +1665,7 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
+    showsNeedsYouLine,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.
@@ -1843,15 +1860,18 @@ function ChatsContent() {
       {hasAnyThreads ? (
         chatsList
       ) : (
-        <HomeEmptyState
-          title={emptyState.title}
-          detail={emptyState.detail}
-          loading={emptyState.loading}
-          sidebarPane={inSidebar}
-          {...(emptyState.showsAddEnvironment
-            ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
-            : {})}
-        />
+        <>
+          {showsNeedsYouLine ? <NeedsYouLine /> : null}
+          <HomeEmptyState
+            title={emptyState.title}
+            detail={emptyState.detail}
+            loading={emptyState.loading}
+            sidebarPane={inSidebar}
+            {...(emptyState.showsAddEnvironment
+              ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
+              : {})}
+          />
+        </>
       )}
       {showSearchRecents ? (
         <View

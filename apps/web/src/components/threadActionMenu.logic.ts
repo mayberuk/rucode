@@ -1,4 +1,10 @@
-import type { ContextMenuItem, KeybindingCommand, ThreadGroup, ThreadId } from "@t3tools/contracts";
+import type {
+  ContextMenuItem,
+  KeybindingCommand,
+  OrchestrationV2ThreadShell,
+  ThreadGroup,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg, plural } from "gt-react";
 
@@ -43,7 +49,10 @@ export type ThreadActionMenuId =
   | "archive"
   | "delete"
   | "send-instruction"
-  | CoordinatorMenuId;
+  | CoordinatorMenuId
+  | ChiefMenuId;
+
+export type ChiefMenuId = "make-chief" | "not-chief";
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
@@ -117,6 +126,8 @@ export interface ThreadActionMenuState {
     readonly isCoordinator: boolean;
     readonly available: boolean;
   } | null;
+  /** Null without the settings permission, which offers neither Chief item. */
+  readonly chief?: { readonly isChief: boolean; readonly isTopLevel: boolean } | null;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
@@ -222,6 +233,31 @@ function buildCoordinatorMenuItems(
   ];
 }
 
+/** A subagent, side chat or agent-started thread sits under another one; a fork stands on its own. */
+export function isTopLevelThread(
+  lineage: Pick<
+    OrchestrationV2ThreadShell["lineage"],
+    "parentThreadId" | "relationshipToParent" | "sideChat"
+  >,
+): boolean {
+  if (lineage.relationshipToParent === "subagent" || lineage.sideChat === true) return false;
+  return lineage.relationshipToParent !== null || lineage.parentThreadId == null;
+}
+
+function buildChiefMenuItems(
+  state: Pick<ThreadActionMenuState, "chief" | "coordinator">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const { chief, coordinator } = state;
+  if (!chief) return [];
+  if (chief.isChief) {
+    return [{ id: "not-chief", label: resolve(msg("Not Chief")), icon: "message-square" }];
+  }
+  // An answer posted on the coordinator's thread or an overseen one cannot be quoted.
+  if (!chief.isTopLevel || coordinator?.isCoordinator || coordinator?.isCoordinated) return [];
+  return [{ id: "make-chief", label: resolve(msg("Make this Chief")), icon: "message-square" }];
+}
+
 /**
  * The sidebar row menu leaves out header-only actions such as Find and Auto-settle. Group choices
  * open the group dialog, which lists the groups itself.
@@ -254,6 +290,9 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-branch",
     "copy-thread",
     "copy-thread-id",
+    // These write a server setting, which has its own permission.
+    "make-chief",
+    "not-chief",
   ].includes(action);
 }
 
@@ -283,21 +322,23 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
-/** What a person who can operate gets above the thread's own actions, on every surface. */
+/** What leads the thread's own actions on every surface, each item behind its own permission. */
 function buildOperatorMenuItems(
-  state: Pick<ThreadActionMenuState, "canOperate" | "coordinator">,
+  state: Pick<ThreadActionMenuState, "canOperate" | "coordinator" | "chief">,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  if (!state.canOperate) return [];
-  return [
-    {
-      id: "send-instruction",
-      label: resolve(
-        msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
-      ),
-    },
-    ...(state.coordinator ? buildCoordinatorMenuItems(state.coordinator, resolve) : []),
-  ];
+  const operate: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = state.canOperate
+    ? [
+        {
+          id: "send-instruction",
+          label: resolve(
+            msg({ context: "dispatch operator instruction to this thread" })`Send instruction…`,
+          ),
+        },
+        ...(state.coordinator ? buildCoordinatorMenuItems(state.coordinator, resolve) : []),
+      ]
+    : [];
+  return [...operate, ...buildChiefMenuItems(state, resolve)];
 }
 
 /** The server refuses some actions on a coordinator's thread; only Remove in Settings puts it away. */

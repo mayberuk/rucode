@@ -66,6 +66,7 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  CircleHelpIcon,
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
@@ -136,6 +137,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { useQuestionInbox } from "./needsYou/useQuestionInbox";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -507,6 +509,7 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
+  const needsYouCount = useQuestionInbox().view.needsYou;
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
@@ -1718,6 +1721,26 @@ function OpenCommandPaletteDialog(props: {
       run: () => startScratchThread(scratchTargetEnvironmentId),
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:needs-you",
+    searchTerms: ["needs you", "questions", "ready to try", "decisions", "chief"],
+    title: gt`Needs you`,
+    ...(needsYouCount > 0
+      ? {
+          titleTrailingContent: (
+            <span className="shrink-0 text-warning-foreground text-xs tabular-nums">
+              {needsYouCount}
+            </span>
+          ),
+        }
+      : {}),
+    icon: <CircleHelpIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-you" });
+    },
+  });
 
   if (triageEnvironmentId !== null && canTriage) {
     actionItems.push({
