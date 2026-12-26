@@ -564,6 +564,25 @@ describe("pool edits", () => {
     expect(result).toMatchObject({ reason: "crossingNotAccepted" });
   });
 
+  it("keeps a converted pool's name over a machine that had none, in any merge order", () => {
+    const converted = (name: string | null, by: typeof a) => {
+      const stamped = { at: 0, by };
+      return {
+        ...book,
+        pools: [{ ...pool, settings: { ...pool.settings, name, stamp: stamped } }],
+      };
+    };
+    const mine = converted("Mine", a);
+    const theirs = converted("Theirs", b);
+    const none = converted(null, c);
+    for (const merged of [mergePoolBooks(mine, none), mergePoolBooks(none, mine)]) {
+      expect(merged.pools[0]!.settings.name).toBe("Mine");
+    }
+    const left = mergePoolBooks(mergePoolBooks(none, mine), theirs);
+    const right = mergePoolBooks(none, mergePoolBooks(mine, theirs));
+    expect(left.pools[0]!.settings).toStrictEqual(right.pools[0]!.settings);
+  });
+
   it("deletes within an owner without consent, leaving unrelated defaults alone", () => {
     const unrelated = { ...machine, poolId: other, provider: "claudeAgent" as const };
     const input = {

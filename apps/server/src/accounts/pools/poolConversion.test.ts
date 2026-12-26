@@ -381,6 +381,38 @@ it("replaces email labels and excludes adopted homes from the new setup", () => 
   expect(result.book.accounts.find((row) => row.key === work.key)?.settings.name).toBe("Account 3");
 });
 
+it.each(["codex", "copy"])("keeps managed %s separate from the ordinary login", (id) => {
+  const settings = decodeSettings({
+    providerInstances: {
+      copy: { driver: "codex" },
+      [id]: { driver: "codex", config: { setupMode: "managed" } },
+    },
+  });
+  const { report } = convertToPools({ ...machine("Desk"), settings });
+  expect(report.copies.find((row) => row.instanceId === "copy")).toMatchObject({
+    result: "unchanged",
+    sharesLoginOf: null,
+  });
+});
+
+it("keeps a saved name when a later-sorting machine supplies only a fallback", () => {
+  const desk = machine("Desk");
+  const fresh = {
+    ...machine("New"),
+    settings: decodeSettings({}),
+    registry: { ...desk.registry, accounts: {}, bindings: {}, poolNames: {} },
+  };
+  const a = convertToPools(desk).book;
+  const b = convertToPools(fresh).book;
+  for (const book of [
+    convertToPools({ ...desk, book: b }).book,
+    convertToPools({ ...fresh, book: a }).book,
+    mergePoolBooks(a, b),
+  ]) {
+    expect(book.pools.find((pool) => pool.id === personal)?.settings.name).toBe("Mine");
+  }
+});
+
 it("assigns the implicit default to Personal on an empty machine without inventing an identity", () => {
   const input = machine("New");
   const { book } = convertToPools({
@@ -399,7 +431,7 @@ it("assigns the implicit default to Personal on an empty machine without inventi
         provider: "claudeAgent",
         existence: { removed: false, replacedBy: null, stamp },
         settings: {
-          name: "Personal",
+          name: null,
           owner: "personal",
           switchAutomatically: true,
           keep: { _tag: "percent", left: 2 },

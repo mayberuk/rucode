@@ -56,6 +56,60 @@ const settings = (automatic: boolean, left: number) =>
   });
 
 it.layer(NodeServices.layer)("preview-pools", (it) => {
+  it.effect("shows a move and identifies the possible icon winners", () =>
+    Effect.gen(function* () {
+      const a = JSON.parse(registry());
+      Object.assign(a.accounts.privateKey, { planKind: "organization", organizationId: "studio" });
+      const b = structuredClone(a);
+      Object.assign(b.accounts.privateKey, { icon: "star", poolOverride: "claudeAgent:personal" });
+      const files = new Map([
+        ["s", "{}"],
+        ["a", JSON.stringify(a)],
+        ["b", JSON.stringify(b)],
+      ]);
+      const current = yield* Console.Console;
+      const output: string[] = [];
+      yield* runPreviewPools([
+        "--settings",
+        "s",
+        "--registry",
+        "a",
+        "--settings",
+        "s",
+        "--registry",
+        "b",
+        "--json",
+      ]).pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.makeNoop({
+            readFileString: (file) => Effect.succeed(files.get(file)!),
+          }),
+        ),
+        Effect.provideService(Console.Console, {
+          ...current,
+          log: (line: string) => output.push(line),
+        }),
+      );
+      const result = JSON.parse(output.join(""));
+      expect(result.differences).toContainEqual({
+        account: "Account 1",
+        pool: "Personal",
+        setting: "membership",
+        values: {
+          "Machine 1": null,
+          "Machine 2": { backup: true, order: 0, keep: { _tag: "percent", left: 30 } },
+        },
+        result: { backup: true, order: 0, keep: { _tag: "percent", left: 30 } },
+      });
+      expect(result.dependsOnMachineIds).toContainEqual({
+        account: "Account 1",
+        setting: "icon",
+        candidates: ["house", "star"],
+      });
+    }),
+  );
+
   it.effect(
     "reads just the paired copies, prints safe text and JSON, and compares a second conversion",
     () =>

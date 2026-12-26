@@ -14,9 +14,11 @@ import {
   ProviderInstanceId,
   ServerSettings,
   type AccountPoolBook,
+  type PoolBookMembership,
 } from "@t3tools/contracts";
 import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import * as Array from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -73,6 +75,10 @@ function numbered(prefix: string) {
   };
 }
 
+function machineName(index: number) {
+  return `Machine ${index + 1}`;
+}
+
 function differences(
   books: readonly AccountPoolBook[],
   merged: AccountPoolBook,
@@ -80,30 +86,37 @@ function differences(
   poolName: (key: string) => string,
 ) {
   const differences = [];
+  const poolLabels = new Map<AccountPoolKey, string>();
+  const companies = numbered("Company");
   for (const pool of merged.pools) {
     const values = books.flatMap((book) => {
       const row = book.pools.find((row) => row.id === pool.id);
       return row ? [row.settings] : [];
     });
+    const label = pool.settings.name
+      ? poolName(pool.settings.name)
+      : pool.settings.owner !== "personal"
+        ? companies(pool.id)
+        : pool.provider === "codex"
+          ? "Codex"
+          : "Personal";
+    poolLabels.set(pool.id, label);
     for (const setting of ["keep", "switchAutomatically", "name"] as const) {
       const read = (row: typeof pool.settings) => {
         if (setting === "name") return row.name && poolName(row.name);
         if (setting === "switchAutomatically") return row.switchAutomatically;
         return row.keep._tag === "percent" ? row.keep.left : row.keep.dollars;
       };
-      if (new Set(values.map(read)).size < 2) continue;
-      const name = pool.settings.name
-        ? poolName(pool.settings.name)
-        : pool.settings.owner !== "personal"
-          ? "Company"
-          : pool.provider === "codex"
-            ? "Codex"
-            : "Personal";
+      const entries = values.map((row) => [row.stamp.by, read(row)] as const);
+      if (new Set(entries.map(([, value]) => value)).size < 2) continue;
       differences.push({
-        pool: name,
+        pool: label,
         setting,
-        values: Object.fromEntries(values.map((row) => [row.stamp.by, read(row)])),
+        values: Object.fromEntries(entries),
         result: read(pool.settings),
+        // A saved name beats no name, so only two saved names depend on the machines' ids.
+        candidates:
+          setting === "name" ? Array.dedupe(values.map(read).filter((name) => name !== null)) : [],
       });
     }
   }
@@ -122,8 +135,33 @@ function differences(
         setting,
         values: Object.fromEntries(values.map((row) => [row.stamp.by, read(row)])),
         result: read(account.settings),
+        candidates: Array.dedupe(values.map(read)),
       });
     }
+  }
+  const membership = ({ settings: { backup, order, keep } }: PoolBookMembership) => ({
+    backup,
+    order,
+    keep,
+  });
+  for (const member of merged.memberships) {
+    const { accountKey, poolId } = member;
+    const values = books.map((book) => {
+      const row = book.memberships.find(
+        (row) => row.accountKey === accountKey && row.poolId === poolId,
+      );
+      return row ? membership(row) : null;
+    });
+    const distinct = Array.dedupe(values);
+    if (distinct.length < 2) continue;
+    differences.push({
+      account: accountName(accountKey),
+      pool: poolLabels.get(poolId)!,
+      setting: "membership" as const,
+      values: Object.fromEntries(values.map((value, index) => [machineName(index), value])),
+      result: membership(member),
+      candidates: distinct.filter((value) => value !== null),
+    });
   }
   return differences;
 }
@@ -145,7 +183,7 @@ const preview = Effect.fn("previewPools")(function* (args: {
   const books: AccountPoolBook[] = [];
   const machines = [];
   for (const [index, file] of args.settings.entries()) {
-    const name = `Machine ${index + 1}`;
+    const name = machineName(index);
     const settings = yield* fs.readFileString(file).pipe(
       Effect.flatMap(decodeSettings),
       Effect.orElseSucceed(() => null),
@@ -209,7 +247,22 @@ const preview = Effect.fn("previewPools")(function* (args: {
   };
 });
 
-function formatReport(result: Effect.Success<ReturnType<typeof preview>>) {
+type Preview = Effect.Success<ReturnType<typeof preview>>;
+
+function jsonReport(report: Preview) {
+  const dependsOnMachineIds = [];
+  const differences = [];
+  for (const { candidates, ...diff } of report.differences) {
+    differences.push(diff);
+    if (candidates.length > 1) {
+      const { values: _values, result: _result, ...subject } = diff;
+      dependsOnMachineIds.push({ ...subject, candidates });
+    }
+  }
+  return { ...report, differences, dependsOnMachineIds };
+}
+
+function formatReport(result: Preview) {
   const lines: string[] = [];
   for (const machine of result.machines) {
     lines.push(machine.name);
@@ -233,21 +286,35 @@ function formatReport(result: Effect.Success<ReturnType<typeof preview>>) {
       name: "Name",
       icon: "Icon",
       color: "Color",
+      membership: "Membership",
     }[diff.setting];
-    const display = (value: typeof diff.result) =>
-      typeof value === "boolean"
-        ? value
-          ? "on"
-          : "off"
-        : typeof value === "number"
-          ? `${value}%`
-          : (value ?? "unnamed");
+    const display = (value: typeof diff.result) => {
+      if (value === null) return diff.setting === "membership" ? "not a member" : "unnamed";
+      if (typeof value === "boolean") return value ? "on" : "off";
+      if (typeof value === "number") return `${value}%`;
+      if (typeof value === "string") return value;
+      const { backup, order, keep } = value;
+      const amount = !keep
+        ? "pool default"
+        : keep._tag === "percent"
+          ? `${keep.left}%`
+          : `$${keep.dollars}/day`;
+      return `${backup ? "Backup" : "Primary"}, order ${order}, keep ${amount}`;
+    };
     const values = Object.entries(diff.values).map(
       ([machine, value]) => `${machine} ${display(value)}`,
     );
-    lines.push(
-      `${"pool" in diff ? diff.pool : diff.account} — ${title} (${values.join(", ")}) → ${display(diff.result)}`,
-    );
+    const subject =
+      diff.setting === "membership"
+        ? `${diff.account} in ${diff.pool}`
+        : "pool" in diff
+          ? diff.pool
+          : diff.account;
+    const outcome =
+      diff.candidates.length > 1
+        ? `depends on real machine IDs (${diff.candidates.map(display).join(" or ")})`
+        : display(diff.result);
+    lines.push(`${subject} — ${title} (${values.join(", ")}) → ${outcome}`);
   }
   const { accounts, memberships, pools } = result.totals;
   lines.push(`${accounts} accounts, ${memberships} memberships, ${pools} pools`);
@@ -265,7 +332,9 @@ const command = Command.make(
   (args) =>
     Effect.gen(function* () {
       const result = yield* preview(args);
-      yield* Console.log(args.json ? yield* encodeReport(result) : formatReport(result));
+      yield* Console.log(
+        args.json ? yield* encodeReport(jsonReport(result)) : formatReport(result),
+      );
     }),
 );
 

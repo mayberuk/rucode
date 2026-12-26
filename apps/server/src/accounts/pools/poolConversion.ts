@@ -95,6 +95,8 @@ function usesKey(provider: AccountProvider, instance: ProviderInstanceConfig | u
 function loginHome(provider: AccountProvider, instance: ProviderInstanceConfig | undefined) {
   const config = instance?.config ?? {};
   if (!isConfig(config)) return null;
+  // Managed Codex credentials belong to the instance, even when its home is shared.
+  if (provider === "codex" && config.setupMode === "managed") return null;
   const fields = provider === "codex" ? ["shadowHomePath", "homePath"] : ["homePath"];
   for (const field of fields) {
     const value = config[field];
@@ -126,7 +128,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   const accountNames = new Map<AccountKey, string>();
   const backupOrders = new Map<AccountPoolKey, number>();
 
-  function addPool(id: AccountPoolKey, provider: AccountProvider, fallback = false) {
+  function addPool(id: AccountPoolKey, provider: AccountProvider) {
     const existing = pools.get(id);
     if (existing) return existing;
     const owner = id === personalPool(provider) ? "personal" : (owners.get(id) ?? null);
@@ -135,7 +137,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       provider,
       existence: { ...existence, replacedBy: null },
       settings: {
-        name: registry.poolNames[id]?.name ?? (fallback ? "Personal" : null),
+        name: registry.poolNames[id]?.name ?? null,
         owner,
         keep,
         switchAutomatically: settings.accountSwitching.automatic,
@@ -216,7 +218,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
     const mainEntry = mainBinding && registry.accounts[mainBinding.accountKey];
     const mainPool =
       mainEntry && !usesKey(provider, mainConfig) ? effectivePoolKey(mainEntry) : null;
-    const poolId = mainPool ?? firstPool?.id ?? addPool(personalPool(provider), provider, true).id;
+    const poolId = mainPool ?? firstPool?.id ?? addPool(personalPool(provider), provider).id;
     machineDefaults.push({ environmentId, provider, poolId, stamp });
     const homes = new Map<string, PoolBookInstance>();
 

@@ -131,6 +131,9 @@ function mergePool(left: PoolBookPool, right: PoolBookPool) {
   const converted = a.stamp.at === 0 && b.stamp.at === 0;
   // An owner is set once and never edited, so a newer rename made without it must not drop it.
   const owner = b.owner === null || (a.owner !== null && a.owner > b.owner) ? a.owner : b.owner;
+  // A converted name takes its stamp along, so a third merge still compares the same two names.
+  const named = a.name === null ? b : a;
+  const unnamed = converted && (a.name === null) !== (b.name === null);
   // Resolve conversion-only fields before comparing tied names and owners.
   const normalized = (settings: PoolBookPool["settings"]) => {
     const amount = converted ? largerKeep(a.keep, b.keep) : settings.keep;
@@ -141,6 +144,7 @@ function mergePool(left: PoolBookPool, right: PoolBookPool) {
     return {
       ...settings,
       owner,
+      ...(unnamed ? { name: named.name, stamp: named.stamp } : {}),
       keep,
       switchAutomatically: converted
         ? a.switchAutomatically && b.switchAutomatically
