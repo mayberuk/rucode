@@ -29,6 +29,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
+  backgroundCompactionRow,
   backgroundCompactionTokenCounts,
   invalidatesBackgroundCompaction,
   providerThreadUsageByRun,
@@ -311,6 +312,16 @@ describe("backgroundCompactionApplyReason", () => {
     expect(reason(8_000)).toBe("compaction_command");
     expect(reason(55_000)).toBe("does_not_fit");
     expect(reason(8_000, 1_000)).toBe("does_not_fit");
+  });
+
+  it("dates the switched run's row by when the copy was compacted", () => {
+    const compactedAt = DateTime.subtract(now, { minutes: 15 });
+    const row = backgroundCompactionRow(
+      { ...compaction, prepared: { ...compaction.prepared, compactedAt } },
+      ProviderDriverKind.make("claudeAgent"),
+      usage(60_000, 2),
+    );
+    expect(row.compactedAt).toEqual(compactedAt);
   });
 });
 

@@ -353,6 +353,14 @@ describe("keptSummaryTarget", () => {
     expect(keptSummaryTarget(row({}))).toEqual({ threadId: "thread-parent", completedAt });
   });
 
+  it("asks at the time the harness compacted when the row was written later", () => {
+    const compactedAt = "2026-03-17T19:05:00.000Z";
+    expect(keptSummaryTarget(row({ compactedAt: DateTime.makeUnsafe(compactedAt) }))).toEqual({
+      threadId: "thread-parent",
+      completedAt: compactedAt,
+    });
+  });
+
   it.each([
     { name: "a running compaction", item: { status: "running", completedAt: null } },
     { name: "a failed one", item: { status: "failed" } },

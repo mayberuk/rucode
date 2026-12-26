@@ -80,7 +80,10 @@ export function keptSummaryTarget(
   if (item?.type !== "compaction" || item.driver !== "claudeAgent") return null;
   if (item.status !== "completed" || item.completedAt === null) return null;
   // An inherited row's text is in the transcript of the thread that compacted.
-  return { threadId: projected!.sourceThreadId, completedAt: DateTime.formatIso(item.completedAt) };
+  return {
+    threadId: projected!.sourceThreadId,
+    completedAt: DateTime.formatIso(item.compactedAt ?? item.completedAt),
+  };
 }
 
 export type KeptSummaryAnswer =
