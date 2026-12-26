@@ -35,7 +35,7 @@ import { act } from "../../../test/render";
 import { DEFAULT_LOCALE } from "../../i18n/locales";
 
 await installFakeDriver();
-const { openApp } = await import("../../../test/openApp");
+const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { environmentCatalog } = await import("~/connection/catalog");
@@ -44,6 +44,7 @@ const { useThreadFindStore } = await import("~/components/chat/threadFindStore")
 
 const WORK = ThreadId.make("thread-work");
 const OTHER = ThreadId.make("thread-other");
+await loadRoutes("/needs-you", `/${ENVIRONMENT_ID}/${WORK}`);
 const LAPTOP_ID = EnvironmentId.make("environment-laptop");
 const NOW = new Date(2026, 11, 26, 12);
 const fromNow = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
@@ -129,6 +130,7 @@ async function openPage(
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   vi.setSystemTime(NOW);
   stack.defer(() => void vi.useRealTimers());
   await page.viewport(options.width ?? 1280, 800);

@@ -19,11 +19,12 @@ import { render } from "../../../test/render";
 import { ChiefLabels } from "./ChiefLabels";
 
 await installFakeDriver();
-const { openApp } = await import("../../../test/openApp");
+const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 
 const WORK = ThreadId.make("thread-work");
 const OTHER = ThreadId.make("thread-other");
+await loadRoutes(`/${ENVIRONMENT_ID}/${OTHER}`, "/needs-you");
 const LAPTOP_ID = EnvironmentId.make("environment-laptop");
 const AT = "2026-12-26T12:00:00.000Z";
 
@@ -68,6 +69,7 @@ async function openSidebar(
   options: { readonly secondServer?: boolean } = {},
 ) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   await page.viewport(1280, 800);
   appAtomRegistry.reset();
   stack.defer(() => appAtomRegistry.reset());
