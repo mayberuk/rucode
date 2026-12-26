@@ -18,7 +18,7 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
-import { derivedPoolKey, effectivePoolKey } from "@t3tools/shared/accountRegistry";
+import { derivedPoolKey, effectivePoolKey, poolScopeOf } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
@@ -121,7 +121,6 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   const notes: string[] = [];
   const keep = convertedKeep(settings.accountSwitching, notes);
   const entries = Object.values(registry.accounts);
-  const owners = new Map(entries.map((entry) => [derivedPoolKey(entry), ownerOf(entry)]));
   const accounts: PoolBookAccount[] = [];
   const memberships: PoolBookMembership[] = [];
   const pools = new Map<AccountPoolKey, PoolBookPool>();
@@ -131,7 +130,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   function addPool(id: AccountPoolKey, provider: AccountProvider) {
     const existing = pools.get(id);
     if (existing) return existing;
-    const owner = id === personalPool(provider) ? "personal" : (owners.get(id) ?? null);
+    const owner = poolScopeOf(id) === "personal" ? "personal" : id.slice(`${provider}:`.length);
     const pool: PoolBookPool = {
       id,
       provider,
@@ -210,15 +209,21 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
         id;
       return driver === provider;
     });
-    const firstPool = [...pools.values()].find((pool) => pool.provider === provider);
-    if (!firstPool && !providerIds.length && !(provider === "claudeAgent" && !entries.length))
+    const personal = personalPool(provider);
+    const fallbackPool = pools.has(personal)
+      ? personal
+      : [...pools.values()]
+          .filter((pool) => pool.provider === provider)
+          .map((pool) => pool.id)
+          .sort()[0];
+    if (!fallbackPool && !providerIds.length && !(provider === "claudeAgent" && !entries.length))
       continue;
     const mainConfig = settings.providerInstances[main];
     const mainBinding = registry.bindings[main];
     const mainEntry = mainBinding && registry.accounts[mainBinding.accountKey];
     const mainPool =
       mainEntry && !usesKey(provider, mainConfig) ? effectivePoolKey(mainEntry) : null;
-    const poolId = mainPool ?? firstPool?.id ?? addPool(personalPool(provider), provider).id;
+    const poolId = mainPool ?? fallbackPool ?? addPool(personal, provider).id;
     machineDefaults.push({ environmentId, provider, poolId, stamp });
     const homes = new Map<string, PoolBookInstance>();
 
