@@ -86,6 +86,11 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
+// The mobile suite takes longer than all the other packages the Test job covers together.
+const TEST_GROUPS = {
+  mobile: (name) => name === "@t3tools/mobile",
+  packages: (name) => name !== "@t3tools/mobile",
+};
 const OWN_TEST_JOB = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
 // Packages whose `test` task lives in vite.config.ts (for Vite+ caching) rather than package.json scripts.
 const VITE_TASK_TEST_PACKAGES = new Set([
@@ -146,8 +151,12 @@ function readWorkspace() {
 function ownersOf(file, roots) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
-  // A manifest can change dependencies or versions other packages read.
-  if (path.posix.basename(file) === "package.json") return null;
+  // A dependency change also edits pnpm-lock.yaml, which no package owns, so that still runs
+  // everything. The release scripts' tests read other packages' manifests.
+  if (path.posix.basename(file) === "package.json") {
+    const owner = roots.get(path.posix.dirname(file));
+    return owner ? [owner.name, "@t3tools/scripts", ...extra] : null;
+  }
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
   if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
@@ -218,6 +227,11 @@ function decide(files, packages, full) {
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
+      test_groups: JSON.stringify(
+        Object.keys(TEST_GROUPS).filter((group) =>
+          tested.some((pkg) => TEST_GROUPS[group](pkg.name)),
+        ),
+      ),
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
       rust: everything || rust,
