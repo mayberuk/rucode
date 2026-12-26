@@ -98,3 +98,19 @@ active connections stay manageable without extending the credential's lifetime.
   needs the connection.
 - Durable subscriptions follow replacement sessions automatically. Reconnection never auto-replays
   mutations—retry and idempotency belong to each operation.
+
+## Opening the web app without its server
+
+- [`sw.ts`](../../apps/web/service-worker/sw.ts) saves the page only while it installs, together with
+  the files of the same build. Saving it from a navigation as well would pair one build's page with
+  another build's files, and a missing file answers with the page and status 200.
+- Navigations go to the network first. A saved page that came first would hold every browser one
+  build behind the server it talks to.
+- Being signed in is remembered, not proved, so
+  [`auth.ts`](../../apps/web/src/environments/primary/auth.ts) asks again once the server answers.
+  The memory is dropped as soon as the server says no: it is all that keeps saved chats from opening
+  on a device whose access was revoked.
+- The primary's environment id is not in the connection catalog, so
+  [`platform.ts`](../../apps/web/src/connection/platform.ts) registers the last one it saw. If
+  another environment answers, the page reloads. Swapping registrations in place would remove the
+  old environment, and with it that environment's cached chats and drafts.

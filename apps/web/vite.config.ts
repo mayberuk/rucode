@@ -23,6 +23,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { stuckBrowserFileReporter } from "./test/stuckBrowserFile";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
+import { offlineAppPlugin } from "./vite/offlineApp";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -450,6 +451,7 @@ export default defineConfig(({ command, mode }) => {
       react({ compiler: true }),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
+      offlineAppPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
     ],
     optimizeDeps: {
