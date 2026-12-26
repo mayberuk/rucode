@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 // Third-party entries link to the checkout that `node_modules` points at, workspace ones to this copy.
 // Never link a scope or package directory whole: pnpm's relative links would resolve over there.
 
-const TOOL_CACHES = new Set([".cache", ".vite", ".vite-temp"]);
+const TOOL_CACHES = new Set([".cache", ".vite", ".vite-temp", ".vitest-cache"]);
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -70,12 +70,12 @@ function localDependencies(dir: string): Map<string, string> {
         // Without this, the source checkout's copy would be linked in its place.
         if (!target) throw new Error(`${dir}: ${name} (${spec}) is not a package of this copy.`);
         local.set(name, target);
-      } else if (spec.startsWith("file:")) {
+      } else if (/^(?:file|link):/u.test(spec)) {
         // A directory dependency is our code too; a tarball is third-party.
-        const target = NodePath.resolve(copy, dir, spec.slice("file:".length));
-        if (NodeFS.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
-          local.set(name, target);
-        }
+        const target = NodePath.resolve(copy, dir, spec.slice(spec.indexOf(":") + 1));
+        const stats = NodeFS.statSync(target, { throwIfNoEntry: false });
+        if (!stats) throw new Error(`${dir}: ${name} (${spec}) is not in this copy.`);
+        if (stats.isDirectory()) local.set(name, target);
       }
     }
   }
@@ -89,6 +89,23 @@ function link(path: string, target: string): void {
 
 function entries(dir: string): NodeFS.Dirent[] {
   return NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir, { withFileTypes: true }) : [];
+}
+
+// Code of the source checkout itself, as opposed to a package installed there.
+function isSourceCode(path: string): boolean {
+  if (!NodeFS.existsSync(path)) return false;
+  const inside = NodePath.relative(source, NodeFS.realpathSync(path));
+  return !inside.startsWith("..") && !inside.split(NodePath.sep).includes("node_modules");
+}
+
+// A link on the way to a member's node_modules would send the writes below into another checkout.
+for (const dir of members) {
+  const modules = NodePath.join(copy, dir, "node_modules");
+  const stats = NodeFS.lstatSync(modules, { throwIfNoEntry: false });
+  const real = NodeFS.realpathSync(NodePath.join(copy, dir));
+  if (real !== NodePath.join(NodeFS.realpathSync(copy), dir) || stats?.isDirectory()) {
+    throw new Error(`${modules} is not the copy's own: expected a link or nothing there.`);
+  }
 }
 
 // All resolved before any link changes, so a bad manifest leaves the copy as it was.
@@ -110,6 +127,8 @@ for (const [dir, local] of locals) {
   for (const name of new Set([...names, ...local.keys()])) {
     const path = NodePath.join(to, name);
     const own = local.get(name) ?? workspacePackages.get(name);
+    // Left out when the copy has removed or renamed it, as a fresh install would.
+    if (!own && isSourceCode(NodePath.join(from, name))) continue;
     link(path, own ? NodePath.relative(NodePath.dirname(path), own) : NodePath.join(from, name));
   }
 }

@@ -24,7 +24,7 @@ function writeCheckout(root: string) {
   write(
     root,
     "pnpm-workspace.yaml",
-    'packages:\n  - packages/*\n# not a key\n  - "!packages/skip"\n  - scripts',
+    'packages:\n  - packages/*\n# not a key\n  - "!packages/skip"\n  - scripts\n  - extra',
   );
   // Excluded, so its name must not shadow the third-party dependency.
   write(root, "packages/skip/package.json", manifest("third"));
@@ -41,7 +41,11 @@ function writeCheckout(root: string) {
       '{"compilerOptions":{"module":"nodenext","strict":true,"noEmit":true,"types":[]},"include":["index.ts"]}',
     );
   }
+  // Listed by name, so it stays a member when it is a link.
+  write(root, "extra/package.json", manifest("@fake/extra", { third: "1.0.0" }));
+  symlink(root, "extra/node_modules/third", "../../node_modules/.pnpm/third");
   write(root, "node_modules/.pnpm/third/index.js", "");
+  write(root, "node_modules/.vitest-cache/results.json", "{}");
   symlink(root, "packages/consumer/node_modules/@fake/neighbour", "../../../neighbour");
   symlink(root, "packages/consumer/node_modules/third", "../../../node_modules/.pnpm/third");
   symlink(root, "scripts/node_modules/@fake/neighbour", "../../../packages/neighbour");
@@ -71,6 +75,16 @@ function makeCopy() {
   return { source, copy };
 }
 
+// Every path under a directory with each link's target, following no link.
+const listing = (dir: string): string[] =>
+  NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = NodePath.join(dir, entry.name);
+    if (entry.isSymbolicLink()) return [`${path} -> ${NodeFS.readlinkSync(path)}`];
+    return entry.isDirectory() ? [path, ...listing(path)] : [path];
+  });
+
+const exists = (path: string) => NodeFS.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
 const runLinker = (copy: string) =>
   NodeChildProcess.spawnSync(process.execPath, ["scripts/link-worktree-modules.ts"], {
     cwd: copy,
@@ -79,7 +93,10 @@ const runLinker = (copy: string) =>
 
 it("typechecks a linked copy against the copy's own workspace packages", () => {
   const { source, copy } = makeCopy();
+  const before = listing(source);
   expect(runLinker(copy).status).toBe(0);
+  expect(listing(source)).toEqual(before);
+  expect(exists(NodePath.join(copy, "node_modules/.vitest-cache"))).toBe(false);
   write(copy, "packages/neighbour/index.ts", 'export const value: number = "planted";\n');
 
   for (const dir of ["packages/consumer", "scripts"]) {
@@ -92,7 +109,6 @@ it("typechecks a linked copy against the copy's own workspace packages", () => {
       NodeFS.realpathSync(NodePath.join(source, "node_modules/.pnpm/third")),
     );
   }
-  expect(NodeFS.lstatSync(NodePath.join(source, "scripts/node_modules")).isDirectory()).toBe(true);
 });
 
 it("fails, changing nothing, when the copy lacks a workspace package it depends on", () => {
@@ -104,4 +120,42 @@ it("fails, changing nothing, when the copy lacks a workspace package it depends 
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("@fake/neighbour (workspace:*) is not a package of this copy.");
   expect(NodeFS.lstatSync(NodePath.join(copy, "node_modules")).isSymbolicLink()).toBe(true);
+});
+
+it("leaves out a package the copy removed but the source still has installed", () => {
+  const { copy } = makeCopy();
+  NodeFS.rmSync(NodePath.join(copy, "packages/neighbour"), { recursive: true });
+  for (const dir of ["packages/consumer", "scripts"]) {
+    write(copy, `${dir}/package.json`, manifest(`@fake/${dir}`, { third: "1.0.0" }));
+  }
+
+  expect(runLinker(copy).status).toBe(0);
+
+  for (const dir of ["packages/consumer", "scripts"]) {
+    expect(exists(NodePath.join(copy, dir, "node_modules/@fake/neighbour"))).toBe(false);
+    expect(exists(NodePath.join(copy, dir, "node_modules/third"))).toBe(true);
+  }
+});
+
+it("fails when the copy lacks a directory dependency", () => {
+  const { copy } = makeCopy();
+  write(copy, "packages/consumer/package.json", manifest("@fake/c", { gone: "file:../gone" }));
+
+  const result = runLinker(copy);
+
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("gone (file:../gone) is not in this copy.");
+});
+
+it("refuses a member directory that leads out of the copy", () => {
+  const { source, copy } = makeCopy();
+  NodeFS.rmSync(NodePath.join(copy, "extra"), { recursive: true });
+  symlink(copy, "extra", NodePath.join(source, "extra"));
+  const before = listing(source);
+
+  const result = runLinker(copy);
+
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("is not the copy's own");
+  expect(listing(source)).toEqual(before);
 });
