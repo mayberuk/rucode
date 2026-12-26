@@ -123,7 +123,6 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
@@ -181,6 +180,7 @@ import {
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
+import { readLinkOrigin } from "../state/linkAddress";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
@@ -4108,7 +4108,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-thread":
             void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), messages),
+              threadChipCopyTarget(
+                threadRef,
+                thread.title,
+                readLinkOrigin(threadRef.environmentId),
+                messages,
+              ),
             );
             return;
           case "copy-thread-id":

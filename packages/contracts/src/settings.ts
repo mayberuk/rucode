@@ -1641,6 +1641,16 @@ const storedQuietHoursTime = (fallback: string) =>
     Schema.withDecodingDefault(Effect.succeed(fallback)),
   );
 
+const LinkAddress = TrimmedString.check(
+  Schema.isMaxLength(2_048),
+  Schema.makeFilter(
+    (value) =>
+      value === "" ||
+      /^https?:\/\/[^\s/?#@%]+(?:\/|$)/i.test(value) ||
+      "Expected a web address, such as https://machine.example.com",
+  ),
+);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1693,6 +1703,11 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /**
+   * The address links to this server's threads open on; empty leaves it to each client. Any text
+   * decodes, so a hand edit cannot reset the settings file: read it with `httpOrigin`.
+   */
+  linkAddress: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2571,6 +2586,7 @@ export const ServerSettingsPatch = Schema.Struct({
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
+  linkAddress: Schema.optionalKey(LinkAddress),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2795,7 +2811,12 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "enablePreviewTunnel" ||
+      // Everyone's copied links lead here, so it is how people reach this server.
+      key === "linkAddress"
+    ) {
       changesAccess = true;
     } else if (
       key === "providers" ||

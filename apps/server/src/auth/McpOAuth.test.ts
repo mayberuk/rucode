@@ -954,16 +954,24 @@ it.effect(
         peerLink: false,
         client: { deviceType: "bot" },
       });
-      const scope = yield* authenticator.authenticate(
+      const authenticate = authenticator.authenticate(
         HttpServerRequest.fromWeb(
           new Request("http://127.0.0.1:39123/mcp", {
             headers: { authorization: `Bearer ${client.token}` },
           }),
         ),
       );
+      const scope = yield* authenticate;
       expect(scope).toBeDefined();
       const link = McpInvocationContext.threadLinkFor(scope!, ThreadId.make("thread-1"));
       expect(link.startsWith("https://app.t3.codes/")).toBe(false);
+
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ linkAddress: "https://box.example" });
+      const addressed = yield* authenticate;
+      expect(McpInvocationContext.threadLinkFor(addressed!, ThreadId.make("thread-1"))).toBe(
+        "https://box.example/threads/environment-1/thread-1",
+      );
     }).pipe(
       Effect.provide(
         McpOAuth.layerMcpClientAuthenticator.pipe(
