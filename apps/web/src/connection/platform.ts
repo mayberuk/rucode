@@ -49,6 +49,11 @@ import { getClientLabs, getClientTelemetryTier } from "../cloud/publicConfig";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
+  readSavedPrimary,
+  rememberPrimaryEnvironment,
+  SAVED_PRIMARY_TIMEOUT_MS,
+} from "../environments/primary/savedPrimary";
+import {
   readPrimaryEnvironmentTarget,
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
@@ -554,23 +559,30 @@ const layerCapabilities = Layer.effectContext(
   }),
 );
 
+const primaryConnectionRegistration = (
+  { target }: PrimaryEnvironmentTarget,
+  { environmentId, label }: { readonly environmentId: EnvironmentId; readonly label: string },
+) =>
+  new PrimaryConnectionRegistration({
+    target: new PrimaryConnectionTarget({
+      environmentId,
+      label,
+      httpBaseUrl: target.httpBaseUrl,
+      wsBaseUrl: target.wsBaseUrl,
+    }),
+  });
+
 const loadPrimaryConnectionRegistration = Effect.fn(
   "web.connectionPlatform.loadPrimaryConnectionRegistration",
-)(function* (resolved: PrimaryEnvironmentTarget) {
+)(function* (resolved: PrimaryEnvironmentTarget, timeoutMs?: number) {
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: resolved.target.httpBaseUrl,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   }).pipe(
     Effect.provide(PrimaryEnvironmentHttpLayer.layer),
     Effect.mapError(mapRemoteEnvironmentError),
   );
-  return new PrimaryConnectionRegistration({
-    target: new PrimaryConnectionTarget({
-      environmentId: descriptor.environmentId,
-      label: descriptor.label,
-      httpBaseUrl: resolved.target.httpBaseUrl,
-      wsBaseUrl: resolved.target.wsBaseUrl,
-    }),
-  });
+  return primaryConnectionRegistration(resolved, descriptor);
 });
 
 const loadSecondaryConnectionRegistration = Effect.fn(
@@ -767,6 +779,7 @@ const layerPlatformConnectionSource = Layer.effect(
     }
     const cacheRef = yield* Ref.make(new Map<string, CachedPlatformRegistration>());
     const rejectedRef = yield* Ref.make(new Map<string, RejectedSecondaryBootstrap>());
+    const savedPrimaryRef = yield* Ref.make<PrimaryConnectionRegistration | null>(null);
 
     const buildPlatformRegistrations = Effect.gen(function* () {
       const previous = yield* Ref.get(cacheRef);
@@ -800,16 +813,36 @@ const layerPlatformConnectionSource = Layer.effect(
           next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, cached);
           registrations.push(cached.registration);
         } else {
-          const built = yield* loadPrimaryConnectionRegistration(primaryTarget).pipe(
+          const savedPrimary = readSavedPrimary();
+          const shown = yield* Ref.get(savedPrimaryRef);
+          const built = yield* loadPrimaryConnectionRegistration(
+            primaryTarget,
+            savedPrimary !== null && shown === null ? SAVED_PRIMARY_TIMEOUT_MS : undefined,
+          ).pipe(
             Effect.tapError((error) =>
               Effect.logWarning("Could not discover the primary environment.", { error }),
             ),
             Effect.option,
           );
           if (Option.isSome(built)) {
-            const cacheEntry = { signature, registration: built.value };
-            next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, cacheEntry);
-            registrations.push(built.value);
+            const { target } = built.value;
+            rememberPrimaryEnvironment(target);
+            if (shown !== null && shown.target.environmentId !== target.environmentId) {
+              // Swapping environments in place would delete the saved one's chats and drafts.
+              registrations.push(shown);
+              window.location.reload();
+            } else {
+              const cacheEntry = { signature, registration: built.value };
+              next.set(PRIMARY_LOCAL_ENVIRONMENT_ID, cacheEntry);
+              registrations.push(built.value);
+            }
+          } else if (shown !== null) {
+            registrations.push(shown);
+          } else if (savedPrimary !== null) {
+            // Not cached, so the next poll asks the server again.
+            const registration = primaryConnectionRegistration(primaryTarget, savedPrimary);
+            yield* Ref.set(savedPrimaryRef, registration);
+            registrations.push(registration);
           }
         }
       }

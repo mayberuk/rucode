@@ -58,6 +58,21 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
+### Put the web app on your phone's Home Screen
+
+With Tailscale HTTPS on, your phone's browser can use the host without T3 Connect or an app store.
+
+1. Install Tailscale on the phone and sign in to the same tailnet.
+2. Open the host's `https://` address in the browser. On an iPhone, use Safari.
+3. Add the page to the Home Screen: **Share → Add to Home Screen** on an iPhone, or **Install app** in the browser menu on Android.
+4. Open RuCode from the new icon and pair there. On an iPhone, the icon doesn't share the browser's sign-in.
+
+### Open the web app without a connection
+
+A browser that has opened RuCode over HTTPS can open it again when the host is asleep, restarting or out of reach. You see your thread list and the chats that browser has already loaded, and RuCode reconnects by itself once the host answers. Messages can't be sent until then, and other pages, such as Settings, may need a connection.
+
+If you lose a device, revoke it in **Settings → Sharing & access**. It can still show its saved chats until it next reaches the host. Then it asks to pair again and stops opening offline.
+
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
