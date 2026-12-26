@@ -16,7 +16,12 @@ import {
   type PoolBookStamp,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import { applyPoolEdit, emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
+import {
+  applyPoolEdit,
+  emptyPoolBook,
+  mergePoolBooks,
+  poolResolver,
+} from "@t3tools/shared/accountPoolBook";
 import { derivedPoolKey, effectivePoolKey, poolScopeOf } from "@t3tools/shared/accountRegistry";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
@@ -151,20 +156,8 @@ function fromRegistry(data: Registry, environmentId: EnvironmentId): AccountPool
   };
 }
 
-function resolvePool(book: AccountPoolBook, key: AccountPoolKey) {
-  let pool = book.pools.find((p) => p.id === key);
-  const visited = new Set<AccountPoolKey>();
-  while (pool?.existence.removed) {
-    const next = pool.existence.replacedBy;
-    if (next === null || visited.has(next)) return undefined;
-    visited.add(next);
-    pool = book.pools.find((p) => p.id === next);
-  }
-  return pool;
-}
-
 export function primaryPools(book: AccountPoolBook) {
-  const pools = new Map(book.pools.filter((p) => !p.existence.removed).map((p) => [p.id, p]));
+  const resolvePool = poolResolver(book);
   const accounts = new Map(
     book.accounts.filter((a) => !a.existence.removed).map((a) => [a.key, a]),
   );
@@ -172,7 +165,7 @@ export function primaryPools(book: AccountPoolBook) {
   for (const member of book.memberships) {
     if (member.existence.removed) continue;
     const account = accounts.get(member.accountKey);
-    const pool = pools.get(member.poolId);
+    const pool = resolvePool(member.poolId);
     if (!account || !pool || pool.provider !== account.provider) continue;
     const current = selected.get(account.key);
     const own = pool.settings.owner === account.owner;
@@ -345,7 +338,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
   const rename = Effect.fn("AccountPoolStore.rename")(
     function* (key: AccountPoolKey, name: string | null) {
       const { book } = yield* read;
-      const pool = resolvePool(book, key);
+      const pool = poolResolver(book)(key);
       if (!pool)
         return yield* new AccountPoolError({ reason: "poolNotFound", message: "Unknown pool." });
       yield* persist(yield* apply(book, { _tag: "renamePool", poolId: pool.id, name }, "person"));
@@ -362,7 +355,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     move: boolean,
   ) {
     const owner = accountOwner(entry);
-    const requested = resolvePool(book, key);
+    const requested = poolResolver(book)(key);
     const otherProvider = entry.provider === "codex" ? "claudeAgent" : "codex";
     if (
       (requested && requested.provider !== entry.provider) ||
@@ -373,7 +366,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         message: "Different provider.",
       });
     }
-    const current = primaryPools(book).get(entry.key);
+    const current = move ? primaryPools(book).get(entry.key) : undefined;
     let target =
       requested && (requested.settings.owner === null || requested.settings.owner === owner)
         ? requested
@@ -391,7 +384,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       };
       book = { ...book, pools: [...book.pools, target] };
     }
-    if (move && current && current.id !== target.id) {
+    if (current && current.id !== target.id) {
       book = yield* apply(
         book,
         { _tag: "removeMember", accountKey: entry.key, poolId: current.id },
@@ -405,46 +398,21 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     );
   });
 
-  // The registry holds the same permit as merge and edit across the two file writes.
-  const prepare = Effect.fn("AccountPoolStore.prepare")(function* (
+  const applyRegistryChange = Effect.fn("AccountPoolStore.applyRegistryChange")(function* (
+    book: AccountPoolBook,
     next: Registry,
-    change?: RegistryChange,
-  ): Effect.fn.Return<Operation, AccountPoolError> {
-    const current = yield* read;
-    const previous = registry();
-    if (!change && previous.accounts === next.accounts) return Effect.void;
-    if (current.state === "readOnly") {
-      if (change?.kind === "update" || change?.kind === "bind") return yield* readOnly;
-      return Effect.void;
-    }
-    yield* writable;
-    const accountKey =
-      change?.kind === "bind"
-        ? next.bindings[change.instanceId]!.accountKey
-        : change?.kind === "update"
-          ? change.accountKey
-          : undefined;
-    const entry = accountKey === undefined ? undefined : next.accounts[accountKey];
-    const canDerive =
-      !change ||
-      (change.kind === "bind" &&
-        entry &&
-        (change.poolKey === undefined || change.poolKey === derivedPoolKey(entry)) &&
-        Object.keys(previous.accounts).every((key) => Object.hasOwn(next.accounts, key)));
-    if (current.state === "notConverted" && canDerive) {
-      const derived = fromRegistry(next, environmentId);
-      return Equal.equals(current.book, derived)
-        ? Effect.void
-        : SubscriptionRef.set(snapshots, { ...current, book: derived });
-    }
-    let book = withLoginOwners(current.book, next);
+    change: RegistryChange | { kind: "import"; accountKey: AccountKey; poolKey: AccountPoolKey },
+  ) {
     const now = yield* Clock.currentTimeMillis;
     const tick = (stamp?: PoolBookStamp) => ({
       ...stamp,
       by: environmentId,
       at: Math.max(now, (stamp?.at ?? 0) + 1),
     });
-    if (entry && (change?.kind === "bind" || change?.kind === "update")) {
+    if (change.kind !== "signOut") {
+      const accountKey =
+        change.kind === "bind" ? next.bindings[change.instanceId]!.accountKey : change.accountKey;
+      const entry = next.accounts[accountKey]!;
       const { key } = entry;
       const existing = book.accounts.find((a) => a.key === key);
       if (!existing || existing.existence.removed) {
@@ -490,36 +458,88 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         }
       }
     }
-    if (change) {
-      const selected = primaryPools(book);
-      const instances = [...book.instances];
-      const ids =
-        change.kind === "update"
-          ? Record.keys(next.bindings).filter(
-              (id) => next.bindings[id]?.accountKey === change.accountKey,
-            )
-          : [change.instanceId];
-      for (const instanceId of ids) {
-        const index = instances.findIndex(
-          (row) => row.environmentId === environmentId && row.instanceId === instanceId,
-        );
-        const old = instances[index];
-        const accountKey = next.bindings[instanceId]?.accountKey ?? null;
-        const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
-        if (old?.accountKey === accountKey && old.poolId === poolId) continue;
-        instances[index < 0 ? instances.length : index] = {
-          ...old,
-          instanceId,
-          environmentId,
-          accountKey,
-          poolId,
-          sharesLoginOf: old?.sharesLoginOf ?? null,
-          stamp: tick(old?.stamp),
-        };
-      }
-      book = { ...book, instances };
+    const selected = primaryPools(book);
+    const instances = [...book.instances];
+    const ids =
+      "accountKey" in change
+        ? Record.keys(next.bindings).filter(
+            (id) => next.bindings[id]?.accountKey === change.accountKey,
+          )
+        : [change.instanceId];
+    for (const instanceId of ids) {
+      const index = instances.findIndex(
+        (row) => row.environmentId === environmentId && row.instanceId === instanceId,
+      );
+      const old = instances[index];
+      const accountKey = next.bindings[instanceId]?.accountKey ?? null;
+      const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
+      if (old?.accountKey === accountKey && old.poolId === poolId) continue;
+      instances[index < 0 ? instances.length : index] = {
+        ...old,
+        instanceId,
+        environmentId,
+        accountKey,
+        poolId,
+        sharesLoginOf: old?.sharesLoginOf ?? null,
+        stamp: tick(old?.stamp),
+      };
     }
-    return write(book).pipe(Effect.tapError(report));
+    return { ...book, instances };
+  });
+
+  if (loaded && loaded.contents !== null) {
+    const data = registry();
+    const known = new Set(loaded.book.accounts.map((account) => account.key));
+    let book = loaded.book;
+    for (const entry of Object.values(data.accounts)) {
+      if (known.has(entry.key)) continue;
+      book = yield* applyRegistryChange(book, data, {
+        kind: "import",
+        accountKey: entry.key,
+        poolKey: effectivePoolKey(entry),
+      }).pipe(Effect.catch((error) => report(error).pipe(Effect.as(book))));
+    }
+    if (book !== loaded.book) yield* write(book).pipe(Effect.catch(report));
+  }
+
+  // The registry holds the same permit as merge and edit across the two file writes.
+  const prepare = Effect.fn("AccountPoolStore.prepare")(function* (
+    next: Registry,
+    change?: RegistryChange,
+  ): Effect.fn.Return<Operation, AccountPoolError> {
+    const current = yield* read;
+    const previous = registry();
+    if (!change && previous.accounts === next.accounts) return Effect.void;
+    if (current.state === "readOnly") {
+      if (change?.kind === "update" || change?.kind === "bind") return yield* readOnly;
+      return Effect.void;
+    }
+    if (change?.kind !== "signOut") yield* writable;
+    const entry =
+      change?.kind === "bind"
+        ? next.accounts[next.bindings[change.instanceId]!.accountKey]
+        : undefined;
+    const canDerive =
+      !change ||
+      (change.kind === "bind" &&
+        entry &&
+        (change.poolKey === undefined || change.poolKey === derivedPoolKey(entry)) &&
+        Object.keys(previous.accounts).every((key) => Object.hasOwn(next.accounts, key)));
+    if (current.state === "notConverted" && canDerive) {
+      const derived = fromRegistry(next, environmentId);
+      return Equal.equals(current.book, derived)
+        ? Effect.void
+        : SubscriptionRef.set(snapshots, { ...current, book: derived });
+    }
+    const book = withLoginOwners(current.book, next);
+    const updated = change ? yield* applyRegistryChange(book, next, change) : book;
+    return write(updated).pipe(
+      Effect.catchIf(
+        () => change?.kind === "signOut" && lastContents === undefined,
+        () => Effect.void,
+      ),
+      Effect.tapError(report),
+    );
   }, Effect.tapError(report));
 
   const service = AccountPoolStore.of({

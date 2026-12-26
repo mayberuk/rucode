@@ -536,6 +536,72 @@ const member = {
   settings: { backup: false, order: 0, keep: null, stamp: localStamp },
 };
 
+it.effect("pool regression follows replacements and stops at a cycle", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { book } = yield* t.pools.read;
+    const first = {
+      ...replaced,
+      id: poolKey,
+      existence: { ...replaced.existence, replacedBy: oldKey },
+    };
+    const select = (end: typeof custom) =>
+      AccountPoolStore.primaryPools({
+        ...book,
+        pools: [
+          first,
+          { ...replaced, existence: { ...replaced.existence, replacedBy: end } },
+          ownerPool,
+        ],
+      }).get(accountKey)?.id;
+    expect(select(custom)).toBe(custom);
+    expect(select(poolKey)).toBeUndefined();
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pool regression imports a login added by an older server", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.pools.merge({ ...(yield* t.pools.read).book, pools: [ownerPool] });
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      accounts: {
+        [accountKey]: {
+          ...entry,
+          provider: "claudeAgent",
+          planKind: "individual",
+          icon: "star",
+          scope: "personal",
+        },
+      },
+      bindings: { [instanceId]: { ...binding, origin: "adopted" } },
+    });
+    const again = yield* start();
+    const { book } = yield* again.pools.read;
+    expect(AccountPoolStore.primaryPools(book).get(accountKey)?.id).toBe(custom);
+    expect(book.instances).toMatchObject([{ instanceId, accountKey, poolId: custom }]);
+    yield* again.registry.update({ accountKey, label: "Edited" });
+    expect((yield* again.pools.read).book.accounts[0]?.settings.name).toBe("Edited");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pool regression signs out on the first external file change", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const file = t.path.join(t.stateDir, "accounts", "pools.json");
+    yield* t.fs.writeFileString(file, "{");
+    yield* t.registry.signOut({ instanceId });
+    expect((yield* t.disk).bindings).toEqual({});
+    expect((yield* t.pools.read).state).toBe("readOnly");
+    expect(yield* t.fs.readFileString(file)).toBe("{");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["confirm", "update"] as const)(
   "%s follows replacement keys and never treats the legacy override as crossing consent",
   (method) =>

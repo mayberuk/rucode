@@ -55,6 +55,7 @@ import {
   AcpRegistryOperationError,
   type AccountKey,
   type AccountPoolSnapshot,
+  type AccountRegistryEntry,
   type AccountRegistrySnapshot,
   CommandId,
   authScopeResponse,
@@ -3479,6 +3480,13 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
+function accountForClient(
+  entry: AccountRegistryEntry,
+  selected: ReturnType<typeof AccountPoolStore.primaryPools>,
+): AccountRegistryEntry {
+  return { ...entry, poolOverride: selected.get(entry.key)?.id ?? null };
+}
+
 function accountsForClient(
   registry: AccountRegistrySnapshot,
   { book }: AccountPoolSnapshot,
@@ -3490,14 +3498,10 @@ function accountsForClient(
     keys.push(key);
     members.set(pool.id, keys);
   }
-  const accounts = registry.accounts.map((entry) => ({
-    ...entry,
-    poolOverride: selected.get(entry.key)?.id ?? null,
-  }));
   return {
     ...registry,
     hasPools: true,
-    accounts,
+    accounts: registry.accounts.map((entry) => accountForClient(entry, selected)),
     pools: book.pools
       .filter((pool) => !pool.existence.removed)
       .map(({ id, provider, settings }) => {
@@ -3523,6 +3527,11 @@ const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession)
     Effect.gen(function* () {
       const accounts = yield* AccountRegistry.AccountRegistry;
       const pools = yield* AccountPoolStore.AccountPoolStore;
+      const withPool = Effect.flatMap((entry: AccountRegistryEntry) =>
+        Effect.map(pools.read, ({ book }) =>
+          accountForClient(entry, AccountPoolStore.primaryPools(book)),
+        ),
+      );
       return {
         [WS_METHODS.accountsSubscribe]: () =>
           Stream.zipLatestWith(accounts.subscribe(), pools.subscribe(), accountsForClient).pipe(
@@ -3537,9 +3546,9 @@ const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession)
         [WS_METHODS.accountsPoolsDismissNotice]: () => pools.dismissNotice(),
         [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
         [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
-        [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
+        [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input).pipe(withPool),
         [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
-        [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
+        [WS_METHODS.accountsUpdate]: (input) => accounts.update(input).pipe(withPool),
         [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
         [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
         [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),

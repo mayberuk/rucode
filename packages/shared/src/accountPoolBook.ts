@@ -5,6 +5,7 @@ import {
   type AccountKeepAmount,
   type AccountPoolBook,
   type AccountPoolEdit,
+  type AccountPoolKey,
   type EnvironmentId,
   type PoolBookMembership,
   type PoolBookPool,
@@ -21,6 +22,22 @@ export function emptyPoolBook(): AccountPoolBook {
     memberships: [],
     machineDefaults: [],
     instances: [],
+  };
+}
+
+export function poolResolver(book: AccountPoolBook) {
+  const pools = new Map(book.pools.map((pool) => [pool.id, pool]));
+  return (key: AccountPoolKey) => {
+    let pool = pools.get(key);
+    if (!pool?.existence.removed) return pool;
+    const visited = new Set<AccountPoolKey>();
+    while (pool?.existence.removed) {
+      const next = pool.existence.replacedBy;
+      if (next === null || visited.has(next)) return undefined;
+      visited.add(next);
+      pool = pools.get(next);
+    }
+    return pool;
   };
 }
 
@@ -350,9 +367,9 @@ export function applyPoolEdit(
   const account = book.accounts.find((row) => row.key === edit.accountKey);
   if (!account || account.existence.removed) return refuse("accountNotFound");
   if (account.provider !== pool.provider) return refuse("providerMismatch");
-  const member = book.memberships.find(
-    (row) => row.poolId === pool.id && row.accountKey === account.key,
-  );
+  const resolve = poolResolver(book);
+  const isActiveMember = (row: PoolBookMembership) =>
+    row.accountKey === account.key && !row.existence.removed && resolve(row.poolId) === pool;
   const credit = account.kind === "apiCredit";
   const nextBackupOrder = () =>
     book.memberships.reduce(
@@ -365,7 +382,10 @@ export function applyPoolEdit(
   if (edit._tag === "addMember") {
     const crossing = owner !== null && owner !== account.owner;
     if (crossing && !edit.crossingAccepted) return refuse("crossingNotAccepted");
-    if (member && !member.existence.removed) return book;
+    if (book.memberships.some(isActiveMember)) return book;
+    const member = book.memberships.find(
+      (row) => row.poolId === pool.id && row.accountKey === account.key,
+    );
     const companyBackup = crossing && owner === "personal";
     const order = nextBackupOrder();
     const keep = edit.keep === undefined ? (companyBackup ? COMPANY_BACKUP_KEEP : null) : edit.keep;
@@ -393,10 +413,15 @@ export function applyPoolEdit(
       memberships: replace(book.memberships, member, added),
     };
   }
-  if (!member || member.existence.removed) return refuse("accountNotFound");
+  const member = book.memberships.find(isActiveMember);
+  if (!member) return refuse("accountNotFound");
   if (edit._tag === "removeMember") {
-    const existence = { ...member.existence, removed: true, stamp: stamp(member.existence.stamp) };
-    return { ...book, memberships: replace(book.memberships, member, { ...member, existence }) };
+    const memberships = book.memberships.map((row) => {
+      if (!isActiveMember(row)) return row;
+      const existence = { ...row.existence, removed: true, stamp: stamp(row.existence.stamp) };
+      return { ...row, existence };
+    });
+    return { ...book, memberships };
   }
   const settings = {
     ...member.settings,

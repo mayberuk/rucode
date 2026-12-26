@@ -5371,6 +5371,8 @@ it.effect.each([
 
 const switchListRpcs = pickWsRpcs([WS_METHODS.switchingListSwitches]);
 const poolRpcs = pickWsRpcs([
+  WS_METHODS.accountsConfirm,
+  WS_METHODS.accountsUpdate,
   WS_METHODS.accountsSubscribe,
   WS_METHODS.accountsPoolsSubscribe,
   WS_METHODS.accountsPoolsMerge,
@@ -5479,9 +5481,12 @@ it.effect.each([false, true])(
       const services = Layer.mergeAll(
         overrideService(AccountRegistry.AccountRegistry, {
           subscribe: () => Stream.succeed(registry),
+          confirm: () => Effect.succeed(registry.accounts[0]!),
+          update: () => Effect.succeed(registry.accounts[0]!),
         }),
         overrideService(AccountPoolStore.AccountPoolStore, {
           subscribe: () => Stream.succeed(snapshot),
+          read: Effect.succeed(snapshot),
           edit: (input, author) => {
             assert.deepEqual(input, edit);
             assert.equal(author, "person");
@@ -5550,6 +5555,20 @@ it.effect.each([false, true])(
           ],
         },
       );
+      if (manage) {
+        const confirmed = yield* client[WS_METHODS.accountsConfirm]({
+          instanceId: ProviderInstanceId.make("codex"),
+          accountKey: key,
+          label: "Main",
+          icon: "house",
+          color: "#112233",
+          poolKey: office,
+          poolOverride: true,
+          boundaryOverride: false,
+        });
+        const updated = yield* client[WS_METHODS.accountsUpdate]({ accountKey: key });
+        assert.deepEqual([confirmed.poolOverride, updated.poolOverride], [home, home]);
+      }
       for (const call of [
         client[WS_METHODS.accountsPoolsEdit]({ edit }),
         client[WS_METHODS.accountsPoolsMerge]({ book: snapshot.book }),
