@@ -89,13 +89,24 @@ const isAllowedLength = Schema.is(NoteAddInput.fields.said);
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isNoteError = Schema.is(NoteError);
 
-function shortTitle(title: string): string {
-  if (title.length <= MAX_TITLE) return title;
-  const word = title.slice(0, MAX_TITLE + 1).search(/\s+\S*$/u);
-  return word > 0 ? title.slice(0, word) : graphemePrefix(title, MAX_TITLE);
+function atWord(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const word = text.slice(0, limit + 1).search(/\s+\S*$/u);
+  return word > 0 ? text.slice(0, word) : graphemePrefix(text, limit);
 }
 
-const clip = (text: string, limit = MAX_LINE) => graphemePrefix(text, limit).trimEnd();
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+/** The whole sentences that fit a stored line, or else the whole words. */
+function clip(text: string): string {
+  if (text.length <= MAX_LINE) return text.trimEnd();
+  let end = 0;
+  for (const { index, segment } of sentences.segment(text)) {
+    if (index + segment.trimEnd().length > MAX_LINE) break;
+    end = index + segment.length;
+  }
+  return (end > 0 ? text.slice(0, end) : atWord(text, MAX_LINE)).trimEnd();
+}
 
 /** The one path segment a file keeps in a note. The notes folder hides names with a leading dot. */
 const uploadName = (raw: string) =>
@@ -178,7 +189,7 @@ const reportsFixedFault = (
 function writeUpPatch(result: NoteWriteUpGenerationResult): NotePatch {
   const { ask } = result;
   return {
-    title: clip(result.title, MAX_TITLE),
+    title: graphemePrefix(result.title, MAX_TITLE).trimEnd(),
     writeUp: {
       kind: result.kind,
       gist: clip(result.gist),
@@ -346,7 +357,7 @@ const make = Effect.gen(function* () {
         attachments,
         filling: said.trim() !== "" || source !== null,
       });
-      const title = shortTitle(created.title);
+      const title = atWord(created.title, MAX_TITLE);
       const note =
         title === created.title
           ? created

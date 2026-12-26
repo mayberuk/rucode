@@ -362,6 +362,8 @@ describe("NoteIntake", () => {
           return {
             ...problem,
             gist: "g".repeat(700),
+            want: "Keep the list still. ".repeat(40),
+            where: "word ".repeat(150),
             ask: {
               question: "Does it happen on your phone too?",
               line: "where" as const,
@@ -409,7 +411,12 @@ describe("NoteIntake", () => {
         ...added,
         title: "Sidebar flickers when switching threads",
         filling: false,
-        writeUp: { ...problemLines, gist: "g".repeat(600) },
+        writeUp: {
+          ...problemLines,
+          gist: "g".repeat(600),
+          want: "Keep the list still. ".repeat(28).trimEnd(),
+          where: "word ".repeat(120).trimEnd(),
+        },
         ask: {
           question: "Does it happen on your phone too?",
           line: "where",

@@ -689,7 +689,7 @@ export function buildNoteWriteUpPrompt(
   const prompt = [
     "Write up a note the user saved, like a small ticket. The user reads it on a phone.",
     "Write full sentences that are short and plain. If you are unsure whether to fill in ask, blocks or repeatOf, use null.",
-    "Say only what the user's words carry, using the thread to understand what they refer to. Add no product name, place, screen, device, cause, symptom or behaviour that the words and the thread do not state. A short note gets a short write-up.",
+    'Say only what the user\'s words carry, using the thread to understand what they refer to. Add no product name, place, screen, device, cause, symptom, behaviour, person, team, document or record that the words and the thread do not state. The user\'s own words stay on screen next to yours, so leaving a remark out is safer than guessing at it. When it is not certain which thing a word such as "it" or "that" points to, leave that whole remark out. A short note gets a short write-up.',
     "Return a JSON object with these fields:",
     "- title: A tidy title of at most 80 characters that names the thing.",
     '- kind: "problem" when something is wrong, "idea" when the user wants something new.',
