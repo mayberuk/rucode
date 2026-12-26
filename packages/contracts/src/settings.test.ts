@@ -798,3 +798,88 @@ describe("ServerSettings sidebar workspaces", () => {
     expect(() => decodeServerSettingsPatch({ sidebarProfiles })).toThrow();
   });
 });
+
+describe("ServerSettings Chief and quiet hours", () => {
+  const stored = {
+    chiefThreadId: "thread-chief",
+    phoneQuietHoursEnabled: false,
+    phoneQuietHoursFrom: "23:15",
+    phoneQuietHoursTo: "06:30",
+    hideTaggedThreads: true,
+  };
+
+  it("reads a settings file without them as no Chief and quiet from 22:00 to 07:00", () => {
+    expect(decodeServerSettings({})).toMatchObject({
+      chiefThreadId: null,
+      phoneQuietHoursEnabled: true,
+      phoneQuietHoursFrom: "22:00",
+      phoneQuietHoursTo: "07:00",
+    });
+  });
+
+  it.each([
+    stored,
+    { ...stored, phoneQuietHoursFrom: "00:00", phoneQuietHoursTo: "23:59" },
+    { ...stored, phoneQuietHoursFrom: "19:00", phoneQuietHoursTo: "09:59" },
+  ])("keeps the stored values in %j", (input) => {
+    const settings = decodeServerSettings(input);
+    expect(settings).toMatchObject(input);
+    expect(encodeServerSettings(settings)).toMatchObject(input);
+  });
+
+  const notTimes = [
+    "24:00",
+    "12:60",
+    "7:00",
+    "07:0",
+    "22:00:00",
+    " 22:00",
+    "22.00",
+    "",
+    2200,
+    null,
+  ];
+
+  it.each(notTimes)("reads a stored start time of %j as 22:00 and keeps the rest", (bad) => {
+    expect(decodeServerSettings({ ...stored, phoneQuietHoursFrom: bad })).toMatchObject({
+      ...stored,
+      phoneQuietHoursFrom: "22:00",
+    });
+  });
+
+  it.each(notTimes)("reads a stored end time of %j as 07:00 and keeps the rest", (bad) => {
+    expect(decodeServerSettings({ ...stored, phoneQuietHoursTo: bad })).toMatchObject({
+      ...stored,
+      phoneQuietHoursTo: "07:00",
+    });
+  });
+
+  it.each(["", "   ", 42, { id: "thread-chief" }])(
+    "reads a stored Chief of %j as no Chief and keeps the rest",
+    (bad) => {
+      expect(decodeServerSettings({ ...stored, chiefThreadId: bad })).toMatchObject({
+        ...stored,
+        chiefThreadId: null,
+      });
+    },
+  );
+
+  it.each([
+    { chiefThreadId: "thread-chief" },
+    { chiefThreadId: null },
+    { phoneQuietHoursEnabled: false },
+    { phoneQuietHoursFrom: "00:00" },
+    { phoneQuietHoursTo: "23:59" },
+  ])("patches only the supplied key in %j", (patch) => {
+    expect(decodeServerSettingsPatch(patch)).toStrictEqual(patch);
+  });
+
+  it.each([
+    { chiefThreadId: "" },
+    { phoneQuietHoursEnabled: "yes" },
+    { phoneQuietHoursFrom: "24:00" },
+    { phoneQuietHoursTo: "7:00" },
+  ])("refuses the change %j", (patch) => {
+    expect(() => decodeServerSettingsPatch(patch)).toThrow();
+  });
+});

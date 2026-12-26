@@ -45,6 +45,7 @@ import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { isIdleSettlementCommandId } from "./idleSettlement.ts";
+import { SettlementHolds } from "./SettlementHolds.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -1570,4 +1571,241 @@ describe("worktreeUsedByOtherThread", () => {
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
+});
+
+describe("ThreadSettlementServiceV2 holds", () => {
+  const nowMs = Date.parse(NOW);
+  const minutesAgo = (minutes: number) => DateTime.makeUnsafe(nowMs - minutes * 60 * 1_000);
+  const linked = persistedLink("open", minutesAgo(48 * 60));
+  const mergedLink = {
+    ...linked,
+    snapshot: {
+      ...linked.snapshot!,
+      state: "merged" as const,
+      mergedAt: DateTime.formatIso(minutesAgo(60)),
+    },
+  };
+  const recent = (id: string, overrides: Partial<SettlementShell> = {}) =>
+    makeThread(id, { latestUserMessageAt: minutesAgo(120), ...overrides });
+  const landed = (id: string, overrides: Partial<SettlementShell> = {}) =>
+    recent(id, { pullRequests: [mergedLink], ...overrides });
+  const idleFor = (id: string, days: number, overrides: Partial<SettlementShell> = {}) =>
+    makeThread(id, { latestUserMessageAt: minutesAgo(days * 24 * 60), ...overrides });
+
+  const makeHolds = Effect.gen(function* () {
+    const held = yield* Ref.make({
+      withOpenQuestion: new Set<ThreadId>(),
+      awaitingReady: new Set<ThreadId>(),
+    });
+    const changes = yield* Queue.unbounded<ThreadId>();
+    const set = (withOpenQuestion: ReadonlyArray<string>, awaitingReady: ReadonlyArray<string>) =>
+      Ref.set(held, {
+        withOpenQuestion: new Set(withOpenQuestion.map((id) => ThreadId.make(id))),
+        awaitingReady: new Set(awaitingReady.map((id) => ThreadId.make(id))),
+      });
+    return {
+      set,
+      announce: (id: string) => Queue.offer(changes, ThreadId.make(id)),
+      service: { read: Ref.get(held), changes: Stream.fromQueue(changes) },
+    };
+  });
+
+  const settledIds = (commands: Ref.Ref<ReadonlyArray<AutoSettleCommand>>) =>
+    Ref.get(commands).pipe(
+      Effect.map((recorded) => recorded.map((command) => command.threadId as string).toSorted()),
+    );
+
+  it.effect.each([
+    {
+      hold: "no hold",
+      withOpenQuestion: false,
+      awaitingReady: false,
+      expected: {
+        idle: "auto",
+        "idle-agent": "idle",
+        merged: "auto",
+        "merged-idle": "auto",
+        "merged-idle-agent": "auto",
+        quiet: "auto",
+        sub: "auto",
+      },
+    },
+    {
+      hold: "an open question",
+      withOpenQuestion: true,
+      awaitingReady: false,
+      expected: {},
+    },
+    {
+      hold: "no ready report",
+      withOpenQuestion: false,
+      awaitingReady: true,
+      expected: {
+        idle: "auto",
+        "idle-agent": "idle",
+        "merged-idle": "auto",
+        "merged-idle-agent": "idle",
+        quiet: "auto",
+        sub: "auto",
+      },
+    },
+  ])(
+    "with $hold, settles only what that hold allows",
+    ({ withOpenQuestion, awaitingReady, expected }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const threads = [
+          landed("merged"),
+          idleFor("merged-idle", 4, { pullRequests: [mergedLink] }),
+          idleFor("merged-idle-agent", 2, { createdBy: "agent", pullRequests: [mergedLink] }),
+          idleFor("idle", 4),
+          idleFor("idle-agent", 2, { createdBy: "agent" }),
+          recent("sub", {
+            lineage: {
+              rootThreadId: ThreadId.make("parent"),
+              parentThreadId: ThreadId.make("parent"),
+              relationshipToParent: "subagent",
+            },
+          }),
+          recent("quiet", {
+            delegatedFrom: {
+              environmentId: EnvironmentId.make("linked-environment"),
+              threadId: ThreadId.make("linked-parent"),
+              title: "Linked parent",
+            },
+          }),
+        ];
+        const ids = threads.map((thread) => thread.id as string);
+        const holds = yield* makeHolds;
+        yield* holds.set(withOpenQuestion ? ids : [], awaitingReady ? ids : []);
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot(threads),
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            sidebarAutoSettleAfterDays: 3,
+            sidebarAutoSettleOnMerge: true,
+          },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          const commands = yield* Ref.get(fixture.commands);
+          expect(
+            Object.fromEntries(
+              commands.map((command) => [
+                command.threadId,
+                isIdleSettlementCommandId(command.commandId) ? "idle" : "auto",
+              ]),
+            ),
+          ).toEqual(expected);
+          expect(commands).toHaveLength(Object.keys(expected).length);
+        }).pipe(
+          Effect.provide(fixture.layer),
+          Effect.provideService(SettlementHolds, holds.service),
+        );
+      }),
+  );
+
+  it.effect.each([{ last: "open question" }, { last: "missing ready report" }])(
+    "settles a merged thread only once its last hold, the $last, ends",
+    ({ last }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const thread = landed("held");
+        const holds = yield* makeHolds;
+        yield* holds.set([thread.id], [thread.id]);
+        const dispatched = yield* Queue.unbounded<ThreadId>();
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([thread]),
+          onDispatch: (command) => Queue.offer(dispatched, command.threadId).pipe(Effect.asVoid),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          // The clock never moves, so only an announced change can start the sweeps below.
+          yield* last === "open question" ? holds.set([thread.id], []) : holds.set([], [thread.id]);
+          yield* holds.announce(thread.id);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* service.drain;
+          expect(yield* settledIds(fixture.commands)).toEqual([]);
+          yield* holds.set([], []);
+          yield* holds.announce(thread.id);
+          expect(yield* Queue.take(dispatched)).toBe(thread.id);
+        }).pipe(
+          Effect.provide(fixture.layer),
+          Effect.provideService(SettlementHolds, holds.service),
+        );
+      }),
+  );
+
+  it.effect("reads a released branch's pull request fresh, past the cached open answer", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const thread = recent("held-branch", { branch: "feature" });
+      const holds = yield* makeHolds;
+      yield* holds.set([thread.id], []);
+      const dispatched = yield* Queue.unbounded<ThreadId>();
+      const fixture = yield* makeHarness({
+        snapshot: makeSnapshot([thread]),
+        onDispatch: (command) => Queue.offer(dispatched, command.threadId).pipe(Effect.asVoid),
+        branchPullRequest: (_input, readOptions) =>
+          Effect.succeed(
+            readOptions?.refresh === true
+              ? { ...makeBranchPullRequest("merged"), mergedAt: DateTime.formatIso(minutesAgo(60)) }
+              : makeBranchPullRequest("open"),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+        yield* holds.set([], []);
+        yield* holds.announce(thread.id);
+        expect(yield* Queue.take(dispatched)).toBe(thread.id);
+      }).pipe(Effect.provide(fixture.layer), Effect.provideService(SettlementHolds, holds.service));
+    }),
+  );
+
+  it.effect.each([
+    { arriving: "open question", kind: "merged" },
+    { arriving: "open question", kind: "subagent" },
+    { arriving: "missing ready report", kind: "merged" },
+  ])(
+    "leaves a $kind thread alone when its $arriving arrives during the sweep",
+    ({ arriving, kind }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const thread =
+          kind === "merged"
+            ? landed("late")
+            : recent("late", {
+                lineage: {
+                  rootThreadId: ThreadId.make("parent"),
+                  parentThreadId: ThreadId.make("parent"),
+                  relationshipToParent: "subagent",
+                },
+              });
+        const holds = yield* makeHolds;
+        // The sweep's first read sees no hold; every later read sees it.
+        let reads = 0;
+        const read = Effect.suspend(() => {
+          const first = reads++ === 0;
+          return first
+            ? holds.service.read
+            : (arriving === "open question"
+                ? holds.set([thread.id], [])
+                : holds.set([], [thread.id])
+              ).pipe(Effect.andThen(holds.service.read));
+        });
+        const fixture = yield* makeHarness({ snapshot: makeSnapshot([thread]) });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          expect(reads).toBeGreaterThan(1);
+          expect(yield* settledIds(fixture.commands)).toEqual([]);
+        }).pipe(
+          Effect.provide(fixture.layer),
+          Effect.provideService(SettlementHolds, { ...holds.service, read }),
+        );
+      }),
+  );
 });

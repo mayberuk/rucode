@@ -1625,6 +1625,22 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+const QuietHoursTime = Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/));
+const decodeQuietHoursTime = Schema.decodeUnknownOption(QuietHoursTime);
+
+/** A hand-edited time that is not HH:MM falls back alone, so it cannot reset the whole settings file. */
+const storedQuietHoursTime = (fallback: string) =>
+  Schema.Unknown.pipe(
+    Schema.decodeTo(
+      QuietHoursTime,
+      SchemaTransformation.transform<string, unknown>({
+        decode: (value) => Option.getOrElse(decodeQuietHoursTime(value), () => fallback),
+        encode: (value) => value,
+      }),
+    ),
+    Schema.withDecodingDefault(Effect.succeed(fallback)),
+  );
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1968,6 +1984,13 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  chiefThreadId: ForwardCompatibleNullable(ThreadId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  phoneQuietHoursEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** HH:MM, 24-hour clock, in the server's time zone. */
+  phoneQuietHoursFrom: storedQuietHoursTime("22:00"),
+  phoneQuietHoursTo: storedQuietHoursTime("07:00"),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2728,6 +2751,10 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  chiefThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
+  phoneQuietHoursEnabled: Schema.optionalKey(Schema.Boolean),
+  phoneQuietHoursFrom: Schema.optionalKey(QuietHoursTime),
+  phoneQuietHoursTo: Schema.optionalKey(QuietHoursTime),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
