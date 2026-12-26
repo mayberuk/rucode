@@ -367,12 +367,14 @@ async function readInitialSessionState(
 }
 
 let sessionConfirmation: Promise<void> | null = null;
+let confirmAgain = false;
 
 /**
  * Asks whether this browser is still signed in as soon as the server answers, and reloads into
  * pairing if not. A lost connection never says it was revoked, so only this ends offline opening.
  */
 export function confirmPrimarySession(): void {
+  confirmAgain = true;
   sessionConfirmation ??= confirmSessionOnceReachable().finally(() => {
     sessionConfirmation = null;
   });
@@ -381,8 +383,9 @@ export function confirmPrimarySession(): void {
 async function confirmSessionOnceReachable(): Promise<void> {
   while (true) {
     await waitForBootstrapRetry(SESSION_CONFIRM_STEP_MS);
+    confirmAgain = false;
     const session = await readSessionStateWithin(SESSION_CONFIRM_TIMEOUT_MS).catch(() => null);
-    if (session === null) continue;
+    if (session === null || (session.authenticated && confirmAgain)) continue;
     if (!session.authenticated) {
       rememberPrimarySession(false);
       window.location.reload();

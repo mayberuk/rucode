@@ -301,9 +301,11 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
           title={gt`This page needs a connection`}
           description={gt`It isn't saved on this device. Open it again when you're connected.`}
         />
-        <Button className="mt-5" size="sm" render={<Link to="/" replace />}>
-          <T>Go home</T>
-        </Button>
+        <div className="mt-5">
+          <Button size="sm" render={<Link to="/" replace />}>
+            <T>Go home</T>
+          </Button>
+        </div>
       </StandalonePage>
     );
   }

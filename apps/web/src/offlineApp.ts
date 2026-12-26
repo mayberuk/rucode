@@ -35,9 +35,13 @@ export function saveAppForOffline(): void {
     return;
   }
   requested = true;
-  appAtomRegistry.subscribe(primaryConnectedAtom, (connected) => {
-    if (!connected) confirmPrimarySession();
-  });
+  appAtomRegistry.subscribe(
+    primaryConnectedAtom,
+    (connected) => {
+      if (!connected) confirmPrimarySession();
+    },
+    { immediate: true },
+  );
   const { serviceWorker } = navigator;
   // A new build's worker starts without the files the previous one saved.
   serviceWorker.addEventListener("controllerchange", () => {

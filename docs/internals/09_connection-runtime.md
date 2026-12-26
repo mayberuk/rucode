@@ -111,6 +111,9 @@ active connections stay manageable without extending the credential's lifetime.
   after opening and after every lost connection, because a dropped socket never says it was revoked.
   The memory is dropped as soon as the server says no: it is all that keeps saved chats from opening
   on a device whose access was revoked.
+- Taking this feature out, or rolling back past it, needs a `/sw.js` that unregisters itself. A
+  browser keeps its installed worker when the file is gone, and that worker keeps opening the build
+  it saved whenever the server is down.
 - The primary's environment id is not in the connection catalog, so
   [`platform.ts`](../../apps/web/src/connection/platform.ts) registers the last one it saw. If
   another environment answers, the page reloads. Swapping registrations in place would remove the
