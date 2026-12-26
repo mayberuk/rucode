@@ -4173,6 +4173,9 @@ export const layerWsRpc = (
                         ...(input.accountMode === undefined
                           ? {}
                           : { accountMode: input.accountMode }),
+                        ...(input.choice === undefined ? {} : { choice: input.choice }),
+                        ...(input.poolId === undefined ? {} : { poolId: input.poolId }),
+                        ...(input.crossing === undefined ? {} : { crossing: input.crossing }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

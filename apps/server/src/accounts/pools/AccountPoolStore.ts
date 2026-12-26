@@ -398,17 +398,53 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     );
   });
 
+  const tick = (now: number, stamp?: PoolBookStamp) => ({
+    ...stamp,
+    by: environmentId,
+    at: Math.max(now, (stamp?.at ?? 0) + 1),
+  });
+  const syncInstances = (
+    book: AccountPoolBook,
+    next: Registry,
+    ids: Iterable<ProviderInstanceId>,
+    now: number,
+  ) => {
+    const selected = primaryPools(book);
+    const instances = [...book.instances];
+    for (const instanceId of ids) {
+      const index = instances.findIndex(
+        (row) => row.environmentId === environmentId && row.instanceId === instanceId,
+      );
+      const old = instances[index];
+      const accountKey = next.bindings[instanceId]?.accountKey ?? null;
+      const shared = old?.sharesLoginOf ?? null;
+      if (
+        old?.accountKey === null &&
+        shared !== null &&
+        next.bindings[shared]?.accountKey === accountKey
+      )
+        continue;
+      const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
+      if (old?.accountKey === accountKey && old.poolId === poolId) continue;
+      instances[index < 0 ? instances.length : index] = {
+        ...old,
+        instanceId,
+        environmentId,
+        accountKey,
+        poolId,
+        sharesLoginOf: accountKey === null ? shared : null,
+        stamp: tick(now, old?.stamp),
+      };
+    }
+    return { ...book, instances };
+  };
+
   const applyRegistryChange = Effect.fn("AccountPoolStore.applyRegistryChange")(function* (
     book: AccountPoolBook,
     next: Registry,
     change: RegistryChange | { kind: "import"; accountKey: AccountKey; poolKey: AccountPoolKey },
   ) {
     const now = yield* Clock.currentTimeMillis;
-    const tick = (stamp?: PoolBookStamp) => ({
-      ...stamp,
-      by: environmentId,
-      at: Math.max(now, (stamp?.at ?? 0) + 1),
-    });
     if (change.kind !== "signOut") {
       const accountKey =
         change.kind === "bind" ? next.bindings[change.instanceId]!.accountKey : change.accountKey;
@@ -431,14 +467,14 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
           existence: {
             ...existing?.existence,
             removed: false,
-            stamp: tick(existing?.existence.stamp),
+            stamp: tick(now, existing?.existence.stamp),
           },
           settings: {
             ...existing?.settings,
             name: entry.label,
             icon: entry.icon,
             color: entry.color,
-            stamp: tick(existing?.settings.stamp),
+            stamp: tick(now, existing?.settings.stamp),
           },
         };
         book = { ...book, accounts: [...book.accounts.filter((a) => a.key !== key), account] };
@@ -458,36 +494,17 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         }
       }
     }
-    const selected = primaryPools(book);
-    const instances = [...book.instances];
+    if (change.kind === "import") return book;
     const ids =
-      "accountKey" in change
+      change.kind === "update"
         ? Record.keys(next.bindings).filter(
             (id) => next.bindings[id]?.accountKey === change.accountKey,
           )
         : [change.instanceId];
-    for (const instanceId of ids) {
-      const index = instances.findIndex(
-        (row) => row.environmentId === environmentId && row.instanceId === instanceId,
-      );
-      const old = instances[index];
-      const accountKey = next.bindings[instanceId]?.accountKey ?? null;
-      const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
-      if (old?.accountKey === accountKey && old.poolId === poolId) continue;
-      instances[index < 0 ? instances.length : index] = {
-        ...old,
-        instanceId,
-        environmentId,
-        accountKey,
-        poolId,
-        sharesLoginOf: old?.sharesLoginOf ?? null,
-        stamp: tick(old?.stamp),
-      };
-    }
-    return { ...book, instances };
+    return syncInstances(book, next, ids, now);
   });
 
-  if (loaded && loaded.contents !== null) {
+  if (loaded && loaded.contents !== null && (yield* Effect.isSuccess(registryWritable))) {
     const data = registry();
     const known = new Set(loaded.book.accounts.map((account) => account.key));
     let book = loaded.book;
@@ -498,6 +515,16 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         accountKey: entry.key,
         poolKey: effectivePoolKey(entry),
       }).pipe(Effect.catch((error) => report(error).pipe(Effect.as(book))));
+    }
+    const instanceIds = new Set(Record.keys(data.bindings));
+    for (const row of book.instances) {
+      if (row.environmentId !== environmentId) continue;
+      const key = data.bindings[row.instanceId]?.accountKey ?? null;
+      if (row.accountKey === key) instanceIds.delete(row.instanceId);
+      else instanceIds.add(row.instanceId);
+    }
+    if (instanceIds.size > 0) {
+      book = syncInstances(book, data, instanceIds, yield* Clock.currentTimeMillis);
     }
     if (book !== loaded.book) yield* write(book).pipe(Effect.catch(report));
   }
@@ -519,12 +546,18 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       change?.kind === "bind"
         ? next.accounts[next.bindings[change.instanceId]!.accountKey]
         : undefined;
+    const priorEntry = entry && previous.accounts[entry.key];
     const canDerive =
       !change ||
       (change.kind === "bind" &&
         entry &&
         (change.poolKey === undefined || change.poolKey === derivedPoolKey(entry)) &&
-        Object.keys(previous.accounts).every((key) => Object.hasOwn(next.accounts, key)));
+        (!previous.bindings[change.instanceId] ||
+          previous.bindings[change.instanceId]?.accountKey === entry.key) &&
+        (!priorEntry ||
+          (priorEntry.label === entry.label &&
+            priorEntry.icon === entry.icon &&
+            priorEntry.color === entry.color)));
     if (current.state === "notConverted" && canDerive) {
       const derived = fromRegistry(next, environmentId);
       return Equal.equals(current.book, derived)
