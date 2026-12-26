@@ -796,7 +796,6 @@ export interface ProviderAdapterPreparedCompaction {
   readonly afterTokenCount?: number;
   /** The source's context size at the cut, when the provider can tell; the tail is counted from it. */
   readonly tokensAtCut?: number;
-  /** When the copy was compacted. */
   readonly compactedAt?: DateTime.Utc;
   /** A harness that consumes its own copy can also release it without compacting. */
   readonly isInstalled?: () => boolean;
