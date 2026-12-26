@@ -9696,7 +9696,7 @@
   "48e19ed731cd7327": ["Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool", " ", { "t": "a", "i": 1, "c": "Simlock" }, ",", " ", "adicionado em", " ", { "t": "Link", "i": 2, "c": "Dispositivos" }, ". Recurso alfa que pode mudar ou quebrar. O RuCode nunca instala o Simlock."],
   "3836976622328d61": "O que os agentes daqui podem fazer lá",
   "b20c269e7ad96f42": "Um agente nunca recebe lá mais acesso do que o próprio modo dele aqui. Abaixo do acesso total, ele só pode alterar threads iniciadas por este vínculo, não as threads, projetos ou configurações daquela máquina.",
-  "08e83043f9ae7a3d": ["Os links de threads e prompts que você copia abrem neste endereço, seja qual for o app de onde você os copia. Deixe em branco para usar o próprio endereço do app web, ou ", ["address"], " nos apps para desktop e celular."],
+  "31cdffb5b33c5cda": ["Os links de threads e prompts que você copia abrem neste endereço. Deixe em branco para usar o próprio endereço do app web, ou ", ["address"], " no app para desktop."],
   "0135775bb63e7509": "Limpar o endereço dos links",
   "4ab997bb72055edd": "Endereço dos links",
   "eabe44407f37612a": "Digite um endereço web, como https://machine.example.com.",

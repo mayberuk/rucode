@@ -9968,7 +9968,7 @@
   "48e19ed731cd7327": ["Lass den Gerätebereich Simulatoren und Emulatoren aus deinem eigenen", " ", { "t": "a", "i": 1, "c": "Simlock" }, "-", "Pool leihen, hinzugefügt unter", " ", { "t": "Link", "i": 2, "c": "Geräte" }, ". Eine Alpha-Version, die sich ändern oder kaputtgehen kann. RuCode installiert Simlock nie."],
   "3836976622328d61": "Was Agenten von hier dort tun dürfen",
   "b20c269e7ad96f42": "Ein Agent bekommt dort nie mehr Zugriff als sein eigener Modus hier. Unterhalb von Vollzugriff kann er nur Threads ändern, die diese Verknüpfung gestartet hat, nicht die eigenen Threads, Projekte oder Einstellungen dieses Rechners.",
-  "08e83043f9ae7a3d": ["Kopierte Thread- und Prompt-Links öffnen sich unter dieser Adresse, egal aus welcher App du sie kopierst. Lass das Feld leer, um die eigene Adresse der Web-App zu verwenden, oder ", ["address"], " bei der Desktop-App und den mobilen Apps."],
+  "31cdffb5b33c5cda": ["Kopierte Thread- und Prompt-Links öffnen sich unter dieser Adresse. Lass das Feld leer, um die eigene Adresse der Web-App zu verwenden, oder ", ["address"], " bei der Desktop-App."],
   "0135775bb63e7509": "Link-Adresse löschen",
   "4ab997bb72055edd": "Link-Adresse",
   "eabe44407f37612a": "Gib eine Webadresse ein, zum Beispiel https://machine.example.com.",

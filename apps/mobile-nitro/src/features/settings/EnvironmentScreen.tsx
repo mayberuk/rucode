@@ -15,12 +15,7 @@ import { environmentSession } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
-import {
-  LinkAddressSection,
-  ProvidersSection,
-  RoutesSection,
-  ServerUpdateSection,
-} from "./EnvironmentSections.tsx";
+import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
 
 /** apps/mobile's environment detail page: connection, routes, RuCode updates and providers. */
@@ -86,13 +81,6 @@ export function EnvironmentScreen() {
         />
       </GroupedSection>
       <RoutesSection environmentId={environmentId} />
-      {presentation.serverConfig !== null && !outdated ? (
-        <LinkAddressSection
-          environmentId={environmentId}
-          connected={connected}
-          config={presentation.serverConfig}
-        />
-      ) : null}
       {outdated ? (
         <ServerUpdateSection environmentId={environmentId} connected={connected} outdated />
       ) : null}

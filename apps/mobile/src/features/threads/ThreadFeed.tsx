@@ -388,7 +388,6 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { slackChipUrl } from "./slackChip";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { readLinkOrigin } from "../../state/link-address";
 import {
   environmentThreadDetails,
   environmentThreadShells,
@@ -547,7 +546,6 @@ const USER_MESSAGE_COPY_MENU_ACTIONS = [
 ];
 
 function UserMessageCopyButton(props: {
-  readonly environmentId: EnvironmentId;
   readonly text: string;
   readonly onBeforeCopy: () => void;
   readonly onCopy: (() => Promise<void>) | undefined;
@@ -582,7 +580,7 @@ function UserMessageCopyButton(props: {
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "copy-prompt-link") {
           props.onBeforeCopy();
-          void copyPromptLink(linkText, readLinkOrigin(props.environmentId));
+          void copyPromptLink(linkText);
         }
       }}
       shouldOpenOnLongPress
@@ -2020,7 +2018,6 @@ function ThreadAutomationMessageRow(props: {
             {props.timestampLabel}
           </Text>
           <UserMessageCopyButton
-            environmentId={props.environmentId}
             text={props.text}
             onBeforeCopy={props.onCancelPendingWorkRowCopy}
             onCopy={undefined}
@@ -3152,7 +3149,6 @@ function renderFeedEntry(
               ) : null}
               {renderedText.trim().length > 0 ? (
                 <UserMessageCopyButton
-                  environmentId={props.environmentId}
                   text={renderedText}
                   onBeforeCopy={props.onCancelPendingWorkRowCopy}
                   onCopy={
@@ -4317,7 +4313,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-thread") onMarkdownLinkPress(href);
         else if (actionId === "copy-thread-link") {
           cancelPendingWorkRowCopy();
-          copyTextWithHaptic(hostedThreadLink(thread, readLinkOrigin(thread.environmentId)));
+          copyTextWithHaptic(hostedThreadLink(thread));
         }
         return;
       }

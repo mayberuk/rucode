@@ -55,7 +55,6 @@ import {
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
 import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
-import { installLinkAddressSync } from "./state/linkAddress.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
@@ -177,7 +176,6 @@ export function App() {
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
-    const stopLinkAddressSync = installLinkAddressSync();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
     return () => {
@@ -185,7 +183,6 @@ export function App() {
       stopIdleThreadPages();
       stopDraftFlush();
       stopAgentRowLayout();
-      stopLinkAddressSync();
       stopShortcuts();
       stopIntents();
       stopShares();

@@ -52,7 +52,7 @@ export function LinkAddressRow({
   return (
     <SettingsRow
       title={searchableSetting("link-address").title}
-      description={gt`Thread and prompt links you copy open at this address, whichever app you copy them from. Leave empty to use the web app's own address, or ${{ address: "app.t3.codes" }} from the desktop and mobile apps.`}
+      description={gt`Thread and prompt links you copy open at this address. Leave empty to use the web app's own address, or ${{ address: "app.t3.codes" }} from the desktop app.`}
       managed={
         policy !== undefined && isManagedSettingPath(policy, "linkAddress")
           ? gt`Managed by ${{ organization: policy.organization }}.`

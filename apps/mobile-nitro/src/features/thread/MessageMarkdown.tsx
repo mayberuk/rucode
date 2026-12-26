@@ -53,7 +53,6 @@ import { copyText, openUrl } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { refreshAssetUrl, useAssetUrlState, useImageAssetUrlState } from "../../state/assets.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { readLinkOrigin } from "../../state/linkAddress.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -668,8 +667,7 @@ function runLinkMenuAction(
       return;
     case "copy-thread-link":
       if (target.kind === "thread") {
-        const linked = linkedThreadRef(target.link, threadRef.environmentId);
-        copyText(hostedThreadLink(linked, readLinkOrigin(linked.environmentId)));
+        copyText(hostedThreadLink(linkedThreadRef(target.link, threadRef.environmentId)));
       }
       return;
     case "copy-full-path":
