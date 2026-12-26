@@ -48,7 +48,8 @@ export const readKeptSummary = Effect.fn("compactionKept.readKeptSummary")(
     let nearest = Number.POSITIVE_INFINITY;
     // The chosen boundary's line, for as long as its summary can still follow.
     let openBoundary: number | null = null;
-    let kept: string | null = null;
+    // A field, not a `let`: TypeScript narrows a local assigned only inside `scan` to null.
+    const result: { kept: string | null } = { kept: null };
 
     const scan = (raw: string) => {
       lineNumber += 1;
@@ -61,12 +62,12 @@ export const readKeptSummary = Effect.fn("compactionKept.readKeptSummary")(
         if (distance <= TOLERANCE_MS && distance < nearest) {
           nearest = distance;
           openBoundary = lineNumber;
-          kept = null;
+          result.kept = null;
         }
       } else if (line.isCompactSummary === true && openBoundary !== null) {
         const text = textOf(line.message);
         if (lineNumber - openBoundary <= SUMMARY_WINDOW_LINES && text.trim() !== "") {
-          kept = text.slice(0, MAX_SUMMARY_CHARS);
+          result.kept = text.slice(0, MAX_SUMMARY_CHARS);
         }
         openBoundary = null;
       }
@@ -77,7 +78,7 @@ export const readKeptSummary = Effect.fn("compactionKept.readKeptSummary")(
       Stream.splitLines,
       Stream.runForEach((raw) => Effect.sync(() => scan(raw))),
     );
-    return kept;
+    return result.kept;
   },
   Effect.orElseSucceed(() => null),
 );
