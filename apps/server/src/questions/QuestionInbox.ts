@@ -110,6 +110,9 @@ const NOTHING_READ: QuestionInboxState = {
 
 type Titles = ReadonlyMap<string, string>;
 type Progress = ReadonlyMap<string, QuestionAnswerProgress>;
+type DecisionRef = NonNullable<QuestionInboxItem["decision"]>;
+/** Names a decision by its resolved folder, as every place that compares decisions does. */
+type LocateDecision = (decision: DecisionRef) => DecisionRef;
 type Held = Effect.Success<QuestionInbox["Service"]["holds"]["read"]>;
 
 const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
@@ -163,6 +166,7 @@ const questionItem = (
   question: DpQuestion,
   titles: Titles,
   progress: Progress,
+  locate: LocateDecision,
 ): QuestionInboxItem => {
   const { pending } = question;
   const labelOf = (key: string) =>
@@ -170,6 +174,7 @@ const questionItem = (
   return {
     id: question.id,
     source: "question",
+    ...(question.decision === null ? {} : { decision: locate(question.decision) }),
     question: truncate(question.question, QUESTION_MAX_LENGTH),
     initiative: question.initiative,
     options: question.options
@@ -191,11 +196,17 @@ const questionItem = (
   };
 };
 
-const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): QuestionInboxItem => {
+const callItem = (
+  call: CoordinatorCall,
+  titles: Titles,
+  progress: Progress,
+  locate: LocateDecision,
+): QuestionInboxItem => {
   const id = `call:${call.id}`;
   return {
     id,
     source: "call",
+    ...(call.dispatchDecision === null ? {} : { decision: locate(call.dispatchDecision) }),
     question: call.question,
     initiative: null,
     options: call.options,
@@ -327,8 +338,11 @@ const make = Effect.gen(function* () {
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
     const forPerson = listed.filter((question) => question.for === "person");
-    const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
-      `${path.resolve(dir)}\n${id}`;
+    const locate: LocateDecision = ({ dir, id }) => ({ dir: path.resolve(dir), id });
+    const decisionKey = (decision: DecisionRef) => {
+      const { dir, id } = locate(decision);
+      return `${dir}\n${id}`;
+    };
     const listedDecisions = new Set(
       forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
     );
@@ -367,10 +381,12 @@ const make = Effect.gen(function* () {
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
       questions: shownOpen.map((row) =>
-        "call" in row ? callItem(row.call, titles, progress) : questionItem(row, titles, progress),
+        "call" in row
+          ? callItem(row.call, titles, progress, locate)
+          : questionItem(row, titles, progress, locate),
       ),
       questionTotal: open.length,
-      parked: shownParked.map((question) => questionItem(question, titles, progress)),
+      parked: shownParked.map((question) => questionItem(question, titles, progress, locate)),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

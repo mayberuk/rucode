@@ -213,6 +213,7 @@ export interface EnvironmentThreadShell {
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
   readonly handedOffFrom?: OrchestrationV2ThreadShell["handedOffFrom"] | undefined;
   readonly handedOffTo?: OrchestrationV2ThreadShell["handedOffTo"] | undefined;
+  readonly driverFor?: OrchestrationV2ThreadShell["driverFor"] | undefined;
   /** A move to a linked environment: waiting, under way, done, or failed. */
   readonly handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
   /** The workflow run this thread is an agent step of, if it is one. */
@@ -402,6 +403,7 @@ export function presentThreadShell(
     delegatedFrom: thread.delegatedFrom ?? null,
     handedOffFrom: thread.handedOffFrom,
     handedOffTo: thread.handedOffTo,
+    driverFor: thread.driverFor,
     handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,

@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  NodeId,
   OrchestrationV2Command,
   ProjectId,
   ProviderDriverKind,
@@ -13,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -226,6 +228,29 @@ const handedOffFrom = {
   title: "Plan the work",
   file: "/tmp/handoffs/plan.md",
 };
+
+it.effect("stores the planning thread on the driver and leaves it off its subagent", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const driverFor = { threadId: rootId, title: "Plan the work" };
+    yield* orchestrator.dispatch(yield* decodeCommand({ ...create(childId), driverFor }));
+    const { thread } = yield* orchestrator.getThreadRecords(childId, []);
+    assert.deepStrictEqual(thread.driverFor, driverFor);
+    const subagent = makeSubagentChildThread({
+      parentThread: thread,
+      childThreadId: ThreadId.make("thread:driver-subagent"),
+      parentNodeId: NodeId.make("node:driver-task"),
+      activeProviderThreadId: null,
+      providerInstanceId: instanceId,
+      modelSelection: thread.modelSelection,
+      title: "Review the work",
+      now: yield* DateTime.now,
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    assert.notProperty(subagent, "driverFor");
+  }).pipe(Effect.provide(layerTest)),
+);
 const handedOffTo = {
   environmentId: EnvironmentId.make("environment:target"),
   threadId: childId,

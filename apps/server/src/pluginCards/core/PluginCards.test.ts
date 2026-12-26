@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  type DispatchRunProgressCard,
   type PluginBoardCard,
   type PluginCard,
   type PluginCardAction,
@@ -291,6 +292,99 @@ it.effect("keeps a mapped card at its command when a command also names it", () 
       { id: "gitty.push:later", placement: { type: "time", at: "2026-11-21T12:00:00.000Z" } },
     ]);
   }),
+);
+
+it.effect.each(["the command names it", "the source lists it"] as const)(
+  "stands at the loop's start, or at the command without one, when %s",
+  (found) =>
+    Effect.gen(function* () {
+      const startedAt = "2026-11-21T11:00:00.000Z";
+      const runCard = (
+        wave: number,
+        withLoop: boolean,
+      ): Omit<DispatchRunProgressCard, "id" | "threadId" | "placement"> => ({
+        kind: "dispatch.runProgress",
+        updatedAt: "2026-11-21T12:00:00.000Z",
+        actions: [],
+        data: {
+          runId: "r-1",
+          dir: "/repo",
+          part: "ui",
+          wave,
+          initiative: null,
+          spec: "x.md",
+          outcome: "running",
+          reason: null,
+          phases: [],
+          phasesTotal: 0,
+          startedAt: "2026-11-21T09:00:00.000Z",
+          settledAt: null,
+          costUsd: null,
+          ...(withLoop
+            ? {
+                fixLoop: {
+                  state: "working",
+                  step: wave,
+                  stepsTotal: 3,
+                  title: "Search box",
+                  faults: [],
+                  startedAt,
+                  endedAt: null,
+                  gateFailedAt: null,
+                  asked: null,
+                },
+              }
+            : {}),
+        },
+      });
+      const cards = new Map([
+        ["loop", runCard(2, true)],
+        ["plain", runCard(3, false)],
+      ]);
+      const listed = found === "the source lists it";
+      const push = (branch: string, at: string): PluginCard => ({
+        id: `gitty.push:${branch}`,
+        threadId: THREAD,
+        placement: { type: "time", at },
+        kind: "gitty.push",
+        updatedAt: at,
+        actions: [],
+        data: { branch, batches: [], mergeRequest: null },
+      });
+      const harness = yield* makeHarness({
+        existing: [command(1, "run loop"), command(4, "run plain")],
+        mapped: [
+          push("earlier", "2026-11-21T10:59:00.000Z"),
+          push("later", "2026-11-21T11:01:00.000Z"),
+          ...(listed
+            ? [...cards].map(([key, card]) => ({
+                ...card,
+                id: `dispatch.runProgress:${key}`,
+                threadId: THREAD,
+                placement: { type: "time" as const, at: "2026-11-21T09:00:00.000Z" },
+              }))
+            : []),
+        ],
+        source: {
+          recognize: (item) =>
+            [...item.command.matchAll(/run (\S+)/g)].map((match) => ({
+              kind: "dispatch.runProgress" as const,
+              key: match[1]!,
+            })),
+          resolve: (ref) => Effect.succeed(listed ? null : (cards.get(ref.key) ?? null)),
+        },
+      });
+      yield* harness.subscribe;
+      assert.deepStrictEqual(placements(yield* Queue.take(harness.snapshots)), [
+        { id: "dispatch.runProgress:plain", placement: atItem(4) },
+        {
+          id: "gitty.push:earlier",
+          placement: { type: "time", at: "2026-11-21T10:59:00.000Z" },
+        },
+        { id: "dispatch.runProgress:loop", placement: { type: "time", at: startedAt } },
+        { id: "gitty.push:later", placement: { type: "time", at: "2026-11-21T11:01:00.000Z" } },
+      ]);
+    }),
 );
 
 const failureReason = <A>(effect: Effect.Effect<A, PluginCardError>) =>

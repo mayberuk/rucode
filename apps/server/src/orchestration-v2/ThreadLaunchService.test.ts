@@ -254,15 +254,18 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
         title: "Handoff source",
         file: "/tmp/handoffs/source.md",
       };
+      const driverFor = { threadId: ThreadId.make("thread:planner"), title: "Plan" };
       const handoffLaunch = {
         ...launchInput({ command: "command:top-level", thread: "thread:top-level" }),
         handedOffFrom,
+        driverFor,
       };
       const launched = yield* launches.launch(handoffLaunch);
       const retried = yield* launches.launch(handoffLaunch);
       assert.equal(retried.threadId, launched.threadId);
       const shell = yield* threads.getThreadShell(launched.threadId);
       assert.deepEqual(shell?.handedOffFrom, handedOffFrom);
+      assert.deepEqual(launched.projection.thread.driverFor, driverFor);
       const delegated = yield* launches.launch({
         ...launchInput({ command: "command:delegated", thread: "thread:delegated" }),
         createdBy: "agent",

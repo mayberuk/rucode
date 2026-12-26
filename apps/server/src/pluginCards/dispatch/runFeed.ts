@@ -1,3 +1,4 @@
+import { PositiveInt } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -15,6 +16,26 @@ const feedRow = <const Event extends string, Fields extends Schema.Struct.Fields
   });
 
 const optionalString = Schema.optionalKey(Schema.String);
+
+const stepOfRun = {
+  /** The loop's silence is measured from these times, so one that does not parse is unreadable. */
+  ts: Schema.String.check(
+    Schema.makeFilter((ts) => Number.isFinite(Date.parse(ts)), { expected: "a time" }),
+  ),
+  run: Schema.String,
+  dir: Schema.String,
+  part: Schema.String,
+  wave: Schema.Number,
+};
+const taskInLoop = {
+  ...stepOfRun,
+  pid: Schema.Number,
+  phase: Schema.String,
+  state: Schema.Literals(["waiting", "fixing", "checking", "reviewing", "fixed", "stuck"]),
+  try: PositiveInt,
+  /** Only on a task's first event. */
+  fault: optionalString,
+};
 
 export const DispatchRunFeedRow = Schema.Union([
   feedRow("run-opened", {
@@ -67,6 +88,21 @@ export const DispatchRunFeedRow = Schema.Union([
     protection: optionalString,
     grant: optionalString,
   }),
+  feedRow("fixloop-opened", taskInLoop),
+  feedRow("fixloop-moved", taskInLoop),
+  feedRow("fixloop-settled", {
+    ...stepOfRun,
+    pid: Schema.Number,
+    state: Schema.Literals(["clean", "fixed"]),
+  }),
+  feedRow("fixloop-settled", {
+    ...stepOfRun,
+    pid: Schema.Number,
+    state: Schema.Literal("stuck"),
+    reason: Schema.Literals(["two-failed", "outside", "disagree", "time", "no-start"]),
+    decision: optionalString,
+  }),
+  feedRow("gate-settled", { ...stepOfRun, outcome: Schema.String }),
 ]);
 export type DispatchRunFeedRow = typeof DispatchRunFeedRow.Type;
 

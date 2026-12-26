@@ -1884,6 +1884,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "projectId"
     | "creationSource"
     | "handedOffFrom"
+    | "driverFor"
     | "handedOffTo"
     | "archivedAt"
     | "snoozedUntil"
@@ -2746,6 +2747,9 @@ export function threadShellFromProjection(
     ...(projection.thread.handedOffFrom === undefined
       ? {}
       : { handedOffFrom: projection.thread.handedOffFrom }),
+    ...(projection.thread.driverFor === undefined
+      ? {}
+      : { driverFor: projection.thread.driverFor }),
     ...(projection.thread.handedOffTo === undefined
       ? {}
       : { handedOffTo: projection.thread.handedOffTo }),
@@ -3112,6 +3116,9 @@ function shellFromState(input: {
     ...(input.state.thread.handedOffFrom === undefined
       ? {}
       : { handedOffFrom: input.state.thread.handedOffFrom }),
+    ...(input.state.thread.driverFor === undefined
+      ? {}
+      : { driverFor: input.state.thread.driverFor }),
     ...(input.state.thread.handedOffTo === undefined
       ? {}
       : { handedOffTo: input.state.thread.handedOffTo }),
@@ -14598,6 +14605,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ...(state.thread.handedOffFrom === undefined
                 ? {}
                 : { handedOffFrom: state.thread.handedOffFrom }),
+              ...(state.thread.driverFor === undefined
+                ? {}
+                : { driverFor: state.thread.driverFor }),
               ...(state.thread.handedOffTo === undefined
                 ? {}
                 : { handedOffTo: state.thread.handedOffTo }),

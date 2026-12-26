@@ -3,6 +3,7 @@ import {
   type PluginCardActionInput,
   type PluginCardAsset,
   type PluginCardAssetInput,
+  type PluginCardPlacement,
   PluginCardError,
   type PluginBoardMoveInput,
   type PluginBoardMoveResult,
@@ -73,6 +74,7 @@ import type {
   PluginCardSourceServices,
   PluginLiveSource,
   PluginLiveSourceFactory,
+  ResolvedPluginCard,
 } from "./PluginCardSource.ts";
 import * as DecisionAnswerFlow from "./decisionAnswerFlow.ts";
 import * as PluginThreadIndex from "./PluginThreadIndex.ts";
@@ -203,6 +205,15 @@ const withoutReadFailureTime = (state: Omit<PluginLiveState, "asOf" | "readAt">)
 };
 
 const placementAt = (card: PluginCard) => (card.placement.type === "time" ? card.placement.at : "");
+
+/** A run may have started hours before its loop, so a card with a loop leaves its command. */
+const placeFor = (
+  card: ResolvedPluginCard,
+  anchor: Anchor,
+): { readonly placement: PluginCardPlacement; readonly ordinal: number | null } =>
+  card.kind === "dispatch.runProgress" && card.data.fixLoop !== undefined
+    ? { placement: { type: "time", at: card.data.fixLoop.startedAt }, ordinal: null }
+    : { placement: { type: "turnItem", turnItemId: anchor.turnItemId }, ordinal: anchor.ordinal };
 
 /** Anchored cards in turn item order, then time-placed cards in time order. */
 const comparePlaced = (left: PlacedCard, right: PlacedCard): number => {
@@ -363,20 +374,15 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
       ),
       ([id, anchor]) =>
         guard(anchor.source.resolve(anchor.ref, threadId), null, anchor.source.id).pipe(
-          Effect.map((resolved): PlacedCard | null =>
-            resolved === null
-              ? null
-              : {
-                  card: {
-                    ...resolved,
-                    id,
-                    threadId,
-                    placement: { type: "turnItem", turnItemId: anchor.turnItemId },
-                  },
-                  source: anchor.source,
-                  ordinal: anchor.ordinal,
-                },
-          ),
+          Effect.map((resolved): PlacedCard | null => {
+            if (resolved === null) return null;
+            const { placement, ordinal } = placeFor(resolved, anchor);
+            return {
+              card: { ...resolved, id, threadId, placement },
+              source: anchor.source,
+              ordinal,
+            };
+          }),
         ),
       { concurrency: RESOLVE_CONCURRENCY },
     );
@@ -387,20 +393,11 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     for (const { card, source } of mapped.flat()) {
       if (placed.has(card.id)) continue;
       const anchor = recognized.get(card.id);
-      placed.set(
-        card.id,
+      const { placement, ordinal } =
         anchor === undefined
-          ? { card: { ...card, threadId }, source, ordinal: null }
-          : {
-              card: {
-                ...card,
-                threadId,
-                placement: { type: "turnItem", turnItemId: anchor.turnItemId },
-              },
-              source,
-              ordinal: anchor.ordinal,
-            },
-      );
+          ? { placement: card.placement, ordinal: null }
+          : placeFor(card, anchor);
+      placed.set(card.id, { card: { ...card, threadId, placement }, source, ordinal });
     }
     return [...placed.values()].toSorted(comparePlaced);
   });

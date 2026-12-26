@@ -138,6 +138,7 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
       threadId: ThreadId.make("thread:elsewhere"),
       title: "Somewhere else",
     },
+    driverFor: { threadId: ThreadId.make("thread:planner"), title: "Plan" },
     ...(hasHandoff
       ? {
           handedOffFrom: {
@@ -177,6 +178,7 @@ it.each([true, false])("stamps creation provenance (handoff: %s)", (hasHandoff) 
   expect(stamped).not.toHaveProperty("linkOrigin");
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("handedOffFrom");
+  expect(stamped).not.toHaveProperty("driverFor");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
 });

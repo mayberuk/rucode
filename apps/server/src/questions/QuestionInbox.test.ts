@@ -453,6 +453,7 @@ it.effect("sorts dp's record into the person's open questions, parked ones and c
           ...bare,
           id: "b2b2b2b2b2b2-2",
           question: "Buy the larger box of paper seeds?",
+          decision: { dir: "/srv/sample/paper-garden", id: "seed-budget" },
           initiative: "paper-garden",
           options: [
             { key: "yes", label: "Buy it" },
@@ -578,15 +579,17 @@ it.effect("can always send the list, however long a record's texts are", () =>
 
 it.effect("shows a card and a question about the same decision once", () =>
   Effect.gen(function* () {
+    const Q3 = "333333333333-3";
     const decision = { dir: "/srv/sample/garden", id: "seed-budget" };
     const h = yield* harness({
       questions: [
-        question(Q1, { decision }),
+        question(Q1, { decision: { dir: "/srv/sample/plot/../garden/", id: "seed-budget" } }),
+        question(Q3, { raisedAt: "2026-03-09T08:00:00Z" }),
         question(Q2, { for: "coordinator", decision: { dir: decision.dir, id: "for-others" } }),
       ],
       cards: [
         card("call_same", { dispatchDecision: { dir: "/srv/sample/garden/", id: "seed-budget" } }),
-        card("call_other_folder", { dispatchDecision: { dir: "/srv/other", id: "seed-budget" } }),
+        card("call_other_folder", { dispatchDecision: { dir: "/srv/other/", id: "seed-budget" } }),
         card("call_other_id", {
           dispatchDecision: { dir: decision.dir, id: "for-others" },
           createdAt: "2026-03-09T09:00:00.000Z",
@@ -600,11 +603,27 @@ it.effect("shows a card and a question about the same decision once", () =>
       Q1,
       "call:call_other_folder",
       "call:call_other_id",
+      Q3,
     ]);
-    expect(state.questionTotal).toBe(4);
+    expect(state.questions.map((item) => item.decision)).toEqual([
+      undefined,
+      decision,
+      { dir: "/srv/other", id: "seed-budget" },
+      { dir: decision.dir, id: "for-others" },
+      undefined,
+    ]);
+    expect(state.questions.map((item) => "decision" in item)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(state.questionTotal).toBe(5);
     expect(state.questions[2]).toEqual({
       id: "call:call_other_folder",
       source: "call",
+      decision: { dir: "/srv/other", id: "seed-budget" },
       question: "Paint the sample fence?",
       initiative: null,
       options: [
@@ -627,7 +646,7 @@ it.effect("shows a card and a question about the same decision once", () =>
 
     h.world.cards = [];
     yield* h.cardsChanged;
-    expect(idsOf(yield* h.nextState)).toEqual([Q1]);
+    expect(idsOf(yield* h.nextState)).toEqual([Q1, Q3]);
     expect(yield* h.listCalls).toBe(1);
   }),
 );

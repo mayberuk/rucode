@@ -153,6 +153,7 @@ export interface ThreadLaunchInput {
   readonly handedOffFrom?: OrchestrationV2HandedOffFrom;
   /** The thread whose agent asked for this launch. */
   readonly launchedFrom?: OrchestrationV2ThreadReference;
+  readonly driverFor?: OrchestrationV2ThreadReference;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
 }
@@ -1752,6 +1753,7 @@ const make = Effect.gen(function* () {
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.handedOffFrom === undefined ? {} : { handedOffFrom: input.handedOffFrom }),
               ...(input.launchedFrom === undefined ? {} : { launchedFrom: input.launchedFrom }),
+              ...(input.driverFor === undefined ? {} : { driverFor: input.driverFor }),
               ...(input.parentThreadId === undefined
                 ? {}
                 : { parentThreadId: input.parentThreadId }),

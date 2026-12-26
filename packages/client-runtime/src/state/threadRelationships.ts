@@ -15,7 +15,8 @@ export type ThreadRelationshipKind =
   | "subagent"
   | "spawned"
   | "transfer"
-  | "handoff";
+  | "handoff"
+  | "driver";
 
 /** A session another session started on its own, rather than a fork, subagent or side chat. */
 export function isSpawnedChildLineage(lineage: OrchestrationV2ThreadShell["lineage"]): boolean {
@@ -172,6 +173,20 @@ export function deriveThreadRelationshipGraph(input: {
         status: thread.activityRunStatus ?? thread.status,
       });
     }
+    const planning = thread.driverFor;
+    if (
+      planning !== undefined &&
+      (input.environmentId === undefined
+        ? threadsById.has(planning.threadId)
+        : planning.environmentId === undefined || planning.environmentId === input.environmentId)
+    ) {
+      addEdge({
+        sourceThreadId: planning.threadId,
+        targetThreadId: thread.id,
+        kind: "driver",
+        status: thread.activityRunStatus ?? thread.status,
+      });
+    }
     const to = thread.handedOffTo;
     if (
       to !== undefined &&
@@ -224,8 +239,7 @@ export function immediateThreadRelationships(
   graph: ThreadRelationshipGraph,
   threadId: ThreadId,
 ): ReadonlyArray<ThreadRelationshipWalkRow> {
-  const visited = new Set<ThreadId>();
-  const rows: ThreadRelationshipWalkRow[] = [];
+  const rows = new Map<ThreadId, ThreadRelationshipWalkRow>();
 
   for (const edge of graph.edges) {
     const relatedId =
@@ -234,12 +248,11 @@ export function immediateThreadRelationships(
         : edge.targetThreadId === threadId
           ? edge.sourceThreadId
           : null;
-    if (relatedId === null || visited.has(relatedId)) continue;
-    visited.add(relatedId);
-    rows.push({ threadId: relatedId, fromThreadId: threadId, depth: 1, edge });
+    if (relatedId === null || (rows.has(relatedId) && edge.kind !== "driver")) continue;
+    rows.set(relatedId, { threadId: relatedId, fromThreadId: threadId, depth: 1, edge });
   }
 
-  return rows;
+  return [...rows.values()];
 }
 
 export function isParentThreadRelationship(
@@ -247,7 +260,10 @@ export function isParentThreadRelationship(
   currentThreadId: ThreadId,
 ): boolean {
   return (
-    edge.kind !== "transfer" && edge.kind !== "handoff" && edge.targetThreadId === currentThreadId
+    edge.kind !== "transfer" &&
+    edge.kind !== "handoff" &&
+    edge.kind !== "driver" &&
+    edge.targetThreadId === currentThreadId
   );
 }
 

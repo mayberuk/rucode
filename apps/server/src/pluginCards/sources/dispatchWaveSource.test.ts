@@ -27,6 +27,8 @@ import { dispatchWaveSource } from "./dispatchWaveSource.ts";
 const THREAD = ThreadId.make("thread-a");
 const OTHER_THREAD = ThreadId.make("thread-b");
 const RUN_PID = 4242;
+const LOOP_PID = 5151;
+const LOOP_OPENED = "2026-11-21T10:20:00Z";
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
 
@@ -775,6 +777,40 @@ const liveJson = (parts: ReadonlyArray<DispatchLivePart>, current: Run | null = 
       })),
     }),
   );
+
+const OPENED_SECONDS = Date.parse("2026-11-21T10:00:00Z") / 1000;
+const BOOT_SECONDS = OPENED_SECONDS - 100_000;
+const stat = (pid: number, startedSeconds: number) =>
+  `${pid} (dp wave) S ${Array.from({ length: 18 }, () => "0").join(" ")} ${
+    (startedSeconds - BOOT_SECONDS) * 100
+  } 0 0\n`;
+
+const loopRow = (
+  dir: string,
+  event: "fixloop-opened" | "fixloop-moved" | "fixloop-settled" | "gate-settled",
+  ts: string,
+  fields: Record<string, unknown>,
+) =>
+  `${JSON.stringify({
+    schema: "dp-run/1",
+    ts,
+    event,
+    run: "r-1",
+    dir,
+    part: "ui",
+    wave: 2,
+    ...(event === "gate-settled" ? {} : { pid: LOOP_PID }),
+    ...fields,
+  })}\n`;
+
+const loopOpened = (dir: string, overrides: Record<string, unknown> = {}) =>
+  loopRow(dir, "fixloop-opened", LOOP_OPENED, {
+    phase: "3",
+    state: "fixing",
+    try: 1,
+    fault: "The watcher misses a rename",
+    ...overrides,
+  });
 
 it.layer(NodeServices.layer)("dispatch wave source", (it) => {
   it.effect("recognises wave legs as run progress or verify refs keyed by dir, part and wave", () =>
@@ -1679,12 +1715,6 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
   });
 
   describe("a run's process", () => {
-    const OPENED_SECONDS = Date.parse("2026-11-21T10:00:00Z") / 1000;
-    const BOOT_SECONDS = OPENED_SECONDS - 100_000;
-    const stat = (pid: number, startedSeconds: number) =>
-      `${pid} (dp wave) S ${Array.from({ length: 18 }, () => "0").join(" ")} ${
-        (startedSeconds - BOOT_SECONDS) * 100
-      } 0 0\n`;
     const pidReads = (lookups: ReadonlyArray<string>) =>
       lookups.filter((lookup) => lookup.startsWith("pid "));
 
@@ -1752,6 +1782,439 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
           expect((yield* cardsFor(THREAD)).map((card) => card.threadId)).toEqual([THREAD]);
           expect(pidReads(lookups)).toHaveLength(2);
         }),
+    );
+  });
+
+  describe("the fix loop of a step", () => {
+    const loopSetup = Effect.fnUntraced(function* (entry: Partial<DispatchLivePart> = {}) {
+      const harness = yield* setup();
+      const { root, pidThreads, procFiles, reply, resolve, appendFeed } = harness;
+      yield* TestClock.setTime(Date.parse("2026-11-21T10:21:00Z"));
+      pidThreads.set(RUN_PID, THREAD);
+      procFiles.set("/proc/stat", `btime ${BOOT_SECONDS}\n`);
+      procFiles.set(`/proc/${RUN_PID}/stat`, stat(RUN_PID, OPENED_SECONDS));
+      const live = (...parts: ReadonlyArray<Partial<DispatchLivePart>>) =>
+        reply({ live: liveJson(parts.map((overrides) => part({ dir: root, ...overrides }))) });
+      live(entry);
+      yield* appendFeed(openedRow(root));
+      const runData = Effect.fnUntraced(function* (wave = 2, dir = root) {
+        const card = yield* resolve("dispatch.runProgress", `${dir}#ui#${wave}`);
+        if (card?.kind !== "dispatch.runProgress") throw new Error("no run card");
+        return card.data;
+      });
+      return {
+        ...harness,
+        live,
+        runData,
+        /** Lets the next read ask dp again. */
+        later: TestClock.adjust("1 second"),
+        loopRuns: (startedSeconds = OPENED_SECONDS + 1_100) =>
+          procFiles.set(`/proc/${LOOP_PID}/stat`, stat(LOOP_PID, startedSeconds)),
+      };
+    });
+
+    it.effect("is on that step's card only, and puts it at the loop's start", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        h.live({}, { wave: 3 }, { part: "api" });
+        yield* h.appendFeed(openedRow(h.root, { wave: 3 }));
+        yield* h.appendFeed(openedRow(h.root, { part: "api" }));
+        yield* h.appendFeed(loopOpened(h.root));
+
+        const cards = yield* h.cardsFor(THREAD);
+        expect(cards.map((card) => [card.id, card.placement, "fixLoop" in card.data])).toEqual([
+          [`dispatch.runProgress:${h.root}#ui#2`, { type: "time", at: LOOP_OPENED }, true],
+          [
+            `dispatch.runProgress:${h.root}#ui#3`,
+            { type: "time", at: "2026-11-21T10:00:00Z" },
+            false,
+          ],
+          [
+            `dispatch.runProgress:${h.root}#api#2`,
+            { type: "time", at: "2026-11-21T10:00:00Z" },
+            false,
+          ],
+        ]);
+        const loop = {
+          state: "working",
+          step: 2,
+          stepsTotal: 2,
+          title: "Watcher",
+          faults: [
+            {
+              taskId: "3",
+              task: "Watcher",
+              text: "The watcher misses a rename",
+              tries: [{ number: 1, state: "fixing", startedAt: LOOP_OPENED, endedAt: null }],
+            },
+          ],
+          startedAt: LOOP_OPENED,
+          endedAt: null,
+          gateFailedAt: null,
+          asked: null,
+        };
+        expect(cards[0]?.data).toMatchObject({ runId: "r-1", fixLoop: loop });
+        expect((yield* h.runData()).fixLoop).toEqual(loop);
+      }),
+    );
+
+    it.effect("is read by a card that only a command names", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        yield* h.appendFeed(loopOpened(h.root));
+        expect((yield* h.runData()).fixLoop?.startedAt).toBe(LOOP_OPENED);
+      }),
+    );
+
+    it.effect("keeps two checkouts with the same part name apart", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const other = `${h.root}-other`;
+        yield* h.appendFeed(openedRow(other));
+        yield* h.appendFeed(loopOpened(other));
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+        expect((yield* h.runData(2, other)).fixLoop?.state).toBe("working");
+      }),
+    );
+
+    it.effect("is absent without loop rows, whatever the gate and the decisions say", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:10:00Z", { outcome: "failed" }),
+        );
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+      }),
+    );
+
+    it.effect("is gone once it ends with nothing to fix, also after the gate", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        yield* h.appendFeed(loopOpened(h.root, { state: "reviewing" }));
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-settled", "2026-11-21T10:22:00Z", { state: "clean" }),
+        );
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:25:00Z", { outcome: "failed" }),
+        );
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+        expect((yield* h.cardsFor(THREAD))[0]?.placement).toEqual({
+          type: "time",
+          at: "2026-11-21T10:00:00Z",
+        });
+      }),
+    );
+
+    it.effect("names the raised decision and takes its answer from the feed", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const decision = { id: "d-1", kind: "fix-loop", dir: `${h.root}/` };
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.appendFeed(
+          openedRow(h.root, { ...decision, event: "decision-raised", ts: "2026-11-21T10:29:00Z" }),
+        );
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-settled", "2026-11-21T10:30:00Z", {
+            state: "stuck",
+            reason: "two-failed",
+            decision: "d-1",
+          }),
+        );
+        yield* h.appendFeed(
+          openedRow(h.root, {
+            ...decision,
+            event: "decision-resolved",
+            ts: "2026-11-21T10:40:00Z",
+            state: "answered",
+            choice: "take-over",
+            chosen_by: "person",
+          }),
+        );
+        expect((yield* h.runData()).fixLoop).toMatchObject({
+          state: "taken-over",
+          asked: {
+            at: "2026-11-21T10:30:00Z",
+            decision: { dir: h.root, id: "d-1" },
+            answer: { choice: "take-over", byPerson: true, at: "2026-11-21T10:40:00Z" },
+          },
+        });
+      }),
+    );
+
+    it.effect("stays fixed while the next step of the same run waits for and fails its gate", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        h.live({ wave: 3 }, { wave: 4, gate: gate({ state: "queued" }) });
+        yield* h.appendFeed(openedRow(h.root, { wave: 3 }));
+        yield* h.appendFeed(loopOpened(h.root, { wave: 3 }));
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-settled", "2026-11-21T10:30:00Z", { wave: 3, state: "fixed" }),
+        );
+        yield* h.appendFeed(openedRow(h.root, { wave: 4 }));
+        const fixed = { state: "fixed", endedAt: "2026-11-21T10:30:00Z", gateFailedAt: null };
+        expect((yield* h.runData(3)).fixLoop).toMatchObject(fixed);
+
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:50:00Z", { wave: 4, outcome: "failed" }),
+        );
+        expect((yield* h.runData(3)).fixLoop).toMatchObject(fixed);
+        expect(yield* h.runData(4)).not.toHaveProperty("fixLoop");
+
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:55:00Z", { wave: 3, outcome: "failed" }),
+        );
+        expect((yield* h.runData(3)).fixLoop).toMatchObject({
+          ...fixed,
+          gateFailedAt: "2026-11-21T10:55:00Z",
+        });
+      }),
+    );
+
+    const ROW_SECONDS = Date.parse(LOOP_OPENED) / 1000;
+    it.effect.each([
+      [
+        "dp calls the step dead and the process runs",
+        { alive: false },
+        ROW_SECONDS - 60,
+        "working",
+      ],
+      ["dp calls the step dead and the process is gone", { alive: false }, null, "stopped"],
+      ["the process's number was reused", { alive: false }, ROW_SECONDS + 60, "stopped"],
+      ["dp calls the step alive", { alive: true }, null, "working"],
+      ["a finished gate leaves it alive", { alive: true, gate: gate() }, null, "working"],
+      [
+        "only its running gate keeps it alive",
+        { alive: true, gate: gate({ state: "running" }) },
+        null,
+        "stopped",
+      ],
+      [
+        "only its queued gate keeps it alive",
+        { alive: true, gate: gate({ state: "queued" }) },
+        null,
+        "stopped",
+      ],
+      [
+        "its gate runs and so does the process",
+        { alive: true, gate: gate({ state: "running" }) },
+        ROW_SECONDS - 60,
+        "working",
+      ],
+    ] as const)("when %s", ([, entry, processStarted, state]) =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup(entry);
+        if (processStarted !== null) h.loopRuns(processStarted);
+        yield* h.appendFeed(loopOpened(h.root));
+        expect((yield* h.runData()).fixLoop?.state).toBe(state);
+      }),
+    );
+
+    it.effect("looks at the process of the newest row", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup({ alive: false });
+        h.loopRuns();
+        yield* h.appendFeed(loopOpened(h.root, { pid: LOOP_PID + 1 }));
+        expect((yield* h.runData()).fixLoop?.state).toBe("stopped");
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-moved", "2026-11-21T10:21:00Z", {
+            phase: "3",
+            state: "checking",
+            try: 1,
+          }),
+        );
+        expect((yield* h.runData()).fixLoop?.state).toBe("working");
+      }),
+    );
+
+    it.effect("is judged by its silence where processes cannot be read", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup({ alive: false });
+        h.procFiles.clear();
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* TestClock.setTime(Date.parse("2026-11-21T11:19:59Z"));
+        expect((yield* h.runData()).fixLoop?.state).toBe("working");
+        yield* TestClock.adjust("1 second");
+        expect((yield* h.runData()).fixLoop?.state).toBe("stopped");
+      }),
+    );
+
+    it.effect("starts empty under a new run id, and goes on under the same one", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.appendFeed(openedRow(h.root, { ts: "2026-11-21T10:30:00Z" }));
+        expect((yield* h.runData()).fixLoop?.startedAt).toBe(LOOP_OPENED);
+
+        yield* h.appendFeed(openedRow(h.root, { run: "r-2", ts: "2026-11-21T11:00:00Z" }));
+        h.live({ runId: "r-2" });
+        yield* h.later;
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+
+        // The run before it may still be writing.
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-moved", "2026-11-21T11:01:00Z", {
+            phase: "3",
+            state: "fixing",
+            try: 2,
+          }),
+        );
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+
+        const second = { run: "r-2", ts: "2026-11-21T11:05:00Z", fault: "It leaks" };
+        yield* h.appendFeed(loopOpened(h.root, second));
+        const { fixLoop } = yield* h.runData();
+        expect(fixLoop?.startedAt).toBe("2026-11-21T11:05:00Z");
+        expect(fixLoop?.faults.map(({ text, tries }) => [text, tries.length])).toEqual([
+          ["It leaks", 1],
+        ]);
+      }),
+    );
+
+    it.effect("is not put on the card of a run it does not belong to", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup({ runId: "r-0" });
+        yield* h.appendFeed(loopOpened(h.root));
+        const data = yield* h.runData();
+        expect(data.runId).toBe("r-0");
+        expect(data).not.toHaveProperty("fixLoop");
+      }),
+    );
+
+    it.effect("ignores a gate of another run, and rows of a run whose opening was not read", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        h.live({}, { wave: 3 });
+        yield* h.appendFeed(loopOpened(h.root, { wave: 3 }));
+        yield* h.appendFeed(openedRow(h.root, { wave: 3 }));
+        expect(yield* h.runData(3)).not.toHaveProperty("fixLoop");
+
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:40:00Z", {
+            run: "r-9",
+            outcome: "passed",
+          }),
+        );
+        expect((yield* h.runData()).fixLoop?.state).toBe("working");
+        yield* h.appendFeed(
+          loopRow(h.root, "gate-settled", "2026-11-21T10:41:00Z", { outcome: "passed" }),
+        );
+        expect((yield* h.runData()).fixLoop).toMatchObject({
+          state: "fixed",
+          endedAt: "2026-11-21T10:41:00Z",
+        });
+      }),
+    );
+
+    it.effect("keeps its tries when the feed file rotates, and waits for a half-written line", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const fs = yield* FileSystem.FileSystem;
+        const tries = Effect.map(h.runData(), ({ fixLoop }) =>
+          fixLoop?.faults[0]?.tries.map(({ number, state }) => [number, state]),
+        );
+        const next = (minute: number, number: number) =>
+          loopRow(h.root, "fixloop-moved", `2026-11-21T10:${minute}:00Z`, {
+            phase: "3",
+            state: "fixing",
+            try: number,
+          });
+        yield* h.appendFeed(loopOpened(h.root));
+        expect(yield* tries).toEqual([[1, "fixing"]]);
+
+        yield* h.appendFeed(next(25, 2));
+        yield* fs.rename(h.feedFile, `${h.feedFile}.1`);
+        const third = next(30, 3);
+        yield* h.appendFeed(third.slice(0, 40));
+        expect(yield* tries).toEqual([
+          [1, "failed"],
+          [2, "fixing"],
+        ]);
+
+        yield* h.appendFeed(third.slice(40));
+        expect(yield* tries).toEqual([
+          [1, "failed"],
+          [2, "failed"],
+          [3, "fixing"],
+        ]);
+      }),
+    );
+
+    it.effect("keeps its start and its faults however many rows a run writes", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const move = (fields: Record<string, unknown>) =>
+          loopRow(h.root, "fixloop-moved", "2026-11-21T10:21:00Z", {
+            state: "checking",
+            ...fields,
+          });
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.appendFeed(move({ phase: "2", try: 1, fault: "The parser drops a line" }));
+        yield* h.appendFeed(
+          Array.from({ length: 300 }, (_, index) => move({ phase: "3", try: index + 2 })).join(""),
+        );
+        const { fixLoop } = yield* h.runData();
+        expect(fixLoop?.startedAt).toBe(LOOP_OPENED);
+        expect(fixLoop?.faults.map(({ text, tries }) => [text, tries.at(-1)?.number])).toEqual([
+          ["The watcher misses a rename", 301],
+          ["The parser drops a line", 1],
+        ]);
+      }),
+    );
+
+    it.effect("signals once a minute while it works, and not before or after", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup({ alive: false });
+        const seen = yield* Queue.unbounded<void>();
+        yield* Stream.runForEach(h.source.changes!, () => Queue.offer(seen, undefined)).pipe(
+          Effect.provide(h.services),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* h.runData();
+        yield* TestClock.adjust("10 minutes");
+        expect(yield* Queue.size(seen)).toBe(0);
+
+        h.loopRuns();
+        yield* h.appendFeed(loopOpened(h.root));
+        expect((yield* h.runData()).fixLoop?.state).toBe("working");
+        for (let minute = 0; minute < 3; minute += 1) {
+          yield* TestClock.adjust("59 seconds");
+          expect(yield* Queue.size(seen)).toBe(0);
+          yield* TestClock.adjust("1 second");
+          yield* Queue.take(seen);
+        }
+
+        h.procFiles.delete(`/proc/${LOOP_PID}/stat`);
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(seen);
+        expect((yield* h.runData()).fixLoop?.state).toBe("stopped");
+        const asked = h.calls.length;
+        yield* TestClock.adjust("10 minutes");
+        expect(yield* Queue.size(seen)).toBe(0);
+        expect(h.calls).toHaveLength(asked);
+      }),
+    );
+
+    it.effect("stops signalling when the feed says it ended, though no chat reads the card", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const seen = yield* Queue.unbounded<void>();
+        yield* Stream.runForEach(h.source.changes!, () => Queue.offer(seen, undefined)).pipe(
+          Effect.provide(h.services),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.runData();
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-settled", "2026-11-21T10:30:00Z", { state: "fixed" }),
+        );
+        yield* TestClock.adjust("1 minute");
+        yield* Queue.take(seen);
+        const asked = h.calls.length;
+        yield* TestClock.adjust("10 minutes");
+        expect(yield* Queue.size(seen)).toBe(0);
+        expect(h.calls).toHaveLength(asked);
+      }),
     );
   });
 });

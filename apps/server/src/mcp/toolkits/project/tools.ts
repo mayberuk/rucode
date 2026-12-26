@@ -2,6 +2,7 @@ import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
   GitRefName,
+  IsoDateTime,
   NonNegativeInt,
   ModelSelection,
   PROJECT_TRACKED_FOLDERS_MAX,
@@ -27,6 +28,7 @@ import {
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import { InitiativeId } from "../../../coordinator/launchRecord.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -162,6 +164,25 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
     ),
   }),
 ]);
+const driverDateTimePattern =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const DriverDoneBy = IsoDateTime.annotate({
+  description:
+    "When this thread runs an approved plan: the time it should be done. The launching thread sleeps until then.",
+}).check(
+  Schema.makeFilter(
+    (value: string) => {
+      if (!driverDateTimePattern.test(value) || !Number.isFinite(Date.parse(value))) return false;
+      const day = value.slice(0, 10);
+      return DateTime.formatIso(DateTime.makeUnsafe(`${day}T00:00:00Z`)).slice(0, 10) === day;
+    },
+    {
+      expected: "a valid ISO date and time",
+      toJsonSchema: () => [{ format: "date-time" }, true],
+    },
+  ),
+);
+
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
@@ -215,6 +236,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    driverDoneBy: Schema.optional(DriverDoneBy),
     initiative: Schema.optional(
       Schema.Struct({
         initiativeId: InitiativeId.annotate({
@@ -251,11 +273,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     status: Schema.NullOr(OrchestrationV2RunStatus),
     launchRecord: Schema.optional(
       Schema.Struct({
-        initiativeId: Schema.String,
-        groupId: Schema.String,
+        initiativeId: Schema.NullOr(Schema.String),
+        groupId: Schema.NullOr(Schema.String),
         launcherThreadId: Schema.NullOr(ThreadId),
         orchestratorSession: Schema.NullOr(Schema.String),
         providerInstance: Schema.NullOr(Schema.String),
+        doneBy: Schema.optionalKey(IsoDateTime),
         recorded: Schema.Boolean,
         filed: Schema.Boolean,
         notDoneReason: Schema.NullOr(Schema.String),

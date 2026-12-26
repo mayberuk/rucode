@@ -116,6 +116,7 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         handedOffFrom: _handedOffFrom,
         launchedFrom: _launchedFrom,
+        driverFor: _driverFor,
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
