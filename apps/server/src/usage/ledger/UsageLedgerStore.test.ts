@@ -1362,6 +1362,78 @@ ledgerTest(
     }),
 );
 
+ledgerTest("keeps one Claude week when the reported reset differs by milliseconds", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const reset = T0 + 8 * HOUR;
+    const sample = {
+      accountKey: main,
+      windowId: "seven_day",
+      observedAt: utc(reset - HOUR),
+      usedPercent: 40,
+      resetsAt: utc(reset - 400),
+      environmentId: env,
+    };
+    yield* store.insertLimitSamples([
+      sample,
+      { ...sample, observedAt: utc(reset - 60_000), usedPercent: 85, resetsAt: utc(reset) },
+    ]);
+    assert.deepStrictEqual(yield* store.expiredAllowance(utc(reset)), [
+      { accountKey: main, resetsAt: utc(reset), leftPercent: 15, sampleAgeMs: 60_000 },
+    ]);
+    const pruned = yield* store.prune({ recordsBefore: null, samplesBefore: utc(reset + DAY) });
+    assert.strictEqual(pruned.samples, 1);
+  }),
+);
+
+ledgerTest("retains a weekly Codex primary through pruning and excludes a five-hour primary", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const sample = {
+      accountKey: main,
+      windowId: "primary",
+      observedAt: utc(T0 - HOUR),
+      usedPercent: 40,
+      resetsAt: utc(T0),
+      environmentId: env,
+    };
+    yield* store.insertLimitSamples([
+      { ...sample, kind: "weekly" },
+      { ...sample, kind: "weekly", observedAt: utc(T0 - 60_000), usedPercent: 85 },
+      { ...sample, kind: "session", accountKey: spare },
+    ]);
+    const expected = [
+      { accountKey: main, resetsAt: utc(T0), leftPercent: 15, sampleAgeMs: 60_000 },
+    ];
+    const reopened = yield* openStore;
+    const before = yield* reopened.expiredAllowance(utc(T0));
+    const pruned = yield* reopened.prune({ recordsBefore: null, samplesBefore: utc(T0 + DAY) });
+    const after = yield* reopened.expiredAllowance(utc(T0 + 36 * DAY));
+    assert.deepStrictEqual([before, pruned.samples, after], [expected, 2, expected]);
+  }),
+);
+
+ledgerTest("keeps only the weekly period when primary changes duration", () =>
+  Effect.gen(function* () {
+    const store = yield* openStore;
+    const primary = {
+      accountKey: main,
+      windowId: "primary",
+      observedAt: utc(T0 - HOUR),
+      usedPercent: 85,
+      resetsAt: utc(T0),
+      environmentId: env,
+    };
+    yield* store.insertLimitSamples([
+      { ...primary, kind: "weekly" },
+      { ...primary, kind: "session", observedAt: utc(T0 + HOUR), resetsAt: utc(T0 + 5 * HOUR) },
+    ]);
+    assert.deepStrictEqual(yield* store.expiredAllowance(utc(T0 + DAY)), [
+      { accountKey: main, resetsAt: utc(T0), leftPercent: 15, sampleAgeMs: HOUR },
+    ]);
+  }),
+);
+
 ledgerTest("pruning keeps rows inside the retention window", () =>
   Effect.gen(function* () {
     const store = yield* openStore;

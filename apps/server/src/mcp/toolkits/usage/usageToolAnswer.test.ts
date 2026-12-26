@@ -775,6 +775,33 @@ const askThread = (stubs: World) =>
     },
   );
 
+it.effect("merges one Claude week across machines with different reset precision", () =>
+  Effect.gen(function* () {
+    const earlier = {
+      accountKey: PLUS,
+      resetsAt: at("2026-10-02T07:59:59.600Z"),
+      leftPercent: 60,
+      sampleAgeMs: 59_800,
+    };
+    const latest = {
+      accountKey: PLUS,
+      resetsAt: at("2026-10-02T08:00:00.000Z"),
+      leftPercent: 15,
+      sampleAgeMs: 60_000,
+    };
+    const fleet = accountsRead();
+    const accounts = {
+      ...fleet,
+      answers: fleet.answers.map((machine) => ({
+        ...machine,
+        expiredAllowance: [machine.environmentId === LOCAL ? earlier : latest],
+      })),
+    };
+    const result = yield* askThread({ accounts });
+    assert.deepStrictEqual(result.expiredAllowance, [latest]);
+  }),
+);
+
 describe("usageToolAnswer thread", () => {
   it.effect(
     "keeps confirmed limits across machines and reports the closest weekly sample per account",

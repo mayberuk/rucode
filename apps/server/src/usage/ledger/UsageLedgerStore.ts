@@ -9,6 +9,7 @@ import {
   USAGE_LEDGER_SERIES_LIMIT,
   type ExpiredAllowance,
   type ProviderInstanceId,
+  type ServerProviderUsageWindow,
   type UsageCategoryCost,
   type UsageCostSource,
   type UsageGroupBy,
@@ -24,6 +25,8 @@ import {
 } from "@t3tools/contracts";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resetPeriod } from "@t3tools/shared/usageInsights";
+import { windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -121,6 +124,7 @@ export interface LedgerCursor {
 export interface LedgerLimitSample {
   readonly accountKey: AccountKey;
   readonly windowId: string;
+  readonly kind?: ServerProviderUsageWindow["kind"];
   readonly observedAt: DateTime.Utc;
   readonly usedPercent: number;
   readonly resetsAt: DateTime.Utc | null;
@@ -322,10 +326,14 @@ const limitKey = (accountKey: AccountKey, windowId: string | null) =>
 // With one max(), SQLite takes rowid and used_percent from the same last pre-reset sample.
 // Model windows can share the account reset, so only the plan's own weekly window counts.
 const lastWeeklySamples = (sql: SqlClient.SqlClient) => sql`
-  SELECT rowid AS id, account_key, resets_at, used_percent, max(observed_at) AS observed_at
+  SELECT rowid AS id, account_key, resets_at, used_percent, max(observed_at) AS observed_at,
+         CAST(round(resets_at / 60000.0) AS INTEGER) AS period
   FROM limit_samples
-  WHERE window_id IN ('seven_day', 'secondary') AND observed_at < resets_at
-  GROUP BY account_key, round(resets_at / 60000.0)
+  WHERE observed_at < resets_at AND (
+    window_id IN ('seven_day', 'secondary')
+    OR 'weeklyWindow:' || json_array(account_key, window_id, period) IN (SELECT key FROM meta)
+  )
+  GROUP BY account_key, period
 `;
 
 const make = Effect.gen(function* () {
@@ -525,6 +533,21 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let inserted = 0;
           for (const chunk of chunks(samples)) {
+            // Codex can reuse a weekly position for a five-hour window in another period.
+            const weekly = chunk
+              .filter(
+                ({ kind, windowId, resetsAt }) =>
+                  kind === "weekly" &&
+                  resetsAt !== null &&
+                  windowLimitsModel({ id: windowId }, null),
+              )
+              .map(({ accountKey, windowId, resetsAt }) => ({
+                key: `weeklyWindow:${JSON.stringify([accountKey, windowId, resetPeriod(resetsAt)])}`,
+                value: "1",
+              }));
+            if (Arr.isArrayNonEmpty(weekly)) {
+              yield* sql`INSERT OR IGNORE INTO meta ${sql.insert(weekly)}`;
+            }
             yield* sql`
               INSERT OR IGNORE INTO limit_samples ${sql.insert(
                 Arr.map(chunk, (sample) => ({
