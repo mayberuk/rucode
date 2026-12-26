@@ -172,7 +172,6 @@ it.layer(NodeServices.layer)("findQuotedTurn", (it) => {
 
 describe("decisionRefusal", () => {
   it.each([
-    { code: "chat_quote_invalid", reason: "chat-quote-invalid" },
     { code: "protected_decision", reason: "protected-decision" },
     { code: "decision_closed", reason: "decision-closed" },
     { code: "not_found", reason: "unknown-card" },

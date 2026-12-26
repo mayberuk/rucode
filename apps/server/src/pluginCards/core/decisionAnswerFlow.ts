@@ -29,6 +29,9 @@ import {
 import { locateDp } from "../runs/dpCommand.ts";
 import { PluginThreadIndex } from "./PluginThreadIndex.ts";
 
+const CHAT_NOT_TOLD =
+  "Your answer is recorded, but this chat was not told. Send it a message so the agent carries on.";
+
 const refuse = (reason: PluginCardError["reason"], detail?: string) =>
   Effect.fail(new PluginCardError(detail === undefined ? { reason } : { reason, detail }));
 
@@ -95,39 +98,57 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
 
     // Record before posting: dp takes no chat message as proof for a guarded decision, and a
     // refused answer must not leave an approval in the chat.
-    yield* setProgress("recording");
-    yield* answerDecisionByButton(decision, optionKey).pipe(
-      Effect.provideContext(dpHost),
-      Effect.mapError(decisionRefusal),
-      Effect.tapError((error) => setProgress("failed", error)),
-      Effect.onInterrupt(() => clearProgress),
-    );
-    yield* clearProgress;
-
-    const delivery = yield* threadManagement
-      .sendToThread({
-        projectId: shell.projectId,
-        commandId: CommandId.make(`server:plugin-decision:${decision.id}:${attemptId}`),
-        threadId,
-        messageId: MessageId.make(`message:plugin-decision:${decision.id}:${attemptId}`),
-        text: `Decision ${decision.id}: ${option.label} (${option.key})`,
-        attachments: [],
-        mode: "auto",
-        createdBy: "user",
-        creationSource: "web",
-      })
-      .pipe(
-        Effect.map((sent) => (sent.delivery === "queued" ? "queued" : "started")),
-        // The answer stands, so a failed send is not a failed answer.
-        Effect.catch((error) =>
-          Effect.logWarning("could not tell a chat about its recorded decision", {
-            threadId,
-            decisionId: decision.id,
-            error: error._tag,
-          }).pipe(Effect.as("started" as const)),
-        ),
+    return yield* Effect.gen(function* () {
+      yield* setProgress("recording");
+      yield* answerDecisionByButton(decision, optionKey).pipe(
+        Effect.provideContext(dpHost),
+        Effect.mapError(decisionRefusal),
+        Effect.tapError((error) => setProgress("failed", error)),
       );
-    return { delivery } satisfies PluginDecisionAnswerResult;
+      yield* clearProgress;
+
+      const sent = yield* threadManagement
+        .sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`server:plugin-decision:${decision.id}:${attemptId}`),
+          threadId,
+          messageId: MessageId.make(`message:plugin-decision:${decision.id}:${attemptId}`),
+          text: `Decision ${decision.id}: ${option.label} (${option.key})`,
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "web",
+        })
+        .pipe(
+          // Same ids each time, so a send that did commit is replayed rather than repeated.
+          Effect.retry({ times: 2 }),
+          Effect.tapError((error) =>
+            Effect.logWarning("could not tell a chat about its recorded decision", {
+              threadId,
+              decisionId: decision.id,
+              error: error._tag,
+            }),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new PluginCardError({ reason: "message-refused", detail: CHAT_NOT_TOLD, cause }),
+          ),
+        );
+      return {
+        delivery: sent.delivery === "queued" ? "queued" : "started",
+      } satisfies PluginDecisionAnswerResult;
+    }).pipe(
+      Effect.onInterrupt(() =>
+        clearProgress.pipe(
+          Effect.andThen(
+            Effect.logWarning("interrupted while answering a decision; its chat may not know", {
+              threadId,
+              decisionId: decision.id,
+            }),
+          ),
+        ),
+      ),
+    );
   });
 
   const answer = Effect.fn("PluginCards.answerDecision")(function* (

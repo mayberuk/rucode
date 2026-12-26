@@ -72,7 +72,6 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
 });
 
 const DP_ERROR_REASONS: Readonly<Record<string, PluginCardErrorReason>> = {
-  chat_quote_invalid: "chat-quote-invalid",
   protected_decision: "protected-decision",
   decision_closed: "decision-closed",
   not_found: "unknown-card",

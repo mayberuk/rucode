@@ -3,8 +3,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { DispatchDecisionCard, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  PluginCardError,
+  type DispatchDecisionCard,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useState } from "react";
 
@@ -29,6 +34,8 @@ import { formatShortTimestamp } from "~/timestampFormat";
 import { CommandBlock } from "../CommandBlock";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { toastManager } from "../ui/toast";
+import { stackedThreadToast } from "../ui/toastHelpers";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerOptionRow } from "./ComposerOptionRow";
@@ -40,6 +47,9 @@ const answerAttemptAtom = Atom.family((_key: string) =>
 );
 
 const UNCONFIRMED_ANSWER = msg("The connection dropped before the answer was confirmed.");
+const isPluginCardError = Schema.is(PluginCardError);
+const UNTOLD_TITLE = msg("Answer recorded, but this chat was not told");
+const UNTOLD_NEXT = msg("Send it a message so the agent carries on.");
 // Older servers can emit an identical failure after the 30-second recording window.
 const REUSED_RETRY_WAIT_MS = 31_000;
 
@@ -134,6 +144,18 @@ export const ComposerPluginDecisionPanel = memo(function ComposerPluginDecisionP
       return;
     }
     const error = isAtomCommandInterrupted(result) ? null : squashAtomCommandFailure(result);
+    // The recorded answer closes the card, and this panel with it, so only a toast can say this.
+    if (isPluginCardError(error) && error.reason === "message-refused") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: messages(UNTOLD_TITLE),
+          description: messages(UNTOLD_NEXT),
+          timeout: 0,
+          data: { threadRef },
+        }),
+      );
+    }
     setAttempt({
       status: "failed",
       optionKey,

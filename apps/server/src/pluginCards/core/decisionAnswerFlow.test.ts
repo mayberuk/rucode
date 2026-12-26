@@ -100,6 +100,8 @@ interface HarnessOptions {
   readonly held?: Map<ThreadId, "terminal" | "other">;
   readonly dpInstalled?: boolean;
   readonly delivery?: ThreadManagementService.ThreadManagementSendResult["delivery"];
+  /** How many sends are refused before one goes through. */
+  readonly sendFailures?: number;
   /** Holds each send until it is opened. */
   readonly sendGate?: Deferred.Deferred<void>;
   /** Holds each dp run until it is opened. */
@@ -183,6 +185,11 @@ const harness = Effect.fnUntraced(function* (options: HarnessOptions = {}) {
           sends.push(input);
           yield* Queue.offer(sendStarted, undefined);
           if (options.sendGate !== undefined) yield* Deferred.await(options.sendGate);
+          if (sends.length <= (options.sendFailures ?? 0)) {
+            return yield* new ThreadManagementService.ThreadManagementThreadArchivedError({
+              threadId: input.threadId,
+            });
+          }
           return {
             delivery: options.delivery ?? "started",
           } as unknown as ThreadManagementService.ThreadManagementSendResult;
@@ -594,6 +601,29 @@ it.effect("still tells the chat when the request is interrupted while dp records
       h.sends.map((send) => send.text),
       [ANSWER_TEXT],
     );
+  }),
+);
+
+it.effect("tells the chat on a later try, under the same ids, when a send is refused", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ sendFailures: 1 });
+
+    assert.deepStrictEqual(yield* answer(h), { delivery: "started" });
+
+    assert.strictEqual(h.sends.length, 2);
+    assert.deepStrictEqual(h.sends[1], h.sends[0]);
+  }),
+);
+
+it.effect("says so when the answer is recorded but the chat cannot be told", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ sendFailures: Number.POSITIVE_INFINITY });
+
+    assert.strictEqual(yield* failureOf(answer(h)), "message-refused");
+
+    assert.strictEqual(h.sends.length, 3);
+    assert.strictEqual((yield* h.card)?.data.state, "answered");
+    assert.strictEqual(yield* Queue.size(h.dpRuns), 1);
   }),
 );
 

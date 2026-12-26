@@ -17,6 +17,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { composerDrawerContent } from "~/pendingUserInput";
 import { usePluginThreadCards } from "~/pluginCards/core/usePluginCards";
 import { pluginCardRenderer } from "~/pluginCards/registry";
+import { toastManager } from "~/components/ui/toast";
 import * as pluginCardsRpc from "~/rpc/pluginCards";
 import { act, fakeTimers, render, type Screen } from "../../../test/render";
 import { ComposerPluginDecisionPanel } from "./ComposerPluginDecisionPanel";
@@ -240,6 +241,32 @@ it("answers the picked option in two steps and shows recording until the decisio
   ]);
   expect(screen.container.textContent).toBe("");
   expect(answer.spy).toHaveBeenCalledTimes(1);
+});
+
+it("keeps telling the person, after the card closes, that the chat never got their answer", async () => {
+  using env = setup();
+  using answer = stubAnswer();
+  using toast = vi.spyOn(toastManager, "add");
+  await using screen = await render(
+    <RegistryContext.Provider value={env.registry}>
+      <DecisionDrawer />
+    </RegistryContext.Provider>,
+  );
+  await env.publish([decisionCard("d-1")]);
+  await screen.getByRole("button", { name: /Keep it open/ }).click();
+  await answerButton(screen).click();
+
+  await env.publish([decisionCard("d-1", { state: "answered", choice: "keep" })]);
+  await act(async () => {
+    answer.calls[0]!.resolve(Effect.fail(new PluginCardError({ reason: "message-refused" })));
+  });
+
+  expect(toast).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      title: "Answer recorded, but this chat was not told",
+      timeout: 0,
+    }),
+  );
 });
 
 it("goes with a needs-person decision's recommendation in one step", async () => {
