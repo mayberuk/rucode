@@ -69,7 +69,7 @@ const FILE_CONCURRENCY = 4;
 // Files per attribution batch: the initiative registry and the thread join are read once per batch.
 const BATCH_FILES = 32;
 const DAY_MS = 86_400_000;
-const SAMPLE_RETENTION_DAYS = 35;
+const DETAILED_SAMPLE_RETENTION_DAYS = 35;
 const ADVISOR_SUFFIX = ":advisor:";
 const UUID_LENGTH = 36;
 
@@ -644,7 +644,7 @@ const make = Effect.gen(function* () {
     yield* store.prune({
       recordsBefore:
         retentionDays === "unlimited" ? null : DateTime.makeUnsafe(nowMs - retentionDays * DAY_MS),
-      samplesBefore: DateTime.makeUnsafe(nowMs - SAMPLE_RETENTION_DAYS * DAY_MS),
+      samplesBefore: DateTime.makeUnsafe(nowMs - DETAILED_SAMPLE_RETENTION_DAYS * DAY_MS),
     });
     lastPruneAtMs = nowMs;
   });

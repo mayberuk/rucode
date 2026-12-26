@@ -299,6 +299,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ConfirmedLimits from "./usage/ledger/ConfirmedLimits.ts";
 import * as OtlpUsageReceiver from "./usage/ledger/OtlpUsageReceiver.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
 import * as UsageInsights from "./usage/ledger/UsageInsights.ts";
@@ -1097,7 +1098,10 @@ const layerUsageLedger = Layer.mergeAll(
   UsageLimitSampler.layer,
   OtlpUsageReceiver.layer,
   UsageInsights.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
+).pipe(
+  Layer.provideMerge(ConfirmedLimits.layer),
+  Layer.provideMerge(layerRuntimeCoreDependenciesBase),
+);
 
 // Over the ledger: the orchestration runtime below reaches the planner through its slot.
 const layerAccountSwitching = AccountSwitchReactor.layer.pipe(

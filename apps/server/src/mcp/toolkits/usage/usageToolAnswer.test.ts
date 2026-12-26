@@ -776,6 +776,47 @@ const askThread = (stubs: World) =>
   );
 
 describe("usageToolAnswer thread", () => {
+  it.effect(
+    "keeps confirmed limits across machines and reports the closest weekly sample per account",
+    () =>
+      Effect.gen(function* () {
+        const until = at("2026-10-05T12:00:00Z");
+        const resetsAt = at("2026-10-02T12:00:00Z");
+        const limit = {
+          accountKey: WORK,
+          windowId: "secondary",
+          modelIds: null,
+          until,
+          confirmedAt: at("2026-10-03T12:00:00Z"),
+        };
+        const best = { accountKey: WORK, resetsAt, leftPercent: 12.5, sampleAgeMs: 60_000 };
+        const another = { ...best, accountKey: MAIN };
+        const accounts = {
+          ...accountsRead(),
+          answers: [
+            {
+              ...answer(LOCAL, { _tag: "accounts", result: localReadings }),
+              expiredAllowance: [best, { ...another, sampleAgeMs: 120_000, leftPercent: 91 }],
+            },
+            {
+              ...answer(PEER, {
+                _tag: "accounts",
+                result: [{ ...reading(WORK, []), confirmedLimits: [limit], limitedUntil: until }],
+              }),
+              expiredAllowance: [{ ...best, leftPercent: 60, sampleAgeMs: 90_000 }, another],
+            },
+          ],
+        };
+        const result = yield* askThread({ accounts, providers: [] });
+        assert.deepStrictEqual(result.thread?.limitedUntil, until);
+        const account = result.pools?.find((pool) => pool.poolKey === WORK_POOL)?.accounts[0];
+        assert.deepStrictEqual([account?.state, account?.limitedUntil], ["limited", until]);
+        assert.deepStrictEqual(result.expiredAllowance, [best, another]);
+        const scoped = yield* ask({ pool: WORK_POOL }, { accounts });
+        assert.deepStrictEqual(scoped.expiredAllowance, [best]);
+      }),
+  );
+
   it.effect("returns a limited thread's account and reset; a one-account pool cannot switch", () =>
     Effect.gen(function* () {
       const result = yield* askThread({});

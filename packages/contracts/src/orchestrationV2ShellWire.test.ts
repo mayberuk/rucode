@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { AccountKey } from "./accounts.ts";
+import { AccountKey, AccountPoolKey } from "./accounts.ts";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import {
@@ -627,13 +627,36 @@ describe("compact shell wire codec", () => {
       at: t1,
     };
 
+    const poolId = AccountPoolKey.make("opaque");
+    const accountFields = {
+      accountChoice: { ...pinned, inheritedFrom: ThreadId.make("parent") },
+      accountPool: { poolId, from: "parent" },
+      acceptedCrossings: [
+        {
+          target: { _tag: "pool", poolId },
+          fromOwner: "personal",
+          toOwner: "org:office",
+          at: t0,
+        },
+      ],
+      accountWait: {
+        reason: "limit",
+        accountKey: pinned.accountKey,
+        until: t1,
+        canSpendKept: true,
+      },
+    } as const;
+    for (const key of Object.keys(accountFields)) {
+      expect(THREAD_SHELL_WIRE_POLICY).toHaveProperty(key, "keep");
+    }
+
     for (const accountMode of [pinned, returnAtReset, { _tag: "automatic" as const }]) {
       const patched: OrchestrationV2ShellStreamItem = {
         kind: "thread.patched",
         sequence: 23,
         location: "active",
         threadId: ThreadId.make("thread:account-mode"),
-        patch: { accountMode },
+        patch: { accountMode, ...accountFields },
       };
       const wire = JSON.parse(JSON.stringify(encodeStreamItem(patched)));
       expect(decodeStreamItem(wire)).toEqual(patched);
@@ -644,7 +667,7 @@ describe("compact shell wire codec", () => {
       snapshotSequence: 24,
       projects: [makeProjectShell(projectA)],
       threads: [
-        makeFullThreadShell("thread:account-pinned", { accountMode: pinned }),
+        makeFullThreadShell("thread:account-pinned", { accountMode: pinned, ...accountFields }),
         makeFullThreadShell("thread:account-returning", { accountMode: returnAtReset }),
         makeFullThreadShell("thread:account-absent"),
       ],

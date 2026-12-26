@@ -12,6 +12,10 @@ import {
   AccountSwitchRecord,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   ThreadAccountMode,
+  ThreadAccountChoice,
+  threadAccountChoice,
+  AccountRunWait,
+  AccountSwitchCause,
 } from "./accountSwitching.ts";
 
 const DEFAULTS = {
@@ -95,15 +99,74 @@ describe("ThreadAccountMode", () => {
     { _tag: "pinned", accountKey: "account-main" },
     { _tag: "returnAtReset", accountKey: "account-main", at: "2026-10-01T12:00:00.000Z" },
   ])("round-trips %j", (wire) => {
-    expect(encodeMode(decodeMode(wire))).toStrictEqual(wire);
+    const accountMode = decodeMode(wire);
+    expect(encodeMode(accountMode)).toStrictEqual(wire);
+    expect(threadAccountChoice({ accountMode })).toStrictEqual(accountMode);
   });
 
-  it.each([{ _tag: "manual" }, { _tag: "pinned" }, { _tag: "returnAtReset", accountKey: "a" }])(
-    "rejects %j",
-    (wire) => {
-      expect(() => decodeMode(wire)).toThrow();
-    },
-  );
+  it.each([
+    { _tag: "picked", accountKey: "a" },
+    { _tag: "manual" },
+    { _tag: "pinned" },
+    { _tag: "returnAtReset", accountKey: "a" },
+  ])("rejects %j", (wire) => {
+    expect(() => decodeMode(wire)).toThrow();
+  });
+});
+
+describe("thread account choices", () => {
+  const codec = Schema.toCodecJson(ThreadAccountChoice);
+  it.each([
+    { _tag: "automatic" },
+    { _tag: "picked", accountKey: "other" },
+    { _tag: "picked", accountKey: "other", spendKept: true },
+    { _tag: "pinned", accountKey: "other", inheritedFrom: "parent" },
+    { _tag: "returnAtReset", accountKey: "other", at: wireRecord.at },
+  ])("prefers %j to a legacy pin", (wire) => {
+    const accountChoice = Schema.decodeSync(codec)(wire);
+    const accountMode = decodeMode({ _tag: "pinned", accountKey: "old" });
+    expect(
+      Schema.encodeSync(codec)(threadAccountChoice({ accountChoice, accountMode })),
+    ).toStrictEqual(wire);
+  });
+
+  it("defaults missing modes to automatic and only accepts explicit spendKept consent", () => {
+    expect(threadAccountChoice({})).toStrictEqual({ _tag: "automatic" });
+    expect(() =>
+      Schema.decodeSync(codec)({ _tag: "picked", accountKey: "a", spendKept: false }),
+    ).toThrow();
+  });
+
+  it("keeps new causes and wait reasons separate from the old switch reasons", () => {
+    expect(AccountSwitchCause.literals).toStrictEqual([
+      "keepReached",
+      "limited",
+      "limitedMidTurn",
+      "signInLost",
+      "removedFromPool",
+      "modelMissing",
+      "leftBackup",
+      "cacheExpired",
+      "picked",
+      "pinned",
+      "poolChanged",
+      "returnedAfterReset",
+      "notAllowedHere",
+      "memoryUnavailable",
+    ]);
+    expect(AccountRunWait.fields.reason.literals).toStrictEqual([
+      "limit",
+      "pinnedLimit",
+      "pinnedSignedOut",
+      "signedOut",
+      "emptyPool",
+      "modelMissing",
+      "backgroundWork",
+      "memoryUnavailable",
+      "crossingNeedsYes",
+      "spending",
+    ]);
+  });
 });
 
 describe("AccountSwitchRecord", () => {
@@ -117,6 +180,8 @@ describe("AccountSwitchRecord", () => {
       runId: "run-1",
       threadTitle: "Fix the build",
       reason: "fiveHourLow",
+      cause: "keepReached",
+      crossedOwner: true,
       trigger: { windowKind: "session", leftPercent: 4.5, resetsAt: "2026-10-01T14:00:00.000Z" },
       method: "summaryHandoff",
       contextTokens: 80_000,

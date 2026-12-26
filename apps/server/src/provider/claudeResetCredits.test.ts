@@ -37,6 +37,31 @@ const respond = (status: number, body: unknown) =>
   );
 
 describe("claudeResetCreditsToContract", () => {
+  it.each([
+    ["weekly", { type: "weekly" }, ["seven_day"]],
+    ["full", { type: "full" }, ["five_hour", "seven_day"]],
+    [
+      "explicit windows override the kind",
+      { type: "full", clears: ["seven_day_opus"] },
+      ["seven_day_opus"],
+    ],
+    [
+      "Fable with weekly giveback",
+      { type: "weekly", gives_back_weekly: true, clears: ["seven_day"] },
+      ["seven_day_fable"],
+    ],
+    ["Fable type", { type: "fable" }, ["seven_day_fable"]],
+    ["provider alias", { clears: ["seven_day_overage_included"] }, ["seven_day_fable"]],
+    ["invalid ids cannot broaden a reset", { clears: [null, "  ", 2] }, []],
+    ["Fable without window ids", { gives_back_weekly: true }, ["seven_day_fable"]],
+  ] as const)("names the refilled windows for %s", (_, fields, expected) => {
+    const credits = ClaudeResetCredits.claudeResetCreditsToContract(
+      { eligible: true, next_grant_id: "grant_a", grants: [grant(fields)] },
+      NOW,
+    );
+    expect(credits?.options?.[0]?.clears).toEqual(expected);
+  });
+
   it("offers each kind of reset by its own grant", () => {
     const credits = ClaudeResetCredits.claudeResetCreditsToContract(
       {
@@ -58,15 +83,16 @@ describe("claudeResetCreditsToContract", () => {
       NOW,
     );
     expect(
-      credits?.options?.map(({ creditId, label, availableCount }) => [
+      credits?.options?.map(({ creditId, label, availableCount, clears }) => [
         creditId,
         label,
         availableCount,
+        clears,
       ]),
     ).toEqual([
-      ["session_a", "5-hour reset", 1],
-      ["weekly_a", "Weekly reset", 1],
-      ["fable_a", "Fable reset", 2],
+      ["session_a", "5-hour reset", 1, ["five_hour"]],
+      ["weekly_a", "Weekly reset", 1, ["seven_day"]],
+      ["fable_a", "Fable reset", 2, ["seven_day_fable"]],
     ]);
     expect(credits).toMatchObject({ availableCount: 4, nextCreditId: "weekly_a" });
   });

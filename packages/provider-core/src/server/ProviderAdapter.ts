@@ -48,6 +48,7 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import { AGENT_SESSION_MARKER } from "./instanceEnvironment.ts";
 import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
@@ -93,7 +94,9 @@ export function runtimePolicyEnvironment(
   policy: Pick<ProviderAdapterRuntimePolicy, "environment"> | null | undefined,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(policy?.environment ?? {}).map(([name, value]) => [name, Redacted.value(value)]),
+    Object.entries(policy?.environment ?? {})
+      .filter(([name]) => name.toUpperCase() !== AGENT_SESSION_MARKER)
+      .map(([name, value]) => [name, Redacted.value(value)]),
   );
 }
 

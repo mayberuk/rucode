@@ -354,6 +354,44 @@ const pick = (row: LedgerRow | undefined, columns: ReadonlyArray<keyof LedgerRow
     : Object.fromEntries(columns.map((column) => [column, row[column]]));
 
 describe("UsageLedgerIngest", () => {
+  it.effect("at 35 days keeps only the last pre-reset sample of each older week", () =>
+    Effect.gen(function* () {
+      const { store, ingest } = yield* makeWorld({});
+      const day = 24 * 60 * MINUTE;
+      const cutoff = T0 - 35 * day;
+      const sample = (windowId: string, time: number, reset: number) => ({
+        accountKey: MAIN,
+        windowId,
+        observedAt: DateTime.makeUnsafe(time),
+        usedPercent: 30,
+        resetsAt: DateTime.makeUnsafe(reset),
+        environmentId: ENV,
+      });
+      const first = sample("seven_day", cutoff - 8 * day, cutoff - 7 * day);
+      const second = sample("seven_day", cutoff - MINUTE, cutoff);
+      const edge = sample("five_hour", cutoff, cutoff + MINUTE);
+      const codex = { ...sample("secondary", cutoff - 2 * MINUTE, cutoff), accountKey: PRO };
+      yield* store.insertLimitSamples([
+        first,
+        second,
+        edge,
+        codex,
+        sample("seven_day", cutoff - 9 * day, cutoff - 7 * day),
+        sample("seven_day", cutoff - 3 * MINUTE, cutoff),
+        sample("seven_day", cutoff - 1, cutoff - 7 * day),
+        sample("five_hour", cutoff - 1, cutoff),
+      ]);
+      yield* ingest.ingestNow();
+      const since = DateTime.makeUnsafe(0);
+      assert.deepStrictEqual(yield* store.limitSamples({ accountKey: MAIN, since }), [
+        first,
+        second,
+        edge,
+      ]);
+      assert.deepStrictEqual(yield* store.limitSamples({ accountKey: PRO, since }), [codex]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("attributes a Claude file with a session-owner line by its known alias", () =>
     Effect.gen(function* () {
       const world = yield* makeWorld({});

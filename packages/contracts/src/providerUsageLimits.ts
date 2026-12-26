@@ -29,6 +29,7 @@ export const ServerProviderResetCreditOption = Schema.Struct({
   label: TrimmedNonEmptyString,
   description: TrimmedNonEmptyString,
   availableCount: NonNegativeInt,
+  clears: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   expiresAt: Schema.optional(IsoDateTime),
 });
 export type ServerProviderResetCreditOption = typeof ServerProviderResetCreditOption.Type;

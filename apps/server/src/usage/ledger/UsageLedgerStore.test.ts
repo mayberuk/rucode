@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import { parseRateTable, priceUsage } from "../usagePricing.ts";
@@ -222,6 +223,16 @@ ledgerTest("leaves a newer-format ledger unchanged and refuses every read and wr
           store.readCursor("file-1"),
           store.bindingAt(ProviderInstanceId.make("claude-a"), utc(T0)),
           store.limitSamples({ accountKey: main, since: utc(T0) }),
+          store.expiredAllowance(utc(T0)),
+          store.confirmedLimits(utc(T0)),
+          store.recordConfirmedLimit({
+            accountKey: main,
+            windowId: null,
+            modelIds: null,
+            confirmedAt: utc(T0),
+            until: utc(T0 + HOUR),
+          }),
+          store.clearConfirmedLimits(main, { windowIds: [], unnamed: true }),
           store.sessionsActiveSince(utc(T0)),
           store.insertRecords([record("req-1")]),
           store.upsertSessions([]),
@@ -1261,6 +1272,94 @@ ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first 
     // 75k per call stays under the 100k tier: 150k input at $1/M plus 1k output at $4/M.
     assert.closeTo((yield* readRecords)[0]?.cost_usd ?? 0, 0.154, 1e-12);
   }),
+);
+
+ledgerTest(
+  "reopens the later confirmation per account and window and drops expired keys on write",
+  () =>
+    Effect.gen(function* () {
+      const limit = {
+        accountKey: main,
+        windowId: "seven_day",
+        modelIds: null,
+        confirmedAt: utc(T0),
+        until: utc(T0 + DAY),
+      };
+      const shorter = { ...limit, until: utc(T0 + HOUR) };
+      const unnamed = { ...shorter, windowId: null };
+      yield* TestClock.setTime(T0);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* openStore;
+          yield* store.recordConfirmedLimit(shorter);
+          yield* store.recordConfirmedLimit(limit);
+          yield* store.recordConfirmedLimit(shorter);
+          yield* store.recordConfirmedLimit(unnamed);
+        }),
+      );
+      const reopened = yield* openStore;
+      assert.deepStrictEqual(yield* reopened.confirmedLimits(utc(T0 + HOUR)), [limit]);
+      const meta = readLedger(
+        (sql) => sql<{ value: string }>`SELECT value FROM meta WHERE key <> 'format_version'`,
+      );
+      assert.strictEqual((yield* meta).length, 2);
+      yield* TestClock.setTime(T0 + HOUR);
+      yield* reopened.recordConfirmedLimit({ ...shorter, accountKey: spare });
+      assert.deepStrictEqual(
+        (yield* meta).map(({ value }) => JSON.parse(value)),
+        [
+          {
+            accountKey: main,
+            windowId: "seven_day",
+            modelIds: null,
+            confirmedAt: "2026-12-01T00:00:00.000Z",
+            until: "2026-12-02T00:00:00.000Z",
+          },
+        ],
+      );
+      yield* TestClock.setTime(T0 + DAY);
+      yield* reopened.clearConfirmedLimits(spare, { windowIds: ["seven_day"], unnamed: false });
+      assert.deepStrictEqual(yield* meta, []);
+    }),
+);
+
+ledgerTest(
+  "reports only sampled, ended account weeks using the last reading strictly before each reset",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const sample = (
+        accountKey: AccountKey,
+        windowId: string,
+        observed: number,
+        usedPercent: number,
+        reset: number | null,
+      ) => ({
+        accountKey,
+        windowId,
+        observedAt: utc(observed),
+        usedPercent,
+        resetsAt: reset === null ? null : utc(reset),
+        environmentId: env,
+      });
+      yield* store.insertLimitSamples([
+        sample(main, "seven_day", T0 - 1, 78.25, T0),
+        sample(main, "seven_day", T0 - HOUR, 96, T0),
+        sample(main, "seven_day", T0, 99, T0),
+        sample(main, "seven_day", T0 - 14 * DAY - HOUR, 100, T0 - 14 * DAY),
+        sample(spare, "secondary", T0 - 15_000, 0, T0),
+        sample(work, "primary", T0 - 1, 21, T0),
+        sample(work, "five_hour", T0 - 1, 22, T0),
+        sample(work, "seven_day_fable", T0 - 1, 23, T0),
+        sample(work, "seven_day", T0 - 1, 24, null),
+        sample(work, "seven_day", T0 - 2, 25, T0 + 1),
+      ]);
+      assert.deepStrictEqual(yield* store.expiredAllowance(utc(T0)), [
+        { accountKey: main, resetsAt: utc(T0), leftPercent: 21.75, sampleAgeMs: 1 },
+        { accountKey: spare, resetsAt: utc(T0), leftPercent: 100, sampleAgeMs: 15_000 },
+        { accountKey: main, resetsAt: utc(T0 - 14 * DAY), leftPercent: 0, sampleAgeMs: HOUR },
+      ]);
+    }),
 );
 
 ledgerTest("pruning keeps rows inside the retention window", () =>

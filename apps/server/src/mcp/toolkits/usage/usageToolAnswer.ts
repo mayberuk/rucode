@@ -7,6 +7,7 @@ import {
   type AccountSignIn,
   type AccountSwitchingSettings,
   type EnvironmentId,
+  type ExpiredAllowance,
   type UsageAccountReading,
   type UsageLedgerGroup,
   type UsageLedgerQuery,
@@ -218,10 +219,12 @@ const threadUsage = Effect.fn("usageToolAnswer.thread")(function* (
           mode: shell.accountMode,
           lastRunEndedAt: shell.latestRunCompletedAt ?? null,
         });
+  const accountKey = signIn?.observedAccountKey ?? signIn?.accountKey ?? null;
+  const reading = switching.readings.find((entry) => entry.accountKey === accountKey);
   return {
     threadId,
-    accountKey: signIn?.observedAccountKey ?? signIn?.accountKey ?? null,
-    limitedUntil: limitedUntilFor(provider?.usageLimits, now),
+    accountKey,
+    limitedUntil: limitedUntilFor(provider?.usageLimits, now, reading?.confirmedLimits),
     canSwitch: chip !== null && canThreadSwitch({ chip }),
     recoveryState: !limitFailed ? "none" : resumes ? "resumeScheduled" : "waitingForReset",
   };
@@ -437,8 +440,23 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     !input.burning &&
     input.threadId === undefined;
 
+  const expired = new Map<string, ExpiredAllowance>();
+  const selected =
+    input.pool === undefined
+      ? null
+      : new Set(membersOf(pools[0]!, fleet).map((account) => account.key));
+  for (const answer of accountsRead.answers) {
+    for (const week of answer.expiredAllowance ?? []) {
+      if (selected && !selected.has(week.accountKey)) continue;
+      const key = `${week.accountKey}:${week.resetsAt.epochMilliseconds}`;
+      const previous = expired.get(key);
+      if (!previous || week.sampleAgeMs < previous.sampleAgeMs) expired.set(key, week);
+    }
+  }
+
   return {
     asOf: now,
+    ...(expired.size > 0 ? { expiredAllowance: [...expired.values()] } : {}),
     partial: missing.size > 0 || reads.some((fleetRead) => fleetRead.partial),
     missingMachines: [...missing.values()],
     pools: spendOnly
