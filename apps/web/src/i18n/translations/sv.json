@@ -4417,6 +4417,8 @@
   "8ed85ebab1f67be1": "Kunde inte stänga av planeringsläget.",
   "d2fc7f216d9cea79": "Planeringsläge",
   "271e17a1d7f9d0f5": "Anslutningen bröts innan svaret hann bekräftas.",
+  "8d625c045c36444b": "Svaret har sparats, men vi kunde inte bekräfta att den här chatten fick det",
+  "80c7a91cf6e8ae08": "Om det inte visas här, skicka ett meddelande så att agenten fortsätter.",
   "c839a808fdd4ac49": ["Väntar till ", ["time"], " om du inte godkänner"],
   "ef3d76ebf72441cb": ["Går vidare med ", ["option"], " kl. ", ["time"]],
   "05ddde84ab1a664a": ["Standardvalet ", ["option"], " är försenat; inget tillämpade det"],

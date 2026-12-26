@@ -109,6 +109,7 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
           : ["Server", "RuCode", ...words.slice(0, 98)],
       );
       expect(form.get(fields.language)).toBe("en");
+      if (provider === "elevenlabs") expect(form.get("no_verbatim")).toBe("true");
       expect([...form.keys()].at(-1)).toBe("file");
       const wav = new DataView(
         yield* Effect.promise(() => (form.get("file") as Blob).arrayBuffer()),

@@ -4623,6 +4623,8 @@
   "8ed85ebab1f67be1": "Não foi possível desativar o modo de planejamento.",
   "d2fc7f216d9cea79": "Modo de planejamento",
   "271e17a1d7f9d0f5": "A conexão caiu antes de a resposta ser confirmada.",
+  "8d625c045c36444b": "Resposta registrada, mas não foi possível confirmar que chegou a este chat",
+  "80c7a91cf6e8ae08": "Se ela não aparecer aqui, envie uma mensagem para que o agente continue.",
   "c839a808fdd4ac49": ["Em espera até ", ["time"], ", a menos que você aprove"],
   "ef3d76ebf72441cb": ["Seguindo com ", ["option"], " às ", ["time"]],
   "05ddde84ab1a664a": ["O padrão ", ["option"], " está atrasado; nada o aplicou"],

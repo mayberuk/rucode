@@ -237,6 +237,12 @@ jobs:
             echo "::error::Designated requirement is '$requirement', expected the identifier io.github.mayberuk.rucode signed by certificate $certificate."
             exit 1
           fi
+          # Without this entitlement macOS denies the microphone and never shows its permission prompt.
+          if ! codesign -d --entitlements - --xml "${apps[0]}" 2>/dev/null | tr -d '[:space:]' \
+            | grep -F '<key>com.apple.security.device.audio-input</key><true/>' > /dev/null; then
+            echo "::error::The app is signed without the microphone entitlement."
+            exit 1
+          fi
           feed="${apps[0]}/Contents/Resources/app-update.yml"
           grep -qx "provider: github" "$feed"
           grep -qx "owner: ${GITHUB_REPOSITORY%/*}" "$feed"
