@@ -1,0 +1,577 @@
+import {
+  CommandId,
+  type CoordinatorCall,
+  MessageId,
+  type QuestionInboxItem,
+  type QuestionInboxState,
+  type QuestionInboxStatus,
+  type ReadyToTryItem,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as FiberHandle from "effect/FiberHandle";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
+import { truncate } from "../coordinator/CoordinatorGrant.ts";
+import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
+import { CALL_KEY } from "../orchestration-v2/needsYouQuestions.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
+import type { DpJsonRead } from "../pluginCards/runs/dpCommand.ts";
+import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { type DpQuestion, listQuestions } from "./dpQuestions.ts";
+import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
+import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
+
+export class QuestionInbox extends Context.Service<
+  QuestionInbox,
+  {
+    /** Waits for the first read, because an empty list would claim that nothing is open. */
+    readonly state: Effect.Effect<QuestionInboxState>;
+    /** Starts with the latest state; a slow reader gets only the newest of those it missed. */
+    readonly changes: Stream.Stream<QuestionInboxState>;
+    /** The ready entries `state` only counts, newest first. */
+    readonly older: Effect.Effect<ReadonlyArray<ReadyToTryItem>>;
+    /** Returns once a read that began after this call is in `state`. */
+    readonly refresh: Effect.Effect<void>;
+    readonly holds: (typeof SettlementHolds)["Service"];
+  }
+>()("t3/questions/QuestionInbox") {}
+
+const LIST_INTERVAL = Duration.minutes(1);
+const FOLDER_DEBOUNCE = Duration.millis(100);
+const KEEP_LAST_GOOD_MS = Duration.toMillis(Duration.minutes(30));
+/** dp applies a delayed answer only when it is called after `until`. */
+const AFTER_PENDING_MS = 1_000;
+
+// These follow the limits in the contract; a longer value would make the whole list unsendable.
+const QUESTIONS_MAX = 200;
+const PARKED_MAX = 50;
+const READY_MAX = 100;
+const THREADS_MAX = 20;
+const OPTIONS_MAX = 8;
+const QUESTION_MAX_LENGTH = 2000;
+const LABEL_MAX_LENGTH = 120;
+const QUOTE_MAX_LENGTH = 1000;
+const CALLS_MAX = 100;
+
+const STATUS_OF_READ = {
+  ok: "ok",
+  missing: "dp-missing",
+  incompatible: "dp-too-old",
+  failed: "failed",
+} as const satisfies Record<DpJsonRead<unknown>["kind"], QuestionInboxStatus>;
+
+const NOTHING_READ: QuestionInboxState = {
+  status: "failed",
+  asOf: null,
+  chiefThreadId: null,
+  questions: [],
+  questionTotal: 0,
+  parked: [],
+  notCounted: { coordinator: 0, agents: 0 },
+  ready: [],
+  olderTotal: 0,
+  lastRefusal: null,
+};
+
+type Titles = ReadonlyMap<string, string>;
+type Progress = ReadonlyMap<string, QuestionAnswerProgress>;
+type Held = Effect.Success<QuestionInbox["Service"]["holds"]["read"]>;
+
+const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
+const decodeMessageId = Schema.decodeUnknownOption(MessageId);
+const isOptionKey = Schema.is(TrimmedNonEmptyString);
+
+const placesOf = (question: DpQuestion) => [
+  ...new Set(question.places.flatMap((place) => Option.toArray(decodeThreadId(place)))),
+];
+
+const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string) =>
+  items.toSorted((left, right) => Date.parse(at(right)) - Date.parse(at(left)));
+
+const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const label = (text: string) => truncate(text, LABEL_MAX_LENGTH);
+
+const whereAsked = (places: ReadonlyArray<ThreadId>, titles: Titles) => ({
+  threads: places
+    .flatMap((threadId) => {
+      const title = titles.get(threadId);
+      return title === undefined ? [] : [{ threadId, title }];
+    })
+    .slice(0, THREADS_MAX),
+  threadCount: places.length,
+});
+
+const progressOf = (id: string, progress: Progress): QuestionInboxItem["progress"] => {
+  const current = progress.get(id);
+  if (current === undefined) return null;
+  return {
+    status: current.status,
+    label: current.label === null ? null : label(current.label),
+    detail: current.detail,
+  };
+};
+
+const earlierOf = ({ earlier }: DpQuestion): QuestionInboxItem["earlier"] => {
+  const threadId = decodeThreadId(earlier?.link?.threadId);
+  const messageId = decodeMessageId(earlier?.link?.messageId);
+  if (Option.isNone(threadId) || Option.isNone(messageId) || !earlier?.at) return null;
+  return {
+    quote: truncate(earlier.quote, QUOTE_MAX_LENGTH),
+    threadId: threadId.value,
+    messageId: messageId.value,
+    at: earlier.at,
+  };
+};
+
+const questionItem = (
+  question: DpQuestion,
+  titles: Titles,
+  progress: Progress,
+): QuestionInboxItem => {
+  const { pending } = question;
+  const labelOf = (key: string) =>
+    label(question.options.find((option) => option.key === key)?.label ?? key);
+  return {
+    id: question.id,
+    source: "question",
+    question: truncate(question.question, QUESTION_MAX_LENGTH),
+    initiative: question.initiative,
+    options: question.options
+      .filter((option) => isOptionKey(option.key))
+      .slice(0, OPTIONS_MAX)
+      .map((option) => ({ key: option.key, label: label(option.label) })),
+    protected: question.protected !== null,
+    estimateUsd: question.estimateUsd,
+    raisedAt: question.raisedAt,
+    endsAt: question.endsAt,
+    parkedAt: question.parkedAt,
+    ...whereAsked(placesOf(question), titles),
+    earlier: earlierOf(question),
+    changed: question.changed,
+    wouldPick: question.wouldPick,
+    pending: pending === null ? null : { label: labelOf(pending.choice), until: pending.until },
+    progress: progressOf(question.id, progress),
+  };
+};
+
+const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): QuestionInboxItem => {
+  const id = `call:${call.id}`;
+  return {
+    id,
+    source: "call",
+    question: call.question,
+    initiative: null,
+    options: call.options,
+    protected: false,
+    estimateUsd: null,
+    raisedAt: call.createdAt,
+    endsAt: null,
+    parkedAt: null,
+    ...whereAsked(call.threadId === null ? [] : [call.threadId], titles),
+    earlier: null,
+    changed: null,
+    wouldPick: call.recommended,
+    pending: null,
+    progress: progressOf(id, progress),
+  };
+};
+
+/** `asOf` moves with every read, and nobody shows it while the reads work. */
+const contentOf = ({ asOf: _, ...content }: QuestionInboxState) => content;
+
+const changedHolds = (before: Held, after: Held) =>
+  [
+    ...new Set([
+      ...before.withOpenQuestion,
+      ...before.awaitingReady,
+      ...after.withOpenQuestion,
+      ...after.awaitingReady,
+    ]),
+  ].filter(
+    (threadId) =>
+      before.withOpenQuestion.has(threadId) !== after.withOpenQuestion.has(threadId) ||
+      before.awaitingReady.has(threadId) !== after.awaitingReady.has(threadId),
+  );
+
+const make = Effect.gen(function* () {
+  const threads = yield* ThreadManagementService;
+  const projections = yield* ProjectionStoreV2;
+  const calls = yield* CoordinatorCalls;
+  const registry = yield* CoordinatorRegistry;
+  const answers = yield* QuestionAnswers;
+  const readyToTry = yield* ReadyToTry;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const path = yield* Path.Path;
+  const dpServices = (yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
+  >()).pipe(
+    Context.pick(
+      FileSystem.FileSystem,
+      Path.Path,
+      ProcessRunner.ProcessRunner,
+      HostProcess.Environment,
+      HostProcess.HomeDirectory,
+      HostProcess.Platform,
+    ),
+  );
+  const openFolder = path.join(yield* dispatchInitiativesRoot, ".questions", "open");
+  const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
+  const pendingEnd = yield* FiberHandle.make<void>();
+
+  const states = yield* PubSub.sliding<QuestionInboxState>({ capacity: 1, replay: 1 });
+  const holdChanges = yield* PubSub.unbounded<ThreadId>();
+  const firstRead = yield* Deferred.make<void>();
+  const permit = yield* Semaphore.make(1);
+
+  let status: QuestionInboxStatus = "failed";
+  let loggedStatus: QuestionInboxStatus = "ok";
+  let lastGood: { readonly questions: ReadonlyArray<DpQuestion>; readonly readAt: number } | null =
+    null;
+  let latest: QuestionInboxState | null = null;
+  let laidProgress: Progress = new Map();
+  let lastHeld: Held | null = null;
+
+  /** Null when nothing is known: before a good read, or once the last one is too old to trust. */
+  const knownQuestions = Effect.map(Clock.currentTimeMillis, (now) =>
+    lastGood === null || (status !== "ok" && now - lastGood.readAt >= KEEP_LAST_GOOD_MS)
+      ? null
+      : lastGood.questions,
+  );
+
+  const readTitles = (threadIds: ReadonlyArray<ThreadId>) =>
+    projections
+      .getThreadTitles([...new Set(threadIds)])
+      .pipe(Effect.map((titles): Titles => new Map(Object.entries(titles))));
+
+  const splitReady = Effect.gen(function* () {
+    const entries = yield* readyToTry.list;
+    const titles = yield* readTitles(entries.map((entry) => entry.threadId));
+    const existing = newestFirst(
+      entries.filter((entry) => titles.has(entry.threadId)),
+      (entry) => entry.reportedAt,
+    );
+    const shown = new Set(existing.filter((entry) => entry.agedOutAt === null).slice(0, READY_MAX));
+    return { shown: [...shown], older: existing.filter((entry) => !shown.has(entry)) };
+  });
+
+  const readyItems = Effect.fnUntraced(function* (entries: ReadonlyArray<StoredReady>) {
+    const byThread = Map.groupBy(entries, (entry) => entry.threadId);
+    const items = new Map<StoredReady, ReadyToTryItem>();
+    for (const [threadId, ofThread] of byThread) {
+      const thread = yield* projections.findThread(threadId);
+      if (thread === null || thread.deletedAt !== null) continue;
+      const unread = visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
+        link.snapshot === null ? [link.url] : [],
+      );
+      for (const entry of ofThread) {
+        items.set(entry, {
+          ...entry,
+          threadTitle: thread.title,
+          settled: thread.settledOverride === "settled",
+          ...(unread.length === 0 ? {} : { unreadPullRequests: unread }),
+        });
+      }
+    }
+    return entries.flatMap((entry) => items.get(entry) ?? []);
+  });
+
+  const build = Effect.fn("QuestionInbox.build")(function* () {
+    const listed = (yield* knownQuestions) ?? [];
+    const forPerson = listed.filter((question) => question.for === "person");
+    const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
+      `${path.resolve(dir)}\n${id}`;
+    const listedDecisions = new Set(
+      forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
+    );
+    const cards = (yield* calls.list({ status: "waits-for-you", limit: CALLS_MAX })).filter(
+      ({ dispatchDecision }) =>
+        dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
+    );
+    const { chiefThreadId } = yield* settings.getSettings;
+    const progress = yield* answers.progress;
+    const { shown, older } = yield* splitReady;
+    const ready = yield* readyItems(shown);
+
+    const open = newestFirst(
+      [
+        ...forPerson.filter((question) => question.parkedAt === null),
+        ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
+      ],
+      (row) => row.raisedAt,
+    );
+    const shownOpen = open.slice(0, QUESTIONS_MAX);
+    const shownParked = newestFirst(
+      forPerson.filter((question) => question.parkedAt !== null),
+      (question) => question.raisedAt,
+    ).slice(0, PARKED_MAX);
+    const titles = yield* readTitles(
+      [...shownOpen, ...shownParked].flatMap((row) =>
+        "call" in row ? (row.call.threadId ?? []) : placesOf(row),
+      ),
+    );
+    const countFor = (whom: DpQuestion["for"]) =>
+      listed.filter((question) => question.for === whom).length;
+
+    laidProgress = progress;
+    return {
+      status,
+      asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
+      chiefThreadId,
+      questions: shownOpen.map((row) =>
+        "call" in row ? callItem(row.call, titles, progress) : questionItem(row, titles, progress),
+      ),
+      questionTotal: open.length,
+      parked: shownParked.map((question) => questionItem(question, titles, progress)),
+      notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
+      ready,
+      olderTotal: older.length,
+      lastRefusal: null,
+    } satisfies QuestionInboxState;
+  });
+
+  const readHolds = Effect.gen(function* () {
+    const overseen = yield* registry.overseenThreadIds;
+    const questions = yield* knownQuestions;
+    // Coordinated work waits until its questions are known; holding every thread would stop
+    // ordinary settling wherever dp is missing.
+    if (questions === null) {
+      return { withOpenQuestion: new Set<ThreadId>(), awaitingReady: new Set(overseen) };
+    }
+    const reported = new Set(
+      (yield* readyToTry.list).flatMap((entry) =>
+        entry.source === "report" ? [entry.threadId] : [],
+      ),
+    );
+    return {
+      withOpenQuestion: new Set(
+        questions.filter((question) => question.for === "person").flatMap(placesOf),
+      ),
+      awaitingReady: new Set(overseen.filter((threadId) => !reported.has(threadId))),
+    };
+  });
+
+  const announceHolds = Effect.gen(function* () {
+    const held = yield* readHolds;
+    const changed = lastHeld === null ? [] : changedHolds(lastHeld, held);
+    lastHeld = held;
+    yield* PubSub.publishAll(holdChanges, changed);
+  });
+
+  const update = permit.withPermits(1)(
+    Effect.gen(function* () {
+      yield* announceHolds;
+      const next = yield* build();
+      const isNew = latest === null || !Equal.equals(contentOf(latest), contentOf(next));
+      latest = next;
+      if (isNew) yield* PubSub.publish(states, next);
+      return next;
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not build the list of questions", { reason: error._tag }).pipe(
+          Effect.map(() => latest ?? NOTHING_READ),
+        ),
+      ),
+    ),
+  );
+
+  const dismissCopy = Effect.fn("QuestionInbox.dismissCopy")(function* (
+    questionId: string,
+    text: string,
+    threadId: ThreadId,
+  ) {
+    const thread = yield* projections.findThread(threadId);
+    if (thread === null || thread.deletedAt !== null) return;
+    for (const asked of thread.openQuestions ?? []) {
+      // A coordinator card waits for its own answer, whatever else asks the same.
+      if (asked.key.startsWith(CALL_KEY) || normalizeText(asked.text) !== text) continue;
+      const askedAt = DateTime.toEpochMillis(asked.firstAskedAt);
+      yield* threads.dispatch({
+        type: "thread.question.dismiss",
+        commandId: CommandId.make(
+          `server:question-closed:${questionId}:${threadId}:${asked.key}:${askedAt}`,
+        ),
+        threadId,
+        questionKey: asked.key,
+      });
+    }
+  });
+
+  const dismissClosed = Effect.fnUntraced(function* (
+    before: ReadonlyArray<DpQuestion>,
+    after: ReadonlyArray<DpQuestion>,
+  ) {
+    const stillOpen = new Set(after.map((question) => question.id));
+    const askKey = (text: string, threadId: ThreadId) => `${threadId}\n${text}`;
+    // The same question can be raised again under a new id, and its copy must stay.
+    const stillAsked = new Set(
+      after.flatMap((question) =>
+        placesOf(question).map((threadId) => askKey(normalizeText(question.question), threadId)),
+      ),
+    );
+    for (const question of before) {
+      if (stillOpen.has(question.id)) continue;
+      const text = normalizeText(question.question);
+      for (const threadId of placesOf(question)) {
+        if (stillAsked.has(askKey(text, threadId))) continue;
+        yield* dismissCopy(question.id, text, threadId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not dismiss a closed question in the thread that asked it", {
+              questionId: question.id,
+              threadId,
+              reason: error._tag,
+            }),
+          ),
+        );
+      }
+    }
+  });
+
+  const requests = yield* Queue.sliding<void>(1);
+  let nextRead = Deferred.makeUnsafe<void>();
+  /** Asks for a read that starts after now, and returns what completes with it. */
+  const request = Effect.sync(() => {
+    Queue.offerUnsafe(requests, undefined);
+    return nextRead;
+  });
+
+  const wakeAfterPending = Effect.fnUntraced(function* (
+    questions: ReadonlyArray<DpQuestion>,
+    readStartedAt: number,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    // One that ended before this read began was dp's to apply; asking for it again would never stop.
+    const next = Math.min(
+      ...questions.flatMap(({ pending }) => {
+        const callAt = pending === null ? 0 : Date.parse(pending.until) + AFTER_PENDING_MS;
+        return callAt > readStartedAt ? [callAt] : [];
+      }),
+    );
+    if (next === Infinity) return yield* FiberHandle.clear(pendingEnd);
+    yield* FiberHandle.run(
+      pendingEnd,
+      Effect.sleep(Duration.millis(Math.max(0, next - now))).pipe(Effect.andThen(request)),
+    );
+  });
+
+  const read = Effect.fn("QuestionInbox.read")(function* () {
+    // Watching first, so a change made during the read is seen and leads to another.
+    yield* watcher.watchWhenPresent(openFolder);
+    const startedAt = yield* Clock.currentTimeMillis;
+    const result = yield* listQuestions.pipe(Effect.provideContext(dpServices));
+    const nextStatus = STATUS_OF_READ[result.kind];
+    if (nextStatus !== "ok" && nextStatus !== loggedStatus) {
+      yield* Effect.logWarning("Could not read dispatch's questions", {
+        status: nextStatus,
+        code: result.kind === "failed" ? result.code : null,
+      });
+    }
+    loggedStatus = nextStatus;
+    status = nextStatus;
+    if (result.kind !== "ok") return yield* update;
+    const before = lastGood?.questions ?? [];
+    lastGood = { questions: result.value, readAt: yield* Clock.currentTimeMillis };
+    yield* wakeAfterPending(result.value, startedAt);
+    yield* update;
+    yield* dismissClosed(before, result.value);
+  });
+
+  yield* forkParked(
+    Effect.gen(function* () {
+      yield* Queue.take(requests);
+      const served = nextRead;
+      nextRead = Deferred.makeUnsafe<void>();
+      yield* read().pipe(
+        Effect.catchDefect((defect) =>
+          Effect.logError("Reading dispatch's questions stopped unexpectedly", { defect }),
+        ),
+        Effect.ensuring(
+          Effect.andThen(
+            Deferred.succeed(firstRead, undefined),
+            Deferred.succeed(served, undefined),
+          ),
+        ),
+      );
+    }).pipe(Effect.forever),
+  );
+  yield* forkParked(Stream.runForEach(watcher.changes, () => request));
+  yield* forkParked(
+    Stream.runForEach(answers.changes, () =>
+      Effect.gen(function* () {
+        yield* request;
+        const progress = yield* answers.progress;
+        // Without its progress an answered question would look open again until dp is read.
+        if ([...laidProgress.keys()].every((id) => progress.has(id))) yield* update;
+      }),
+    ),
+  );
+  const signal = <A, E>(stream: Stream.Stream<A, E>) => Stream.map(stream, () => undefined);
+  yield* forkParked(
+    Stream.mergeAll(
+      [
+        signal(calls.changes),
+        signal(readyToTry.changes),
+        settings.streamChanges.pipe(
+          Stream.map((current) => current.chiefThreadId),
+          Stream.changes,
+          signal,
+        ),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.runForEach(() => update),
+    ),
+  );
+  yield* forkParked(
+    registry.changes.pipe(
+      Stream.filter((change) => change.kind === "record-changed"),
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
+      Stream.runForEach(() => permit.withPermits(1)(announceHolds)),
+    ),
+  );
+  yield* forkParked(Effect.repeat(request, Schedule.spaced(LIST_INTERVAL)));
+
+  return QuestionInbox.of({
+    state: Effect.andThen(Deferred.await(firstRead), update),
+    changes: Stream.fromPubSub(states),
+    older: splitReady.pipe(
+      Effect.flatMap(({ older }) => readyItems(older)),
+      Effect.orDie,
+      Effect.withSpan("QuestionInbox.older"),
+    ),
+    refresh: Effect.flatMap(request, Deferred.await),
+    holds: {
+      read: Effect.andThen(Deferred.await(firstRead), readHolds),
+      changes: Stream.fromPubSub(holdChanges),
+    },
+  });
+});
+
+export const layer = Layer.effect(QuestionInbox, make);

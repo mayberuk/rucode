@@ -77,6 +77,8 @@ export const ReadyToTryItem = Schema.Struct({
   doneAt: Schema.NullOr(IsoDateTime),
   agedOutAt: Schema.NullOr(IsoDateTime),
   settled: Schema.Boolean,
+  /** Linked pull requests whose state was never read, so whether they are merged is unknown. */
+  unreadPullRequests: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ReadyToTryItem = typeof ReadyToTryItem.Type;
 

@@ -29,7 +29,9 @@ const SHOWN_MS = 14 * DAY_MS;
 /** The pull request sync tries a new link within a minute, so one unread for longer has failed. */
 const FIRST_READ_MS = 5 * 60_000;
 
-const StoredEntry = Schema.Struct(Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled"]));
+const StoredEntry = Schema.Struct(
+  Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled", "unreadPullRequests"]),
+);
 export interface StoredReady extends Schema.Schema.Type<typeof StoredEntry> {}
 
 const ReadyFile = Schema.fromJsonString(

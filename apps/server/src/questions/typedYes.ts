@@ -1,0 +1,193 @@
+import type {
+  MessageId,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ThreadShell,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+
+import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
+import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { answerLatest, type DpQuestion, listQuestions } from "./dpQuestions.ts";
+
+const REFUSAL_SHOWN_MS = Duration.toMillis(Duration.minutes(10));
+/** The quoted line is written after the message is sent, so only the transcript's end is read. */
+const TAIL_BYTES = 4 * 1024 * 1024;
+
+const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button instead.";
+const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
+
+const isBareYes = (text: string) => text.trim().toLowerCase().replace(/[.!]$/, "") === "yes";
+
+/** A guest, an agent and the server can all send "yes"; only the person's own counts. */
+const isTypedYes = (message: OrchestrationV2ConversationMessage) =>
+  message.role === "user" &&
+  message.createdBy === "user" &&
+  (message.creationSource === "web" || message.creationSource === "mobile") &&
+  message.scheduledTaskId === undefined &&
+  message.context?.guest === undefined &&
+  (message.context?.records.length ?? 0) === 0 &&
+  message.attachments.length === 0 &&
+  isBareYes(message.text);
+
+/** A yes typed while the chat itself asks something answers that, not a recorded question. */
+const asksItself = (shell: OrchestrationV2ThreadShell) =>
+  (shell.openQuestionCount ?? 0) > 0 ||
+  shell.possibleQuestionAt != null ||
+  shell.pendingRuntimeRequest !== null;
+
+/** The questions `dp question answer --latest` would pick from. */
+const isWaiting = (question: DpQuestion) =>
+  question.for === "person" && question.parkedAt === null && question.pending === null;
+
+/** Answers the latest recorded question when the person types only "yes" in Chief's chat. */
+export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effect<void>) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const index = yield* PluginThreadIndex;
+  const coordinator = yield* CoordinatorService;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const services = (yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
+  >()).pipe(
+    Context.pick(
+      FileSystem.FileSystem,
+      Path.Path,
+      ProcessRunner.ProcessRunner,
+      HostProcess.Environment,
+      HostProcess.HomeDirectory,
+      HostProcess.Platform,
+    ),
+  );
+  const fs = Context.get(services, FileSystem.FileSystem);
+
+  const handled = new Set<MessageId>();
+  let refusal: { readonly detail: string; readonly at: number } | null = null;
+
+  const refuse = Effect.fn("TypedYes.refuse")(function* (detail: string) {
+    refusal = { detail, at: yield* Clock.currentTimeMillis };
+    yield* onChanged;
+  });
+
+  const logFailure = (threadId: ThreadId) => (cause: unknown) =>
+    Effect.logWarning("a typed yes was not handled", { threadId, cause });
+
+  /** The coordinator's text goes in front of these threads' messages, so none can be quoted. */
+  const hasCoordinatorText = Effect.fnUntraced(function* (threadId: ThreadId) {
+    if (yield* coordinator.isCoordinatorThread(threadId)) return true;
+    if (yield* coordinator.isOverseen(threadId)) return true;
+    return yield* coordinator.remoteOversightOf(threadId).pipe(
+      Effect.map((remote) => remote !== null),
+      Effect.orElseSucceed(() => true),
+    );
+  });
+
+  const record = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+    transcriptPath: string,
+    fromOffset: number,
+  ) {
+    const uuid = yield* awaitQuotedTurn(
+      transcriptPath,
+      message.text.trim(),
+      DateTime.formatIso(message.createdAt),
+      fromOffset,
+      "exact",
+    ).pipe(Effect.orElseSucceed(() => null));
+    if (uuid === null) return yield* refuse(UNREADABLE);
+    yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
+      Effect.matchEffect({
+        onSuccess: () =>
+          Effect.suspend(() => {
+            refusal = null;
+            return onChanged;
+          }),
+        onFailure: (error) =>
+          // dp's `not_found` also covers a missing decision, which the person should see.
+          error.code === "not_found" && error.detail.includes("nothing is waiting")
+            ? onChanged
+            : Effect.logWarning("dp refused a typed yes", {
+                threadId: message.threadId,
+                code: error.code,
+              }).pipe(Effect.andThen(refuse(error.detail))),
+      }),
+    );
+  });
+
+  const start = Effect.fn("TypedYes.start")(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
+    const scope = yield* Effect.scope;
+
+    const receive = Effect.fnUntraced(
+      function* (message: OrchestrationV2ConversationMessage) {
+        if (!isTypedYes(message) || DateTime.toEpochMillis(message.createdAt) < startedAt) return;
+        const { chiefThreadId } = yield* settings.getSettings;
+        // Marked before Chief's state is read: a repeat must not be judged by a later state.
+        if (message.threadId !== chiefThreadId || handled.has(message.id)) return;
+        handled.add(message.id);
+        const shell = yield* projections.getThreadShell(message.threadId);
+        if (shell === null || asksItself(shell)) return;
+        // Also keeps a missing or old dp, and an ordinary yes to Chief, from leaving a message.
+        const read = yield* listQuestions;
+        if (read.kind === "failed") {
+          yield* Effect.logWarning("could not list questions for a typed yes", {
+            threadId: message.threadId,
+          });
+        }
+        if (read.kind !== "ok" || !read.value.some(isWaiting)) return;
+        if (yield* hasCoordinatorText(message.threadId)) return yield* refuse(CANNOT_QUOTE);
+        const transcript = yield* index.claudeTranscript(message.threadId);
+        if (transcript === null) return yield* refuse(UNREADABLE);
+        const { transcriptPath } = transcript;
+        const size = yield* fs.stat(transcriptPath).pipe(
+          Effect.map((info) => Number(info.size)),
+          Effect.orElseSucceed(() => 0),
+        );
+        // The line can take a whole turn to appear, which must not hold up later messages.
+        yield* record(message, transcriptPath, Math.max(0, size - TAIL_BYTES)).pipe(
+          Effect.catchCause(logFailure(message.threadId)),
+          Effect.provideContext(services),
+          Effect.forkIn(scope),
+        );
+      },
+      (effect, message) => effect.pipe(Effect.catchCause(logFailure(message.threadId))),
+    );
+
+    yield* forkParked(
+      eventSink.stream({ afterSequence, eventType: "message.updated" }).pipe(
+        Stream.runForEach(({ event }) =>
+          event.type === "message.updated"
+            ? receive(event.payload).pipe(Effect.provideContext(services))
+            : Effect.void,
+        ),
+        Effect.catch((cause) =>
+          Effect.logWarning("The stream of typed yes messages failed", { cause }),
+        ),
+      ),
+    );
+  });
+
+  const lastRefusal = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    return refusal === null || now - refusal.at >= REFUSAL_SHOWN_MS
+      ? null
+      : { detail: refusal.detail, at: DateTime.formatIso(DateTime.makeUnsafe(refusal.at)) };
+  });
+
+  return { start, lastRefusal };
+});

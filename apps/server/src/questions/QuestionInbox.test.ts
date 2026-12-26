@@ -1,0 +1,1001 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  type CoordinatorCall,
+  CoordinatorCallId,
+  EventId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Command,
+  type OrchestrationV2OpenQuestion,
+  ProjectId,
+  ProviderInstanceId,
+  QuestionInboxState,
+  type ServerSettings,
+  ThreadId,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import { type CallChange, CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
+import { CoordinatorRegistry, type RegistryChange } from "../coordinator/CoordinatorRegistry.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettingsModule from "../serverSettings.ts";
+import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
+import * as QuestionInbox from "./QuestionInbox.ts";
+import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
+
+const FAKE_DP = `${import.meta.dirname}/fixtures/fake-dp-question.sh`;
+const SAMPLE_LIST = `${import.meta.dirname}/fixtures/question-list.json`;
+const LIST_CALL = "question\tlist\t--all\t--json";
+
+const START = "2026-03-09T12:00:00.000Z";
+const startMs = Date.parse(START);
+const after = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(startMs + ms));
+const MINUTE = 60_000;
+
+const KITE = ThreadId.make("thread-kite");
+const STRING = ThreadId.make("thread-string");
+const BOAT = ThreadId.make("thread-boat");
+
+const question = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  question: "Which colour should the sample kite be?",
+  for: "person",
+  places: [KITE],
+  raisedAt: "2026-03-09T11:00:00Z",
+  state: "open",
+  ...overrides,
+});
+const Q1 = "111111111111-1";
+const Q2 = "222222222222-2";
+
+const card = (id: string, overrides: Partial<CoordinatorCall> = {}): CoordinatorCall => ({
+  id: CoordinatorCallId.make(id),
+  createdAt: "2026-03-09T10:00:00.000Z",
+  threadId: KITE,
+  class: "direction",
+  status: "waits-for-you",
+  question: "Paint the sample fence?",
+  options: [
+    { key: "yes", label: "Paint it" },
+    { key: "no", label: "Leave it" },
+  ],
+  recommended: "yes",
+  chosen: null,
+  why: [],
+  rejected: [],
+  reverse: { reversible: true, how: "Paint it back", cost: "One tin", undoEstimate: null },
+  evidence: [],
+  evidenceNote: "none",
+  grantEntryId: null,
+  outsideGrant: true,
+  comparison: null,
+  actedAt: null,
+  reviewedAt: null,
+  previousStatus: null,
+  askWhy: [],
+  dispatchDecision: null,
+  helperThreadId: null,
+  ...overrides,
+});
+
+const ready = (
+  threadId: ThreadId,
+  reportedAt: string,
+  overrides: Partial<StoredReady> = {},
+): StoredReady => ({
+  threadId,
+  source: "report",
+  failed: false,
+  what: "Kite export",
+  how: "Press Export.",
+  link: null,
+  installedOn: [],
+  reportedAt,
+  doneAt: null,
+  agedOutAt: null,
+  ...overrides,
+});
+const night = { source: "night", what: null, how: null } as const;
+
+const instanceId = ProviderInstanceId.make("codex");
+const createdAt = DateTime.makeUnsafe("2026-03-01T00:00:00Z");
+const appThread = (
+  id: ThreadId,
+  overrides: Partial<OrchestrationV2AppThread> = {},
+): OrchestrationV2AppThread => ({
+  id,
+  projectId: ProjectId.make("project"),
+  title: `Title of ${id}`,
+  createdBy: "user",
+  creationSource: "web",
+  providerInstanceId: instanceId,
+  modelSelection: { instanceId, model: "gpt-5.4" },
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+  forkedFrom: null,
+  branch: null,
+  worktreePath: null,
+  activeProviderThreadId: null,
+  createdAt,
+  updatedAt: createdAt,
+  archivedAt: null,
+  settledAt: null,
+  settledOverride: null,
+  lastVisitedAt: null,
+  deletedAt: null,
+  ...overrides,
+});
+
+const askedInThread = (key: string, text: string): OrchestrationV2OpenQuestion => ({
+  key,
+  text,
+  summary: "Sample",
+  kind: "needs-your-call",
+  firstAskedAt: createdAt,
+});
+
+const pullRequest = (
+  number: number,
+  state: "merged" | null,
+  source: ThreadPullRequestLink["source"] = "created",
+): ThreadPullRequestLink => ({
+  host: "github.com",
+  repository: "acme/kite",
+  number,
+  url: `https://github.com/acme/kite/pull/${number}`,
+  source,
+  linkedAt: START,
+  snapshot:
+    state === null
+      ? null
+      : {
+          state,
+          title: "Add export",
+          headBranch: "export",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: START,
+          syncedAt: START,
+        },
+  stack: null,
+});
+
+interface Options {
+  readonly questions?: ReadonlyArray<Record<string, unknown>>;
+  /** What dp prints on the first read instead of `questions`. */
+  readonly out?: string;
+  readonly installed?: boolean;
+  readonly threads?: ReadonlyArray<OrchestrationV2AppThread>;
+  readonly cards?: ReadonlyArray<CoordinatorCall>;
+  readonly ready?: ReadonlyArray<StoredReady>;
+  readonly overseen?: ReadonlyArray<ThreadId>;
+  readonly settings?: Partial<ServerSettings>;
+  /** Folders under the scratch home that exist before the server starts. */
+  readonly folder?: string;
+  readonly refuseDismissIn?: ThreadId;
+}
+
+const makeHarness = Effect.fnUntraced(function* (options: Options) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-question-inbox-" });
+  const dpPath = path.join(root, "bin", "dp");
+  yield* fs.makeDirectory(path.dirname(dpPath));
+  const install = fs.symlink(FAKE_DP, dpPath);
+  if (options.installed !== false) yield* install;
+  const openFolder = path.join(root, "initiatives", ".questions", "open");
+  yield* fs.makeDirectory(path.join(root, options.folder ?? "initiatives/.questions/open"), {
+    recursive: true,
+  });
+
+  const script = Effect.fnUntraced(function* (out: string, err = "", code = 0) {
+    yield* fs.writeFileString(path.join(root, "out"), out);
+    yield* fs.writeFileString(path.join(root, "err"), err);
+    yield* fs.writeFileString(path.join(root, "code"), `${code}\n`);
+  });
+  const list = (...questions: ReadonlyArray<Record<string, unknown>>) =>
+    script(JSON.stringify(questions));
+  yield* script(options.out ?? JSON.stringify(options.questions ?? []));
+
+  const databases = yield* Layer.build(
+    ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provide(SqlitePersistence.layerMemory),
+    ),
+  );
+  const projections = Context.get(databases, ProjectionStore.ProjectionStoreV2);
+  const putThread = (thread: OrchestrationV2AppThread) =>
+    projections.apply({
+      id: EventId.make(`created:${thread.id}`),
+      type: "thread.created",
+      threadId: thread.id,
+      occurredAt: createdAt,
+      payload: thread,
+    });
+  yield* Effect.forEach(options.threads ?? [appThread(KITE)], putThread, { discard: true });
+
+  const world = {
+    cards: options.cards ?? [],
+    ready: options.ready ?? [],
+    overseen: options.overseen ?? [],
+    progress: new Map<string, QuestionAnswerProgress>(),
+    /** Holds dp calls that start while it is set. */
+    gate: null as Deferred.Deferred<void> | null,
+  };
+  const callChanges = yield* PubSub.unbounded<CallChange>();
+  const readyChanges = yield* PubSub.unbounded<ThreadId>();
+  const registryChanges = yield* PubSub.unbounded<RegistryChange>();
+  const answerChanges = yield* PubSub.unbounded<void>();
+  const dispatched: Array<OrchestrationV2Command> = [];
+  const runs = { active: 0, mostAtOnce: 0 };
+  const runStarted = yield* Queue.unbounded<void>();
+
+  const countingRunner = Layer.effect(
+    ProcessRunner.ProcessRunner,
+    Effect.map(ProcessRunner.ProcessRunner, (real) => ({
+      ...real,
+      run: (input: Parameters<typeof real.run>[0]) =>
+        Effect.gen(function* () {
+          runs.active += 1;
+          runs.mostAtOnce = Math.max(runs.mostAtOnce, runs.active);
+          const { gate } = world;
+          yield* Queue.offer(runStarted, undefined);
+          if (gate !== null) yield* Deferred.await(gate);
+          return yield* real.run(input);
+        }).pipe(Effect.ensuring(Effect.sync(() => void (runs.active -= 1)))),
+    })),
+  ).pipe(Layer.provide(ProcessRunner.layer));
+
+  const context = yield* Layer.build(
+    Layer.provideMerge(
+      QuestionInbox.layer,
+      Layer.mergeAll(
+        Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.succeed(ThreadManagementService.ThreadManagementService, {
+          dispatch: (command: OrchestrationV2Command) =>
+            Effect.suspend(() => {
+              dispatched.push(command);
+              return "threadId" in command && command.threadId === options.refuseDismissIn
+                ? Effect.fail(
+                    new ThreadManagementService.ThreadManagementThreadArchivedError({
+                      threadId: options.refuseDismissIn,
+                    }),
+                  )
+                : Effect.succeed({});
+            }),
+        } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
+        Layer.succeed(CoordinatorCalls, {
+          list: (filter) =>
+            filter.status === "waits-for-you"
+              ? Effect.sync(() => world.cards)
+              : Effect.die(`unexpected status ${filter.status}`),
+          changes: Stream.fromPubSub(callChanges),
+        } satisfies Pick<
+          CoordinatorCalls["Service"],
+          "list" | "changes"
+        > as unknown as CoordinatorCalls["Service"]),
+        Layer.succeed(CoordinatorRegistry, {
+          overseenThreadIds: Effect.sync(() => world.overseen),
+          changes: Stream.fromPubSub(registryChanges),
+        } satisfies Pick<
+          CoordinatorRegistry["Service"],
+          "overseenThreadIds" | "changes"
+        > as unknown as CoordinatorRegistry["Service"]),
+        Layer.succeed(QuestionAnswers, {
+          progress: Effect.sync(() => new Map(world.progress)),
+          changes: Stream.fromPubSub(answerChanges),
+        } satisfies Pick<
+          QuestionAnswers["Service"],
+          "progress" | "changes"
+        > as unknown as QuestionAnswers["Service"]),
+        Layer.succeed(ReadyToTry, {
+          ...(yield* ReadyToTry),
+          list: Effect.sync(() => world.ready),
+          changes: Stream.fromPubSub(readyChanges),
+        }),
+        ServerSettingsModule.ServerSettingsService.layerTest(options.settings),
+        countingRunner,
+        Layer.succeed(HostProcess.HomeDirectory, root),
+        Layer.succeed(HostProcess.Environment, {
+          PATH: `${path.dirname(dpPath)}:/usr/bin:/bin`,
+          FAKE_DP_DIR: root,
+          DISPATCH_INITIATIVES_ROOT: path.join(root, "initiatives"),
+        }),
+      ),
+    ),
+  );
+  const inbox = Context.get(context, QuestionInbox.QuestionInbox);
+  const collect = Effect.fnUntraced(function* <A>(stream: Stream.Stream<A>) {
+    const seen = yield* Queue.unbounded<A>();
+    yield* Stream.runForEach(stream, (item) => Queue.offer(seen, item)).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    return seen;
+  });
+  const states = yield* collect(inbox.changes);
+  // The server remembers for 30 seconds where a command is, or that it is nowhere.
+  const forgetDpPath = TestClock.adjust("31 seconds");
+
+  return {
+    inbox,
+    world,
+    script,
+    list,
+    putThread,
+    dispatched,
+    runs,
+    runStarted,
+    openFolder,
+    settings: Context.get(context, ServerSettingsModule.ServerSettingsService),
+    /** The next state sent to a subscriber. */
+    nextState: Queue.take(states),
+    holdChanges: yield* collect(inbox.holds.changes),
+    install: Effect.andThen(install, forgetDpPath),
+    uninstall: Effect.andThen(fs.remove(dpPath), forgetDpPath),
+    /** Reads dp once more and returns the state that follows. */
+    reread: Effect.andThen(inbox.refresh, inbox.state),
+    listCalls: fs
+      .readFileString(path.join(root, "calls.log"))
+      .pipe(Effect.map((log) => log.split("\n").filter((line) => line === LIST_CALL).length)),
+    cardsChanged: PubSub.publish(callChanges, {
+      kind: "call-changed",
+      callId: CoordinatorCallId.make("call_any"),
+    }),
+    readyChanged: (threadId: ThreadId) => PubSub.publish(readyChanges, threadId),
+    overseenChanged: (threadId: ThreadId) =>
+      PubSub.publish(registryChanges, { kind: "record-changed", threadId }),
+    answersChanged: PubSub.publish(answerChanges, undefined),
+  };
+});
+
+const services = Layer.merge(NodeServices.layer, NodeCrypto.layer);
+
+const harness = (options: Options = {}) =>
+  Effect.andThen(TestClock.setTime(startMs), makeHarness(options)).pipe(Effect.provide(services));
+
+type Harness = Effect.Success<ReturnType<typeof harness>>;
+
+const encodeState = Schema.encodeEffect(Schema.toCodecJson(QuestionInboxState));
+
+const idsOf = (state: QuestionInboxState) => state.questions.map(({ id }) => id);
+
+const heldBy = (h: Harness) =>
+  Effect.map(h.inbox.holds.read, ({ withOpenQuestion, awaitingReady }) => ({
+    withOpenQuestion: [...withOpenQuestion].toSorted(),
+    awaitingReady: [...awaitingReady].toSorted(),
+  }));
+
+it.effect("sorts dp's record into the person's open questions, parked ones and counts", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const h = yield* harness({
+      out: yield* fs.readFileString(SAMPLE_LIST),
+      settings: { chiefThreadId: BOAT },
+    });
+    const bare = {
+      source: "question",
+      initiative: null,
+      options: [],
+      protected: false,
+      estimateUsd: null,
+      endsAt: null,
+      parkedAt: null,
+      threads: [],
+      threadCount: 1,
+      earlier: null,
+      changed: null,
+      wouldPick: null,
+      pending: null,
+      progress: null,
+    };
+    expect(yield* h.inbox.state).toEqual({
+      status: "ok",
+      asOf: START,
+      chiefThreadId: BOAT,
+      questions: [
+        {
+          ...bare,
+          id: "a1a1a1a1a1a1-1",
+          question: "Which colour should the sample kite be?",
+          options: [
+            { key: "red", label: "Red" },
+            { key: "blue", label: "Blue" },
+          ],
+          threads: [{ threadId: KITE, title: "Title of thread-kite" }],
+          threadCount: 2,
+          wouldPick: "blue",
+          raisedAt: "2026-03-09T12:00:00.123456789Z",
+          endsAt: "2026-03-10T12:00:00Z",
+        },
+        {
+          ...bare,
+          id: "b2b2b2b2b2b2-2",
+          question: "Buy the larger box of paper seeds?",
+          initiative: "paper-garden",
+          options: [
+            { key: "yes", label: "Buy it" },
+            { key: "no", label: "Do not buy" },
+          ],
+          protected: true,
+          estimateUsd: 12.5,
+          raisedAt: "2026-03-08T12:00:00Z",
+        },
+        {
+          ...bare,
+          id: "c3c3c3c3c3c3-3",
+          question: "Keep the lighthouse on the map?",
+          earlier: {
+            quote: "I like the lighthouse.",
+            threadId: "thread-map",
+            messageId: "message-7",
+            at: "2026-03-01T09:00:00Z",
+          },
+          changed: "The map now has a second page.",
+          raisedAt: "2026-03-07T12:00:00Z",
+        },
+        {
+          ...bare,
+          id: "d4d4d4d4d4d4-4",
+          question: "Name the sample boat Pebble?",
+          pending: { label: "yes", until: "2026-03-06T12:01:00Z" },
+          raisedAt: "2026-03-06T12:00:00Z",
+        },
+        {
+          ...bare,
+          id: "080808080808-8",
+          question: "Does the toy train need a bell?",
+          threadCount: 0,
+          raisedAt: "2026-03-03T12:00:00Z",
+        },
+      ],
+      questionTotal: 5,
+      parked: [
+        {
+          ...bare,
+          id: "e5e5e5e5e5e5-5",
+          question: "Plant the imaginary hedge this week?",
+          raisedAt: "2026-03-02T12:00:00Z",
+          endsAt: "2026-03-03T12:00:00Z",
+          parkedAt: "2026-03-03T12:00:00Z",
+        },
+      ],
+      notCounted: { coordinator: 1, agents: 1 },
+      ready: [],
+      olderTotal: 0,
+      lastRefusal: null,
+    });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("sends 200 of 700 open questions, the newest, and the true number", () =>
+  Effect.gen(function* () {
+    // Oldest first, so the order cannot come from dp's.
+    const questions = Array.from({ length: 700 }, (_, index) =>
+      question(`${String(index).padStart(12, "0")}-1`, { raisedAt: after(index * MINUTE) }),
+    );
+    const h = yield* harness({ questions });
+    const state = yield* h.inbox.state;
+    expect(state.questionTotal).toBe(700);
+    expect(state.questions).toHaveLength(200);
+    expect(state.questions[0]?.id).toBe("000000000699-1");
+    expect(state.questions.at(-1)?.id).toBe("000000000500-1");
+  }),
+);
+
+it.effect("can always send the list, however long a record's texts are", () =>
+  Effect.gen(function* () {
+    const option = (key: string) => ({ key, label: "L".repeat(200) });
+    const long = {
+      question: "Q".repeat(2500),
+      options: ["", ...Array.from({ length: 9 }, (_, index) => `key-${index}`)].map(option),
+      places: Array.from({ length: 25 }, (_, index) => `thread-${index}`),
+      pending: { choice: "key-0", by: "person", until: after(MINUTE) },
+      earlier: { quote: "E".repeat(1500), link: "thread-1/message-1", at: START },
+    };
+    const h = yield* harness({
+      questions: [
+        question(Q1, long),
+        question(Q2, { earlier: { quote: "Yes", link: " / ", at: START } }),
+      ],
+      threads: long.places.map((id) => appThread(ThreadId.make(id))),
+    });
+    const state = yield* h.inbox.state;
+    yield* encodeState(state);
+    const item = state.questions.find(({ id }) => id === Q1);
+    expect(item?.question).toHaveLength(2000);
+    expect(item?.options.map(({ key }) => key)).toEqual(
+      Array.from({ length: 8 }, (_, index) => `key-${index}`),
+    );
+    expect(item?.pending?.label).toHaveLength(120);
+    expect(item?.earlier?.quote).toHaveLength(1000);
+    expect(item?.threads).toHaveLength(20);
+    expect(item?.threadCount).toBe(25);
+    expect(state.questions.find(({ id }) => id === Q2)?.earlier).toBeNull();
+  }),
+);
+
+it.effect("shows a card and a question about the same decision once", () =>
+  Effect.gen(function* () {
+    const decision = { dir: "/srv/sample/garden", id: "seed-budget" };
+    const h = yield* harness({
+      questions: [
+        question(Q1, { decision }),
+        question(Q2, { for: "coordinator", decision: { dir: decision.dir, id: "for-others" } }),
+      ],
+      cards: [
+        card("call_same", { dispatchDecision: { dir: "/srv/sample/garden/", id: "seed-budget" } }),
+        card("call_other_folder", { dispatchDecision: { dir: "/srv/other", id: "seed-budget" } }),
+        card("call_other_id", {
+          dispatchDecision: { dir: decision.dir, id: "for-others" },
+          createdAt: "2026-03-09T09:00:00.000Z",
+        }),
+        card("call_plain", { threadId: null, createdAt: "2026-03-09T11:30:00.000Z" }),
+      ],
+    });
+    const state = yield* h.nextState;
+    expect(idsOf(state)).toEqual([
+      "call:call_plain",
+      Q1,
+      "call:call_other_folder",
+      "call:call_other_id",
+    ]);
+    expect(state.questionTotal).toBe(4);
+    expect(state.questions[2]).toEqual({
+      id: "call:call_other_folder",
+      source: "call",
+      question: "Paint the sample fence?",
+      initiative: null,
+      options: [
+        { key: "yes", label: "Paint it" },
+        { key: "no", label: "Leave it" },
+      ],
+      protected: false,
+      estimateUsd: null,
+      raisedAt: "2026-03-09T10:00:00.000Z",
+      endsAt: null,
+      parkedAt: null,
+      threads: [{ threadId: KITE, title: "Title of thread-kite" }],
+      threadCount: 1,
+      earlier: null,
+      changed: null,
+      wouldPick: "yes",
+      pending: null,
+      progress: null,
+    });
+
+    h.world.cards = [];
+    yield* h.cardsChanged;
+    expect(idsOf(yield* h.nextState)).toEqual([Q1]);
+    expect(yield* h.listCalls).toBe(1);
+  }),
+);
+
+it.effect("calls dp one second after a delayed answer's time ends", () =>
+  Effect.gen(function* () {
+    const pending = (until: string) => ({ pending: { choice: "yes", by: "person", until } });
+    const h = yield* harness({
+      questions: [question(Q1, pending(after(50_000))), question(Q2, pending(after(30_000)))],
+    });
+    expect(idsOf(yield* h.nextState)).toEqual([Q1, Q2]);
+    yield* TestClock.adjust(30_999);
+    // This read waits for any earlier one, so the count shows that none was made too soon.
+    yield* h.inbox.refresh;
+    expect(yield* h.listCalls).toBe(2);
+    yield* h.list(question(Q1, pending(after(50_000))));
+    yield* TestClock.adjust(1);
+    expect(idsOf(yield* h.nextState)).toEqual([Q1]);
+    expect(yield* h.listCalls).toBe(3);
+
+    yield* h.list();
+    yield* TestClock.adjust(20_000);
+    expect(idsOf(yield* h.nextState)).toEqual([]);
+    expect(yield* h.listCalls).toBe(4);
+  }),
+);
+
+it.effect("lists once a minute, also while dp still shows an answer whose time has passed", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [
+        question(Q1, { pending: { choice: "yes", by: "person", until: after(-10_000) } }),
+      ],
+    });
+    yield* h.nextState;
+    yield* TestClock.adjust(MINUTE - 1);
+    yield* h.inbox.refresh;
+    expect(yield* h.listCalls).toBe(2);
+    yield* h.list(question(Q2));
+    yield* TestClock.adjust(1);
+    expect(idsOf(yield* h.nextState)).toEqual([Q2]);
+    expect(yield* h.listCalls).toBe(3);
+  }),
+);
+
+// Real file events arrive on wall-clock time. The bound is shorter than the minute between reads,
+// so only the folder's own change can make this pass.
+it.live.each([
+  { name: "is there", folder: "initiatives/.questions/open" },
+  { name: "appears with the first question", folder: "initiatives" },
+  { name: "appears together with dispatch's own", folder: "." },
+])("sends the new list when the record's folder $name", ({ folder }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const h = yield* makeHarness({ folder }).pipe(Effect.provide(services));
+    expect(idsOf(yield* h.nextState)).toEqual([]);
+    yield* h.list(question(Q1));
+    yield* fs.makeDirectory(h.openFolder, { recursive: true });
+    yield* fs.writeFileString(`${h.openFolder}/${Q1}.json`, "{}");
+    expect(idsOf(yield* h.nextState.pipe(Effect.timeout("30 seconds")))).toEqual([Q1]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("never runs two reads at once, and reads once more for changes during one", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1)] });
+    yield* h.nextState;
+    yield* Queue.take(h.runStarted);
+
+    const gate = yield* Deferred.make<void>();
+    h.world.gate = gate;
+    const first = yield* Effect.forkChild(h.inbox.refresh, { startImmediately: true });
+    yield* Queue.take(h.runStarted);
+    const during = yield* Effect.forEach([1, 2, 3], () =>
+      Effect.forkChild(h.inbox.refresh, { startImmediately: true }),
+    );
+    yield* h.list(question(Q2));
+    yield* Deferred.succeed(gate, undefined);
+    yield* Fiber.join(first);
+    yield* Effect.forEach(during, Fiber.join);
+    expect(idsOf(yield* h.inbox.state)).toEqual([Q2]);
+    expect(yield* h.listCalls).toBe(3);
+    expect(h.runs.mostAtOnce).toBe(1);
+  }),
+);
+
+it.effect("sends a state only when it differs from the last", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1)] });
+    yield* h.nextState;
+    yield* TestClock.adjust(1_000);
+    expect((yield* h.reread).asOf).toBe(after(1_000));
+    yield* h.cardsChanged;
+    yield* h.list(question(Q2));
+    yield* h.reread;
+    expect(idsOf(yield* h.nextState)).toEqual([Q2]);
+  }),
+);
+
+it.effect("follows the thread the person marks as Chief", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    expect((yield* h.nextState).chiefThreadId).toBeNull();
+    yield* h.settings.updateSettings({ chiefThreadId: KITE });
+    expect((yield* h.nextState).chiefThreadId).toBe(KITE);
+  }),
+);
+
+it.effect("lays an answer's progress over its question until dp has been read again", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1), question(Q2)] });
+    yield* h.nextState;
+    h.world.progress.set(Q1, { status: "recording", label: "Red", detail: null, reason: null });
+    yield* h.answersChanged;
+    const progressIn = (state: QuestionInboxState) =>
+      state.questions.map(({ id, progress }) => [id, progress]);
+    expect(progressIn(yield* h.nextState)).toEqual([
+      [Q1, { status: "recording", label: "Red", detail: null }],
+      [Q2, null],
+    ]);
+
+    h.world.progress.set(Q1, { status: "failed", label: "Red", detail: "No.", reason: "refused" });
+    yield* h.answersChanged;
+    expect(progressIn(yield* h.nextState)).toEqual([
+      [Q1, { status: "failed", label: "Red", detail: "No." }],
+      [Q2, null],
+    ]);
+    yield* h.inbox.refresh;
+
+    yield* h.list(question(Q2));
+    h.world.progress.clear();
+    yield* h.answersChanged;
+    expect(progressIn(yield* h.nextState)).toEqual([[Q2, null]]);
+  }),
+);
+
+const FAILURES = [
+  { status: "dp-missing", fail: (h: Harness) => h.uninstall },
+  {
+    status: "dp-too-old",
+    fail: (h: Harness) => h.script("", "unknown command\nERROR_CODE=unknown_command\n", 2),
+  },
+  { status: "failed", fail: (h: Harness) => h.script("", "disk trouble\n", 1) },
+] as const;
+
+it.effect.each(FAILURES)(
+  "says $status, keeps the last good questions for 30 minutes and still shows the rest",
+  ({ status, fail }) =>
+    Effect.gen(function* () {
+      const h = yield* harness({
+        questions: [question(Q1), question(Q2, { for: "agent" })],
+        cards: [card("call_1")],
+        ready: [ready(KITE, START)],
+      });
+      const good = yield* h.nextState;
+      expect(idsOf(good)).toEqual([Q1, "call:call_1"]);
+      expect(good.ready).toHaveLength(1);
+
+      yield* fail(h);
+      yield* TestClock.adjust(1_000);
+      expect(yield* h.reread).toEqual({ ...good, status });
+      expect(yield* h.nextState).toEqual({ ...good, status });
+
+      yield* TestClock.setTime(startMs + 30 * MINUTE - 1);
+      expect(yield* h.reread).toEqual({ ...good, status });
+
+      yield* TestClock.setTime(startMs + 30 * MINUTE);
+      expect(yield* h.reread).toEqual({
+        ...good,
+        status,
+        questions: good.questions.slice(1),
+        questionTotal: 1,
+        notCounted: { coordinator: 0, agents: 0 },
+      });
+    }),
+);
+
+it.effect("shows cards and ready entries when dp was never read, and recovers", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      installed: false,
+      questions: [question(Q1)],
+      cards: [card("call_1")],
+      ready: [ready(KITE, START)],
+    });
+    const state = yield* h.nextState;
+    expect(state).toMatchObject({ status: "dp-missing", asOf: null, questionTotal: 1 });
+    expect(idsOf(state)).toEqual(["call:call_1"]);
+    expect(state.ready.map(({ threadId }) => threadId)).toEqual([KITE]);
+
+    yield* h.install;
+    const recovered = yield* h.reread;
+    expect(recovered).toMatchObject({ status: "ok", asOf: after(31_000) });
+    expect(idsOf(recovered)).toEqual([Q1, "call:call_1"]);
+  }),
+);
+
+const TEXT = "Which colour should the sample kite be?";
+const dismissals = (h: Harness) =>
+  h.dispatched.map((command) =>
+    command.type === "thread.question.dismiss"
+      ? [command.threadId, command.questionKey]
+      : command.type,
+  );
+
+it.effect("dismisses exactly the same question in the threads a closed one names", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1, { places: [BOAT, KITE, "thread-gone", STRING] })],
+      threads: [
+        appThread(KITE, {
+          openQuestions: [
+            askedInThread("same", "Which colour  should the\tsample kite be?"),
+            askedInThread("other-case", TEXT.toLowerCase()),
+            askedInThread("longer", `${TEXT} Soon?`),
+            askedInThread("call-1234", TEXT),
+          ],
+        }),
+        appThread(STRING, { openQuestions: [askedInThread("same-too", TEXT)] }),
+        appThread(BOAT, { openQuestions: [askedInThread("refused", TEXT)] }),
+        appThread(ThreadId.make("thread-unnamed"), {
+          openQuestions: [askedInThread("unnamed", TEXT)],
+        }),
+      ],
+      refuseDismissIn: BOAT,
+    });
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([]);
+
+    yield* h.list();
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([
+      [BOAT, "refused"],
+      [KITE, "same"],
+      [STRING, "same-too"],
+    ]);
+  }),
+);
+
+it.effect.each([
+  { name: "it is parked", next: question(Q1, { parkedAt: START }) },
+  { name: "the same question is raised again", next: question(Q2) },
+])("keeps the question in its thread when $name", ({ next }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1)],
+      threads: [appThread(KITE, { openQuestions: [askedInThread("same", TEXT)] })],
+    });
+    yield* h.inbox.state;
+    yield* h.list(next);
+    yield* h.reread;
+    expect(dismissals(h)).toEqual([]);
+  }),
+);
+
+it.effect.each(FAILURES)("dismisses nothing after a read that ends $status", ({ status, fail }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      questions: [question(Q1)],
+      threads: [appThread(KITE, { openQuestions: [askedInThread("same", TEXT)] })],
+    });
+    yield* h.inbox.state;
+    yield* fail(h);
+    expect((yield* h.reread).status).toBe(status);
+    yield* TestClock.setTime(startMs + 31 * MINUTE);
+    expect((yield* h.reread).questions).toEqual([]);
+    expect(dismissals(h)).toEqual([]);
+
+    if (status === "dp-missing") yield* h.install;
+    yield* h.list();
+    expect((yield* h.reread).status).toBe("ok");
+    expect(dismissals(h)).toEqual([[KITE, "same"]]);
+  }),
+);
+
+it.effect("holds threads with a question for the person, and overseen ones without a report", () =>
+  Effect.gen(function* () {
+    const [asked, parked, forOthers, reported, aged, finished, quiet] = [
+      "asked",
+      "parked",
+      "for-others",
+      "reported",
+      "aged",
+      "finished",
+      "quiet",
+    ].map((id) => ThreadId.make(id)) as [
+      ThreadId,
+      ThreadId,
+      ThreadId,
+      ThreadId,
+      ThreadId,
+      ThreadId,
+      ThreadId,
+    ];
+    const questions = [
+      question(Q1, { places: [asked] }),
+      question(Q2, { places: [parked], parkedAt: START }),
+      question("333333333333-3", { places: [forOthers], for: "coordinator" }),
+    ];
+    const h = yield* harness({
+      questions,
+      ready: [
+        ready(reported, START),
+        ready(aged, START, { agedOutAt: START, doneAt: START }),
+        ready(finished, START, night),
+      ],
+      overseen: [reported, aged, finished, quiet],
+    });
+    expect(yield* heldBy(h)).toEqual({
+      withOpenQuestion: [asked, parked],
+      awaitingReady: [finished, quiet],
+    });
+
+    yield* h.list(...questions.slice(1));
+    yield* h.inbox.refresh;
+    expect(yield* Queue.take(h.holdChanges)).toBe(asked);
+
+    h.world.ready = [...h.world.ready, ready(finished, after(1))];
+    yield* h.readyChanged(finished);
+    expect(yield* Queue.take(h.holdChanges)).toBe(finished);
+
+    h.world.overseen = [...h.world.overseen, forOthers];
+    yield* h.overseenChanged(forOthers);
+    expect(yield* Queue.take(h.holdChanges)).toBe(forOthers);
+
+    expect(yield* heldBy(h)).toEqual({
+      withOpenQuestion: [parked],
+      awaitingReady: [forOthers, quiet],
+    });
+  }),
+);
+
+it.effect("holds every overseen thread and no other until dp has been read", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      installed: false,
+      questions: [question(Q1, { places: [KITE] })],
+      ready: [ready(BOAT, START)],
+      overseen: [BOAT, STRING],
+    });
+    expect(yield* heldBy(h)).toEqual({
+      withOpenQuestion: [],
+      awaitingReady: [BOAT, STRING],
+    });
+
+    yield* h.install;
+    yield* h.inbox.refresh;
+    expect(yield* heldBy(h)).toEqual({ withOpenQuestion: [KITE], awaitingReady: [STRING] });
+    expect(new Set([yield* Queue.take(h.holdChanges), yield* Queue.take(h.holdChanges)])).toEqual(
+      new Set([KITE, BOAT]),
+    );
+  }),
+);
+
+it.effect("shows the newest 100 ready entries and gives the others on request", () =>
+  Effect.gen(function* () {
+    const deleted = ThreadId.make("thread-deleted");
+    const recent = Array.from({ length: 101 }, (_, index) => ready(KITE, after(index * MINUTE)));
+    const entries = [
+      ready(STRING, after(-3 * MINUTE), { agedOutAt: START }),
+      ready(STRING, after(500 * MINUTE), { agedOutAt: START }),
+      ready(deleted, after(-2 * MINUTE), { agedOutAt: START }),
+      ready(deleted, after(600 * MINUTE)),
+      ...recent,
+    ];
+    const h = yield* harness({
+      threads: [
+        appThread(KITE),
+        appThread(STRING, { settledOverride: "settled", settledAt: createdAt }),
+        appThread(deleted, { deletedAt: createdAt }),
+      ],
+      ready: entries,
+    });
+    const state = yield* h.inbox.state;
+    expect(state.ready).toHaveLength(100);
+    expect(state.ready[0]).toEqual({
+      ...ready(KITE, after(100 * MINUTE)),
+      threadTitle: "Title of thread-kite",
+      settled: false,
+    });
+    expect(state.ready.at(-1)?.reportedAt).toBe(after(MINUTE));
+    expect(state.olderTotal).toBe(3);
+    const older = { threadTitle: "Title of thread-string", settled: true };
+    expect(yield* h.inbox.older).toEqual([
+      { ...ready(STRING, after(500 * MINUTE), { agedOutAt: START }), ...older },
+      { ...ready(KITE, START), threadTitle: "Title of thread-kite", settled: false },
+      { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
+    ]);
+  }),
+);
+
+it.effect("names a linked pull request that was never read until its state is known", () =>
+  Effect.gen(function* () {
+    const linked = (state: "merged" | null) =>
+      appThread(KITE, {
+        pullRequests: [
+          pullRequest(1, state),
+          pullRequest(2, "merged"),
+          pullRequest(3, null, "stack-dismissed"),
+        ],
+      });
+    const h = yield* harness({ threads: [linked(null)], ready: [ready(KITE, START)] });
+    const shown = {
+      ...ready(KITE, START),
+      threadTitle: "Title of thread-kite",
+      settled: false,
+    };
+    expect((yield* h.inbox.state).ready).toEqual([
+      { ...shown, unreadPullRequests: ["https://github.com/acme/kite/pull/1"] },
+    ]);
+    yield* h.putThread(linked("merged"));
+    expect((yield* h.inbox.state).ready).toStrictEqual([shown]);
+  }),
+);
