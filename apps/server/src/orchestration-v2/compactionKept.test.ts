@@ -38,6 +38,11 @@ const closePair = [
   summary("later of the pair"),
 ];
 
+const nearestWithoutSummary = {
+  earlier: [boundary("2026-03-01T10:00:00.000Z"), summary("earlier")],
+  nearest: [boundary("2026-03-01T10:00:08.000Z")],
+};
+
 const read = Effect.fnUntraced(function* (contents: string, completedAt: string) {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-compaction-kept-" });
@@ -114,6 +119,30 @@ const cases: ReadonlyArray<Case> = [
     name: "a boundary 11 seconds after the time",
     rows: [boundary(FIRST), summary("kept")],
     at: "2026-03-01T09:59:49.000Z",
+    expected: null,
+  },
+  {
+    name: "a boundary 10.001 seconds before the time",
+    rows: [boundary(FIRST), summary("kept")],
+    at: "2026-03-01T10:00:10.001Z",
+    expected: null,
+  },
+  {
+    name: "a boundary 10.001 seconds after the time",
+    rows: [boundary(FIRST), summary("kept")],
+    at: "2026-03-01T09:59:49.999Z",
+    expected: null,
+  },
+  {
+    name: "a nearest boundary without a summary after an earlier one with it",
+    rows: [...nearestWithoutSummary.earlier, ...nearestWithoutSummary.nearest],
+    at: "2026-03-01T10:00:05.000Z",
+    expected: null,
+  },
+  {
+    name: "a nearest boundary without a summary before an earlier one with it",
+    rows: [...nearestWithoutSummary.nearest, ...nearestWithoutSummary.earlier],
+    at: "2026-03-01T10:00:05.000Z",
     expected: null,
   },
   {
