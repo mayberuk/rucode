@@ -1,26 +1,41 @@
 # Client parity
 
-RuCode is one product on every client. The most common defect in this repo is a change that reaches one client and leaves the others behind: a feature built on web that mobile never gets, or a bug fixed in one client's copy of some logic while the other copies keep it. This page is what authors and reviewers (AGENTS.md, the `Surface Parity` check, CodeRabbit) hold changes to.
+RuCode is one product on every client. The most common defect in this repo is a change that reaches one client and leaves the others behind: a feature that works on a desktop screen and falls apart on a phone, or a bug fixed in one client's copy of some logic while the other copies keep it. This page is what authors and reviewers (AGENTS.md, the `Surface Parity` check, CodeRabbit) hold changes to.
 
 ## Clients
 
 - **Web** (`apps/web`), which **desktop** (`apps/desktop`) wraps and extends through Electron IPC.
-- **`apps/mobile`**, the React Native app shipping today.
-- **`apps/mobile-nitro`**, the Nitro UI client that will supersede `apps/mobile`. Every mobile change lands there too, not only in `apps/mobile`.
+- **The web app on a phone**, opened from the Home Screen. It is the same code as web, so it is a layout and touch requirement, not a second build.
 
-A new feature, or a change to something a user does or sees, ships on every client in the same PR. A follow-up, "deferred", "later", "separate PR", "next PR in the stack" or "out of scope" is not a way to leave a client out: if the work is too large for one PR, the PR is too large, not the client optional.
+A new feature, or a change to something a user does or sees, ships on all of these in the same PR. A follow-up, "deferred", "later", "separate PR", "next PR in the stack" or "out of scope" is not a way to leave the phone out: if the work is too large for one PR, the PR is too large, not the phone optional.
+
+## On a phone
+
+A feature works well on a phone when someone can finish the same task there with a thumb:
+
+- At 390 px wide nothing scrolls sideways, is cut off, or hides behind the notch or the home indicator.
+- Everything that shows on hover also opens with a tap or a long press.
+- Controls are large enough to tap, and the on-screen keyboard doesn't cover the field or the button that goes with it.
+- There is a way back inside the app, because a Home Screen app has no browser buttons.
+- Coming back after the phone was locked shows current state, not a stale screen.
+
+## The native apps
+
+`apps/mobile` (React Native) and `apps/mobile-nitro` (Nitro UI) are upstream T3 Code's. RuCode adds no new features to them, because each one would be built twice more for apps we don't ship. They keep what they have:
+
+- Don't break them. Contract changes stay readable by an app that doesn't know the new field, and both still build.
+- A fix in `packages/client-runtime` reaches them, and that is enough.
+- Fixing a bug in a native app is welcome but never required.
 
 ## What may stay on one client
 
-Leaving a client out needs a reason in the PR's **Surfaces** section, and only these count:
+Leaving web, desktop or the phone out needs a reason in the PR's **Surfaces** section, and only these count:
 
-- Desktop and web: Electron windows and pop-outs, desktop install and update flows, hover.
-- Mobile (may skip web and desktop, never one of the two mobile clients): haptics, widgets, Live Activities, camera, swipe gestures, native navigation.
-- Any client: it does not have the changed feature at all (a fix to a settings page that client never had). Name the feature and entry point it lacks; reviewers check it. A _new_ feature never uses this reason: it is built on every client.
+- Desktop only: Electron windows and pop-outs, install and update flows, multi-window drag and drop.
+- Not on a phone: keyboard shortcuts, and panels that need a wide screen, when the same task has another way in on the phone. Name that way.
+- Phone only: install and Home Screen behaviour, phone alerts, swipe gestures.
 
 A reason excuses only the omission it explains, and only the platform-bound piece: the rest of the feature still ships everywhere it works without that piece.
-
-Keyboard shortcuts are not on this list. A shortcut for a core command (send, new thread, switch threads, stop, model or effort) belongs on both mobile clients too, because iPad with a hardware keyboard is supported. Only shortcuts for desktop-only features stay on web.
 
 ## Shared logic
 
@@ -36,4 +51,4 @@ A capability a user triggers is a service method that an MCP tool (`apps/server/
 
 ## The Surfaces section
 
-Every PR that touches a client, a contract or a user-triggered capability fills in the template's **Surfaces** section: one line each for web/desktop, `apps/mobile`, `apps/mobile-nitro`, `client-runtime` and agents. A client line says "done", or names the feature left out and which reason above applies. The `client-runtime` and agents lines may instead say why none was needed ("rendering only", "no new capability"). "N/A", a follow-up link, "deferred" or a deleted section is not a reason.
+Every PR that touches a client, a contract or a user-triggered capability fills in the template's **Surfaces** section: one line each for web/desktop, the web app on a phone, `client-runtime` and agents. A client line says "done", or names the feature left out and which reason above applies. The phone line says how it was checked. The `client-runtime` and agents lines may instead say why none was needed ("rendering only", "no new capability"). "N/A", a follow-up link, "deferred" or a deleted section is not a reason. A PR that touches `apps/mobile` or `apps/mobile-nitro` adds a line for it.

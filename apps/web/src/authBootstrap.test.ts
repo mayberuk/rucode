@@ -15,7 +15,8 @@ import { installEnvironmentHttpTest } from "../test/environmentHttpTest";
 import { __setPrimaryHttpRunnerForTests } from "./lib/runtime";
 
 type TestWindow = {
-  location: URL;
+  location: URL & { reload?: () => void };
+  localStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   history: {
     state: unknown;
     replaceState: (_data: unknown, _unused: string, url?: string) => void;
@@ -89,6 +90,14 @@ function createSignal() {
   });
   return { promise, resolve };
 }
+
+// What FetchHttpClient yields when nothing listens on the backend port.
+const connectionRefused = new HttpClientError.HttpClientError({
+  reason: new HttpClientError.TransportError({
+    request: HttpClientRequest.get("http://localhost:3773/api/auth/session"),
+    cause: new TypeError("Failed to fetch"),
+  }),
+});
 
 let disposeHttpTest: (() => Promise<void>) | undefined;
 
@@ -166,6 +175,37 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
   });
 
+  it("opens unreachable only while the server last said this browser is signed in", async () => {
+    const testApi = await installAuthApi({ session: () => unauthenticatedSession(LOOPBACK_AUTH) });
+    let reachable = false;
+    __setPrimaryHttpRunnerForTests((effect) =>
+      reachable ? testApi.run(effect) : Promise.reject(connectionRefused),
+    );
+    const stored = new Map([
+      ["t3code:primary-signed-in:v1", "true"],
+      ["t3code:primary-environment:v1", '{"environmentId":"env-1","label":"Devbox"}'],
+    ]);
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.localStorage = {
+      getItem: (key) => stored.get(key) ?? null,
+      setItem: (key, value) => void stored.set(key, value),
+      removeItem: (key) => void stored.delete(key),
+    };
+    const reload = vi.fn();
+    testWindow.location.reload = reload;
+    const { readSavedPrimary } = await import("./environments/primary/savedPrimary");
+    const { resolveInitialServerAuthGateState } = await import("./environments/primary");
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    await expect(resolveInitialServerAuthGateState()).resolves.toEqual({ status: "authenticated" });
+    expect(readSavedPrimary()).toEqual({ environmentId: "env-1", label: "Devbox" });
+
+    reachable = true;
+    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(readSavedPrimary()).toBeNull();
+  });
+
   it("retries the desktop bootstrap while the backend is still unreachable", async () => {
     const nextSession = sequence(
       unauthenticatedSession(DESKTOP_AUTH),
@@ -174,13 +214,6 @@ describe("resolveInitialServerAuthGateState", () => {
     const testApi = await installAuthApi({
       session: nextSession,
       browserSession: () => Effect.succeed(browserSession(["orchestration:read", "access:write"])),
-    });
-    // What FetchHttpClient yields when nothing listens on the backend port.
-    const connectionRefused = new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({
-        request: HttpClientRequest.get("http://localhost:3773/api/auth/session"),
-        cause: new TypeError("Failed to fetch"),
-      }),
     });
     let unreachableAttempts = 1;
     __setPrimaryHttpRunnerForTests((effect) => {

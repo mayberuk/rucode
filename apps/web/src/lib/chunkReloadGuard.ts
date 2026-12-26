@@ -36,7 +36,11 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-export const chunkLoadState = { reloadScheduled: false };
+export const chunkLoadState = {
+  reloadScheduled: false,
+  /** Set while the app runs from its saved copy: a reload would open the same copy again. */
+  openedOffline: false,
+};
 
 let pendingOptionalLoads = 0;
 const optionalChunkErrors = new WeakSet<object>();
@@ -78,7 +82,7 @@ export function trackRequiredChunkLoad<T>(load: () => Promise<T>): Promise<T> {
 }
 
 function scheduleChunkReload(): boolean {
-  if (!reloadOnceForChunkLoadError()) return false;
+  if (chunkLoadState.openedOffline || !reloadOnceForChunkLoadError()) return false;
   chunkLoadState.reloadScheduled = true;
   return true;
 }

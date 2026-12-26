@@ -3739,6 +3739,8 @@
   "76711c22a3f59fcb": "Clipboard API is unavailable while copying error-report.",
   "7a679c7892b828b7": "Failed to copy error-report to the clipboard.",
   "207c38a9d85f6d9a": "An unexpected router error occurred.",
+  "a1138897ab6955a4": "This page needs a connection",
+  "40e03efea1e97cb9": "It isn't saved on this device. Open it again when you're connected.",
   "8e4277cf7192b12d": "Something went wrong.",
   "8aaa4a65ac8ecb40": "Copy error",
   "f08afb1daf7281d0": "Page not found",
