@@ -21,7 +21,13 @@ const manifest = (name: string, dependencies: Record<string, string> = {}) =>
 
 // A checkout as pnpm leaves it, with relative links between workspace packages.
 function writeCheckout(root: string) {
-  write(root, "pnpm-workspace.yaml", "packages:\n  - packages/*\n  - scripts\n");
+  write(
+    root,
+    "pnpm-workspace.yaml",
+    'packages:\n  - packages/*\n# not a key\n  - "!packages/skip"\n  - scripts',
+  );
+  // Excluded, so its name must not shadow the third-party dependency.
+  write(root, "packages/skip/package.json", manifest("third"));
   write(root, "package.json", manifest("root"));
   write(root, "packages/neighbour/package.json", manifest("@fake/neighbour"));
   write(root, "packages/neighbour/index.ts", "export const value: number = 1;\n");

@@ -30,16 +30,28 @@ interface Manifest {
 const readManifest = (dir: string): Manifest =>
   JSON.parse(NodeFS.readFileSync(NodePath.join(copy, dir, "package.json"), "utf8"));
 
-const workspaceGlobs = /^packages:\n((?:[ \t]+.*\n|\n)+)/mu
-  .exec(NodeFS.readFileSync(NodePath.join(copy, "pnpm-workspace.yaml"), "utf8"))?.[1]
-  ?.matchAll(/^[ \t]+- +["']?([^"'#\s]+)/gmu);
-if (!workspaceGlobs) throw new Error("pnpm-workspace.yaml lists no packages.");
+const lines = NodeFS.readFileSync(NodePath.join(copy, "pnpm-workspace.yaml"), "utf8").split("\n");
+const start = lines.indexOf("packages:") + 1;
+if (start === 0) throw new Error("pnpm-workspace.yaml lists no packages.");
+const rest = lines.slice(start);
+// Comments and blank lines may sit anywhere in the list; the next key ends it.
+const end = rest.findIndex((line) => !/^(?:\s|#|$)/u.test(line));
+const globs = (end === -1 ? rest : rest.slice(0, end)).flatMap(
+  (line) => /^\s+- +["']?([^"'#\s]+)/u.exec(line)?.[1] ?? [],
+);
+const excluded = globs
+  .filter((glob) => glob.startsWith("!"))
+  .map((glob) => `${glob.slice(1)}/package.json`);
 
 const members = [
   ".",
-  ...Array.from(workspaceGlobs, (match) => `${match[1]}/package.json`).flatMap((pattern) =>
-    NodeFS.globSync(pattern, { cwd: copy }).map((file) => NodePath.dirname(file)),
-  ),
+  ...globs
+    .filter((glob) => !glob.startsWith("!"))
+    .flatMap((glob) =>
+      NodeFS.globSync(`${glob}/package.json`, { cwd: copy, exclude: excluded }).map((file) =>
+        NodePath.dirname(file),
+      ),
+    ),
 ];
 const manifests = new Map(members.map((dir) => [dir, readManifest(dir)]));
 const workspacePackages = new Map(
