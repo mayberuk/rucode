@@ -13456,6 +13456,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " körning"], "other": [["count"], " körningar"] }]],
   "5c150959cec68613": "Inget att övervaka än. Trådar du lämnar över till koordinatorn visas här.",
   "a6bb74ea6e6015a2": "Granska",
+  "9f1ed423148bc91a": ["Trådar som sköts av ", ["name"], ": ", ["count"]],
   "ca5d9f371323d47a": ["Okänt sedan ", ["time"]],
   "55b5a56b6aca8be0": "Övervakas av koordinatorn, behöver uppmärksamhet",
   "9be07b0fd8666deb": "Övervakas av koordinatorn",

@@ -13731,6 +13731,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " ejecución"], "other": [["count"], " ejecuciones"] }]],
   "5c150959cec68613": "Nada que supervisar todavía. Aquí aparecen los hilos que entregas al coordinador.",
   "a6bb74ea6e6015a2": "Revisar",
+  "9f1ed423148bc91a": ["Hilos a cargo de ", ["name"], ": ", ["count"]],
   "ca5d9f371323d47a": ["Desconocido desde ", ["time"]],
   "55b5a56b6aca8be0": "Supervisado por el coordinador, necesita atención",
   "9be07b0fd8666deb": "Supervisado por el coordinador",

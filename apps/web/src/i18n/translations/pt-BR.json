@@ -13682,6 +13682,7 @@
   "53df0600313b6fc3": [["count", "plural", { "one": [["count"], " execução"], "many": [["count"], " execuções"], "other": [["count"], " execuções"] }]],
   "5c150959cec68613": "Nada para supervisionar ainda. Os threads que você entrega ao coordenador aparecem aqui.",
   "a6bb74ea6e6015a2": "Revisar",
+  "9f1ed423148bc91a": ["Threads conduzidas por ", ["name"], ": ", ["count"]],
   "ca5d9f371323d47a": ["Desconhecido desde ", ["time"]],
   "55b5a56b6aca8be0": "Supervisionado pelo coordenador, precisa de atenção",
   "9be07b0fd8666deb": "Supervisionado pelo coordenador",

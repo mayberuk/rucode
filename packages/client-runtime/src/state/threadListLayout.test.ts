@@ -143,7 +143,7 @@ describe("buildThreadListItems", () => {
     );
   });
 
-  it("leaves out a thread a coordinator runs until it is released or waits for the person", () => {
+  it("keeps the threads a coordinator runs on their own shelf until they are released or wait for the person", () => {
     const base = active!;
     const thread = (id: string, shell: Partial<OrchestrationV2ThreadShell> = {}) => ({
       ...presentThreadShell(base.environmentId, {
@@ -182,22 +182,56 @@ describe("buildThreadListItems", () => {
       }),
       { ...thread("subagent-approval"), pendingSubagentRequest: "approval" as const },
       thread("released", { overseenByThreadId: null }),
+      { ...thread("held"), snoozedAt: NOW, snoozedUntil: "2026-06-03T09:00:00.000Z" },
+      { ...thread("finished"), settledOverride: "settled" as const },
+      {
+        ...thread("own-snoozed", { overseenByThreadId: null }),
+        snoozedAt: NOW,
+        snoozedUntil: "2026-06-03T09:00:00.000Z",
+      },
     ];
-    const list = (input: { searchQuery?: string; selectedThreadKey?: string } = {}) =>
-      buildThreadListItems({
-        threads,
-        environmentId: null,
-        searchQuery: "",
-        now: NOW,
-        ...input,
-      }).items.map((item) => item.thread.id);
+    const layoutOf = (input: Partial<Parameters<typeof buildThreadListItems>[0]> = {}) =>
+      buildThreadListItems({ threads, environmentId: null, searchQuery: "", now: NOW, ...input });
+    const list = (input: Parameters<typeof layoutOf>[0] = {}) =>
+      layoutOf(input).items.map((item) => item.thread.id);
 
-    const listed = ["approval", "secret", "sign-in", "subagent-approval", "released"];
-    expect(list().toSorted()).toEqual(listed.toSorted());
-    expect(list({ selectedThreadKey: `${base.environmentId}:driver` }).toSorted()).toEqual(
-      ["driver", ...listed].toSorted(),
-    );
+    const listed = ["approval", "secret", "sign-in", "subagent-approval", "released"].toSorted();
+    const keyOf = (id: string) => `${base.environmentId}:${id}`;
+    expect(list().toSorted()).toEqual(listed);
+    expect(layoutOf()).toMatchObject({ coordinatedCount: 4, coordinatedShelfHeaderIndex: 5 });
+    // The open thread keeps its row on the closed shelf, a finished one included.
+    expect(list({ selectedThreadKey: keyOf("driver") }).slice(5)).toEqual(["driver"]);
+    expect(list({ selectedThreadKey: keyOf("finished") }).slice(5)).toEqual(["finished"]);
     expect(list({ searchQuery: "Overseen driver" })).toEqual(["driver"]);
+
+    const expanded = layoutOf({ coordinatedShelfExpanded: true, snoozedShelfExpanded: true });
+    const rows = buildThreadListRowItems({
+      ...expanded,
+      pendingTasks: [],
+      coordinatedShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      activeReorderEnvironmentIds: new Set([base.environmentId]),
+    });
+    expect(
+      rows.slice(0, 5).every((row) => row.type === "list-thread" && row.reorderSupported),
+    ).toBe(true);
+    expect(rows[5]).toMatchObject({ type: "list-coordinated-shelf", count: 4, expanded: true });
+    expect(
+      rows
+        .slice(6, 10)
+        .map((row) =>
+          row.type === "list-thread"
+            ? [row.item.thread.id, row.item.variant, row.reorderSupported]
+            : row.type,
+        )
+        .toSorted(),
+    ).toEqual([
+      ["driver", "card", false],
+      ["failed", "card", false],
+      ["held", "slim", false],
+      ["recorded-question", "card", false],
+    ]);
+    expect(rows.slice(10).map((row) => row.type)).toEqual(["list-snoozed-shelf", "list-thread"]);
   });
 
   it("lays out collapsible group headings and shares snooze wake labels", () => {
