@@ -200,7 +200,10 @@ export class UsageLedgerStore extends Context.Service<
     readonly sessionsActiveSince: (
       since: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<LedgerActiveSession>, Failure>;
-    /** Sessions with rows under `initiative`, none of them from before `since`. */
+    /**
+     * Sessions with rows under `initiative`, none of them from before `since`. Sessions the registry
+     * named as the coordinator are left out: it names one at a time, so it can't confirm them later.
+     */
     readonly initiativeSessionsSince: (
       initiative: string,
       since: DateTime.Utc,
@@ -784,7 +787,7 @@ const make = Effect.gen(function* () {
         SELECT session_id FROM usage_records
         WHERE initiative = ${initiative} AND session_id IS NOT NULL
         GROUP BY session_id
-        HAVING min(at) >= ${DateTime.toEpochMillis(since)}
+        HAVING min(at) >= ${DateTime.toEpochMillis(since)} AND max(source = 'coordinator') = 0
       `,
     );
     return rows.map((row) => row.session_id);
@@ -799,7 +802,9 @@ const make = Effect.gen(function* () {
       yield* withSql(
         "moveSessionInitiative",
         (sql) => sql`
-          UPDATE usage_records SET initiative = ${input.to}
+          UPDATE usage_records SET
+            initiative = ${input.to},
+            source = CASE WHEN ${input.to} IS NULL AND source = 'dispatch' THEN 'terminal' ELSE source END
           WHERE session_id = ${input.sessionId} AND initiative = ${input.from}
         `,
       );

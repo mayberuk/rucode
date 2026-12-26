@@ -41,15 +41,13 @@ const SHELL_WORDS = new Set([
   "[",
   "[[",
 ]);
-// Other programs that only print. `FILTER_PROGRAMS`, `sed`, `awk` and `date` have their own checks.
+// Other programs that only print, with any flag.
 const READERS = new Set([
   "basename",
   "diff",
   "dirname",
   "du",
-  "file",
   "ls",
-  "mktemp",
   "nl",
   "pwd",
   "readlink",
@@ -59,7 +57,13 @@ const READERS = new Set([
   "uptime",
   "which",
 ]);
-const SED_WRITE = /(?:^|[;/}\d$])[gIp\d]*w\s/;
+const BLOCK_ENDS = new Set(["done", "fi", "}"]);
+const SYSTEM_BIN = /^\/(?:usr\/)?bin\/[^/]+$/;
+// Only addresses, `p`, `d`, `q`, `=` and `s`, whose `e` and `w` flags run a command and write a file.
+const SED_ADDRESS = String.raw`(?:\d+|\$|/(?:[^/\\]|\\.)*/I?)`;
+const SED_PRINTS = new RegExp(
+  String.raw`^(?:\s*(?:${SED_ADDRESS}(?:,(?:${SED_ADDRESS}|\+\d+))?[ \t]*!?)?(?:[pdq=]|s([^\w\s\\])(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gIp\d]*)[ \t]*(?:;|\n|$))+$`,
+);
 const WRITES_FILE = /^(?:\d*|&)>(?!&\d|[>|]?\s*\/dev\/null$)/;
 const NO_OP_FALLBACKS = new Set(["true", ":"]);
 const STDERR_REDIRECTS = ["2>&1", "2>/dev/null"];
@@ -119,6 +123,7 @@ function substitutionEnd(source: string, start: number): number {
   let quoted = false;
   for (let index = start + 1; index < source.length; index += 1) {
     const char = source[index];
+    if (char === "$" && !quoted && source[index + 1] === "'") return -1;
     if (char === "\\") index += 1;
     else if (char === '"') quoted = !quoted;
     else if (char === "'" && !quoted) {
@@ -232,7 +237,7 @@ function splitCommands(source: string, mixed = false): SimpleCommand[] | null {
       endCommand({ kind: ";", start: index, end: index + 1 });
       index += 1;
     } else if (char === "#" && wordStart === -1) {
-      const lineEnd = mixed ? source.indexOf("\n", index) : -1;
+      const lineEnd = source.indexOf("\n", index);
       if (lineEnd === -1) break;
       index = lineEnd;
     } else if (char === "'") {
@@ -275,6 +280,9 @@ function splitCommands(source: string, mixed = false): SimpleCommand[] | null {
       index += 2;
     } else if (char === "$" && next === "(") {
       if (!includeSubstitution()) return null;
+    } else if (mixed && char === "$" && next === "'") {
+      // Its `\'` does not close it, unlike in plain single quotes.
+      return null;
     } else {
       startWord();
       word += char;
@@ -447,7 +455,7 @@ function flagName(arg: string): string | undefined {
 }
 
 /** A word the shell replaces whole, such as a loop's `$id`; it names nothing a person would know. */
-export const isExpansion = (word: string) => /^\$(?:\w+|\{[^}]*\}|\(.*\))$/s.test(word);
+export const isExpansion = (word: string) => /^[#!]?\$(?:\w+|\{[^}]*\}|\(.*\))$/s.test(word);
 
 /** The value given to the first of `names`, as `-x value`, `--name value` or `--name=value`. */
 export function optionValue(
@@ -524,6 +532,7 @@ function unwrap(
     const wrapper = wrappedScript(dropAssignments(texts(only)));
     if (wrapper === null) return null;
     if (wrapper !== undefined) {
+      if (only.substitutions.length > 0) return null;
       const script = wrapper.script.trim();
       const inner = splitCommands(script, mixed);
       return inner === null ? null : { source: script, commands: inner, runAs: wrapper.runAs };
@@ -584,16 +593,30 @@ function programWords(command: SimpleCommand): string[] {
   return words.slice(start);
 }
 
+function sedOnlyPrints(args: ReadonlyArray<string>): boolean {
+  const scripts: Array<string | undefined> = [];
+  const operands: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (/^-[nErsuz]*e$/.test(arg)) scripts.push(args[(index += 1)]);
+    else if (!arg.startsWith("-")) operands.push(arg);
+    else if (!/^-[nErsuz]+$/.test(arg)) return false;
+  }
+  if (scripts.length === 0) scripts.push(operands[0]);
+  return scripts.every((script) => script !== undefined && SED_PRINTS.test(script));
+}
+
 /** A command that only prints, so a row that leaves it out hides no change. */
 function isReader(program: string, args: ReadonlyArray<string>): boolean {
   switch (program) {
     case "sed":
-      return !args.some((arg) => /^(?:-[^-]*i|--in-place)/.test(arg) || SED_WRITE.test(arg));
+      return sedOnlyPrints(args);
     case "awk":
-      // `>` and `|` in an awk program can write a file or start another program.
-      return !args.some((arg) => /[>|]|system/.test(arg));
+      // `>` and `|` in an awk program can write a file or start another program, and a program or
+      // library read from a file could hold either.
+      return !args.some((arg) => /^-[^Fv]|[>|@]|system/.test(arg));
     case "date":
-      return !args.some((arg) => /^(?:-s|--set)/.test(arg));
+      return !args.some((arg) => /^(?:-[uR]*s|--set|\d{8})/.test(arg));
     default:
       return (
         (FILTER_PROGRAMS.has(program) || READERS.has(program)) && !filterWritesFile(program, args)
@@ -619,14 +642,23 @@ function readStatements(
     }
     for (const script of command.substitutions) {
       const inner = splitCommands(script, true);
-      if (inner === null || readStatements(script, inner, isKnown) === null) return null;
+      const read = inner === null ? null : readStatements(script, inner, isKnown);
+      if (read === null) return null;
+      known.push(...read.known);
+      statements += read.statements;
     }
-    const invocation = toInvocation(programWords(command), undefined);
-    if (invocation !== null && !SHELL_WORDS.has(invocation.program) && !isPrelude(command)) {
+    const words = programWords(command);
+    const invocation = toInvocation(words, undefined);
+    if (invocation !== null && !isPrelude(command)) {
+      const { program, args } = invocation;
+      const isShellWord = SHELL_WORDS.has(program);
       if (isKnown(invocation)) known.push(invocation);
-      else if (!isReader(invocation.program, invocation.args)) return null;
-      if (!counted) statements += 1;
-      counted = true;
+      // A path such as `./test` is a script, not the shell's or the system's own program.
+      else if (words[0]!.includes("/") && !SYSTEM_BIN.test(words[0]!)) return null;
+      else if (!isShellWord && !isReader(program, args)) return null;
+      if (!isShellWord && !counted) statements += 1;
+      // What follows `done |` filters the loop, whose commands are counted already.
+      if (!isShellWord || BLOCK_ENDS.has(program)) counted = true;
     }
     if (command.operator?.kind !== "|") counted = false;
   }

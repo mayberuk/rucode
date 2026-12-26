@@ -88,6 +88,15 @@ describe("command view gating", () => {
     ["fed a here-document", `${MR_COMMAND} <<EOF\nrm mr.json\nEOF`],
     ["defined in a function", `q() { ${MR_COMMAND}; }; q`],
     ["joined to two gateway tools", `${MR_COMMAND}; mcp-gateway call a; mcp-gateway call b`],
+    [
+      "joined to a second gateway tool in a substitution",
+      "id=$(mcp-gateway call a | jq -r .id); mcp-gateway call b -a id=$id",
+    ],
+    ["joined to a script named like a shell word", `./test; ${MR_COMMAND}`],
+    ["followed by a comment and a write", `${MR_COMMAND} # read it\nrm mr.json`],
+    ["joined to a sed script that runs a command", `${MR_COMMAND}; sed '1e rm mr.json' a.md`],
+    ["joined to a sed script that writes a file", `${MR_COMMAND}; sed 's|a|b|w mr.json' a.md`],
+    ["joined to an awk program from a file", `${MR_COMMAND}; awk -f fix.awk a.md`],
   ])("gives no summary for a %s command", (_case, command) => {
     expect(settled(command, mrOutput, 0)).toBeUndefined();
     expect(parseCommandView(command, mrOutput)).toBeUndefined();
@@ -98,8 +107,9 @@ describe("command view gating", () => {
     ["a file piped into it", `cat mr.json | ${MR_COMMAND}`, "!42", 0],
     ["a pipe that is not a plain filter", `${MR_COMMAND} | sed -n 1,20p`, "!42", 0],
     ["reads around it", `cat a.md\n${MR_COMMAND} 2>&1 | head -5\ngrep -n x b.md`, "!42", 2],
-    ["a time limit", `timeout 60 ${MR_COMMAND}; ls`, "!42", 1],
-    ["a loop variable", "for id in 1 2; do glab mr view $id -F json; done", undefined, 0],
+    ["a time limit", `timeout 60 ${MR_COMMAND}`, "!42", 0],
+    ["its output kept in a variable", `mr=$(${MR_COMMAND}); echo "$mr" | jq .title`, "!42", 1],
+    ["a loop variable", "for id in 1 2; do glab mr view $id; done | head -5", undefined, 0],
     ["a call after a lookup", `mcp-gateway tools; ${MR_COMMAND}`, "!42", 1],
   ])("gives title only for %s", (_case, command, subject, others) => {
     expect(settled(command, mrOutput, 1)).toEqual({
@@ -117,6 +127,14 @@ describe("command view gating", () => {
     const command = `${MR_COMMAND}; mcp-gateway call slack_post_message -a channel_id=C1`;
     expect(settled(command, "", 0)?.subject).toBe("slack_post_message");
     expect(commandCompoundChips(command)).toEqual([{ kind: "others", count: 1 }]);
+  });
+
+  it("names several calls of one gateway tool by the tool, not by one call's subject", () => {
+    const call = (key: string) => `mcp-gateway call jira_transition_issue -a issueKey=${key}`;
+    expect(settled(`${call("AB-1")}; ls`, "", 0)?.subject).toBe("AB-1");
+    expect(settled(`${call("AB-1")}; ${call("AB-2")}`, "", 0)?.subject).toBe(
+      "jira_transition_issue",
+    );
   });
 
   it.each([

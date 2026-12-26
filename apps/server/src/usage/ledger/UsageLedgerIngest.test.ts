@@ -1161,7 +1161,11 @@ describe("UsageLedgerIngest", () => {
           repos: [{ root: checkout, worktrees: [worktree] }],
         }),
       );
-      const charged = (name: string, minutes: number, provider = "claude") =>
+      const charged = (
+        name: string,
+        minutes: number,
+        { provider = "claude", source = "dispatch" } = {},
+      ) =>
         world.withLedger(
           (db) =>
             db
@@ -1170,9 +1174,9 @@ describe("UsageLedgerIngest", () => {
                   provider, request_id, at, model, speed, session_id, environment_id, origin, source,
                   initiative, input_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
                   cache_read_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
-                ) VALUES (?, ?, ?, ?, 'standard', ?, ?, 'transcript', 'terminal', 'old-work', 1, 0, 0, 0, 1, 0, 1, 'modelPriced')`,
+                ) VALUES (?, ?, ?, ?, 'standard', ?, ?, 'transcript', ?, 'old-work', 1, 0, 0, 0, 1, 0, 1, 'modelPriced')`,
               )
-              .run(provider, name, T0 + minutes * MINUTE, MODEL, sessionId(name), ENV),
+              .run(provider, name, T0 + minutes * MINUTE, MODEL, sessionId(name), ENV, source),
           false,
         );
       const claudeFile = (name: string, cwd = checkout) =>
@@ -1186,7 +1190,11 @@ describe("UsageLedgerIngest", () => {
       charged("seat", 20);
       yield* claudeFile("seat");
       charged("transcript-gone", 20);
-      charged("codex", 20, "codex");
+      charged("coordinator", 20, { source: "coordinator" });
+      yield* claudeFile("coordinator");
+      charged("thread", 20, { source: "thread" });
+      yield* claudeFile("thread");
+      charged("codex", 20, { provider: "codex" });
       yield* world.write(
         `codex/sessions/2026/12/01/rollout-2026-12-01T12-20-00-${sessionId("codex")}.jsonl`,
         json({ type: "session_meta", payload: { id: sessionId("codex"), cwd: checkout } }),
@@ -1194,14 +1202,18 @@ describe("UsageLedgerIngest", () => {
 
       yield* world.ingest.ingestNow();
       assert.deepStrictEqual(
-        Object.fromEntries(world.rows().map((row) => [row.request_id, row.initiative])),
+        Object.fromEntries(
+          world.rows().map((row) => [row.request_id, [row.initiative, row.source]]),
+        ),
         {
-          before: "old-work",
-          later: null,
-          moved: "new-work",
-          seat: "old-work",
-          "transcript-gone": "old-work",
-          codex: null,
+          before: ["old-work", "dispatch"],
+          later: [null, "terminal"],
+          moved: ["new-work", "dispatch"],
+          seat: ["old-work", "dispatch"],
+          "transcript-gone": ["old-work", "dispatch"],
+          coordinator: ["old-work", "coordinator"],
+          thread: [null, "thread"],
+          codex: [null, "terminal"],
         },
       );
     }).pipe(Effect.scoped),

@@ -73,19 +73,24 @@ function resolveCommand(command: string): ResolvedCommand | undefined {
   // Runs for every command a thread sends, and few of them name a known program.
   if (!programs.some((program) => command.includes(program))) return undefined;
   const invocation = analyzeCommandLine(command);
-  if (invocation !== null) return resolveInvocation(invocation);
+  const single = invocation === null ? undefined : resolveInvocation(invocation);
+  if (single !== undefined) return single;
   const resolved = mixedInvocations(
     command,
     (mixed) => resolveInvocation(mixed) !== undefined,
   ).flatMap((mixed) => resolveInvocation(mixed) ?? []);
   // A gateway call can change something, so the row names it and never leaves a second tool out.
-  const tools = new Set(resolved.flatMap((mixed) => gatewayTool(mixed.invocation) ?? []));
-  if (tools.size > 1) return undefined;
-  return (
-    resolved.find((mixed) => gatewayTool(mixed.invocation) !== undefined) ??
-    resolved.find(({ match }) => match.discovery === undefined) ??
-    resolved[0]
-  );
+  const calls = resolved.filter((mixed) => gatewayTool(mixed.invocation) !== undefined);
+  const [call] = calls;
+  if (call === undefined) {
+    return resolved.find(({ match }) => match.discovery === undefined) ?? resolved[0];
+  }
+  const tool = gatewayTool(call.invocation)!;
+  if (calls.some((other) => gatewayTool(other.invocation) !== tool)) return undefined;
+  // Several calls are named by their tool, because one call's arguments would hide the others.
+  return calls.length === 1
+    ? call
+    : resolveInvocation({ ...call.invocation, args: ["call", tool] });
 }
 
 /** The invocation a command's view is about. */

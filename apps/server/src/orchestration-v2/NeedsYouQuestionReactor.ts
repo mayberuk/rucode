@@ -1,5 +1,6 @@
 import { CommandId, type OrchestrationV2Run, type ThreadId } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -81,11 +82,15 @@ const make = Effect.gen(function* () {
   // answers a copy, so the child asks forever and never settles.
   const dismissCopiedQuestions = Effect.fn("NeedsYouQuestionReactor.dismissCopiedQuestions")(
     function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
       for (const { threadId, key } of yield* projections.getSubagentOpenQuestions()) {
         yield* engine
           .dispatch({
             type: "thread.question.dismiss",
-            commandId: CommandId.make(`server:dismiss-copied-question:${threadId}:${key}`),
+            // A failed command keeps a rejected receipt, so each start needs its own id.
+            commandId: CommandId.make(
+              `server:dismiss-copied-question:${threadId}:${key}:${startedAt}`,
+            ),
             threadId,
             questionKey: key,
           })
