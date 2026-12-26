@@ -883,6 +883,7 @@ jobs:
 
   # Every push to main saves these under a new key, which would otherwise push the shared pnpm and
   # Vite+ entries out of the repository's 10 GB.
+  # Not in Check's `needs`: a failed cleanup says nothing about the change.
   prune_caches:
     name: Prune superseded caches
     if: ${{ always() && github.event_name == 'push' }}
