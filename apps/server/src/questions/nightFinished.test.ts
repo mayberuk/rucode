@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
@@ -34,6 +34,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import type { layerRuntimeCoreDependenciesBase } from "../server.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NightFinished from "./nightFinished.ts";
 import * as ReadyToTry from "./ReadyToTry.ts";
@@ -393,6 +394,14 @@ it.effect("still lists the night's finishes once after a restart, with one the s
     ]);
   }).pipe(Effect.provide(layerTest)),
 );
+
+// Checked by the type check, not at run time. The store is a reference, which no layer type shows,
+// so this looks for the listener that is wired in with it.
+it("is wired into the composed server together with the store", () => {
+  expectTypeOf<
+    Extract<Layer.Success<typeof layerRuntimeCoreDependenciesBase>, NightFinished.NightFinished>
+  >().not.toBeNever();
+});
 
 it.effect("does not stop the server when it cannot start", () =>
   Effect.gen(function* () {

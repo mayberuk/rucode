@@ -833,11 +833,12 @@ const layerNoteRepeatsWorker = Layer.effectDiscard(
   NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
-// ReadyToTry is a reference, so a server built without this still typechecks and refuses every report.
+// ReadyToTry is a reference, so no type shows that a server lacks it and refuses every report.
+// NightFinished stays in the output because a test looks for it there instead.
 const layerReadyToTry = Layer.effectDiscard(
   Effect.flatMap(NightFinished.NightFinished, (service) => service.start()),
 ).pipe(
-  Layer.provide(NightFinished.layer),
+  Layer.provideMerge(NightFinished.layer),
   Layer.provideMerge(ReadyToTry.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),

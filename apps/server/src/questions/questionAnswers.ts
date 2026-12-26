@@ -96,13 +96,22 @@ interface PostedAnswer extends QuotedTurnRef {
   readonly threadId: ThreadId;
 }
 
+interface AnswerPost {
+  readonly text: string;
+  readonly turn: Effect.Effect<PostedAnswer, QuestionInboxError, FileSystem.FileSystem>;
+  /** False once the message can no longer reach the transcript, as when it was taken off the queue. */
+  readonly isUsable: Effect.Effect<boolean>;
+}
+
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const questionLine = (id: string) => `Question ${id}`;
 
 const answerText = (question: DpQuestion, line: string) => {
   const asked = Array.from(oneLine(question.question)).slice(0, QUESTION_LINE_MAX).join("");
   // Claude would run a leading "/" as a command, and dp refuses to quote a message that opens with "<".
   const opening = /^[</]/.test(asked) ? `Re: ${asked}` : asked;
-  return `${opening}\n${line}\nQuestion ${question.id}`;
+  return `${opening}\n${line}\n${questionLine(question.id)}`;
 };
 
 const commandFailure = (error: QuestionCommandError) =>
@@ -166,8 +175,8 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<void>();
   let progress: ReadonlyMap<string, QuestionAnswerProgress> = new Map();
   const running = new Map<string, Deferred.Deferred<void, QuestionInboxError>>();
-  // Kept after dp refuses, so a retry quotes the same message instead of posting another.
-  const quoted = new Map<string, PostedAnswer>();
+  // Kept after a failure, so a retry quotes the same message instead of posting another.
+  const lastPosts = new Map<string, AnswerPost>();
   let attempts = 0;
 
   const setProgress = (id: string, next: QuestionAnswerProgress | null) =>
@@ -218,7 +227,7 @@ const make = Effect.gen(function* () {
     }
     const question = read.value.find((candidate) => candidate.id === id);
     if (question === undefined) {
-      quoted.delete(id);
+      lastPosts.delete(id);
       yield* setProgress(id, null);
       return yield* new QuestionInboxError({ reason: "closed" });
     }
@@ -285,21 +294,41 @@ const make = Effect.gen(function* () {
     text: string,
   ) {
     const attempt = `${id}:${yield* Clock.currentTimeMillis}-${++attempts}`;
+    const messageId = MessageId.make(`${QUESTION_ANSWER_MESSAGE_ID_PREFIX}${attempt}`);
     yield* threads.sendToThread({
       projectId: to.projectId,
       threadId: to.threadId,
       commandId: CommandId.make(`server:question-answer:${attempt}`),
-      messageId: MessageId.make(`${QUESTION_ANSWER_MESSAGE_ID_PREFIX}${attempt}`),
+      messageId,
       text,
       attachments: [],
       mode: "auto",
       createdBy: "user",
       creationSource: "web",
     });
+    return messageId;
   });
 
-  /** Posts the answer and returns the wait for its transcript line. */
-  const post = Effect.fnUntraced(function* (question: DpQuestion, text: string) {
+  const isUnderWay = Effect.fn("QuestionAnswers.isUnderWay")(
+    function* (threadId: ThreadId, messageId: MessageId) {
+      const message = (yield* threads.getMessagesById(threadId, [messageId])).get(messageId);
+      const runId = message?.runId ?? null;
+      if (runId === null) return false;
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      return runs.some((run) => !ThreadManagementService.isTerminalRunStatus(run.status));
+    },
+    Effect.tapError(() =>
+      Effect.logWarning("could not read whether a posted answer is still queued"),
+    ),
+    Effect.orElseSucceed(() => true),
+  );
+
+  /** Posts the answer, unless the chat already ends on it and no other answer is on its way there. */
+  const post = Effect.fnUntraced(function* (
+    question: DpQuestion,
+    text: string,
+    otherAnswerPosted: boolean,
+  ) {
     const { threadId, projectId, transcriptPath } = yield* choosePlace(question);
     const posted = (uuid: string): PostedAnswer => ({ text, threadId, transcriptPath, uuid });
     const size = yield* fs.stat(transcriptPath).pipe(
@@ -311,25 +340,37 @@ const make = Effect.gen(function* () {
       text,
       question.raisedAt,
       Math.max(0, size - EARLIER_POST_BYTES),
+      "contains",
+      (body) => body.split("\n").includes(questionLine(question.id)),
     );
-    if (earlier.uuid !== null) return Effect.succeed(posted(earlier.uuid));
-    yield* send(question.id, { threadId, projectId }, text).pipe(
+    if (earlier.uuid !== null && !otherAnswerPosted) {
+      return {
+        text,
+        turn: Effect.succeed(posted(earlier.uuid)),
+        isUsable: Effect.succeed(true),
+      } satisfies AnswerPost;
+    }
+    const messageId = yield* send(question.id, { threadId, projectId }, text).pipe(
       Effect.mapError(
         (error) => new QuestionInboxError({ reason: "failed", detail: error.message }),
       ),
     );
-    return awaitQuotedTurn(
-      transcriptPath,
+    return {
       text,
-      question.raisedAt,
-      earlier.nextOffset,
-      "contains",
-    ).pipe(
-      Effect.map(posted),
-      Effect.mapError(
-        (error) => new QuestionInboxError({ reason: "not-recorded", detail: error.detail }),
+      turn: awaitQuotedTurn(
+        transcriptPath,
+        text,
+        question.raisedAt,
+        earlier.nextOffset,
+        "contains",
+      ).pipe(
+        Effect.map(posted),
+        Effect.mapError(
+          (error) => new QuestionInboxError({ reason: "not-recorded", detail: error.detail }),
+        ),
       ),
-    );
+      isUsable: isUnderWay(threadId, messageId),
+    } satisfies AnswerPost;
   });
 
   /** Tells the thread that asked, when the answer was posted in another chat. */
@@ -360,16 +401,24 @@ const make = Effect.gen(function* () {
         const question = yield* openQuestion(id);
         const choice = yield* choose(question);
         const text = answerText(question, choice.line);
-        const earlier = quoted.get(id);
-        const awaitPosted =
-          earlier?.text === text ? Effect.succeed(earlier) : yield* post(question, text);
+        const last = lastPosts.get(id);
+        const isSameAnswer = last?.text === text;
+        const current: AnswerPost =
+          last !== undefined && isSameAnswer && (yield* last.isUsable)
+            ? last
+            : yield* post(question, text, last !== undefined && !isSameAnswer);
+        lastPosts.set(id, current);
         const { label } = choice;
         yield* setProgress(id, { status: "recording", label, detail: null, reason: null });
         yield* Deferred.succeed(posted, undefined);
 
         const recording = Effect.gen(function* () {
-          const answer = yield* awaitPosted;
-          quoted.set(id, answer);
+          const answer = yield* current.turn;
+          lastPosts.set(id, {
+            text,
+            turn: Effect.succeed(answer),
+            isUsable: Effect.succeed(true),
+          });
           const recorded = yield* choice.record(answer).pipe(
             Effect.as(true),
             Effect.catch((error) =>
@@ -378,7 +427,7 @@ const make = Effect.gen(function* () {
                 : Effect.fail(commandFailure(error)),
             ),
           );
-          quoted.delete(id);
+          lastPosts.delete(id);
           if (recorded) yield* passOn(question, answer);
         });
         const failure = yield* recording.pipe(

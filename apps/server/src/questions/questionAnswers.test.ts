@@ -5,9 +5,13 @@ import {
   type CallDecision,
   type CoordinatorCall,
   CoordinatorError,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunStatus,
   type OrchestrationV2ThreadShell,
   ProjectId,
   type RemoteOversight,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -92,6 +96,8 @@ interface Options {
   /** What dp does from the first post on; until then it lists the question. */
   readonly afterPost?: { readonly err: string; readonly code: number };
   readonly refuseSendTo?: ThreadId;
+  /** The run every sent message belongs to; a test changes it as the queue moves on. */
+  readonly run?: { status: OrchestrationV2RunStatus };
   readonly decide?: (decision: CallDecision) => Effect.Effect<CoordinatorCall, CoordinatorError>;
 }
 
@@ -179,7 +185,27 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
           }
           return {} as ThreadManagementService.ThreadManagementSendResult;
         }),
-    } satisfies Pick<Threads, "getThreadShell" | "sendToThread"> as unknown as Threads),
+      getMessagesById: (threadId, messageIds) =>
+        Effect.succeed(
+          new Map(
+            sends
+              .filter((send) => send.threadId === threadId && messageIds.includes(send.messageId))
+              .map(({ messageId }) => [
+                messageId,
+                { runId: RunId.make(`run-of-${messageId}`) } as OrchestrationV2ConversationMessage,
+              ]),
+          ),
+        ),
+      getThreadRecords: ((_threadId, _fields, filter) =>
+        Effect.succeed({
+          runs: (filter?.runIds ?? []).map(
+            (id) => ({ id, status: options.run?.status ?? "running" }) as OrchestrationV2Run,
+          ),
+        })) as Threads["getThreadRecords"],
+    } satisfies Pick<
+      Threads,
+      "getThreadShell" | "sendToThread" | "getMessagesById" | "getThreadRecords"
+    > as unknown as Threads),
     Layer.succeed(PluginThreadIndex, {
       claudeTranscript: (threadId) =>
         Effect.succeed(
@@ -540,10 +566,45 @@ it.effect("posts a new message when the person picks another option after a refu
   }),
 );
 
+it.effect("posts again when the person goes back to an option after another answer", () =>
+  Effect.gen(function* () {
+    const h = yield* harness();
+    for (const key of ["blue", "red", "blue"]) {
+      yield* h.answers.answer(ID, key);
+      expect(yield* h.outcome).toBeNull();
+    }
+    expect(h.sent()).toEqual([
+      [ASKER, BLUE_TEXT],
+      [ASKER, RED_TEXT],
+      [ASKER, BLUE_TEXT],
+    ]);
+    expect(yield* h.recorded).toEqual([
+      answerCall(h, "blue", ASKER, "u-1"),
+      answerCall(h, "red", ASKER, "u-2"),
+      answerCall(h, "blue", ASKER, "u-3"),
+    ]);
+  }),
+);
+
+it.effect("posts again when not needed was posted after the option before a restart", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      transcript: userLine("u-before", BLUE_TEXT) + userLine("u-other", NOT_NEEDED_TEXT),
+    });
+    yield* h.answers.answer(ID, "blue");
+    expect(yield* h.outcome).toBeNull();
+    expect(h.sent()).toEqual([[ASKER, BLUE_TEXT]]);
+    expect(yield* h.recorded).toEqual([answerCall(h, "blue", ASKER, "u-1")]);
+  }),
+);
+
 it.effect("quotes an answer posted before a restart instead of posting it again", () =>
   Effect.gen(function* () {
     const h = yield* harness({
-      transcript: userLine("u-other", RED_TEXT) + userLine("u-before", BLUE_TEXT),
+      transcript:
+        userLine("u-other", RED_TEXT) +
+        userLine("u-before", BLUE_TEXT) +
+        userLine("u-other-question", `${RED_TEXT}0`),
     });
     yield* h.answers.answer(ID, "blue");
     expect(yield* h.outcome).toBeNull();
@@ -585,6 +646,65 @@ it.effect("reports not-recorded when the message is not in the transcript after 
     });
     expect(yield* h.recorded).toEqual([]);
   }),
+);
+
+/** Posts an answer whose message never shows up within the limit. */
+const answerUnseen = Effect.fnUntraced(function* (h: Harness, key: string) {
+  yield* h.answers.answer(ID, key);
+  yield* Queue.take(h.watched);
+  yield* TestClock.adjust("15 minutes");
+  expect((yield* h.outcome)?.reason).toBe("not-recorded");
+});
+
+it.effect("waits for the queued message on a retry instead of posting it twice", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ writesTranscript: false, run: { status: "queued" } });
+    yield* answerUnseen(h, "blue");
+    yield* h.answers.answer(ID, "blue");
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(h.transcriptOf(ASKER), userLine("u-late", BLUE_TEXT), { flag: "a" });
+    expect(yield* h.outcome).toBeNull();
+    expect(h.sent()).toEqual([[ASKER, BLUE_TEXT]]);
+    expect(yield* h.recorded).toEqual([answerCall(h, "blue", ASKER, "u-late")]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("posts again on a retry when the queued message was withdrawn", () =>
+  Effect.gen(function* () {
+    const run: Options["run"] = { status: "queued" };
+    const h = yield* harness({ writesTranscript: false, run });
+    yield* answerUnseen(h, "blue");
+    run.status = "cancelled";
+    yield* answerUnseen(h, "blue");
+    expect(h.sent()).toEqual([
+      [ASKER, BLUE_TEXT],
+      [ASKER, BLUE_TEXT],
+    ]);
+  }),
+);
+
+it.effect("posts again when the person goes back to an option while another is still queued", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      transcript: userLine("u-before", BLUE_TEXT),
+      writesTranscript: false,
+      run: { status: "queued" },
+    });
+    yield* answerUnseen(h, "red");
+    yield* h.answers.answer(ID, "blue");
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(
+      h.transcriptOf(ASKER),
+      userLine("u-red", RED_TEXT) + userLine("u-blue", BLUE_TEXT),
+      { flag: "a" },
+    );
+    expect(yield* h.outcome).toBeNull();
+    expect(h.sent()).toEqual([
+      [ASKER, RED_TEXT],
+      [ASKER, BLUE_TEXT],
+    ]);
+    expect(yield* h.recorded).toEqual([answerCall(h, "blue", ASKER, "u-blue")]);
+  }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("fails when the message cannot be posted, with nothing left in progress", () =>

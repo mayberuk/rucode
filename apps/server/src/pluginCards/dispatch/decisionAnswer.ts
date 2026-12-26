@@ -56,7 +56,8 @@ export type QuoteMatch = "contains" | "exact";
 
 /**
  * Applies the same tests `dp decision answer --from-turn` applies to the quoted line, so a uuid
- * returned here is one dp accepts as a person's own turn.
+ * returned here is one dp accepts as a person's own turn. With `replaces`, a turn counts only while
+ * no later one is accepted by it.
  */
 export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(function* (
   transcriptPath: string,
@@ -64,9 +65,11 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
   after: string,
   fromOffset: number,
   match: QuoteMatch = "contains",
+  replaces?: (body: string) => boolean,
 ) {
   const { lines, nextOffset } = yield* readCompleteLines(transcriptPath, fromOffset);
   const raisedAt = instant(after);
+  let uuid: string | null = null;
   for (const raw of lines) {
     const line = Option.getOrUndefined(decodeTranscriptLine(raw));
     if (line === undefined || line.type !== "user" || line.message.role !== "user") continue;
@@ -80,12 +83,13 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
         ? content
         : content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n");
     const matches = match === "exact" ? body.trim() === text : body.includes(text);
-    if (!matches || body.trim().startsWith("<")) continue;
+    if ((!matches && replaces?.(body) !== true) || body.trim().startsWith("<")) continue;
     const at = instant(line.timestamp);
     if (raisedAt === null || at === null || at <= raisedAt) continue;
-    return { uuid: line.uuid as string | null, nextOffset };
+    uuid = matches ? line.uuid : null;
+    if (replaces === undefined) break;
   }
-  return { uuid: null as string | null, nextOffset };
+  return { uuid, nextOffset };
 });
 
 const DP_ERROR_REASONS: Readonly<Record<string, PluginCardErrorReason>> = {

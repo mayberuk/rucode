@@ -26,6 +26,8 @@ import { checkInstalled } from "./installCheck.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const SHOWN_MS = 14 * DAY_MS;
+/** The pull request sync tries a new link within a minute, so one unread for longer has failed. */
+const FIRST_READ_MS = 5 * 60_000;
 
 const StoredEntry = Schema.Struct(Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled"]));
 export interface StoredReady extends Schema.Schema.Type<typeof StoredEntry> {}
@@ -218,9 +220,12 @@ export const make = Effect.gen(function* () {
       ),
       Effect.mapError(() => new QuestionInboxError({ reason: "failed" })),
     );
-    const isOpen = visibleThreadPullRequests(thread.pullRequests ?? []).some(
-      // A link that was never read has no state yet, and may well be open.
-      (link) => (link.snapshot?.state ?? "open") === "open",
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const isOpen = visibleThreadPullRequests(thread.pullRequests ?? []).some((link) =>
+      // A new link may well be open; one on a host this server cannot read never gets a state.
+      link.snapshot === null
+        ? nowMs - Date.parse(link.linkedAt) < FIRST_READ_MS
+        : link.snapshot.state === "open",
     );
     if (isOpen) {
       return yield* new QuestionInboxError({

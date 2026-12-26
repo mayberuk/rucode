@@ -231,6 +231,28 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       }),
     );
 
+    it.effect("accepts when a pull request linked hours ago could never be read", () =>
+      Effect.gen(function* () {
+        const { link, store } = yield* setup;
+        yield* link(threadId, pullRequest(1, "merged"), pullRequest(2, null));
+        yield* goTo(MORNING);
+        yield* store.report(threadId, report("CSV export"));
+        expect(yield* store.list).toEqual([reported("CSV export", MORNING)]);
+      }),
+    );
+
+    it.effect("still refuses hours later while a pull request it can read is open", () =>
+      Effect.gen(function* () {
+        const { link, store } = yield* setup;
+        yield* link(threadId, pullRequest(1, null), pullRequest(2, "open"));
+        yield* goTo(MORNING);
+        expect((yield* refusal(store.report(threadId, report("CSV export")))).reason).toBe(
+          "refused",
+        );
+        expect(yield* store.list).toEqual([]);
+      }),
+    );
+
     it.effect("accepts once every pull request still linked is merged or closed", () =>
       Effect.gen(function* () {
         const { link, store } = yield* setup;
