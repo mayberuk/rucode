@@ -537,6 +537,33 @@ describe("pool edits", () => {
     ]);
   });
 
+  it("keeps a pool's owner when a newer rename made without it wins the merge", () => {
+    const empty = {
+      ...book,
+      pools: [{ ...pool, settings: { ...pool.settings, owner: null } }],
+      memberships: [],
+    };
+    const add = { _tag: "addMember", poolId: home } as const;
+    const added = edit(empty, { ...add, accountKey: main });
+    const renamed = edit(empty, { _tag: "renamePool", poolId: home, name: "Renamed" }, 20, b);
+    const later = edit(
+      empty,
+      { _tag: "setPoolSwitch", poolId: home, switchAutomatically: false },
+      5,
+    );
+    const merges = [
+      mergePoolBooks(added, renamed),
+      mergePoolBooks(renamed, added),
+      mergePoolBooks(mergePoolBooks(added, later), renamed),
+      mergePoolBooks(added, mergePoolBooks(later, renamed)),
+    ];
+    for (const merged of merges) {
+      expect(merged.pools[0]!.settings).toMatchObject({ name: "Renamed", owner: "personal" });
+    }
+    const result = applyPoolEdit(merges[0]!, { ...add, accountKey: company }, context);
+    expect(result).toMatchObject({ reason: "crossingNotAccepted" });
+  });
+
   it("deletes within an owner without consent, leaving unrelated defaults alone", () => {
     const unrelated = { ...machine, poolId: other, provider: "claudeAgent" as const };
     const input = {

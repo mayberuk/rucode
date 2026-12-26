@@ -112,6 +112,8 @@ function mergePool(left: PoolBookPool, right: PoolBookPool) {
   const a = left.settings;
   const b = right.settings;
   const converted = a.stamp.at === 0 && b.stamp.at === 0;
+  // An owner is set once and never edited, so a newer rename made without it must not drop it.
+  const owner = b.owner === null || (a.owner !== null && a.owner > b.owner) ? a.owner : b.owner;
   // Resolve conversion-only fields before comparing tied names and owners.
   const normalized = (settings: PoolBookPool["settings"]) => {
     const amount = converted ? largerKeep(a.keep, b.keep) : settings.keep;
@@ -121,6 +123,7 @@ function mergePool(left: PoolBookPool, right: PoolBookPool) {
         : { _tag: amount._tag, dollars: amount.dollars };
     return {
       ...settings,
+      owner,
       keep,
       switchAutomatically: converted
         ? a.switchAutomatically && b.switchAutomatically
