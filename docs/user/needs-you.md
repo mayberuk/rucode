@@ -17,6 +17,9 @@ A recorded question that is still open and meant for you, and a coordinator card
 you. A question a thread asks in its own chat stays in that chat. The page says how many questions
 are with the coordinator or between agents and so are not counted.
 
+Questions are sorted by when they reached you, newest first. One the coordinator passed on counts
+from that moment, not from when it was first asked.
+
 Questions whose time ran out are folded under **Ran out of time**.
 
 ## Answer
@@ -25,11 +28,24 @@ Choose an answer on the question, or **Not needed** if it no longer matters. An 
 thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left.
 
+If the question was already closed with another answer, a short correction follows yours in the
+chat.
+
+### Questions only you can settle
+
+Some questions, such as spending or a release, need your own decision. A chat message never approves
+one: press its button. Your answer is recorded first, and the thread that asked hears of it after
+that. If it is refused, nothing is posted, and the question shows why. A few of these can be
+answered only in a terminal, and the question then shows the command to run.
+
 ### Type yes
 
-In Chief's chat, send only `yes` to answer the newest question yes. It works when Chief has no
-question of its own open. The answer takes effect after 60 seconds, and you can **Undo** it until
-then. If your yes can't be used, the list says why, and you can use the buttons.
+In Chief's chat, send only `yes` to answer the newest question yes. That is the first one in this
+machine's part of the list, leaving out coordinator cards and questions you already answered. It
+works when Chief has no question of its own open, and never for a question only you can settle.
+
+The answer takes effect after 60 seconds, and you can **Undo** it until then. After that it goes to
+the thread that asked. If your yes can't be used, the list says why, and you can use the buttons.
 
 ## Ready to try
 
@@ -42,8 +58,8 @@ refused while a linked pull request is still open.
 Threads that finish during quiet hours appear too, as **Finished overnight** or
 **Failed overnight**.
 
-Choose **Done** when you have tried it, and **Undo** to bring it back. After 14 days an entry moves
-to **Older**. Nothing is deleted.
+Choose **Done** when you have tried it, and **Undo** to bring it back. An entry marked **Done** moves
+to **Older** after one day, and any other after 14 days. Nothing is deleted.
 
 ## When a thread settles
 
@@ -55,14 +71,16 @@ to **Older**. Nothing is deleted.
 ## Quiet hours
 
 Phone alerts are held from 22:00 to 07:00 in the machine's time zone. Threads that finish
-overnight send no alert. At 07:00 you are alerted about what still waits for you. Change the hours
-or turn them off in **Settings → Notifications → Quiet hours on the phone**.
+overnight send no alert. At 07:00 you are alerted about the threads that still wait for you, not
+about the recorded questions on this page. Change the hours or turn them off in
+**Settings → Notifications → Quiet hours on the phone**.
 
 Phone alerts need [T3 Connect](./mobile-notifications.md).
 
 ## Chief's compaction
 
 A Claude Chief compacts a long chat by itself, at least 30 minutes after your last exchange. Your
-questions and **Ready to try** entries are kept outside the chat, so compacting removes none.
+questions and **Ready to try** entries are kept outside the chat, so compacting removes none. It does
+not compact while its chat has a question for you.
 
 In any Claude thread, open a finished compaction line to read what it kept.

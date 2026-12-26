@@ -30,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -93,6 +94,8 @@ interface Options {
   /** Lines in Chief's transcript before anything is sent. */
   readonly transcript?: string;
   readonly noTranscript?: boolean;
+  /** What dp takes no chat message for; "--latest" stands for the latest question. */
+  readonly guarded?: ReadonlyArray<string>;
   readonly coordinator?: "thread" | "overseen" | "overseen from another server";
   /** Replaces the scripted shell reads. */
   readonly projections?: Projections;
@@ -122,6 +125,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   yield* fs.makeDirectory(answers);
   const scriptAnswer = scriptIn(answers);
   yield* scriptAnswer("recorded\n");
+  const shows = path.join(root, "show");
+  yield* fs.makeDirectory(shows);
+  yield* fs.writeFileString(
+    path.join(root, "guarded"),
+    (options.guarded ?? []).map((id) => `${id}\n`).join(""),
+  );
   const list = (questions: ReadonlyArray<Record<string, unknown>>) =>
     script(JSON.stringify(questions));
   yield* list(options.questions ?? [question()]);
@@ -174,7 +183,37 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     "getThreadShell" | "getThreadRecords" | "getMessagesById"
   > as unknown as Projections;
 
+  const sent = yield* Queue.unbounded<readonly [ThreadId, string]>();
+  /** One entry per finished `question show`. Moving the clock during one would time it out. */
+  const showsDone = yield* Queue.unbounded<void>();
+  const observedRunner = Layer.effect(
+    ProcessRunner.ProcessRunner,
+    Effect.map(ProcessRunner.ProcessRunner, (real) => ({
+      ...real,
+      run: (input: ProcessRunner.ProcessRunInput) =>
+        real
+          .run(input)
+          .pipe(
+            Effect.tap(() =>
+              input.args[1] === "show" ? Queue.offer(showsDone, undefined) : Effect.void,
+            ),
+          ),
+    })),
+  ).pipe(Layer.provide(ProcessRunner.layer));
   const doubles = Layer.mergeAll(
+    Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      getThreadShell: () =>
+        Effect.succeed({
+          projectId: ProjectId.make("project-1"),
+          archivedAt: null,
+          deletedAt: null,
+        } as unknown as OrchestrationV2ThreadShell),
+      sendToThread: ({ threadId, text }) =>
+        Queue.offer(sent, [threadId, text]).pipe(Effect.as({} as never)),
+    } satisfies Pick<
+      ThreadManagementService.ThreadManagementService["Service"],
+      "getThreadShell" | "sendToThread"
+    > as unknown as ThreadManagementService.ThreadManagementService["Service"]),
     Layer.succeed(EventSink.EventSinkV2, {
       latestSequence: () => Effect.succeed(sequence),
       stream: (input) =>
@@ -213,7 +252,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       "isCoordinatorThread" | "isOverseen" | "remoteOversightOf"
     > as unknown as CoordinatorService["Service"]),
     ServerSettings.ServerSettingsService.layerTest({ chiefThreadId: CHIEF }),
-    ProcessRunner.layer,
+    observedRunner,
     watchingFileSystem,
     Layer.succeed(HostProcess.HomeDirectory, root),
     Layer.succeed(HostProcess.Environment, { PATH: `${bin}:/usr/bin:/bin`, FAKE_DP_DIR: root }),
@@ -263,6 +302,9 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     installDp,
     script,
     scriptAnswer,
+    show: scriptIn(shows),
+    showDone: Queue.take(showsDone),
+    sent,
     append: (text: string) =>
       fs.writeFileString(transcriptPath, text, { flag: "a" }).pipe(Effect.orDie),
     calls: log,
@@ -283,6 +325,83 @@ it.effect.each(["yes", "Yes.", " YES! "])("answers the latest question with a ty
     yield* h.changed;
     expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
     expect(yield* h.lastRefusal).toBeNull();
+  }),
+);
+
+const SHOWN = {
+  options: [
+    { key: "yes", label: "Fly it" },
+    { key: "no", label: "Keep it" },
+  ],
+  askedBy: { thread: OTHER, engine: "claude" },
+  places: [OTHER],
+};
+const APPLIED = { ...SHOWN, state: "closed", outcome: "answered", choice: "yes", turn: "u-1" };
+const HELD = {
+  ...SHOWN,
+  pending: { choice: "yes", by: "person", until: "1970-01-01T00:01:10Z" },
+};
+const showCall = `question\tshow\t0123456789ab-1\t--json`;
+
+it.effect("tells the thread that asked once the yes can no longer be undone", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(SHOWN)] });
+    yield* h.show(JSON.stringify(question(HELD)));
+    yield* h.send(message());
+    yield* h.changed;
+    yield* TestClock.adjust("60 seconds");
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
+    yield* TestClock.adjust("1 second");
+    yield* h.showDone;
+    yield* h.show(JSON.stringify(question(APPLIED)));
+    expect(yield* Queue.size(h.sent)).toBe(0);
+    yield* TestClock.adjust("10 seconds");
+    expect(yield* Queue.take(h.sent)).toStrictEqual([
+      OTHER,
+      "Which colour should the sample kite be?\nAnswer: Fly it\nQuestion 0123456789ab-1",
+    ]);
+  }),
+);
+
+it.effect.each([
+  { name: "was undone", shown: SHOWN },
+  { name: "was replaced by a button", shown: { ...APPLIED, turn: undefined } },
+  { name: "came after the question was dropped", shown: { ...APPLIED, outcome: "not-needed" } },
+  {
+    name: "was typed where it was asked",
+    shown: { ...APPLIED, askedBy: { thread: CHIEF, engine: "claude" }, places: [CHIEF, OTHER] },
+  },
+])("tells no thread when the yes $name", ({ shown }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(SHOWN)] });
+    yield* h.show(JSON.stringify(question(shown)));
+    yield* h.send(message());
+    yield* h.changed;
+    yield* TestClock.adjust("61 seconds");
+    yield* h.showDone;
+    yield* TestClock.adjust("10 minutes");
+    expect(yield* Queue.size(h.sent)).toBe(0);
+    expect((yield* h.calls).filter((call) => call === showCall)).toHaveLength(1);
+  }),
+);
+
+it.effect("never answers a guarded decision in the person's name for a typed yes", () =>
+  Effect.gen(function* () {
+    const decided = question({
+      ...SHOWN,
+      protected: "spending",
+      decision: { dir: "/srv/sample/garden", id: "seed-budget" },
+    });
+    const h = yield* harness({
+      questions: [decided],
+      guarded: ["--latest", "seed-budget", decided.id],
+    });
+    yield* h.send(message());
+    yield* h.changed;
+    expect((yield* h.lastRefusal)?.detail).toContain("a chat message cannot answer");
+    yield* TestClock.adjust("10 minutes");
+    expect(yield* h.calls).toStrictEqual(h.answered("u-1"));
+    expect(yield* Queue.size(h.sent)).toBe(0);
   }),
 );
 

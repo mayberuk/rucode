@@ -25,6 +25,8 @@ export const QuestionInboxItem = Schema.Struct({
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,
+  /** When the coordinator passed it to the user. */
+  passedAt: Schema.optionalKey(IsoDateTime),
   endsAt: Schema.NullOr(IsoDateTime),
   parkedAt: Schema.NullOr(IsoDateTime),
   threads: Schema.Array(Schema.Struct({ threadId: ThreadId, title: Schema.String })).check(
@@ -53,6 +55,19 @@ export const QuestionInboxItem = Schema.Struct({
   ),
 });
 export type QuestionInboxItem = typeof QuestionInboxItem.Type;
+
+/**
+ * When a question became the user's to answer. Lists sort by it because `dp question answer
+ * --latest` does: by any other order, a typed "yes" could answer a question that is not on top.
+ */
+export const questionReachedAt = ({
+  raisedAt,
+  passedAt,
+}: {
+  readonly raisedAt: string;
+  readonly passedAt?: string | null | undefined;
+}): string =>
+  passedAt != null && Date.parse(passedAt) > Date.parse(raisedAt) ? passedAt : raisedAt;
 
 export const InstalledCopy = Schema.Struct({
   place: CopyName,

@@ -10,12 +10,14 @@ import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
 import {
+  answerByButton,
   answerLatest,
   answerQuestion,
   type DpQuestion,
   listQuestions,
   markNotNeeded,
   QuestionCommandError,
+  showQuestion,
   undoAnswer,
 } from "./dpQuestions.ts";
 
@@ -36,6 +38,7 @@ const bare: DpQuestion = {
   decision: null,
   options: [],
   protected: null,
+  guarded: false,
   estimateUsd: null,
   places: [],
   askedBy: null,
@@ -43,6 +46,7 @@ const bare: DpQuestion = {
   changed: null,
   wouldPick: null,
   raisedAt: "",
+  passedAt: null,
   endsAt: null,
   parkedAt: null,
   pending: null,
@@ -74,6 +78,7 @@ const SAMPLE: ReadonlyArray<DpQuestion> = [
       { key: "no", label: "Do not buy" },
     ],
     protected: "spending",
+    guarded: true,
     estimateUsd: 12.5,
     places: ["thread-garden"],
     raisedAt: "2026-03-08T12:00:00Z",
@@ -196,6 +201,25 @@ it.layer(services)("listQuestions", (it) => {
     }),
   );
 
+  it.effect.each([
+    { record: { personOnly: true }, expected: { guarded: true } },
+    { record: { needsPerson: true }, expected: { guarded: true } },
+    { record: { protected: "", personOnly: false }, expected: { protected: "", guarded: false } },
+    {
+      record: { passedAt: "2026-03-09T13:00:00Z" },
+      expected: { passedAt: "2026-03-09T13:00:00Z" },
+    },
+  ])("reads $record", ({ record, expected }) =>
+    Effect.gen(function* () {
+      const dp = yield* fakeDp();
+      const listed = { id: ID, question: "Q?", for: "person", raisedAt: "r", ...record };
+      yield* dp.script(JSON.stringify([listed]));
+      expect(yield* dp.run(listQuestions)).toMatchObject({
+        value: [{ ...bare, id: ID, question: "Q?", raisedAt: "r", ...expected }],
+      });
+    }),
+  );
+
   it.effect("skips an entry that has no id to name", () =>
     Effect.gen(function* () {
       const dp = yield* fakeDp();
@@ -299,13 +323,13 @@ const DECIDED = { ...QUESTION, decision: { dir: "/srv/sample/garden", id: "seed-
 
 const COMMANDS = [
   {
-    name: "an answer without a decision",
+    name: "an answer",
     command: answerQuestion(QUESTION, "blue", TURN),
     args: ["question", "answer", ID, "blue", "--actor", "person", "--from-turn", QUOTE],
   },
   {
-    name: "an answer with a decision",
-    command: answerQuestion(DECIDED, "blue", TURN),
+    name: "a button press on a decision",
+    command: answerByButton(DECIDED, "blue"),
     args: [
       "decision",
       "answer",
@@ -315,8 +339,8 @@ const COMMANDS = [
       "/srv/sample/garden",
       "--actor",
       "person",
-      "--from-turn",
-      QUOTE,
+      "--operator=rucode",
+      "--confirm=decision answer seed-budget blue",
       "--json",
     ],
   },
@@ -351,6 +375,45 @@ it.layer(services)("question commands", (it) => {
       expect(yield* dp.calls).toEqual([
         `question\tanswer\t${ID}\ta b; $(false)\t--actor\tperson\t--from-turn\t${QUOTE}`,
       ]);
+    }),
+  );
+
+  it.effect.each([
+    ["blue", "blue"],
+    ["a b's", "'a b'\\''s'"],
+  ] as const)(
+    "claims no operator without a decision, and names the command for %j",
+    ([key, word]) =>
+      Effect.gen(function* () {
+        const dp = yield* fakeDp();
+        yield* dp.script("done\n");
+        const error = yield* dp.run(Effect.flip(answerByButton(QUESTION, key)));
+        expect([error.code, error.detail]).toEqual([
+          "actor_unbound",
+          `--actor person refused: stdin is not a terminal. To answer it, run this in a terminal: dp question answer ${ID} ${word}`,
+        ]);
+        expect(yield* dp.calls).toEqual([`question\tanswer\t${ID}\t${key}\t--actor\tperson`]);
+      }),
+  );
+
+  it.effect("reads how a question closed", () =>
+    Effect.gen(function* () {
+      const dp = yield* fakeDp();
+      const closed = { ...bare, id: ID, state: "closed", outcome: "answered" };
+      yield* dp.script(JSON.stringify({ ...closed, choice: "red", turn: "u-1" }));
+      expect(yield* dp.run(showQuestion(ID))).toEqual({
+        ...bare,
+        id: ID,
+        isOpen: false,
+        outcome: "answered",
+        choice: "red",
+        turn: "u-1",
+      });
+      expect(yield* dp.calls).toEqual([`question\tshow\t${ID}\t--json`]);
+      yield* dp.script("no such thing");
+      expect((yield* dp.run(Effect.flip(showQuestion(ID)))).detail).toBe(
+        "dp did not print a question.",
+      );
     }),
   );
 
@@ -407,7 +470,9 @@ it.layer(services)("question commands", (it) => {
       yield* dp.script("done\n");
       for (const command of [
         answerQuestion({ ...QUESTION, id }, "blue", TURN),
-        answerQuestion({ ...DECIDED, id }, "blue", TURN),
+        answerByButton({ ...QUESTION, id }, "blue"),
+        answerByButton({ ...DECIDED, id }, "blue"),
+        showQuestion(id),
         markNotNeeded(id, TURN),
         undoAnswer(id),
       ]) {

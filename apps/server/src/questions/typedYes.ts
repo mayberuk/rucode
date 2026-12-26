@@ -25,11 +25,16 @@ import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { answerLatest, type DpQuestion, listQuestions } from "./dpQuestions.ts";
+import { answerLatest, type DpQuestion, listQuestions, showQuestion } from "./dpQuestions.ts";
+import { answerText, makeAnswerMessages, optionLine } from "./passAnswerOn.ts";
 
 const REFUSAL_SHOWN_MS = Duration.toMillis(Duration.minutes(10));
 /** The quoted line is written after the message is sent, so only the transcript's end is read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
+/** dp applies a typed yes after 60 seconds, and only when a dp command runs after that. */
+const APPLIED_AFTER = Duration.seconds(61);
+const APPLIED_RETRY = Duration.seconds(10);
+const APPLIED_READS = 12;
 
 const CANNOT_QUOTE = "Chief's chat can't take a typed yes. Press the button instead.";
 const UNREADABLE = "Your yes could not be read from the chat. Press the button instead.";
@@ -80,6 +85,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   const index = yield* PluginThreadIndex;
   const coordinator = yield* CoordinatorService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const { passOn } = yield* makeAnswerMessages;
   const services = (yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
   >()).pipe(
@@ -182,6 +188,34 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     return !runs.some(cancelledBeforeStart);
   });
 
+  /** The asking thread hears of the yes only once it stands: until then it can be undone. */
+  const passOnOnceApplied = Effect.fnUntraced(function* (
+    questionId: string,
+    uuid: string,
+    typedIn: ThreadId,
+  ) {
+    yield* Effect.sleep(APPLIED_AFTER);
+    for (let reads = 0; reads < APPLIED_READS; reads++) {
+      if (reads > 0) yield* Effect.sleep(APPLIED_RETRY);
+      const shown = yield* showQuestion(questionId).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("could not read whether a typed yes was applied", {
+            questionId,
+            code: error.code,
+          }),
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+      if (shown === null || (shown.isOpen && shown.pending !== null)) continue;
+      // Undone, or closed since by something else, which tells the thread itself.
+      if (shown.isOpen || shown.outcome !== "answered" || shown.turn !== uuid) return;
+      const label =
+        shown.options.find((option) => option.key === shown.choice)?.label ?? shown.choice ?? "yes";
+      return yield* passOn(shown, answerText(shown, optionLine(label)), typedIn);
+    }
+  });
+
+  /** Whether dp took the yes. */
   const answerWith = Effect.fnUntraced(function* (
     message: OrchestrationV2ConversationMessage,
     asked: DpQuestion,
@@ -190,29 +224,32 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
   ) {
     // The line can be written a whole turn later, and dp answers whatever is the latest by then.
     const read = yield* listQuestions;
-    if (read.kind === "failed") return yield* refuse(read.detail);
-    if (read.kind !== "ok") return;
+    if (read.kind === "failed") return yield* refuse(read.detail).pipe(Effect.as(false));
+    if (read.kind !== "ok") return false;
     const latest = latestWaiting(read);
-    if (latest === "unreadable") return yield* refuse(LATEST_UNREADABLE);
+    if (latest === "unreadable") {
+      return yield* refuse(LATEST_UNREADABLE).pipe(Effect.as(false));
+    }
     // An answer on its way can be from an earlier yes to the same question.
     const isAnswered = read.value.some(({ id, pending }) => id === asked.id && pending !== null);
-    if (latest === null || isAnswered) return yield* onChanged;
-    if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED);
-    yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
+    if (latest === null || isAnswered) return yield* onChanged.pipe(Effect.as(false));
+    if (latest.id !== asked.id) return yield* refuse(LATEST_CHANGED).pipe(Effect.as(false));
+    return yield* answerLatest("yes", { transcriptPath, uuid }).pipe(
       Effect.matchEffect({
         onSuccess: () =>
           Effect.suspend(() => {
             refusal = null;
-            return onChanged;
+            return onChanged.pipe(Effect.as(true));
           }),
         onFailure: (error) =>
           // dp's `not_found` also covers a missing decision, which the person should see.
-          error.code === "not_found" && error.detail.includes("nothing is waiting")
+          (error.code === "not_found" && error.detail.includes("nothing is waiting")
             ? onChanged
             : Effect.logWarning("dp refused a typed yes", {
                 threadId: message.threadId,
                 code: error.code,
-              }).pipe(Effect.andThen(refuse(error.detail))),
+              }).pipe(Effect.andThen(refuse(error.detail)))
+          ).pipe(Effect.as(false)),
       }),
     );
   });
@@ -224,6 +261,7 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
     fromOffset: number,
   ) {
     let isDone = false;
+    let answeredBy: string | null = null;
     while (!isDone) {
       const uuid = yield* awaitQuotedTurn(
         transcriptPath,
@@ -242,12 +280,13 @@ export const makeTypedYes = Effect.fnUntraced(function* (onChanged: Effect.Effec
           if (uuid === null) yield* refuse(UNREADABLE);
           else {
             usedLines.add(uuid);
-            yield* answerWith(message, asked, transcriptPath, uuid);
+            if (yield* answerWith(message, asked, transcriptPath, uuid)) answeredBy = uuid;
           }
           return true;
         }),
       );
     }
+    if (answeredBy !== null) yield* passOnOnceApplied(asked.id, answeredBy, message.threadId);
   });
 
   const start = Effect.fn("TypedYes.start")(function* () {

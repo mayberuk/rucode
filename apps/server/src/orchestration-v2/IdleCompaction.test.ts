@@ -404,6 +404,20 @@ describe("chiefCompactionDueMs", () => {
     );
   });
 
+  it.each([
+    {
+      label: "asks a question",
+      waiting: { openQuestions: [{ key: "q-1", text: "Ship it?", firstAskedAt: at(0) }] },
+    },
+    { label: "may be asking one", waiting: { possibleQuestionAt: at(0) } },
+  ])("never comes due while Chief $label", ({ waiting }) => {
+    const data = records();
+    data.thread = { ...data.thread, ...waiting } as typeof data.thread;
+    expect(chiefCompactionDueMs(data, NOW_MS, null)).toBeNull();
+    data.thread = { ...data.thread, openQuestions: [], possibleQuestionAt: null };
+    expect(chiefCompactionDueMs(data, NOW_MS, null)).not.toBeNull();
+  });
+
   it("skips the coordinator, Codex, small contexts, busy or snoozed threads and compactions", () => {
     expect(chiefCompactionDueMs(records(), NOW_MS, threadId)).toBeNull();
     expect(chiefCompactionDueMs(records({ usedTokens: 199_999 }), NOW_MS, null)).toBeNull();

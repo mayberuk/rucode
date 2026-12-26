@@ -221,6 +221,8 @@ export function chiefCompactionDueMs(
   nowMs: number,
   coordinatorThreadId: ThreadId | null,
 ): { readonly runId: RunId; readonly dueMs: number } | null {
+  const { openQuestions = [], possibleQuestionAt } = records.thread;
+  if (openQuestions.length > 0 || possibleQuestionAt != null) return null;
   const candidate = idleCompactionCandidate(records, nowMs, coordinatorThreadId);
   if (candidate === null) return null;
   const quietSinceMs = records.messages

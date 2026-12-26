@@ -1,14 +1,13 @@
 import {
-  CommandId,
   CoordinatorCallId,
   type CallDecision,
   type CoordinatorError,
-  MessageId,
+  type MessageId,
   QuestionInboxError,
-  ThreadId,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,7 +23,6 @@ import * as Stream from "effect/Stream";
 import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import { ExternalSessionHolds } from "../orchestration-v2/ExternalSessionHolds.ts";
-import { QUESTION_ANSWER_MESSAGE_ID_PREFIX } from "../orchestration-v2/SettlementHolds.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { PluginThreadIndex } from "../pluginCards/core/PluginThreadIndex.ts";
 import { awaitQuotedTurn } from "../pluginCards/core/quotedTurn.ts";
@@ -33,14 +31,23 @@ import { locateDp } from "../pluginCards/runs/dpCommand.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  answerByButton,
   answerQuestion,
   type DpQuestion,
   listQuestions,
   markNotNeeded,
   type QuestionCommandError,
   type QuotedTurnRef,
+  showQuestion,
   undoAnswer,
 } from "./dpQuestions.ts";
+import {
+  answerText,
+  askingThreads,
+  makeAnswerMessages,
+  optionLine,
+  questionLine,
+} from "./passAnswerOn.ts";
 
 export interface QuestionAnswerProgress {
   readonly status: "recording" | "failed";
@@ -54,9 +61,13 @@ export interface QuestionAnswerProgress {
 export class QuestionAnswers extends Context.Service<
   QuestionAnswers,
   {
-    /** Returns once the message is posted; `progress` shows the recording that follows. */
+    /**
+     * The person's own button press, and nothing else may call it: a question with a decision is
+     * answered in the person's name with no message to prove it. Returns once recording starts, and
+     * `progress` shows how that goes.
+     */
     readonly answer: (id: string, optionKey: string) => Effect.Effect<void, QuestionInboxError>;
-    /** Returns once the message is posted, as `answer` does. */
+    /** Returns once the message is posted; `progress` shows the recording that follows. */
     readonly notNeeded: (id: string) => Effect.Effect<void, QuestionInboxError>;
     readonly undo: (id: string) => Effect.Effect<void, QuestionInboxError>;
     readonly progress: Effect.Effect<ReadonlyMap<string, QuestionAnswerProgress>>;
@@ -65,7 +76,6 @@ export class QuestionAnswers extends Context.Service<
 >()("t3/questions/questionAnswers") {}
 
 const CALL_ID_PREFIX = "call:";
-const QUESTION_LINE_MAX = 200;
 /** Enough to find an answer posted before a restart without reading a long chat's whole transcript. */
 const EARLIER_POST_BYTES = 4 * 1024 * 1024;
 
@@ -76,24 +86,29 @@ const GONE_CODES: ReadonlySet<string | null> = new Set([
   "question_not_found",
 ]);
 
-const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
 const decodeCallId = Schema.decodeUnknownOption(CoordinatorCallId);
+
+type Recorded = Effect.Effect<
+  unknown,
+  QuestionCommandError,
+  FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
+>;
 
 interface Choice {
   readonly label: string | null;
   readonly line: string;
-  readonly record: (
-    turn: QuotedTurnRef,
-  ) => Effect.Effect<
-    void,
-    QuestionCommandError,
-    FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
-  >;
+  /** What dp calls a question that closed with this choice. */
+  readonly closesAs: { readonly outcome: string; readonly choice: string | null };
+  readonly record:
+    | { readonly by: "message"; readonly run: (turn: QuotedTurnRef) => Recorded }
+    /** Nothing is posted before dp accepts it, or a refused one would read as an approval. */
+    | { readonly by: "button"; readonly run: Recorded };
 }
 
 interface PostedAnswer extends QuotedTurnRef {
   readonly text: string;
   readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
 }
 
 interface AnswerPost {
@@ -102,17 +117,6 @@ interface AnswerPost {
   /** False once the message can no longer reach the transcript, as when it was taken off the queue. */
   readonly isUsable: Effect.Effect<boolean>;
 }
-
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
-const questionLine = (id: string) => `Question ${id}`;
-
-const answerText = (question: DpQuestion, line: string) => {
-  const asked = Array.from(oneLine(question.question)).slice(0, QUESTION_LINE_MAX).join("");
-  // Claude would run a leading "/" as a command, and dp refuses to quote a message that opens with "<".
-  const opening = /^[</]/.test(asked) ? `Re: ${asked}` : asked;
-  return `${opening}\n${line}\n${questionLine(question.id)}`;
-};
 
 const commandFailure = (error: QuestionCommandError) =>
   new QuestionInboxError({
@@ -177,7 +181,7 @@ const make = Effect.gen(function* () {
   const running = new Map<string, Deferred.Deferred<void, QuestionInboxError>>();
   // Kept after a failure, so a retry quotes the same message instead of posting another.
   const lastPosts = new Map<string, AnswerPost>();
-  let attempts = 0;
+  const { shellOf, send, passOn } = yield* makeAnswerMessages;
 
   const setProgress = (id: string, next: QuestionAnswerProgress | null) =>
     Effect.suspend(() => {
@@ -235,17 +239,6 @@ const make = Effect.gen(function* () {
     return question;
   });
 
-  const shellOf = (threadId: ThreadId) =>
-    threads.getThreadShell(threadId).pipe(
-      Effect.tapError(() =>
-        Effect.logWarning("could not read a thread to answer a question in", { threadId }),
-      ),
-      Effect.orElseSucceed(() => null),
-      Effect.map((shell) =>
-        shell !== null && shell.deletedAt === null && shell.archivedAt === null ? shell : null,
-      ),
-    );
-
   /** The coordinator's text goes in front of these threads' messages, so none can be quoted. */
   const hasCoordinatorText = Effect.fnUntraced(function* (threadId: ThreadId) {
     if (yield* coordinator.isCoordinatorThread(threadId)) return true;
@@ -266,14 +259,6 @@ const make = Effect.gen(function* () {
       : { threadId, projectId: shell.projectId, transcriptPath: transcript.transcriptPath };
   });
 
-  const askingThreads = (question: DpQuestion) => [
-    ...new Set(
-      [question.askedBy?.thread, ...question.places].flatMap((thread) =>
-        Option.toArray(decodeThreadId(thread)),
-      ),
-    ),
-  ];
-
   const choosePlace = Effect.fnUntraced(function* (question: DpQuestion) {
     for (const threadId of askingThreads(question)) {
       const place = yield* quotablePlace(threadId);
@@ -286,27 +271,6 @@ const make = Effect.gen(function* () {
     );
     const chief = chiefThreadId === null ? null : yield* quotablePlace(chiefThreadId);
     return chief ?? (yield* new QuestionInboxError({ reason: "nowhere-to-answer" }));
-  });
-
-  const send = Effect.fnUntraced(function* (
-    id: string,
-    to: Pick<ThreadManagementService.ThreadManagementSendInput, "threadId" | "projectId">,
-    text: string,
-  ) {
-    const attempt = `${id}:${yield* Clock.currentTimeMillis}-${++attempts}`;
-    const messageId = MessageId.make(`${QUESTION_ANSWER_MESSAGE_ID_PREFIX}${attempt}`);
-    yield* threads.sendToThread({
-      projectId: to.projectId,
-      threadId: to.threadId,
-      commandId: CommandId.make(`server:question-answer:${attempt}`),
-      messageId,
-      text,
-      attachments: [],
-      mode: "auto",
-      createdBy: "user",
-      creationSource: "web",
-    });
-    return messageId;
   });
 
   const isUnderWay = Effect.fn("QuestionAnswers.isUnderWay")(
@@ -330,7 +294,13 @@ const make = Effect.gen(function* () {
     otherAnswerPosted: boolean,
   ) {
     const { threadId, projectId, transcriptPath } = yield* choosePlace(question);
-    const posted = (uuid: string): PostedAnswer => ({ text, threadId, transcriptPath, uuid });
+    const posted = (uuid: string): PostedAnswer => ({
+      text,
+      threadId,
+      projectId,
+      transcriptPath,
+      uuid,
+    });
     const size = yield* fs.stat(transcriptPath).pipe(
       Effect.map((info) => Number(info.size)),
       Effect.orElseSucceed(() => 0),
@@ -373,22 +343,86 @@ const make = Effect.gen(function* () {
     } satisfies AnswerPost;
   });
 
-  /** Tells the thread that asked, when the answer was posted in another chat. */
-  const passOn = Effect.fnUntraced(function* (question: DpQuestion, answer: PostedAnswer) {
-    for (const threadId of askingThreads(question)) {
-      const shell = yield* shellOf(threadId);
-      if (shell === null) continue;
-      if (threadId === answer.threadId) return;
-      return yield* send(question.id, { threadId, projectId: shell.projectId }, answer.text).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("could not pass a recorded answer to the thread that asked", {
-            questionId: question.id,
-            threadId,
-            error: error._tag,
-          }),
-        ),
-      );
+  /**
+   * Whether the question closed with this very choice. If not, says so where the answer was posted:
+   * left alone, the message would look like the person's answer.
+   */
+  const standsAsPosted = Effect.fnUntraced(function* (
+    question: DpQuestion,
+    choice: Choice,
+    answer: PostedAnswer,
+  ) {
+    const closed = yield* showQuestion(question.id).pipe(Effect.orElseSucceed(() => null));
+    if (
+      closed?.outcome === choice.closesAs.outcome &&
+      closed.choice === choice.closesAs.choice &&
+      !closed.isOpen
+    ) {
+      return true;
     }
+    const chosen = closed?.outcome === "answered" ? closed.choice : null;
+    const chosenLabel =
+      closed?.options.find((option) => option.key === chosen)?.label ?? chosen ?? null;
+    const line = [
+      `Correction: "${choice.label ?? choice.line}" was not recorded.`,
+      chosenLabel === null
+        ? "The question was already closed."
+        : `The question was already answered: ${chosenLabel}`,
+    ].join(" ");
+    yield* send(question.id, answer, answerText(question, line), {
+      createdBy: "system",
+      creationSource: "server",
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("could not correct an answer that was not recorded", {
+          questionId: question.id,
+          threadId: answer.threadId,
+          error: error._tag,
+        }),
+      ),
+    );
+    return false;
+  });
+
+  /** False when dp says the question is gone. */
+  const accepted = (recorded: Recorded) =>
+    recorded.pipe(
+      Effect.as(true),
+      Effect.catch((error) =>
+        GONE_CODES.has(error.code) ? Effect.succeed(false) : Effect.fail(commandFailure(error)),
+      ),
+    );
+
+  /** Posts the answer when dp needs a message to quote, and returns how to record it. */
+  const prepare = Effect.fnUntraced(function* (question: DpQuestion, choice: Choice) {
+    const { id } = question;
+    const { record } = choice;
+    const text = answerText(question, choice.line);
+    if (record.by === "button") {
+      return Effect.gen(function* () {
+        if (yield* accepted(record.run)) yield* passOn(question, text, null);
+      });
+    }
+    const last = lastPosts.get(id);
+    const isSameAnswer = last?.text === text;
+    const current: AnswerPost =
+      last !== undefined && isSameAnswer && (yield* last.isUsable)
+        ? last
+        : yield* post(question, text, last !== undefined && !isSameAnswer);
+    lastPosts.set(id, current);
+    return Effect.gen(function* () {
+      const answer = yield* current.turn;
+      lastPosts.set(id, {
+        text,
+        turn: Effect.succeed(answer),
+        isUsable: Effect.succeed(true),
+      });
+      const isRecorded = yield* accepted(record.run(answer));
+      lastPosts.delete(id);
+      if (isRecorded || (yield* standsAsPosted(question, choice, answer))) {
+        yield* passOn(question, text, answer.threadId);
+      }
+    });
   });
 
   const respond = (
@@ -400,36 +434,11 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (posted) {
         const question = yield* openQuestion(id);
         const choice = yield* choose(question);
-        const text = answerText(question, choice.line);
-        const last = lastPosts.get(id);
-        const isSameAnswer = last?.text === text;
-        const current: AnswerPost =
-          last !== undefined && isSameAnswer && (yield* last.isUsable)
-            ? last
-            : yield* post(question, text, last !== undefined && !isSameAnswer);
-        lastPosts.set(id, current);
+        const recording = yield* prepare(question, choice);
         const { label } = choice;
         yield* setProgress(id, { status: "recording", label, detail: null, reason: null });
         yield* Deferred.succeed(posted, undefined);
 
-        const recording = Effect.gen(function* () {
-          const answer = yield* current.turn;
-          lastPosts.set(id, {
-            text,
-            turn: Effect.succeed(answer),
-            isUsable: Effect.succeed(true),
-          });
-          const recorded = yield* choice.record(answer).pipe(
-            Effect.as(true),
-            Effect.catch((error) =>
-              GONE_CODES.has(error.code)
-                ? Effect.succeed(false)
-                : Effect.fail(commandFailure(error)),
-            ),
-          );
-          lastPosts.delete(id);
-          if (recorded) yield* passOn(question, answer);
-        });
         const failure = yield* recording.pipe(
           Effect.as(null),
           Effect.catchDefect((defect) =>
@@ -478,8 +487,12 @@ const make = Effect.gen(function* () {
       if (option === undefined) return Effect.fail(new QuestionInboxError({ reason: "not-found" }));
       return Effect.succeed({
         label: option.label,
-        line: `Answer: ${oneLine(option.label)}`,
-        record: (turn) => answerQuestion(question, optionKey, turn),
+        line: optionLine(option.label),
+        closesAs: { outcome: "answered", choice: optionKey },
+        record:
+          question.decision !== null || question.guarded
+            ? { by: "button", run: answerByButton(question, optionKey) }
+            : { by: "message", run: (turn) => answerQuestion(question, optionKey, turn) },
       });
     });
   });
@@ -492,7 +505,8 @@ const make = Effect.gen(function* () {
       Effect.succeed({
         label: null,
         line: "Not needed",
-        record: (turn) => markNotNeeded(id, turn),
+        closesAs: { outcome: "not-needed", choice: null },
+        record: { by: "message", run: (turn) => markNotNeeded(id, turn) },
       }),
     );
   });

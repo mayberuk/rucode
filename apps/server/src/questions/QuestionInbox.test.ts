@@ -524,6 +524,26 @@ it.effect("sends 200 of 700 open questions, the newest, and the true number", ()
   }),
 );
 
+it.effect("puts first the question that reached the person last, as dp's --latest does", () =>
+  Effect.gen(function* () {
+    const Q3 = "333333333333-3";
+    const h = yield* harness({
+      questions: [
+        question(Q1, { raisedAt: after(0), passedAt: after(5 * MINUTE) }),
+        question(Q2, { raisedAt: after(3 * MINUTE) }),
+        question(Q3, { raisedAt: after(2 * MINUTE), passedAt: after(MINUTE) }),
+      ],
+    });
+    const { questions } = yield* h.inbox.state;
+    expect(questions.map(({ id }) => id)).toEqual([Q1, Q2, Q3]);
+    expect(questions.map((item) => item.passedAt)).toEqual([
+      after(5 * MINUTE),
+      undefined,
+      after(MINUTE),
+    ]);
+  }),
+);
+
 it.effect("can always send the list, however long a record's texts are", () =>
   Effect.gen(function* () {
     const option = (key: string) => ({ key, label: "L".repeat(200) });

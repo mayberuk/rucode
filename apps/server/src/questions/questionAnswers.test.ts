@@ -108,11 +108,18 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
   const bin = path.join(root, "bin");
   yield* fs.makeDirectory(bin);
   if (options.dpInstalled !== false) yield* fs.symlink(FAKE_DP, path.join(bin, "dp"));
-  const script = Effect.fnUntraced(function* (out: string, err = "", code = 0) {
-    yield* fs.writeFileString(path.join(root, "out"), out);
-    yield* fs.writeFileString(path.join(root, "err"), err);
-    yield* fs.writeFileString(path.join(root, "code"), `${code}\n`);
+  const scriptIn = Effect.fnUntraced(function* (folder: string, out: string, err = "", code = 0) {
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* fs.writeFileString(path.join(folder, "out"), out);
+    yield* fs.writeFileString(path.join(folder, "err"), err);
+    yield* fs.writeFileString(path.join(folder, "code"), `${code}\n`);
   });
+  const script = (out: string, err = "", code = 0) => scriptIn(root, out, err, code);
+  const { protected: kind, personOnly, needsPerson, decision } = options.question ?? {};
+  if (kind !== undefined || personOnly === true || needsPerson === true) {
+    const decisionId = (decision as { readonly id: string } | undefined)?.id;
+    yield* fs.writeFileString(path.join(root, "guarded"), `${ID}\n${decisionId ?? ID}\n`);
+  }
   const listed = JSON.stringify([question(options.question)]);
   yield* script(listed);
 
@@ -258,6 +265,9 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     /** The state an attempt ends in: null once nothing is left to show. */
     outcome: Queue.take(outcomes),
     script,
+    /** Replaces what dp does for one verb, whatever `script` says. */
+    scriptVerb: (verb: "answer" | "show", out: string, err = "", code = 0) =>
+      scriptIn(path.join(root, verb), out, err, code),
     listAgain: script(listed),
     decisions,
     sends,
@@ -319,29 +329,73 @@ it.effect("posts the answer where it was asked and records it with that message"
   }),
 );
 
-it.effect("answers a question that has a decision through its decision", () =>
+const DECIDED = { decision: { dir: "/srv/sample/garden", id: "seed-budget" } };
+const OPERATOR_CALL = [
+  "decision",
+  "answer",
+  "seed-budget",
+  "blue",
+  "--dir",
+  "/srv/sample/garden",
+  "--actor",
+  "person",
+  "--operator=rucode",
+  "--confirm=decision answer seed-budget blue",
+  "--json",
+].join("\t");
+const GUARDS = [{ protected: "spending" }, { personOnly: true }, { needsPerson: true }];
+
+it.effect.each([{}, ...GUARDS])(
+  "answers a decision in the person's name and then tells the thread that asked: %j",
+  (guard) =>
+    Effect.gen(function* () {
+      // Nothing here can be quoted, and nothing has to be.
+      const h = yield* harness({
+        question: { ...DECIDED, ...guard },
+        threads: { [ASKER]: { engine: "codex" } },
+      });
+      yield* h.answers.answer(ID, "blue");
+      expect(yield* h.outcome).toBeNull();
+      expect(yield* h.recorded).toEqual([OPERATOR_CALL]);
+      expect(h.sent()).toEqual([[ASKER, BLUE_TEXT]]);
+    }),
+);
+
+it.effect.each([
+  { name: "refuses it", code: "actor_unbound", outcome: "refused" },
+  { name: "says it is closed", code: "decision_closed", outcome: undefined },
+])("posts nothing about a decision when dp $name", ({ code, outcome }) =>
   Effect.gen(function* () {
     const h = yield* harness({
-      question: { decision: { dir: "/srv/sample/garden", id: "seed-budget" } },
+      question: { ...DECIDED, protected: "spending" },
+      threads: { [ASKER]: {}, [CHIEF]: {} },
+      chief: CHIEF,
     });
+    yield* h.scriptVerb("answer", "", `operator rucode refused\nERROR_CODE=${code}\n`, 4);
     yield* h.answers.answer(ID, "blue");
-    expect(yield* h.outcome).toBeNull();
-    expect(yield* h.recorded).toEqual([
-      [
-        "decision",
-        "answer",
-        "seed-budget",
-        "blue",
-        "--dir",
-        "/srv/sample/garden",
-        "--actor",
-        "person",
-        "--from-turn",
-        `${h.transcriptOf(ASKER)}:u-1`,
-        "--json",
-      ].join("\t"),
-    ]);
+    const ended = yield* h.outcome;
+    expect(ended?.reason).toBe(outcome);
+    if (outcome !== undefined) expect(ended?.detail).toBe("operator rucode refused");
+    expect(yield* h.recorded).toEqual([OPERATOR_CALL]);
+    expect(h.sends).toEqual([]);
   }),
+);
+
+it.effect.each(GUARDS)(
+  "shows dp's refusal and posts nothing for a guarded question without a decision: %j",
+  (guard) =>
+    Effect.gen(function* () {
+      const h = yield* harness({ question: guard });
+      yield* h.answers.answer(ID, "blue");
+      expect(yield* h.outcome).toEqual({
+        status: "failed",
+        label: "Sky blue",
+        detail: `--actor person refused: stdin is not a terminal. To answer it, run this in a terminal: dp question answer ${ID} blue`,
+        reason: "refused",
+      });
+      expect(yield* h.recorded).toEqual([`question\tanswer\t${ID}\tblue\t--actor\tperson`]);
+      expect(h.sends).toEqual([]);
+    }),
 );
 
 it.effect("records not needed as the person's, with no option", () =>
@@ -613,21 +667,69 @@ it.effect("quotes an answer posted before a restart instead of posting it again"
   }),
 );
 
-it.effect.each(["question_closed", "decision_closed", "question_not_found"])(
-  "ends without an error or a copy when dp says %s",
-  (code) =>
-    Effect.gen(function* () {
-      const h = yield* harness({
-        threads: { [ASKER]: { engine: "codex" }, [CHIEF]: {} },
-        chief: CHIEF,
-        afterPost: { err: `dp: it is gone\nERROR_CODE=${code}\n`, code: 2 },
-      });
-      yield* h.answers.answer(ID, "blue");
-      expect(yield* h.outcome).toBeNull();
-      expect(yield* h.answers.progress).toEqual(new Map());
-      expect(h.sent()).toEqual([[CHIEF, BLUE_TEXT]]);
-      expect(yield* h.recorded).toEqual([answerCall(h, "blue", CHIEF, "u-1")]);
-    }),
+const closedAs = (record: Record<string, unknown>) =>
+  JSON.stringify(question({ state: "closed", ...record }));
+const correction = (line: string) =>
+  `Which colour should the sample kite be?\nCorrection: "Sky blue" was not recorded. ${line}\nQuestion ${ID}`;
+
+it.effect.each([
+  {
+    name: "answered with another choice",
+    code: "question_closed",
+    shown: closedAs({ outcome: "answered", choice: "red" }),
+    text: correction("The question was already answered: Red"),
+  },
+  {
+    name: "marked not needed",
+    code: "decision_closed",
+    shown: closedAs({ outcome: "not-needed" }),
+    text: correction("The question was already closed."),
+  },
+  {
+    name: "no longer known",
+    code: "question_not_found",
+    shown: "",
+    text: correction("The question was already closed."),
+  },
+])("corrects a posted answer when the question was already $name", ({ code, shown, text }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      threads: { [ASKER]: { engine: "codex" }, [CHIEF]: {} },
+      chief: CHIEF,
+      afterPost: { err: `dp: it is gone\nERROR_CODE=${code}\n`, code: 2 },
+    });
+    yield* h.scriptVerb("show", shown);
+    yield* h.answers.answer(ID, "blue");
+    expect(yield* h.outcome).toBeNull();
+    expect(yield* h.answers.progress).toEqual(new Map());
+    expect(h.sent()).toEqual([
+      [CHIEF, BLUE_TEXT],
+      [CHIEF, text],
+    ]);
+    // Not the person's words, so no one may take them for an answer.
+    expect(h.sends[1]).toMatchObject({ createdBy: "system", creationSource: "server" });
+    expect(yield* h.recorded).toEqual([
+      answerCall(h, "blue", CHIEF, "u-1"),
+      `question\tshow\t${ID}\t--json`,
+    ]);
+  }),
+);
+
+it.effect("passes the answer on when the question already closed with the same choice", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({
+      threads: { [ASKER]: { engine: "codex" }, [CHIEF]: {} },
+      chief: CHIEF,
+      afterPost: { err: "dp: it is gone\nERROR_CODE=question_closed\n", code: 2 },
+    });
+    yield* h.scriptVerb("show", closedAs({ outcome: "answered", choice: "blue" }));
+    yield* h.answers.answer(ID, "blue");
+    expect(yield* h.outcome).toBeNull();
+    expect(h.sent()).toEqual([
+      [CHIEF, BLUE_TEXT],
+      [ASKER, BLUE_TEXT],
+    ]);
+  }),
 );
 
 it.effect("reports not-recorded when the message is not in the transcript after 15 minutes", () =>

@@ -5,6 +5,7 @@ import {
   type QuestionInboxItem,
   type QuestionInboxState,
   type QuestionInboxStatus,
+  questionReachedAt,
   type ReadyToTryItem,
   ThreadId,
   TrimmedNonEmptyString,
@@ -178,6 +179,7 @@ const questionItem = (
     protected: question.protected !== null,
     estimateUsd: question.estimateUsd,
     raisedAt: question.raisedAt,
+    ...(question.passedAt === null ? {} : { passedAt: question.passedAt }),
     endsAt: question.endsAt,
     parkedAt: question.parkedAt,
     ...whereAsked(placesOf(question), titles),
@@ -345,12 +347,12 @@ const make = Effect.gen(function* () {
         ...forPerson.filter((question) => question.parkedAt === null),
         ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
       ],
-      (row) => row.raisedAt,
+      questionReachedAt,
     );
     const shownOpen = open.slice(0, QUESTIONS_MAX);
     const shownParked = newestFirst(
       forPerson.filter((question) => question.parkedAt !== null),
-      (question) => question.raisedAt,
+      questionReachedAt,
     ).slice(0, PARKED_MAX);
     const titles = yield* readTitles(
       [...shownOpen, ...shownParked].flatMap((row) =>

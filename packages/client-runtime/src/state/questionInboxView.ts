@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  QuestionInboxItem,
-  QuestionInboxState,
-  QuestionInboxStatus,
-  ReadyToTryItem,
+import {
+  type EnvironmentId,
+  type QuestionInboxItem,
+  type QuestionInboxState,
+  type QuestionInboxStatus,
+  questionReachedAt,
+  type ReadyToTryItem,
 } from "@t3tools/contracts";
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
@@ -50,7 +51,7 @@ export function combineQuestionInboxes(
 
   const questions = newestFirst(
     join((state) => state.questions),
-    (item) => item.raisedAt,
+    questionReachedAt,
   );
   const ready = newestFirst(
     join((state) => state.ready),
@@ -64,7 +65,7 @@ export function combineQuestionInboxes(
     questions,
     parked: newestFirst(
       join((state) => state.parked),
-      (item) => item.raisedAt,
+      questionReachedAt,
     ),
     ready,
     notCounted: {

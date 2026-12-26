@@ -77,6 +77,25 @@ const state = (extra: Partial<QuestionInboxState> = {}): QuestionInboxState => (
 });
 
 describe("combineQuestionInboxes", () => {
+  it("sorts a passed-on question by when it reached the user", () => {
+    const passedOn = question("a-1", "2026-12-26T08:00:00.000Z", {
+      passedAt: "2026-12-26T11:00:00.000Z",
+    });
+    const raisedLater = question("b-1", "2026-12-26T10:00:00.000Z", {
+      passedAt: "2026-12-26T09:00:00.000Z",
+    });
+    const plain = question("c-1", "2026-12-26T10:30:00.000Z");
+    const combined = combineQuestionInboxes([
+      {
+        environmentId: home,
+        state: state({ questions: [passedOn, raisedLater], parked: [passedOn] }),
+      },
+      { environmentId: work, state: state({ questions: [plain], parked: [plain] }) },
+    ]);
+    expect(combined.questions.map(({ id }) => id)).toEqual(["a-1", "c-1", "b-1"]);
+    expect(combined.parked.map(({ id }) => id)).toEqual(["a-1", "c-1"]);
+  });
+
   it("joins every list newest first and keeps the environment of each item", () => {
     const oldest = question("a-1", "2026-12-26T08:00:00.000Z");
     const middle = question("b-1", "2026-12-26T09:00:00.000Z");
