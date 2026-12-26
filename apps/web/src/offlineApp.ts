@@ -1,8 +1,22 @@
-import { isElectron } from "./env";
-import { isLoopbackHostname } from "./environments/primary/target";
+import { Atom } from "effect/reactivity";
 
-// Installing saves about 180 files. They come from the browser's cache once the page has them.
+import { environmentPresentations } from "./state/presentation";
+import { isElectron } from "./env";
+import { confirmPrimarySession } from "./environments/primary";
+import { isLoopbackHostname } from "./environments/primary/target";
+import { appAtomRegistry } from "./rpc/atomRegistry";
+import { primaryEnvironmentIdAtom } from "./state/primaryEnvironment";
+
+// Most files to save come from the browser's own cache once the page has loaded them.
 const REGISTER_DELAY_MS = 5_000;
+
+const primaryConnectedAtom = Atom.make((get) => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  return (
+    environmentId !== null &&
+    get(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected"
+  );
+});
 
 let requested = false;
 
@@ -11,6 +25,8 @@ export function saveAppForOffline(): void {
   if (
     requested ||
     !import.meta.env.PROD ||
+    // `dev --share --built` rebuilds on every change.
+    import.meta.env.VITE_RELEASE_CHANNEL === "dev" ||
     isElectron ||
     // Absent on plain HTTP, except on loopback, where the server is this machine.
     !("serviceWorker" in navigator) ||
@@ -19,6 +35,9 @@ export function saveAppForOffline(): void {
     return;
   }
   requested = true;
+  appAtomRegistry.subscribe(primaryConnectedAtom, (connected) => {
+    if (!connected) confirmPrimarySession();
+  });
   const { serviceWorker } = navigator;
   // A new build's worker starts without the files the previous one saved.
   serviceWorker.addEventListener("controllerchange", () => {

@@ -69,7 +69,7 @@ With Tailscale HTTPS on, your phone's browser can use the host without T3 Connec
 
 ### Open the web app without a connection
 
-A browser that has opened RuCode over HTTPS can open it again when the host is asleep, restarting or out of reach. You see your thread list and the chats that browser has already loaded, and RuCode reconnects by itself once the host answers. Messages can't be sent until then, and pages you haven't opened there need a connection.
+A browser that has opened RuCode over HTTPS can open it again when the host is asleep, restarting or out of reach. You see your thread list and the chats that browser has already loaded, and RuCode reconnects by itself once the host answers. Messages can't be sent until then, and other pages, such as Settings, may need a connection.
 
 If you lose a device, revoke it in **Settings → Sharing & access**. It can still show its saved chats until it next reaches the host. Then it asks to pair again and stops opening offline.
 

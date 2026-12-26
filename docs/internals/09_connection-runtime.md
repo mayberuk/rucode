@@ -107,7 +107,8 @@ active connections stay manageable without extending the credential's lifetime.
 - Navigations go to the network first. A saved page that came first would hold every browser one
   build behind the server it talks to.
 - Being signed in is remembered, not proved, so
-  [`auth.ts`](../../apps/web/src/environments/primary/auth.ts) asks again once the server answers.
+  [`auth.ts`](../../apps/web/src/environments/primary/auth.ts) asks again once the server answers,
+  after opening and after every lost connection, because a dropped socket never says it was revoked.
   The memory is dropped as soon as the server says no: it is all that keeps saved chats from opening
   on a device whose access was revoked.
 - The primary's environment id is not in the connection catalog, so

@@ -344,6 +344,11 @@ function isTransientBootstrapError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+/** Cloudflare answers 520 to 530 when it can't reach the server. */
+function isGatewayFailure(error: unknown): boolean {
+  return isPrimaryEnvironmentRequestError(error) && error.status > 500;
+}
+
 function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
@@ -356,12 +361,23 @@ async function readInitialSessionState(
   try {
     return await readSessionStateWithin(SAVED_PRIMARY_TIMEOUT_MS);
   } catch (error) {
-    if (isTransientBootstrapError(error)) return null;
+    if (isTransientBootstrapError(error) || isGatewayFailure(error)) return null;
     throw error;
   }
 }
 
-/** Being signed in was assumed when the app opened, so ask as soon as the server answers. */
+let sessionConfirmation: Promise<void> | null = null;
+
+/**
+ * Asks whether this browser is still signed in as soon as the server answers, and reloads into
+ * pairing if not. A lost connection never says it was revoked, so only this ends offline opening.
+ */
+export function confirmPrimarySession(): void {
+  sessionConfirmation ??= confirmSessionOnceReachable().finally(() => {
+    sessionConfirmation = null;
+  });
+}
+
 async function confirmSessionOnceReachable(): Promise<void> {
   while (true) {
     await waitForBootstrapRetry(SESSION_CONFIRM_STEP_MS);
@@ -380,7 +396,7 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
   const currentSession = await readInitialSessionState(urlCredential);
   if (currentSession === null) {
     chunkLoadState.openedOffline = true;
-    void confirmSessionOnceReachable();
+    confirmPrimarySession();
     return { status: "authenticated" };
   }
   if (currentSession.authenticated && !urlCredential) {
@@ -463,7 +479,7 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
   bootstrapPromise = nextPromise;
   return nextPromise
     .then((result) => {
-      rememberPrimarySession(result.status === "authenticated");
+      if (!chunkLoadState.openedOffline) rememberPrimarySession(result.status === "authenticated");
       if (bootstrapPromise === nextPromise && result.status === "authenticated") {
         resolvedAuthenticatedGateState = result;
       }

@@ -12,6 +12,7 @@ const worker = self as unknown as ServiceWorkerGlobalScope;
 const CACHE_PREFIX = "t3code-app-";
 const CACHE = CACHE_PREFIX + id;
 const APP_PAGE = "/";
+const SPLASH_LOGO = "/icon-192x192.png";
 const PAGE_TIMEOUT_MS = 2_000;
 const FILE_DESTINATIONS = new Set(["font", "script", "style", "worker"]);
 
@@ -39,6 +40,7 @@ async function install() {
   if (!page.ok || !(await page.clone().text()).includes(entry)) {
     throw new Error("The server has another build of the app.");
   }
+  await cache.add(new Request(SPLASH_LOGO, { cache: "no-cache" }));
   await Promise.all(files.map((file) => saveFile(cache, file, isAppFile)));
   await cache.put(APP_PAGE, page);
   await worker.skipWaiting();
@@ -59,8 +61,10 @@ async function openPage(request: Request) {
   const timeout = new Promise<undefined>((resolve) => setTimeout(resolve, PAGE_TIMEOUT_MS));
   const response = await Promise.race([network, timeout]).catch(() => undefined);
   // A proxy such as Tailscale Serve answers 502 while the server behind it is down.
-  if (response !== undefined && response.status < 500) return response;
-  return (await findSaved(APP_PAGE, CACHE)) ?? network;
+  if (response === undefined || response.status > 500) {
+    return (await findSaved(APP_PAGE, CACHE)) ?? network;
+  }
+  return response;
 }
 
 async function loadFile(event: FetchEvent) {
@@ -94,7 +98,10 @@ worker.addEventListener("fetch", (event) => {
     if (request.destination === "document" && !isServerPath(pathname)) {
       event.respondWith(openPage(request));
     }
-  } else if (pathname.startsWith("/assets/") && FILE_DESTINATIONS.has(request.destination)) {
+  } else if (
+    pathname === SPLASH_LOGO ||
+    (pathname.startsWith("/assets/") && FILE_DESTINATIONS.has(request.destination))
+  ) {
     event.respondWith(loadFile(event));
   }
 });

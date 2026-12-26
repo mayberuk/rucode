@@ -108,7 +108,6 @@ export const Route = createRootRoute({
     }
 
     if (isLocalEnvironmentDisabled() || isHostedStaticApp(new URL(window.location.href))) {
-      saveAppForOffline();
       return {
         authGateState: {
           status: "hosted-static",

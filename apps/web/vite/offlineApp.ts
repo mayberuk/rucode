@@ -7,19 +7,18 @@ import { transformWithOxc, type Plugin } from "vite-plus";
 
 const WORKER_SOURCE = new URL("../service-worker/sw.ts", import.meta.url);
 
-// What the app needs to open on its home page or on a thread, which _chat renders, and to show code
-// in messages. The worker saves these before it takes over; other files are saved once the app has
-// loaded them.
+// The home page and chats, which _chat renders, with the default themes for code in messages.
 const OFFLINE_ENTRIES = [
   "/index.html",
   "/src/main.tsx",
   "/src/routes/_chat.tsx?tsr-split=component",
   "/src/routes/_chat.index.tsx?tsr-split=component",
-  "/@pierre/diffs/dist/highlighter/backends/highlights.js",
-  "/@pierre/highlights/dist/themes/loader.js",
   "/@pierre/highlights/dist/themes/pierre-dark.js",
   "/@pierre/highlights/dist/themes/pierre-light.js",
 ];
+
+// Other pages, languages and the desktop app's sign-in. The worker saves those a browser loads.
+const LEFT_OUT = /[?&]tsr-split=|\/i18n\/translations\/|\/ElectronManagedAuthShell\./;
 
 /** Emits /sw.js, the service worker that opens this build when the server can't be reached. */
 export function offlineAppPlugin(): Plugin {
@@ -45,6 +44,18 @@ export function offlineAppPlugin(): Plugin {
         addChunk(chunk.fileName);
         return chunk.fileName;
       });
+      // A chat with a part that can't load shows an error instead of the chat, so save every part
+      // these load on demand, such as panels, math and the code highlighter.
+      const loaded = Array.from(files);
+      for (const fileName of loaded) {
+        const chunk = bundle[fileName];
+        if (chunk?.type !== "chunk") continue;
+        for (const lazy of chunk.dynamicImports) {
+          const target = bundle[lazy];
+          if (target?.type === "chunk" && !LEFT_OUT.test(target.facadeModuleId ?? ""))
+            addChunk(lazy);
+        }
+      }
       const page = bundle["index.html"];
       if (page?.type !== "asset") return this.error("No index.html to open offline.");
 
