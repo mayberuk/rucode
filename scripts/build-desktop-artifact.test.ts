@@ -542,6 +542,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           "mac.sign",
           NodePath.join(import.meta.dirname, "sign-macos-self-signed.ts"),
         );
+        const { entitlements } = unsigned.mac as { entitlements: string };
+        const plist = yield* (yield* FileSystem.FileSystem).readFileString(entitlements);
+        for (const entitlement of ["cs.disable-library-validation", "device.audio-input"])
+          assert.match(
+            plist,
+            new RegExp(`<key>com\\.apple\\.security\\.${entitlement}</key>\\s*<true/>`, "u"),
+          );
         assert.notProperty(developerId.mac, "identity");
         assert.nestedPropertyVal(
           developerId,
