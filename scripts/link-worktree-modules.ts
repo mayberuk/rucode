@@ -67,7 +67,9 @@ function localDependencies(dir: string): Map<string, string> {
       if (spec.startsWith("workspace:")) {
         const alias = /^workspace:(.+)@/u.exec(spec)?.[1];
         const target = workspacePackages.get(alias ?? name);
-        if (target) local.set(name, target);
+        // Without this, the source checkout's copy would be linked in its place.
+        if (!target) throw new Error(`${dir}: ${name} (${spec}) is not a package of this copy.`);
+        local.set(name, target);
       } else if (spec.startsWith("file:")) {
         // A directory dependency is our code too; a tarball is third-party.
         const target = NodePath.resolve(copy, dir, spec.slice("file:".length));
@@ -89,10 +91,12 @@ function entries(dir: string): NodeFS.Dirent[] {
   return NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir, { withFileTypes: true }) : [];
 }
 
-for (const dir of members) {
+// All resolved before any link changes, so a bad manifest leaves the copy as it was.
+const locals = new Map(members.map((dir) => [dir, localDependencies(dir)]));
+
+for (const [dir, local] of locals) {
   const from = NodePath.join(source, dir, "node_modules");
   const to = NodePath.join(copy, dir, "node_modules");
-  const local = localDependencies(dir);
   if (NodeFS.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) NodeFS.unlinkSync(to);
   if (!NodeFS.existsSync(from) && local.size === 0) continue;
   NodeFS.mkdirSync(to, { recursive: true });

@@ -48,7 +48,8 @@ function writeCheckout(root: string) {
   symlink(root, "scripts/node_modules/third", "../../node_modules/.pnpm/third");
 }
 
-it("typechecks a linked copy against the copy's own workspace packages", () => {
+// A source checkout and a copy of it, set up the way dispatch leaves a new worktree.
+function makeCopy() {
   const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "link-worktree-modules-"));
   onTestFinished(() => NodeFS.rmSync(temp, { recursive: true, force: true }));
   const source = NodePath.join(temp, "source");
@@ -67,9 +68,18 @@ it("typechecks a linked copy against the copy's own workspace packages", () => {
     symlink(copy, path, NodePath.join(source, path));
   }
 
-  NodeChildProcess.execFileSync(process.execPath, ["scripts/link-worktree-modules.ts"], {
+  return { source, copy };
+}
+
+const runLinker = (copy: string) =>
+  NodeChildProcess.spawnSync(process.execPath, ["scripts/link-worktree-modules.ts"], {
     cwd: copy,
+    encoding: "utf8",
   });
+
+it("typechecks a linked copy against the copy's own workspace packages", () => {
+  const { source, copy } = makeCopy();
+  expect(runLinker(copy).status).toBe(0);
   write(copy, "packages/neighbour/index.ts", 'export const value: number = "planted";\n');
 
   for (const dir of ["packages/consumer", "scripts"]) {
@@ -83,4 +93,15 @@ it("typechecks a linked copy against the copy's own workspace packages", () => {
     );
   }
   expect(NodeFS.lstatSync(NodePath.join(source, "scripts/node_modules")).isDirectory()).toBe(true);
+});
+
+it("fails, changing nothing, when the copy lacks a workspace package it depends on", () => {
+  const { copy } = makeCopy();
+  NodeFS.rmSync(NodePath.join(copy, "packages/neighbour"), { recursive: true });
+
+  const result = runLinker(copy);
+
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("@fake/neighbour (workspace:*) is not a package of this copy.");
+  expect(NodeFS.lstatSync(NodePath.join(copy, "node_modules")).isSymbolicLink()).toBe(true);
 });
