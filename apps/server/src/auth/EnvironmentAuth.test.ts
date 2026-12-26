@@ -443,6 +443,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           });
           const request = makeBearerRequest(session.token);
           expect((yield* auth.authenticateMcpClient(request)).linkedEnvironmentId).toBe(expected);
+          const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "rpc" });
+          const ticketRequest = {
+            method: "GET",
+            url: `/ws?wsTicket=${Redacted.value(ticket)}`,
+            cookies: {},
+            headers: { host: "127.0.0.1:3773" },
+          } as never;
+          for (const upgrade of [request, ticketRequest]) {
+            const refused = yield* auth
+              .authenticateWebSocketUpgrade(upgrade, "rpc")
+              .pipe(Effect.flip);
+            expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+          }
           expect((yield* auth.authenticateHttpRequest(request).pipe(Effect.flip))._tag).toBe(
             "ServerAuthInvalidCredentialError",
           );
