@@ -4,6 +4,7 @@ import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/sta
 import type {
   AssetResource,
   EnvironmentId,
+  KeptSummaryInput,
   MessageId,
   ProjectId,
   PullRequestActor,
@@ -262,6 +263,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  /** `threadId` is the thread that compacted, which an inherited row's is not the open one. */
+  CompactionKept: KeptSummaryInput & { readonly environmentId: EnvironmentId };
   ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
@@ -294,6 +297,8 @@ export type DetailRoutes = AddProjectRoutes & {
   };
   /** Standalone Workflows runs list across connected environments. */
   Workflows: undefined;
+  /** apps/mobile's NeedsYou: open questions and work ready to try, across environments. */
+  NeedsYou: undefined;
   /** apps/mobile's WorkflowRun: one workflow run; `title` names it until the run loads. */
   WorkflowRun: {
     readonly environmentId: EnvironmentId;

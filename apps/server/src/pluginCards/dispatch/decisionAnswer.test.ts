@@ -101,6 +101,45 @@ it.layer(NodeServices.layer)("findQuotedTurn", (it) => {
     }),
   );
 
+  it.effect.each([
+    { name: "the text alone", content: "yes", uuid: "u-x" },
+    { name: "the text with space around it", content: "\n yes \n", uuid: "u-x" },
+    { name: "the text as its only block", content: [{ type: "text", text: "yes" }], uuid: "u-x" },
+    { name: "a longer word", content: "yesterday", uuid: null },
+    { name: "a longer message", content: "yes, but later", uuid: null },
+    { name: "other letter case", content: "Yes", uuid: null },
+    {
+      name: "a second block",
+      content: [
+        { type: "text", text: "yes" },
+        { type: "text", text: "and one more thing" },
+      ],
+      uuid: null,
+    },
+  ])("an exact match of $name finds $uuid", ({ content, uuid }) =>
+    Effect.gen(function* () {
+      const file = yield* transcript(jsonl([userLine("u-x", content)]));
+      assert.strictEqual((yield* findQuotedTurn(file, "yes", RAISED_AT, 0, "exact")).uuid, uuid);
+    }),
+  );
+
+  it.effect("matches part of a message unless asked for an exact match", () =>
+    Effect.gen(function* () {
+      const file = yield* transcript(jsonl([userLine("u-x", "yesterday")]));
+      assert.strictEqual((yield* findQuotedTurn(file, "yes", RAISED_AT, 0)).uuid, "u-x");
+    }),
+  );
+
+  it.effect("passes over a turn that was used", () =>
+    Effect.gen(function* () {
+      const file = yield* transcript(jsonl([userLine("u-1", "yes"), userLine("u-2", "yes")]));
+      const next = (...used: ReadonlyArray<string>) =>
+        findQuotedTurn(file, "yes", RAISED_AT, 0, "exact", undefined, new Set(used));
+      assert.strictEqual((yield* next("u-1")).uuid, "u-2");
+      assert.isNull((yield* next("u-1", "u-2")).uuid);
+    }),
+  );
+
   it.effect("compares below the millisecond against a nanosecond raise time", () =>
     Effect.gen(function* () {
       const file = yield* transcript(

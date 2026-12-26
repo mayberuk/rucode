@@ -104,7 +104,28 @@ import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
-import { layerDispatchInstructions } from "./server.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { type QuestionInboxState } from "@t3tools/contracts";
+import * as Logger from "effect/Logger";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { CoordinatorCalls } from "./coordinator/CoordinatorCalls.ts";
+import { CoordinatorRegistry } from "./coordinator/CoordinatorRegistry.ts";
+import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
+import { CoordinatorStore } from "./persistence/CoordinatorStore.ts";
+import * as GitManager from "./git/GitManager.ts";
+import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
+import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import { SettlementHolds } from "./orchestration-v2/SettlementHolds.ts";
+import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
+import * as ProcessRunner from "./processRunner.ts";
+import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as ReadyToTry from "./questions/ReadyToTry.ts";
+import * as TerminalManager from "./terminal/Manager.ts";
+import { ExternalSessionHolds } from "./orchestration-v2/ExternalSessionHolds.ts";
+import { layerDispatchInstructions, layerQuestionHolds, layerQuestions } from "./server.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -5719,4 +5740,501 @@ it.effect(
         message: LINKED_ENVIRONMENTS_REFUSED,
       });
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+/* oxlint-disable t3code/no-mock-soup-in-tests -- the real question wiring and settling sweep run here; their neighbours need a provider, a coordinator and git. */
+const FAKE_QUESTION_DP = `${import.meta.dirname}/questions/fixtures/fake-dp-question.sh`;
+const QUESTION_ID = "111111111111-1";
+const ASKER = ThreadId.make("thread-kite");
+const ASKER_PROJECT = ProjectId.make("project:kite");
+const OPEN_QUESTION = {
+  id: QUESTION_ID,
+  question: "Which colour should the sample kite be?",
+  for: "person",
+  places: [ASKER],
+  raisedAt: "2026-03-09T11:00:00Z",
+  state: "open",
+  options: [{ key: "red", label: "Red" }],
+};
+const COMPACTED_TRANSCRIPT = [
+  { subtype: "compact_boundary", timestamp: "2026-03-09T09:00:00Z" },
+  { isCompactSummary: true, message: { content: "Kept: the kite is red." } },
+]
+  .map((line) => `${JSON.stringify(line)}\n`)
+  .join("");
+const OLD_READY = {
+  threadId: ASKER,
+  source: "report",
+  failed: false,
+  what: "Kite export",
+  how: "Press Export.",
+  link: null,
+  installedOn: [],
+  reportedAt: "2026-03-01T00:00:00.000Z",
+  doneAt: null,
+  agedOutAt: "2026-03-08T00:00:00.000Z",
+} as const;
+const questionTags = [
+  WS_METHODS.questionInboxSubscribe,
+  WS_METHODS.questionInboxAnswer,
+  WS_METHODS.questionInboxNotNeeded,
+  WS_METHODS.questionInboxUndo,
+  WS_METHODS.readyToTryDone,
+  WS_METHODS.readyToTryUndoDone,
+  WS_METHODS.readyToTryOlder,
+  WS_METHODS.threadKeptSummary,
+] as const;
+const questionRpcs = pickWsRpcs(questionTags);
+
+/** The server's question wiring over the stand-in dp, reached through its real calls. */
+const makeQuestionHarness = Effect.fnUntraced(function* (
+  options: {
+    readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+    readonly broken?: "typed yes" | "list";
+    /** Makes the asker's chat Chief's, one whose messages cannot be quoted. */
+    readonly askerIsChief?: boolean;
+  } = {},
+) {
+  const scopes = options.scopes ?? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ws-questions-" });
+  yield* fs.makeDirectory(path.join(root, "bin"));
+  // As dp does, stops listing the question once its answer is recorded.
+  yield* fs.writeFileString(
+    path.join(root, "bin", "dp"),
+    `#!/bin/sh\n'${FAKE_QUESTION_DP}' "$@" || exit\n[ "$2" != answer ] || echo '[]' > "$FAKE_DP_DIR/out"\n`,
+  );
+  yield* fs.chmod(path.join(root, "bin", "dp"), 0o755);
+  yield* fs.makeDirectory(path.join(root, "initiatives", ".questions", "open"), {
+    recursive: true,
+  });
+  yield* fs.writeFileString(path.join(root, "out"), JSON.stringify([OPEN_QUESTION]));
+  const transcriptPath = path.join(root, "asker.jsonl");
+  yield* fs.writeFileString(transcriptPath, COMPACTED_TRANSCRIPT);
+
+  const sent: Array<readonly [ThreadId, string]> = [];
+  const readyCalls: Array<readonly [string, ThreadId]> = [];
+  const logs: Array<string> = [];
+  const typed = yield* Deferred.make<string>();
+
+  const doubles = Layer.mergeAll(
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed(
+          threadId === ASKER ? makeTestThreadShell({ id: ASKER, projectId: ASKER_PROJECT }) : null,
+        ),
+      sendToThread: (input) =>
+        Effect.gen(function* () {
+          if (input.threadId !== ASKER || input.projectId !== ASKER_PROJECT) {
+            return yield* Effect.die(`posted to the wrong chat: ${input.threadId}`);
+          }
+          sent.push([input.threadId, input.text]);
+          yield* fs.writeFileString(
+            transcriptPath,
+            `${JSON.stringify({
+              type: "user",
+              uuid: "u-1",
+              timestamp: DateTime.formatIso(yield* DateTime.now),
+              message: { role: "user", content: [{ type: "text", text: input.text }] },
+            })}\n`,
+            { flag: "a" },
+          );
+          return {} as never;
+        }).pipe(Effect.orDie),
+    }),
+    Layer.mock(PluginThreadIndex.PluginThreadIndex)({
+      claudeTranscript: (threadId) =>
+        Effect.succeed(threadId === ASKER ? { sessionId: "session-kite", transcriptPath } : null),
+    }),
+    Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      getThreadShell: () =>
+        Effect.succeed({ openQuestionCount: 0, pendingRuntimeRequest: null } as never),
+      getThreadRecords: () => Effect.succeed({ turnItems: [] } as never),
+      getThreadTitles: () => Effect.succeed({ [ASKER]: "Kite thread" }),
+      findThread: (threadId) =>
+        Effect.succeed(
+          threadId === ASKER
+            ? ({ title: "Kite thread", deletedAt: null, settledOverride: null } as never)
+            : null,
+        ),
+    }),
+    Layer.succeed(ExternalSessionHolds, { heldBy: () => null }),
+    Layer.succeed(CoordinatorService.CoordinatorService, {
+      ...CoordinatorService.unavailable,
+      isCoordinatorThread: () => Effect.succeed(options.askerIsChief === true),
+      isOverseen: () => Effect.succeed(false),
+      remoteOversightOf: () => Effect.succeed(null),
+    }),
+    Layer.mock(CoordinatorCalls)({ changes: Stream.never }),
+    Layer.mock(CoordinatorStore)({ listRecords: () => Effect.succeed([]) }),
+    Layer.succeed(CoordinatorRegistry, {
+      overseenThreadIds: Effect.succeed([]),
+      get changes() {
+        if (options.broken === "list") throw new Error("the registry broke");
+        return Stream.never;
+      },
+    } as unknown as CoordinatorRegistry["Service"]),
+    Layer.succeed(ReadyToTry.ReadyToTry, {
+      report: () => Effect.die("no report is made here"),
+      noteFinished: () => Effect.die("no finish is noted here"),
+      markDone: (threadId) => Effect.sync(() => void readyCalls.push(["done", threadId])),
+      undoDone: (threadId) => Effect.sync(() => void readyCalls.push(["undoDone", threadId])),
+      list: Effect.succeed([OLD_READY]),
+      changes: Stream.never,
+    }),
+    Layer.mock(EventSink.EventSinkV2)({
+      latestSequence: () =>
+        options.broken === "typed yes" ? Effect.die("the event log broke") : Effect.succeed(0),
+      stream: () =>
+        Stream.fromEffect(Deferred.await(typed)).pipe(
+          Stream.mapEffect((text) =>
+            Effect.map(
+              DateTime.now,
+              (at) =>
+                ({
+                  sequence: 1,
+                  event: {
+                    type: "message.updated",
+                    threadId: ASKER,
+                    payload: {
+                      id: MessageId.make("message:typed"),
+                      threadId: ASKER,
+                      runId: null,
+                      role: "user",
+                      createdBy: "user",
+                      creationSource: "web",
+                      text,
+                      attachments: [],
+                      createdAt: at,
+                      updatedAt: at,
+                    },
+                  },
+                }) as never,
+            ),
+          ),
+          Stream.concat(Stream.never),
+        ),
+    }),
+    ServerSettings.ServerSettingsService.layerTest(
+      options.askerIsChief === true ? { chiefThreadId: ASKER } : {},
+    ),
+    ProcessRunner.layer,
+    NodeCrypto.layerDigest,
+    Layer.succeed(HostProcess.HomeDirectory, root),
+    Layer.succeed(HostProcess.Environment, {
+      PATH: `${path.join(root, "bin")}:/usr/bin:/bin`,
+      FAKE_DP_DIR: root,
+      DISPATCH_INITIATIVES_ROOT: path.join(root, "initiatives"),
+    }),
+  );
+  const built = yield* Layer.build(
+    layerQuestions.pipe(Layer.provideMerge(layerQuestionHolds), Layer.provideMerge(doubles)),
+  ).pipe(
+    Effect.provide(
+      Logger.layer([
+        Logger.make(({ message }) => {
+          logs.push(String(Array.isArray(message) ? message[0] : message));
+        }),
+      ]),
+    ),
+  );
+  const client = yield* RpcTest.makeClient(questionRpcs).pipe(
+    Effect.provide(
+      Ws.layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("question-test"),
+          subject: "question-test",
+          method: "browser-session-cookie",
+          scopes: [...scopes],
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(
+        Layer.merge(RpcAuthorization.layer(scopes)),
+        Layer.provide(Layer.succeedContext(built)),
+      ),
+    ),
+  );
+  const states = yield* Queue.unbounded<QuestionInboxState>();
+  const subscribe = client[WS_METHODS.questionInboxSubscribe]({}).pipe(
+    Stream.runForEach((state) => Queue.offer(states, state)),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+  return {
+    client,
+    built,
+    logs,
+    sent,
+    readyCalls,
+    typeInChat: (text: string) => Deferred.succeed(typed, text),
+    subscribe,
+    nextState: Queue.take(states),
+    transcriptPath,
+    /** Every dp call that is not a read of the list. */
+    dpWrites: fs.readFileString(path.join(root, "calls.log")).pipe(
+      Effect.orElseSucceed(() => ""),
+      Effect.map((log) =>
+        log.split("\n").filter((line) => line !== "" && !line.startsWith("question\tlist")),
+      ),
+    ),
+  };
+});
+
+/** The real settling sweep over one quiet thread whose pull request merged, reading `built`'s holds. */
+const startSettlingMergedThread = Effect.fnUntraced(function* (built: Context.Context<never>) {
+  const settled = yield* Queue.unbounded<ThreadId>();
+  const swept = yield* Queue.unbounded<void>();
+  const lastActive = DateTime.makeUnsafe("2026-03-09T10:00:00.000Z");
+  const thread = {
+    ...makeTestThreadShell({
+      id: ASKER,
+      projectId: ASKER_PROJECT,
+      status: "idle",
+      latestUserMessageAt: lastActive,
+      activityRunStatus: null,
+      latestRunCompletedAt: null,
+      snoozedUntil: null,
+      pullRequests: [
+        {
+          host: "example.test",
+          repository: "owner/repository",
+          number: 42,
+          url: "https://example.test/owner/repository/pull/42",
+          source: "manual",
+          linkedAt: "2026-03-09T09:00:00.000Z",
+          snapshot: {
+            state: "merged",
+            title: "Pull request",
+            headBranch: "feature",
+            baseBranch: "main",
+            isDraft: false,
+            updatedAt: "2026-03-09T11:00:00.000Z",
+            syncedAt: "2026-03-09T11:00:00.000Z",
+            mergedAt: "2026-03-09T11:00:00.000Z",
+          },
+          stack: null,
+        },
+      ],
+    }),
+    latestResumingMessageAt: lastActive,
+  };
+  const project = makeTestProjectShell({ id: ASKER_PROJECT });
+  const service = yield* ThreadSettlementService.make.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        PendingSettleScripts.layer,
+        Layer.mock(ProjectStore.ProjectStoreV2)({
+          listShells: () => Effect.succeed([project]),
+          getShell: () => Effect.succeedSome(project),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getSettlementCandidates: () =>
+            Queue.offer(swept, undefined).pipe(Effect.as([thread] as never)),
+          getThreadsWithPullRequests: () => Effect.succeed([thread] as never),
+          getShellSnapshot: () =>
+            Effect.succeed({
+              schemaVersion: 1,
+              snapshotSequence: 1,
+              projects: [project],
+              threads: [],
+              archivedThreads: [],
+            } as never),
+        }),
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          streamReactorEvents: () => Stream.never,
+          dispatch: (command) =>
+            command.type === "thread.auto-settle"
+              ? Queue.offer(settled, command.threadId).pipe(
+                  Effect.as({ sequence: 1, storedEvents: [] }),
+                )
+              : Effect.die(`unexpected command ${command.type}`),
+        }),
+        Layer.mock(TerminalManager.TerminalManager)({
+          closeOnSettle: () => Effect.void,
+          hasActiveSubprocess: () => Effect.succeed(false),
+        }),
+        Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+          runForThread: () => Effect.succeed({ status: "no-script" }),
+        }),
+        Layer.mock(GitManager.GitManager)({
+          branchPullRequest: () => Effect.succeed(null),
+          invalidateStatus: () => Effect.void,
+        }),
+        Layer.mock(PullRequestService.PullRequestService)({
+          pollsChecks: () => false,
+          subscribeMerges: Effect.succeed(Stream.never),
+          subscribeRefreshes: Stream.never,
+        }),
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+          resolve: () => Effect.succeed(null),
+        }),
+        ServerSettings.ServerSettingsService.layerTest({ sidebarAutoSettleOnMerge: true }),
+        Layer.succeed(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(1)),
+        ),
+      ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+    ),
+    Effect.provideService(SettlementHolds, Context.get(built, SettlementHolds)),
+  );
+  yield* service.start();
+  yield* Queue.take(swept);
+  yield* service.drain;
+  return { settled, drain: service.drain };
+});
+/* oxlint-enable t3code/no-mock-soup-in-tests */
+
+it.live("answers through a client, drops the question, then settles its merged thread", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness();
+    yield* h.subscribe;
+    const first = yield* h.nextState;
+    assert.deepEqual(
+      first.questions.map((question) => question.id),
+      [QUESTION_ID],
+    );
+    const settlement = yield* startSettlingMergedThread(h.built);
+    assert.strictEqual(yield* Queue.size(settlement.settled), 0);
+
+    yield* h.client[WS_METHODS.questionInboxAnswer]({ id: QUESTION_ID, optionKey: "red" });
+
+    let next = yield* h.nextState;
+    while (next.questions.length > 0) next = yield* h.nextState;
+    assert.strictEqual(next.questionTotal, 0);
+    assert.strictEqual(yield* Queue.take(settlement.settled), ASKER);
+    assert.strictEqual(h.sent.length, 1);
+    assert.include(h.sent[0]![1], "Answer: Red");
+    assert.deepEqual(yield* h.dpWrites, [
+      [
+        "question",
+        "answer",
+        QUESTION_ID,
+        "red",
+        "--actor",
+        "person",
+        "--from-turn",
+        `${h.transcriptPath}:u-1`,
+      ].join("\t"),
+    ]);
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("passes not needed, undo, done and undo done through, and returns older entries", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness();
+    yield* h.client[WS_METHODS.questionInboxUndo]({ id: QUESTION_ID });
+    assert.deepEqual(yield* h.dpWrites, [["question", "undo", QUESTION_ID].join("\t")]);
+
+    yield* h.client[WS_METHODS.readyToTryDone]({ threadId: ASKER });
+    yield* h.client[WS_METHODS.readyToTryUndoDone]({ threadId: ASKER });
+    assert.deepEqual(h.readyCalls, [
+      ["done", ASKER],
+      ["undoDone", ASKER],
+    ]);
+
+    assert.deepEqual(yield* h.client[WS_METHODS.readyToTryOlder]({}), {
+      items: [{ ...OLD_READY, threadTitle: "Kite thread", settled: false }],
+    });
+
+    yield* h.client[WS_METHODS.questionInboxNotNeeded]({ id: QUESTION_ID });
+    assert.strictEqual(h.sent.length, 1);
+    assert.include(h.sent[0]![1], "Not needed");
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("sends a read-only client the list and refuses every change", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness({ scopes: [AuthOrchestrationReadScope] });
+    yield* h.subscribe;
+    assert.strictEqual((yield* h.nextState).questionTotal, 1);
+
+    const changes = [
+      h.client[WS_METHODS.questionInboxAnswer]({ id: QUESTION_ID, optionKey: "red" }),
+      h.client[WS_METHODS.questionInboxNotNeeded]({ id: QUESTION_ID }),
+      h.client[WS_METHODS.questionInboxUndo]({ id: QUESTION_ID }),
+      h.client[WS_METHODS.readyToTryDone]({ threadId: ASKER }),
+      h.client[WS_METHODS.readyToTryUndoDone]({ threadId: ASKER }),
+    ];
+    for (const change of changes) {
+      const refusal = yield* Effect.flip(change);
+      assert.propertyVal(refusal, "_tag", "EnvironmentAuthorizationError");
+      assert.propertyVal(refusal, "requiredPermission", AuthOrchestrationOperateScope);
+    }
+    assert.deepEqual(h.sent, []);
+    assert.deepEqual(h.readyCalls, []);
+    assert.deepEqual(yield* h.dpWrites, []);
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("tells what a compaction kept from the thread's own transcript, or nothing", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness({ scopes: [AuthOrchestrationReadScope] });
+    const kept = (threadId: ThreadId, completedAt: string) =>
+      h.client[WS_METHODS.threadKeptSummary]({ threadId, completedAt });
+
+    assert.deepEqual(yield* kept(ASKER, "2026-03-09T09:00:05.000Z"), {
+      text: "Kept: the kite is red.",
+    });
+    assert.deepEqual(yield* kept(ASKER, "2026-03-09T08:00:00.000Z"), { text: null });
+    assert.deepEqual(yield* kept(ASKER, "not a time"), { text: null });
+    assert.deepEqual(yield* kept(ThreadId.make("thread-string"), "2026-03-09T09:00:05.000Z"), {
+      text: null,
+    });
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("sends the reason a typed yes was refused with the list", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness({ askerIsChief: true });
+    yield* h.subscribe;
+    assert.isNull((yield* h.nextState).lastRefusal);
+
+    yield* h.typeInChat("yes");
+
+    let next = yield* h.nextState;
+    while (next.lastRefusal === null) next = yield* h.nextState;
+    assert.strictEqual(
+      next.lastRefusal.detail,
+      "Chief's chat can't take a typed yes. Press the button instead.",
+    );
+    assert.deepEqual(yield* h.dpWrites, []);
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("keeps serving the list when the typed yes cannot start", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness({ broken: "typed yes" });
+    yield* h.subscribe;
+
+    assert.strictEqual((yield* h.nextState).questionTotal, 1);
+    assert.include(h.logs, "Could not start the typed yes");
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.live("keeps the server running, holding nothing, when the list cannot start", () =>
+  Effect.gen(function* () {
+    const h = yield* makeQuestionHarness({ broken: "list" });
+
+    assert.include(h.logs, "Could not start the question list");
+    const refusal = yield* h.client[WS_METHODS.questionInboxSubscribe]({}).pipe(
+      Stream.runHead,
+      Effect.flip,
+    );
+    assert.propertyVal(refusal, "reason", "failed");
+    assert.deepEqual(yield* Context.get(h.built, SettlementHolds).read, {
+      withOpenQuestion: new Set<ThreadId>(),
+      awaitingReady: new Set<ThreadId>(),
+    });
+    assert.deepEqual(
+      yield* h.client[WS_METHODS.threadKeptSummary]({
+        threadId: ASKER,
+        completedAt: "2026-03-09T09:00:05.000Z",
+      }),
+      { text: "Kept: the kite is red." },
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );

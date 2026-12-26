@@ -5,6 +5,7 @@ import type {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -202,6 +203,22 @@ export function backgroundCompactionTokenCounts(
   // Usage when the copy was started can be past a cut placed behind work still in flight.
   const tailTokens = Math.max(0, latest.usedTokens - (tokensAtCut ?? compaction.usedTokensAtCut));
   return { beforeTokenCount: latest.usedTokens, afterTokenCount: afterTokenCount + tailTokens };
+}
+
+/** What the thread's compaction row says once a run switches to the copy. */
+export function backgroundCompactionRow(
+  compaction: PreparedBackgroundCompaction,
+  driver: ProviderDriverKind,
+  latest: OrchestrationV2ProviderTurnTokenUsage | undefined,
+) {
+  const { compactedAt } = compaction.prepared;
+  return {
+    type: "compaction" as const,
+    title: "Context compacted",
+    driver,
+    ...(compactedAt === undefined ? {} : { compactedAt }),
+    ...backgroundCompactionTokenCounts(compaction, latest),
+  };
 }
 
 /**

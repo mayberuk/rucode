@@ -1,4 +1,6 @@
 import {
+  type KeptSummaryInput,
+  QuestionInboxError,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -19,6 +21,10 @@ import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as NoteActions from "./notes/NoteActions.ts";
 import * as NoteIntake from "./notes/NoteIntake.ts";
+import { readKeptSummary } from "./orchestration-v2/compactionKept.ts";
+import * as QuestionAnswers from "./questions/questionAnswers.ts";
+import * as QuestionInbox from "./questions/QuestionInbox.ts";
+import * as ReadyToTry from "./questions/ReadyToTry.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -184,6 +190,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
+import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
 import * as DispatchInstructions from "./dispatchInstruction/DispatchInstructions.ts";
 import * as Iter8Review from "./iter8/Iter8Review.ts";
@@ -1359,6 +1366,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "pluginCards",
   "dispatchInstruction",
   "slack",
+  "questionInbox",
+  "readyToTry",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3550,6 +3559,37 @@ export const layerWsRpc = (
         const threadRecap = yield* ThreadRecapService.ThreadRecapService;
         const noteIntake = yield* NoteIntake.NoteIntake;
         const noteActions = yield* NoteActions.NoteActions;
+        const fileSystem = yield* FileSystem.FileSystem;
+        // Optional like plugin cards: the server runs on when the question service cannot start.
+        const questionInbox = yield* Effect.serviceOption(QuestionInbox.QuestionInbox);
+        const questionAnswers = yield* Effect.serviceOption(QuestionAnswers.QuestionAnswers);
+        const threadIndex = yield* Effect.serviceOption(PluginThreadIndex.PluginThreadIndex);
+        const readyToTry = yield* ReadyToTry.ReadyToTry;
+        const questionsUnavailable = new QuestionInboxError({
+          reason: "failed",
+          detail: "Questions are not available here.",
+        });
+        const answering = (
+          call: (
+            answers: (typeof QuestionAnswers.QuestionAnswers)["Service"],
+          ) => Effect.Effect<void, QuestionInboxError>,
+        ) =>
+          Option.match(questionAnswers, {
+            onNone: () => Effect.fail(questionsUnavailable),
+            onSome: call,
+          });
+        const keptSummary = Effect.fn("ws.threadKeptSummary")(function* (input: KeptSummaryInput) {
+          const transcript = Option.isNone(threadIndex)
+            ? null
+            : yield* threadIndex.value.claudeTranscript(input.threadId);
+          const completedAt = DateTime.make(input.completedAt);
+          if (transcript === null || Option.isNone(completedAt)) return { text: null };
+          const text = yield* readKeptSummary(
+            transcript.transcriptPath,
+            DateTime.toUtc(completedAt.value),
+          ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+          return { text };
+        });
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3824,6 +3864,24 @@ export const layerWsRpc = (
           [WS_METHODS.notesLater]: (input) => noteActions.later(input),
           [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
           [WS_METHODS.notesAnswer]: (input) => noteActions.answer(input),
+          [WS_METHODS.questionInboxSubscribe]: () =>
+            Option.match(questionInbox, {
+              onNone: () => Stream.fail(questionsUnavailable),
+              onSome: (inbox) => inbox.changes,
+            }),
+          [WS_METHODS.questionInboxAnswer]: (input) =>
+            answering((answers) => answers.answer(input.id, input.optionKey)),
+          [WS_METHODS.questionInboxNotNeeded]: (input) =>
+            answering((answers) => answers.notNeeded(input.id)),
+          [WS_METHODS.questionInboxUndo]: (input) => answering((answers) => answers.undo(input.id)),
+          [WS_METHODS.readyToTryDone]: (input) => readyToTry.markDone(input.threadId),
+          [WS_METHODS.readyToTryUndoDone]: (input) => readyToTry.undoDone(input.threadId),
+          [WS_METHODS.readyToTryOlder]: () =>
+            Option.match(questionInbox, {
+              onNone: () => Effect.fail(questionsUnavailable),
+              onSome: (inbox) => Effect.map(inbox.older, (items) => ({ items })),
+            }),
+          [WS_METHODS.threadKeptSummary]: keptSummary,
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
           [WS_METHODS.accountsSubscribe]: () => accounts.subscribe(),
           [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),

@@ -111,6 +111,14 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds quiet hours on the General page by quiet hours, phone or night", () => {
+    for (const query of ["quiet hours", "phone", "night"]) {
+      expect(searchSettings(query), query).toContainEqual(
+        expect.objectContaining({ id: "phone-quiet-hours", to: "/settings/general" }),
+      );
+    }
+  });
+
   it("lists Coordinators and machines under Connections and finds it by coordinator or machines", () => {
     const connections = settingsNavGroups(false, false).find(
       (group) => group.heading === "Connections",

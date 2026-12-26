@@ -143,6 +143,31 @@ describe("RPC authorization scopes", () => {
     {
       scope: AuthOrchestrationReadScope,
       methods: [
+        WS_METHODS.questionInboxSubscribe,
+        WS_METHODS.readyToTryOlder,
+        WS_METHODS.threadKeptSummary,
+      ],
+    },
+    {
+      scope: AuthOrchestrationOperateScope,
+      methods: [
+        WS_METHODS.questionInboxAnswer,
+        WS_METHODS.questionInboxNotNeeded,
+        WS_METHODS.questionInboxUndo,
+        WS_METHODS.readyToTryDone,
+        WS_METHODS.readyToTryUndoDone,
+      ],
+    },
+  ])("requires $scope for the question list's methods", ({ scope, methods }) => {
+    for (const method of methods) {
+      expect(requiredScopeForRpcMethod(method)).toBe(scope);
+    }
+  });
+
+  it.each([
+    {
+      scope: AuthOrchestrationReadScope,
+      methods: [
         WS_METHODS.reviewAskSuggest,
         WS_METHODS.reviewAskSearchPeople,
         WS_METHODS.reviewAskSubscribe,

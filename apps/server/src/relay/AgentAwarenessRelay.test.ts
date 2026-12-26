@@ -13,6 +13,8 @@ import {
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  type ServerSettings,
+  ServerSettingsError,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -41,6 +43,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -168,11 +171,15 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly linked?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
-    readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    /** What the server start and the end of quiet hours look through; "current" is the thread shown. */
+    readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell> | "current";
     readonly publishingEnabled?: boolean;
     readonly projectMissing?: boolean;
     readonly promptByRun?: Readonly<Record<string, string>>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
+    /** Quiet hours are off unless a test sets them: the test clock starts at midnight. */
+    readonly settings?: Partial<ServerSettings>;
+    readonly settingsUnreadable?: () => boolean;
   } = {},
 ) {
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -221,10 +228,15 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const threads: AgentAwarenessRelay.AgentAwarenessSource["threads"] = {
     getAgentAwarenessSnapshot: (threadId) =>
       threadId === undefined
-        ? Effect.sync(() => {
-            catchUp.activitySnapshotReads += 1;
-            return { threads: options.catchUpThreads ?? [] };
-          })
+        ? Ref.get(currentShell).pipe(
+            Effect.map((current) => {
+              catchUp.activitySnapshotReads += 1;
+              if (options.catchUpThreads !== "current") {
+                return { threads: options.catchUpThreads ?? [] };
+              }
+              return { threads: current === null ? [] : [current] };
+            }),
+          )
         : Effect.sync(() => shellReads.push(threadId)).pipe(
             Effect.andThen(options.readShell?.(threadId) ?? Ref.get(currentShell)),
             Effect.map((thread) => ({ threads: thread === null ? [] : [thread] })),
@@ -292,12 +304,31 @@ const makeTestRelay = Effect.fnUntraced(function* (
         : Ref.get(currentProject).pipe(Effect.asSome),
   };
   const layerSecrets = Layer.succeed(ServerSecretStore.ServerSecretStore, secrets);
+  const settings = yield* ServerSettingsService.pipe(
+    Effect.provide(
+      ServerSettingsService.layerTest({ phoneQuietHoursEnabled: false, ...options.settings }),
+    ),
+  );
   const relay = yield* AgentAwarenessRelay.makeWithSource({ threads, projects }).pipe(
     Effect.provide(
       Layer.mergeAll(
         EnvironmentKeys.layer,
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
+        }),
+        Layer.succeed(ServerSettingsService, {
+          ...settings,
+          getSettings: Effect.suspend(() =>
+            options.settingsUnreadable?.() === true
+              ? Effect.fail(
+                  new ServerSettingsError({
+                    settingsPath: "settings.json",
+                    operation: "read-file",
+                    cause: new Error("unreadable"),
+                  }),
+                )
+              : settings.getSettings,
+          ),
         }),
         FetchHttpClient.layer,
       ).pipe(
@@ -311,6 +342,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   );
   return {
     relay,
+    settings,
     secrets,
     secretReads,
     currentShell,
@@ -1528,3 +1560,404 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
 );
+
+describe("quiet hours", () => {
+  /** The server's own wall clock on 4 September 2026, or on the 5th from midnight to noon. */
+  const at = (time: string) => {
+    const [hour, minute, second] = time.split(":").map(Number) as [number, number, number];
+    return DateTime.toUtc(
+      DateTime.makeZonedUnsafe(
+        { year: 2026, month: 9, day: hour < 12 ? 5 : 4, hour, minute, second },
+        { timeZone: DateTime.zoneMakeLocal(), adjustForTimeZone: true },
+      ),
+    );
+  };
+  const working = (run = "run-1") =>
+    shell({ latestRunId: RunId.make(run), updatedAt: at("21:50:00") });
+  const asks = (kind: "command" | "user_input", time: string) =>
+    shell({
+      latestRunId: RunId.make("run-1"),
+      updatedAt: at(time),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("request"),
+        kind,
+        createdAt: at(time),
+      },
+    });
+  const ended = (status: "completed" | "failed", time: string, run = "run-1") =>
+    shell({
+      status,
+      latestRunId: RunId.make(run),
+      latestRunCompletedAt: at(time),
+      updatedAt: at(time),
+    });
+
+  type Publications = Effect.Success<ReturnType<typeof makeTestRelay>>["publications"];
+  /** Every published phase, without the heartbeats that renew a running card. */
+  const shownPhases = (publications: Publications) =>
+    publications
+      .map(({ state }) => state?.phase ?? null)
+      .filter((phase, index, all) => phase !== "running" || all[index - 1] !== "running");
+
+  /** A started relay at 21:50 whose working thread has a card on the phone. */
+  const evening = Effect.fnUntraced(function* (
+    options: NonNullable<Parameters<typeof makeTestRelay>[0]> = {},
+  ) {
+    yield* TestClock.setTime(DateTime.toEpochMillis(at("21:50:00")));
+    const harness = yield* makeTestRelay({
+      catchUpThreads: "current",
+      ...options,
+      settings: { phoneQuietHoursEnabled: true, ...options.settings },
+    });
+    const { relay, currentShell, publications } = harness;
+    yield* Ref.set(currentShell, working());
+    yield* relay.start();
+    yield* relay.publishThread(THREAD_ID);
+    const goTo = Effect.fnUntraced(function* (time: string) {
+      const now = yield* DateTime.now;
+      yield* TestClock.adjust(DateTime.toEpochMillis(at(time)) - now.epochMilliseconds);
+      yield* relay.drain;
+    });
+    return {
+      ...harness,
+      goTo,
+      show: Effect.fnUntraced(function* (time: string, next: OrchestrationV2ThreadShell) {
+        yield* goTo(time);
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      }),
+      phases: () => shownPhases(publications),
+    };
+  });
+
+  it.effect.each([
+    ["an approval", asks("command", "23:00:00"), ["waiting_for_approval"]],
+    ["a question", asks("user_input", "23:00:00"), ["waiting_for_input"]],
+    ["a completion", ended("completed", "23:00:00"), []],
+    ["a failure", ended("failed", "23:00:00"), []],
+  ] as const)("replaces %s with a silent removal until morning", ([, state, inTheMorning]) =>
+    Effect.gen(function* () {
+      const { show, goTo, relay, phases } = yield* evening();
+      yield* show("23:00:00", state);
+      yield* goTo("23:00:05");
+      assert.deepEqual(phases(), ["running", null]);
+      yield* relay.publishThread(THREAD_ID);
+      yield* goTo("06:59:59");
+      assert.deepEqual(phases(), ["running", null]);
+
+      yield* goTo("07:00:00");
+      assert.deepEqual(phases(), ["running", null, ...inTheMorning]);
+      yield* relay.requestCatchUp();
+      yield* goTo("07:30:00");
+      assert.deepEqual(phases(), ["running", null, ...inTheMorning]);
+    }),
+  );
+
+  it.effect("publishes a waiting parent once when its subagent asked in the night", () =>
+    Effect.gen(function* () {
+      let child = waitingChild({ pendingRuntimeRequest: null });
+      const catchUpThreads = [working(), child];
+      const { goTo, relay, publications, phases } = yield* evening({
+        readShell: (threadId) => Effect.succeed(threadId === CHILD_THREAD_ID ? child : working()),
+        catchUpThreads,
+      });
+      yield* goTo("23:00:00");
+      child = waitingChild({ updatedAt: at("23:00:00") });
+      catchUpThreads[1] = child;
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* goTo("23:00:05");
+      assert.deepEqual(phases(), ["running", null]);
+      yield* goTo("07:00:00");
+      yield* goTo("07:30:00");
+      assert.deepEqual(phases(), ["running", null, "waiting_for_approval"]);
+      assert.isTrue(publications[2]?.url.includes(`/threads/${THREAD_ID}/`) ?? false);
+    }),
+  );
+
+  it.effect("shows a run that goes on after an answer, and not the question", () =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening();
+      yield* show("23:00:00", asks("user_input", "23:00:00"));
+      yield* goTo("23:00:05");
+      yield* show("06:58:00", working("run-2"));
+      yield* goTo("07:00:00");
+      assert.deepEqual(phases(), ["running", null, "running"]);
+    }),
+  );
+
+  it.effect("leaves a question that reached the phone before the night where it is", () =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening();
+      yield* show("21:59:59", asks("user_input", "21:59:59"));
+      yield* goTo("23:00:00");
+      yield* goTo("07:00:00");
+      assert.deepEqual(phases(), ["running", "waiting_for_input"]);
+    }),
+  );
+
+  it.effect.each([
+    ["22:00:03", ended("completed", "21:59:58"), "21:59:58", ["running", null]],
+    ["21:59:59", ended("completed", "21:59:54"), "21:59:54", ["running", "completed"]],
+    ["21:59:59", ended("failed", "21:59:59"), "21:59:59", ["running", "failed"]],
+  ] as const)("at %s has published what ended just before the night", ([by, state, time, shown]) =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening();
+      yield* show(time, state);
+      yield* goTo(by);
+      assert.deepEqual(phases(), [...shown]);
+      yield* goTo("22:00:10");
+      yield* goTo("07:00:05");
+      assert.deepEqual(phases(), [...shown]);
+    }),
+  );
+
+  it.effect.each([
+    ["ends before the morning", ended("completed", "06:59:58"), "06:59:58", ["running", null]],
+    [
+      "ends before it and is read after",
+      ended("completed", "06:59:59"),
+      "07:00:01",
+      ["running", null],
+    ],
+    [
+      "fails before it and is read after",
+      ended("failed", "06:59:59"),
+      "07:00:01",
+      ["running", null],
+    ],
+    ["ends with the night", ended("completed", "07:00:00"), "07:00:00", ["running", "completed"]],
+  ] as const)("announces a run by when it ended: %s", ([, state, readAt, expected]) =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening();
+      yield* goTo("06:59:58");
+      yield* show(readAt, state);
+      yield* goTo("07:00:07");
+      assert.deepEqual(phases(), [...expected]);
+    }),
+  );
+
+  it.effect("announces work that background tasks kept going past the night", () =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening();
+      const over = ended("completed", "05:00:00");
+      yield* show("05:00:00", {
+        ...over,
+        pendingBackgroundTasks: [{ taskId: "build", kind: "command", awaited: true }],
+      });
+      yield* goTo("07:00:00");
+      yield* show("08:00:00", { ...over, updatedAt: at("08:00:00") });
+      assert.equal(phases().at(-1), "running");
+      yield* goTo("08:00:05");
+      assert.equal(phases().at(-1), "completed");
+    }),
+  );
+
+  // Background work ended just before the night, long after its run, so the completion is held.
+  it.effect.each([
+    ["a coordinator's wake", { latestRunId: RunId.make("run-2"), latestRunBackgroundWake: true }],
+    ["a settle", { ...ended("completed", "21:30:00"), settledOverride: "settled" }],
+  ] as const)("sends no alert when %s ends a completion's wait in the night", ([, next]) =>
+    Effect.gen(function* () {
+      const { show, goTo, phases } = yield* evening({
+        promptByRun: { "run-2": "message:coordinator-wake:1" },
+      });
+      yield* show("21:59:58", ended("completed", "21:30:00"));
+      yield* show("22:00:01", shell(next));
+      yield* goTo("22:00:03");
+      yield* goTo("22:00:10");
+      assert.notInclude(phases(), "completed");
+      assert.equal(phases().at(-1), "settledOverride" in next ? null : "running");
+    }),
+  );
+
+  it.effect.each([
+    ["fails", () => new Response("unavailable", { status: 503 })],
+    [
+      "is rate limited",
+      () =>
+        Response.json(
+          {
+            _tag: "RelayAgentActivityPublishRateLimitedError",
+            code: "agent_activity_publish_rate_limited",
+            retryAfterSeconds: 60,
+            traceId: "trace",
+          },
+          { status: 429 },
+        ),
+    ],
+  ] as const)(
+    "retries a completion as a removal once it is night when its publish %s",
+    ([, refuse]) =>
+      Effect.gen(function* () {
+        let refusing = false;
+        const { show, goTo, publications } = yield* evening({
+          respond: () => (refusing ? refuse() : Response.json({ ok: true, deliveries: [] })),
+        });
+        yield* show("21:59:50", ended("completed", "21:59:50"));
+        refusing = true;
+        yield* goTo("21:59:55");
+        assert.equal(publications.at(-1)?.state?.phase, "completed");
+        for (const time of ["21:59:56", "21:59:58"]) yield* goTo(time);
+        const beforeNight = publications.length;
+        refusing = false;
+        for (const time of ["22:00:02", "22:00:55"]) yield* goTo(time);
+        assert.deepEqual(
+          publications.slice(beforeNight).map(({ state }) => state),
+          [null],
+        );
+      }),
+  );
+
+  it.effect.each([
+    ["a question", asks("user_input", "23:00:00"), [null, "waiting_for_input"]],
+    ["a completion", ended("completed", "23:00:00"), [null]],
+    ["a failure", ended("failed", "23:00:00"), [null]],
+  ] as const)("keeps %s silent over a restart in the night", ([, state, expected]) =>
+    Effect.gen(function* () {
+      const { secrets: sharedSecrets } = yield* makeTestRelay();
+      // The first server's scope closes like a process exit, before it could remove the card.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { show, phases } = yield* evening({ sharedSecrets });
+          yield* show("23:00:00", state);
+          assert.deepEqual(phases(), ["running"]);
+        }),
+      );
+      yield* TestClock.adjust("1 minute");
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        sharedSecrets,
+        catchUpThreads: "current",
+        settings: { phoneQuietHoursEnabled: true },
+      });
+      const phases = () => shownPhases(publications);
+      yield* Ref.set(currentShell, state);
+      yield* relay.start();
+      for (const step of ["1 second", "5 seconds"] as const) {
+        yield* TestClock.adjust(step);
+        yield* relay.drain;
+      }
+      assert.deepEqual(phases(), [null]);
+      const now = yield* DateTime.now;
+      yield* TestClock.adjust(DateTime.toEpochMillis(at("07:00:00")) - now.epochMilliseconds);
+      yield* relay.drain;
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), [...expected]);
+    }),
+  );
+
+  it.effect.each(["completed", "failed"] as const)(
+    "removes the card of a run that %s in the night when the server restarts in the morning",
+    (status) =>
+      Effect.gen(function* () {
+        const state = ended(status, "06:59:58");
+        const { secrets: sharedSecrets } = yield* makeTestRelay();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { show, phases } = yield* evening({ sharedSecrets });
+            yield* show("06:59:58", state);
+            assert.deepEqual(phases(), ["running"]);
+          }),
+        );
+        yield* TestClock.adjust("3 seconds");
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          sharedSecrets,
+          catchUpThreads: "current",
+          settings: { phoneQuietHoursEnabled: true },
+        });
+        yield* Ref.set(currentShell, state);
+        yield* relay.start();
+        for (const step of ["1 second", "5 seconds"] as const) {
+          yield* TestClock.adjust(step);
+          yield* relay.drain;
+        }
+        assert.deepEqual(shownPhases(publications), [null]);
+      }),
+  );
+
+  it.effect("announces a run that ended after the night while the computer slept", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at("23:00:00")));
+      // Never started, so like a sleeping computer it does not see the night end at 07:00.
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        settings: { phoneQuietHoursEnabled: true },
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.setTime(DateTime.toEpochMillis(at("07:30:00")));
+      yield* Ref.set(currentShell, ended("completed", "07:10:00"));
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(shownPhases(publications), ["running", "completed"]);
+    }),
+  );
+
+  it.effect("sends nothing in the morning for a night run the phone never heard of", () =>
+    Effect.gen(function* () {
+      const catchUpThreads = [working()];
+      const unseen = { ...ended("completed", "23:00:00"), id: SECOND_THREAD_ID };
+      const { goTo, phases } = yield* evening({
+        readShell: (threadId) => Effect.succeed(threadId === SECOND_THREAD_ID ? unseen : working()),
+        catchUpThreads,
+      });
+      yield* goTo("23:00:00");
+      catchUpThreads.push(unseen);
+      yield* goTo("07:00:00");
+      yield* goTo("07:00:10");
+      assert.deepEqual(phases(), ["running"]);
+    }),
+  );
+
+  it.effect.each([
+    ["a question", asks("user_input", "23:00:00"), ["waiting_for_input"]],
+    ["a completion", ended("completed", "23:00:00"), []],
+    ["a failure", ended("failed", "23:00:00"), []],
+  ] as const)("turned off in the night, publishes only what waits: %s", ([, state, atOnce]) =>
+    Effect.gen(function* () {
+      const { show, goTo, settings, phases } = yield* evening();
+      yield* show("23:00:00", state);
+      yield* goTo("23:00:05");
+      yield* goTo("23:30:30");
+      yield* settings.updateSettings({ phoneQuietHoursEnabled: false });
+      yield* goTo("23:30:31");
+      assert.deepEqual(phases(), ["running", null, ...atOnce]);
+      yield* goTo("23:30:40");
+      assert.deepEqual(phases(), ["running", null, ...atOnce]);
+
+      yield* show("23:40:00", ended("completed", "23:40:00", "run-2"));
+      yield* goTo("23:40:05");
+      assert.deepEqual(phases(), ["running", null, ...atOnce, "completed"]);
+    }),
+  );
+
+  it.effect("does not announce a run that ended just before they were turned off", () =>
+    Effect.gen(function* () {
+      const { show, goTo, settings, phases } = yield* evening();
+      yield* show("23:00:00", ended("completed", "23:00:00"));
+      yield* goTo("23:00:02");
+      yield* settings.updateSettings({ phoneQuietHoursEnabled: false });
+      yield* goTo("23:00:05");
+      yield* goTo("23:00:20");
+      assert.deepEqual(phases(), ["running", null]);
+    }),
+  );
+
+  it.effect.each([
+    ["off", false],
+    ["off and the settings can no longer be read", true],
+  ] as const)("alerts at 23:00 when they are %s", ([, unreadable]) =>
+    Effect.gen(function* () {
+      let broken = false;
+      const { show, goTo, phases } = yield* evening({
+        settings: { phoneQuietHoursEnabled: false },
+        settingsUnreadable: () => broken,
+      });
+      broken = unreadable;
+      yield* show("23:00:00", asks("user_input", "23:00:00"));
+      assert.equal(phases().at(-1), "waiting_for_input");
+      yield* show("23:01:00", ended("completed", "23:01:00"));
+      yield* goTo("23:01:05");
+      assert.equal(phases().at(-1), "completed");
+    }),
+  );
+});

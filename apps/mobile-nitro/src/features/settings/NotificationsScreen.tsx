@@ -1,8 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AuthSettingsWriteScope, isManagedSettingPath } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
+import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
@@ -14,9 +18,14 @@ import {
   preferencesLoadedAtom,
   savePreferences,
 } from "../../state/preferences.ts";
+import { questionInboxAtom } from "../../state/questionInbox.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentSession, serverEnvironment, sessionHasScope } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
-import { showAlert } from "../../ui/uikit.ts";
+import { Pressable } from "../../ui/Pressable.tsx";
+import { useTheme } from "../../ui/theme.ts";
+import { prompt, showAlert } from "../../ui/uikit.ts";
+import { quietHoursClock, quietHoursTime, sharedQuietHours } from "../needsYou/needsYouRows.ts";
 import {
   applyLiveActivityUpdatesPreference,
   isLiveActivityEnvironmentUpdateError,
@@ -30,6 +39,7 @@ import {
   requestNotificationPermission,
 } from "../notifications/pushRegistration.ts";
 import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { settingsTargetsAtom } from "./EnvironmentPicker.tsx";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 async function alertOpenSettings(title: string, message: string): Promise<void> {
@@ -49,6 +59,152 @@ function isAndroidLiveUpdateSettingsSupported(): boolean {
   } catch {
     return false;
   }
+}
+
+// A server without the question list is older than quiet hours and would drop the write.
+const quietHoursServersAtom = Atom.make((get) => {
+  const older = new Set(get(questionInboxAtom).withoutList);
+  return get(settingsTargetsAtom)
+    .filter((target) => !older.has(target.environmentId))
+    .map((target) => ({
+      environmentId: target.environmentId,
+      settings: target.serverConfig.settings,
+      policy: target.serverConfig.managedPolicy,
+      canWrite: sessionHasScope(
+        get(environmentSession.sessionStateAtom(target.environmentId)),
+        AuthSettingsWriteScope,
+      ),
+    }));
+}).pipe(Atom.withLabel("nitro:quiet-hours-servers"));
+
+/** The only server's time zone, or null. Its settings carry none; the schedule list reports it. */
+const quietHoursZoneAtom = Atom.make((get) => {
+  const servers = get(quietHoursServersAtom);
+  const [only] = servers.length === 1 ? servers : [];
+  if (only === undefined) return null;
+  const { environmentId } = only;
+  const schedules = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
+  return AsyncResult.getOrElse(schedules, () => null)?.timeZone ?? null;
+}).pipe(Atom.withLabel("nitro:quiet-hours-zone"));
+
+type QuietHoursPatch =
+  | { readonly phoneQuietHoursEnabled: boolean }
+  | { readonly phoneQuietHoursFrom: string }
+  | { readonly phoneQuietHoursTo: string };
+
+function TimeRow(props: {
+  readonly title: string;
+  readonly value: string;
+  readonly onPress?: (() => void) | undefined;
+}) {
+  const theme = useTheme();
+  const row = (
+    <View
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        minHeight: 48,
+        paddingLeft: 18,
+        paddingRight: 18,
+      }}
+    >
+      <Text fontSize={17} color={theme.foreground}>
+        {props.title}
+      </Text>
+      <Text fontSize={17} color={props.onPress ? theme.primaryText : theme.secondary}>
+        {props.value}
+      </Text>
+    </View>
+  );
+  return props.onPress ? <Pressable onPress={props.onPress}>{row}</Pressable> : row;
+}
+
+/** One switch and two times, shown for every connected server and written to each one. */
+function QuietHoursSection() {
+  const m = useMessages();
+  const servers = useAtomValue(quietHoursServersAtom);
+  const onlyZone = useAtomValue(quietHoursZoneAtom);
+  const shared = sharedQuietHours(servers.map((server) => server.settings));
+  if (shared === null) return null;
+
+  const writers = (key: "phoneQuietHoursEnabled" | "phoneQuietHoursFrom" | "phoneQuietHoursTo") =>
+    servers.filter((server) => server.canWrite && !isManagedSettingPath(server.policy, key));
+  const save = async (targets: ReturnType<typeof writers>, patch: QuietHoursPatch) => {
+    const results = await Promise.all(
+      targets.map(({ environmentId }) =>
+        runAtomCommand(
+          appAtomRegistry,
+          serverEnvironment.updateSettings,
+          { environmentId, input: { patch } },
+          { reportFailure: false },
+        ),
+      ),
+    );
+    if (results.some((r) => r._tag === "Failure" && !isAtomCommandInterrupted(r))) {
+      void showAlert(mNow(msg("Couldn't save quiet hours")), "", [{ title: mNow(msg("OK")) }]);
+    }
+  };
+  const editTime = async (
+    key: "phoneQuietHoursFrom" | "phoneQuietHoursTo",
+    title: string,
+    current: string | null,
+  ) => {
+    const typed = await prompt({
+      title,
+      initialValue: current ?? "",
+      confirmText: mNow(msg("Save")),
+    });
+    if (typed === undefined) return;
+    const time = quietHoursTime(typed);
+    if (time === null) {
+      void showAlert(mNow(msg("Enter a time as HH:MM.")), "", [{ title: mNow(msg("OK")) }]);
+      return;
+    }
+    await save(
+      writers(key),
+      key === "phoneQuietHoursFrom" ? { phoneQuietHoursFrom: time } : { phoneQuietHoursTo: time },
+    );
+  };
+
+  const mixed = m(msg("Mixed"));
+  const enabledWriters = writers("phoneQuietHoursEnabled");
+  const timeRow = (
+    key: "phoneQuietHoursFrom" | "phoneQuietHoursTo",
+    title: string,
+    value: string | null,
+  ) => (
+    <TimeRow
+      title={title}
+      value={value ?? mixed}
+      onPress={writers(key).length > 0 ? () => void editTime(key, title, value) : undefined}
+    />
+  );
+
+  const clock = quietHoursClock(servers.length, onlyZone, m);
+  return (
+    <GroupedSection {...(clock === null ? {} : { footer: clock })}>
+      {enabledWriters.length > 0 ? (
+        <ToggleRow
+          title={m(msg("Quiet hours"))}
+          {...(shared.enabled === null ? { description: mixed } : {})}
+          value={shared.enabled === true}
+          onChange={(value) => void save(enabledWriters, { phoneQuietHoursEnabled: value })}
+        />
+      ) : (
+        <TimeRow
+          title={m(msg("Quiet hours"))}
+          value={shared.enabled === null ? mixed : shared.enabled ? m(msg("On")) : m(msg("Off"))}
+        />
+      )}
+      {timeRow(
+        "phoneQuietHoursFrom",
+        m(msg({ context: "start time of quiet hours" })`From`),
+        shared.from,
+      )}
+      {timeRow("phoneQuietHoursTo", m(msg({ context: "end time of quiet hours" })`To`), shared.to)}
+    </GroupedSection>
+  );
 }
 
 /** Settings → Notifications: Device Notifications and iOS Live Activities / Android Live Updates. */
@@ -349,6 +505,7 @@ export function NotificationsScreen() {
           {m(msg`Sign in to ${{ product: "T3 Connect" }} to receive notifications on this device.`)}
         </Note>
       ) : null}
+      <QuietHoursSection />
     </SettingsPage>
   );
 }

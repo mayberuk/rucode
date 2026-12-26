@@ -390,6 +390,72 @@ it.effect(
     }).pipe(Effect.provide(layerSql)),
 );
 
+it.effect("sql: a question answer after a merge does not keep the thread open", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* createThread("answered");
+    const mergedAt = DateTime.subtract(now, { days: 5 });
+    const say = Effect.fn(function* (id: string, at: DateTime.Utc) {
+      yield* store.apply({
+        id: EventId.make(`event:${id}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: at,
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: MessageId.make(id),
+          threadId,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text: "yes",
+          attachments: [],
+          streaming: false,
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+    });
+    const read = Effect.gen(function* () {
+      const [candidate] = yield* store.getSettlementCandidates(threadId);
+      const settledAt = resolveAutoSettlementAt({
+        thread: candidate!,
+        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(mergedAt) },
+        nowMs: DateTime.toEpochMillis(now),
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+      });
+      return {
+        latestUserMessageAt: candidate!.latestUserMessageAt,
+        latestResumingMessageAt: candidate!.latestResumingMessageAt,
+        settles: settledAt !== null,
+      };
+    });
+    const answeredAt = DateTime.subtract(now, { days: 4 });
+    yield* say("message:question-answer:81657b22af3b-1", answeredAt);
+    assert.deepEqual(yield* read, {
+      latestUserMessageAt: answeredAt,
+      latestResumingMessageAt: null,
+      settles: true,
+    });
+    const wroteAt = DateTime.subtract(now, { days: 3 });
+    yield* say("message:typed-after-merge", wroteAt);
+    assert.deepEqual(yield* read, {
+      latestUserMessageAt: wroteAt,
+      latestResumingMessageAt: wroteAt,
+      settles: false,
+    });
+    const answeredAgainAt = DateTime.subtract(now, { days: 2 });
+    yield* say("message:question-answer:81657b22af3b-2", answeredAgainAt);
+    assert.deepEqual(yield* read, {
+      latestUserMessageAt: answeredAgainAt,
+      latestResumingMessageAt: wroteAt,
+      settles: false,
+    });
+  }).pipe(Effect.provide(layerSql)),
+);
+
 const pullRequestLink = (number: number) => ({
   host: "github.com",
   repository: "owner/repository",

@@ -18,6 +18,8 @@ import { threadFamilies } from "../state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ServerSettings,
   type CoordinatorProfile,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
@@ -56,9 +58,11 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigEnvironmentIds,
+  useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import {
+  readEnvironmentProviders,
   useConnectedEnvironmentIds,
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
@@ -113,7 +117,16 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+2", command: "thread.jump.2" },
     { key: "mod+shift+[", command: "thread.previous" },
   ]);
-  return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
+  const actual = await original();
+  const settings = Atom.make<ServerSettings | null>(null).pipe(Atom.keepAlive);
+  coordinatorTest.serverSettings = settings;
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: Atom.make(keybindings),
+    primaryServerSettingsAtom: Atom.make(
+      (get) => get(settings) ?? get(actual.primaryServerSettingsAtom),
+    ),
+  };
 });
 vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
@@ -126,6 +139,16 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   ),
 }));
 
+const inbox = vi.hoisted(() => {
+  const empty = {
+    needsYou: 0,
+    readyCount: 0,
+    questions: [] as ReadonlyArray<{ readonly pending: object | null }>,
+    parked: [] as ReadonlyArray<{ readonly pending: object | null }>,
+  };
+  return { empty, view: empty };
+});
+vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
 vi.mock("../pluginCards/core/usePluginCards", { spy: true });
 type CoordinatorSnapshotResult = AsyncResult.AsyncResult<CoordinatorSnapshot, unknown>;
@@ -134,6 +157,7 @@ type CoordinatorConnectionResult = AsyncResult.AsyncResult<
 >;
 
 const coordinatorTest = vi.hoisted(() => ({
+  serverSettings: null! as Atom.Writable<ServerSettings | null>,
   environments: null! as Atom.Writable<ReadonlyArray<EnvironmentId> | null>,
   snapshotAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorSnapshotResult>,
   connectionAtom: null! as (id: EnvironmentId) => Atom.Writable<CoordinatorConnectionResult>,
@@ -2454,23 +2478,41 @@ describe("sidebar coordinator", () => {
     container: HTMLElement,
     thread: EnvironmentThreadShell,
     choice: string | null = null,
+    listed = [
+      "coordinate-thread",
+      "stop-coordinating",
+      "make-coordinator",
+      "stop-being-coordinator",
+    ],
   ) {
     const show = vi.fn().mockResolvedValue(choice);
     vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
     await userEvent.click(row(container, thread)!, { button: "right" });
     await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
     const items: ReadonlyArray<{ id: string }> = show.mock.lastCall![0];
-    return items
-      .map((item) => item.id)
-      .filter((id) =>
-        [
-          "coordinate-thread",
-          "stop-coordinating",
-          "make-coordinator",
-          "stop-being-coordinator",
-        ].includes(id),
-      );
+    return items.map((item) => item.id).filter((id) => listed.includes(id));
   }
+
+  it.each([
+    ["on a thread no coordinator oversees", "claudeAgent", {}, ["make-chief"]],
+    [
+      "without a coordinator",
+      "claudeAgent",
+      { snapshotState: "unconfigured" as const },
+      ["make-chief"],
+    ],
+    ["before a snapshot arrives", "claudeAgent", { snapshotState: "loading" as const }, []],
+    ["on a dropped connection", "claudeAgent", { connected: false }, []],
+    ["on a Codex thread", "codex", {}, []],
+  ])("offers Make this Chief %s (%s): %j", async (_name, driver, options, expected) => {
+    const { stack } = setup([plain], options);
+    using _stack = stack;
+    const { instanceId } = plain.modelSelection;
+    vi.mocked(readEnvironmentProviders).mockReturnValue([{ instanceId, driver }] as never);
+    stack.defer(() => void vi.mocked(readEnvironmentProviders).mockRestore());
+    await using screen = await render(ui());
+    expect(await menuOn(screen.container, plain, null, ["make-chief"])).toEqual(expected);
+  });
 
   it("draws no coordinator row when no environment names one", async () => {
     const { stack } = setup([audit, plain], { snapshotState: "unconfigured" });
@@ -2561,6 +2603,87 @@ describe("sidebar coordinator", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Threads run by Coordinator: 2" }));
     expect(row(screen.container, driver)).not.toBeNull();
+  });
+
+  it.each([
+    { name: "a thread the coordinator runs", chief: audit.id, folded: "above", open: "in its row" },
+    {
+      name: "the coordinator itself",
+      chief: COORDINATOR,
+      folded: "under the coordinator",
+      open: "under the coordinator",
+    },
+  ])("shows Chief's counts once when Chief is $name", async ({ chief, folded, open }) => {
+    const driver = { ...audit, source: { ...audit.source, overseenByThreadId: COORDINATOR } };
+    const { stack } = setup([driver, plain]);
+    using _stack = stack;
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:coordinated-threads-expanded"));
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[environmentId, { settings: { chiefThreadId: chief } }]]) as never,
+    );
+    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
+    inbox.view = { ...inbox.empty, needsYou: 3 };
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+    });
+    await using screen = await render(ui());
+    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    const isBefore = (first: Element, second: Element) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const place = () => {
+      const node = label.element();
+      const driverRow = row(screen.container, driver);
+      if (driverRow?.contains(node)) return "in its row";
+      if (isBefore(node, coordinatorRow(screen.container)!)) return "above";
+      return isBefore(node, driverRow ?? row(screen.container, plain)!)
+        ? "under the coordinator"
+        : "elsewhere";
+    };
+
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(place()).toBe(folded);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Threads run by .*: 1$/ }));
+    await vi.waitFor(() => expect(row(screen.container, driver)).not.toBeNull());
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(place()).toBe(open);
+  });
+
+  it("shows Chief's counts once on its waiting row in a workspace with project folders", async () => {
+    const asking = { ...plain, hasPendingUserInput: true };
+    const { stack } = setup([coordinatorShell, asking], { folders: true });
+    using _stack = stack;
+    appAtomRegistry.set(coordinatorTest.serverSettings, {
+      ...DEFAULT_SERVER_SETTINGS,
+      sidebarProfiles: [
+        {
+          id: "personal",
+          name: "Personal",
+          icon: "house",
+          iconColor: "violet",
+          theme: null,
+          environmentIds: [environmentId],
+          coordinatorEnvironmentId: environmentId,
+        },
+      ],
+    });
+    stack.defer(() => appAtomRegistry.set(coordinatorTest.serverSettings, null));
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[environmentId, { settings: { chiefThreadId: asking.id } }]]) as never,
+    );
+    stack.defer(() => void vi.mocked(useServerConfigs).mockRestore());
+    inbox.view = { ...inbox.empty, needsYou: 3 };
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+    });
+    await using screen = await render(ui());
+    await vi.waitFor(() => expect(row(screen.container, asking)).not.toBeNull());
+    const label = screen.getByRole("button", { name: "Needs you 3", exact: true });
+    await expect.element(label).toBeVisible();
+    expect(label.elements()).toHaveLength(1);
+    expect(row(screen.container, asking)!.contains(label.element())).toBe(true);
   });
 
   it("starts a new thread, not one a coordinator runs, when the last own thread is settled", async () => {
@@ -3066,5 +3189,84 @@ describe("sidebar thread project name", () => {
     await expect
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
+  });
+});
+
+describe("sidebar Chief counts", () => {
+  const web = project("web");
+  const threads = [threadShell(web.id, 0), threadShell(web.id, 1)];
+  const chiefKey = scopedThreadKey(scopeThreadRef(threads[1]!.environmentId, threads[1]!.id));
+
+  const waiting = { needsYou: 3, readyCount: 2 };
+  const held = { questions: [{ pending: {} }] };
+  it.each([
+    { name: "on Chief's row", chief: threads[1]!.id, onRow: true, view: waiting },
+    { name: "above the list when no Chief is set", chief: null, onRow: false, view: waiting },
+    {
+      name: "above the list when Chief was deleted",
+      chief: ThreadId.make("deleted"),
+      onRow: false,
+      view: waiting,
+    },
+    {
+      name: "on Chief's row while its answer can be undone",
+      chief: threads[1]!.id,
+      onRow: true,
+      view: held,
+    },
+    {
+      name: "above the list while an answer can be undone",
+      chief: null,
+      onRow: false,
+      view: held,
+    },
+  ])("shows what waits $name", async ({ chief, onRow, view }) => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
+    vi.mocked(useProjects).mockReturnValue([web]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[threads[0]!.environmentId, { settings: { chiefThreadId: chief } }]]) as never,
+    );
+    inbox.view = { ...inbox.empty, ...view };
+    stack.defer(() => {
+      inbox.view = inbox.empty;
+      vi.mocked(useProjects).mockRestore();
+      vi.mocked(useQuietThreadShells).mockRestore();
+      vi.mocked(useServerConfigs).mockRestore();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+    const needsYou = screen.getByRole("button", {
+      name: view === held ? "Needs you, nothing waiting" : "Needs you 3",
+      exact: true,
+    });
+    const ready = screen.getByRole("button", { name: "Ready to try 2", exact: true });
+    await expect.element(needsYou).toBeVisible();
+    expect(needsYou.elements()).toHaveLength(1);
+    const row = screen.container.querySelector(`[data-thread-item="${chiefKey}"]`)!;
+    expect(row.contains(needsYou.element())).toBe(onRow);
+    if (view === held) {
+      expect(ready.elements()).toHaveLength(0);
+    } else {
+      await expect.element(ready).toBeVisible();
+      expect(ready.elements()).toHaveLength(1);
+      expect(row.contains(ready.element())).toBe(onRow);
+    }
+    // The line above the list comes before the first row.
+    const first = screen.container.querySelector("[data-thread-item]")!;
+    if (!onRow) {
+      expect(needsYou.element().compareDocumentPosition(first)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
   });
 });

@@ -26,6 +26,8 @@ const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
+// Long enough that a compaction does not land in the middle of a talk with Chief.
+const CHIEF_QUIET_MS = 30 * 60_000;
 
 export type IdleCompactionRecords = Pick<
   OrchestrationV2ThreadProjection,
@@ -130,13 +132,8 @@ export function compactionBlockedByThreadState(
   );
 }
 
-/**
- * When an idle Claude thread should compact, or null when it should not. The
- * window ends when the prompt cache of Claude's last request expires (1h on
- * subscriptions, 5m on API keys); compacting after that pays a full uncached
- * read.
- */
-export function idleCompactionWindow(
+/** The completed run a compaction would follow, when the thread and its session allow one. */
+function idleCompactionCandidate(
   {
     thread,
     runs,
@@ -148,12 +145,8 @@ export function idleCompactionWindow(
     contextTransfers,
   }: IdleCompactionRecords,
   nowMs: number,
-  coordinatorThreadId: ThreadId | null = null,
-): {
-  readonly runId: (typeof runs)[number]["id"];
-  readonly startMs: number;
-  readonly endMs: number;
-} | null {
+  coordinatorThreadId: ThreadId | null,
+) {
   const latestRun = latestStartedRun(runs);
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
@@ -187,9 +180,67 @@ export function idleCompactionWindow(
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   // A request served fully from cache creates no cache entry and reports no
-  // TTL, but it still refreshes the cache. Treat it as unknown and skip.
+  // TTL, but it still refreshes the cache, so the expiry is unknown (NaN).
   const expiresAt = usages[0]?.promptCacheExpiresAt;
-  const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
+  return {
+    runId: latestRun.id,
+    completedMs: DateTime.toEpochMillis(latestRun.completedAt),
+    cacheEndMs: expiresAt === undefined ? Number.NaN : Date.parse(expiresAt),
+  };
+}
+
+/**
+ * When an idle Claude thread should compact, or null when it should not. The
+ * window ends when the prompt cache of Claude's last request expires (1h on
+ * subscriptions, 5m on API keys); compacting after that pays a full uncached
+ * read.
+ */
+export function idleCompactionWindow(
+  records: IdleCompactionRecords,
+  nowMs: number,
+  coordinatorThreadId: ThreadId | null = null,
+): {
+  readonly runId: RunId;
+  readonly startMs: number;
+  readonly endMs: number;
+} | null {
+  const candidate = idleCompactionCandidate(records, nowMs, coordinatorThreadId);
+  if (candidate === null) return null;
+  const { runId, cacheEndMs: endMs } = candidate;
   if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  return { runId: latestRun.id, startMs: endMs - LEAD_MS, endMs };
+  return { runId, startMs: endMs - LEAD_MS, endMs };
+}
+
+/**
+ * When Chief's compaction is due, or null when it should not compact. Unlike other threads it
+ * still runs on a cold or unknown cache: the person's next message would pay for that read anyway,
+ * and would then wait for the compaction. `records.messages` must hold the person's recent ones.
+ */
+export function chiefCompactionDueMs(
+  records: IdleCompactionRecords,
+  nowMs: number,
+  coordinatorThreadId: ThreadId | null,
+): { readonly runId: RunId; readonly dueMs: number } | null {
+  const { openQuestions = [], possibleQuestionAt } = records.thread;
+  if (openQuestions.length > 0 || possibleQuestionAt != null) return null;
+  const candidate = idleCompactionCandidate(records, nowMs, coordinatorThreadId);
+  if (candidate === null) return null;
+  const quietSinceMs = records.messages
+    .filter(
+      (message) =>
+        message.role === "user" &&
+        message.createdBy === "user" &&
+        message.scheduledTaskId === undefined,
+    )
+    .reduce(
+      (latest, message) => Math.max(latest, DateTime.toEpochMillis(message.createdAt)),
+      candidate.completedMs,
+    );
+  const quietDueMs = quietSinceMs + CHIEF_QUIET_MS;
+  return {
+    runId: candidate.runId,
+    dueMs: Number.isFinite(candidate.cacheEndMs)
+      ? Math.max(quietDueMs, candidate.cacheEndMs - LEAD_MS)
+      : quietDueMs,
+  };
 }

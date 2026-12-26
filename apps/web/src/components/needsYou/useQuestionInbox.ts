@@ -1,0 +1,88 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
+import type { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useContext } from "react";
+
+import { useEnvironments } from "~/state/environments";
+import { questionInboxEnvironment } from "~/state/questionInbox";
+
+export type InboxView = ReturnType<typeof combineQuestionInboxes>;
+export type InboxQuestion = InboxView["questions"][number];
+export type InboxReadyItem = InboxView["ready"][number];
+
+const stateAtom = (environmentId: EnvironmentId) =>
+  questionInboxEnvironment.stateAtomFamily({ environmentId, input: {} });
+
+// Combined inside an atom so that rows keep their identity until a list changes.
+const inboxAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const reads = (JSON.parse(key) as ReadonlyArray<EnvironmentId>).map((environmentId) => {
+      const result = get(stateAtom(environmentId));
+      return {
+        environmentId,
+        state: Option.getOrUndefined(AsyncResult.value(result)),
+        failed: result._tag === "Failure",
+      };
+    });
+    const view = combineQuestionInboxes(
+      reads.map(({ environmentId, state }) => ({ environmentId, state: state ?? null })),
+    );
+    // A null list is a server without the call; no list at all is still loading.
+    const outdated = reads.filter((read) => read.state === null);
+    const unread = reads.filter(
+      (read) => read.failed && read.state !== null && (read.state?.status ?? "ok") === "ok",
+    );
+    return {
+      view,
+      outdated: outdated.map((read) => read.environmentId),
+      problems: [
+        ...view.problems,
+        ...unread.map(({ environmentId, state }) => ({
+          environmentId,
+          status: "failed" as const,
+          asOf: state?.asOf ?? null,
+        })),
+      ],
+      loading: reads
+        .filter((read) => read.state === undefined && !read.failed)
+        .map((read) => read.environmentId),
+      readable: reads.filter((read) => read.state != null).map((read) => read.environmentId),
+      read: reads.some((read) => read.state?.status === "ok"),
+      answered: reads.some((read) => read.state !== undefined || read.failed),
+    };
+  }),
+);
+
+export function useQuestionInbox() {
+  const registry = useContext(RegistryContext);
+  const { isReady, environments: saved } = useEnvironments();
+  const environments = saved.filter(({ entry }) => entry.enabled);
+  const connected = environments.filter(({ connection }) => connection.phase === "connected");
+  const inbox = useAtomValue(
+    inboxAtom(JSON.stringify(connected.map((environment) => environment.environmentId).sort())),
+  );
+  const names = new Map<EnvironmentId, string>(
+    environments.map((environment) => [environment.environmentId, environment.label]),
+  );
+  return {
+    ...inbox,
+    // A first connection is still loading; once anything has answered, it is an unknown state.
+    offline: environments.filter(
+      ({ connection }) =>
+        connection.phase !== "connected" && (connection.phase !== "connecting" || inbox.answered),
+    ),
+    noEnvironment: isReady && environments.length === 0,
+    skeleton:
+      !isReady ||
+      (!inbox.answered &&
+        environments.some(
+          ({ connection }) => connection.phase === "connected" || connection.phase === "connecting",
+        )),
+    multiple: connected.length > 1,
+    name: (environmentId: EnvironmentId) => names.get(environmentId) ?? environmentId,
+    // The server reads again for a subscription that starts after a failed read.
+    retry: (environmentId: EnvironmentId) => registry.refresh(stateAtom(environmentId)),
+  };
+}

@@ -1,6 +1,7 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  DEFAULT_SERVER_SETTINGS,
   isCoordinatorWakeMessageId,
   isListedThreadLineage,
   ThreadId,
@@ -60,6 +61,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { COMPLETION_CONFIRM_MS, finishedInQuietHours, quietWindow } from "./quietHours.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -213,6 +216,13 @@ function isWaitingPhase(phase: RelayAgentActivityState["phase"] | undefined): bo
   return phase === "waiting_for_approval" || phase === "waiting_for_input";
 }
 
+function isTerminalPhase(phase: RelayAgentActivityState["phase"] | undefined): boolean {
+  return phase === "completed" || phase === "failed";
+}
+
+// Timers stop while the computer sleeps, so one long sleep would end quiet hours late.
+const QUIET_HOURS_RECHECK_MS = 60_000;
+
 // The same wait reads the same apart from the project title, which a rename changes.
 function waitIdentity(state: RelayAgentActivityState, waitRequestId: string | null): string {
   return agentAwarenessPublishIdentity({ ...state, projectTitle: "" }, waitRequestId);
@@ -352,7 +362,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly subagentWait: SubagentWait | null;
   /** The request the state waits on, the thread's own or its child's. */
   readonly waitRequestId: string | null;
-  readonly reason: "snapshot" | "thread-not-found" | "project-not-found";
+  readonly reason: "snapshot" | "thread-not-found" | "project-not-found" | "quiet-hours";
 } {
   if (Option.isNone(input.thread)) {
     return {
@@ -466,6 +476,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const timeZone = DateTime.zoneMakeLocal();
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
@@ -515,6 +527,54 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     });
   // The last run each thread had while a coordinator ran it, so a release does not announce its end.
   const overseenRuns = new Map<ThreadId, RunId | null>();
+
+  let quietSettings = DEFAULT_SERVER_SETTINGS;
+  let quietUntilMs: number | null = null;
+  let quietEndedAtMs = 0;
+  // Runs that ended in quiet hours while background work kept their thread going past the end.
+  const outlastedQuietHours = new Map<ThreadId, RunId | null>();
+  // Quiet hours end like a server start: work that ended earlier is not announced.
+  const terminalWorkSince = () => Math.max(startedAt, quietEndedAtMs);
+
+  // Whoever first reads that quiet hours are over records it, so no publish slips in between.
+  const readQuietHours = Effect.gen(function* () {
+    quietSettings = yield* serverSettings.getSettings.pipe(
+      Effect.orElseSucceed(() => quietSettings),
+    );
+    const nowMs = yield* Clock.currentTimeMillis;
+    const window = quietWindow(quietSettings, nowMs, timeZone);
+    const endedAtMs = quietUntilMs === null || window.quiet ? null : Math.min(nowMs, quietUntilMs);
+    quietUntilMs = window.quiet ? window.changesAtMs : null;
+    if (endedAtMs !== null) {
+      quietEndedAtMs = endedAtMs;
+      outlastedQuietHours.clear();
+      yield* Queue.offer(catchUpRequests, undefined);
+    }
+    return { quiet: window.quiet, changesInMs: window.changesAtMs - nowMs };
+  });
+
+  /** Whether quiet hours keep the state from the phone: it would alert now, or ended during them. */
+  const isHeldBack = (
+    thread: AgentAwarenessThread,
+    state: RelayAgentActivityState | null,
+    quiet: boolean,
+  ): boolean => {
+    if (state === null) return false;
+    const terminal = isTerminalPhase(state.phase);
+    if (quiet) return terminal || isWaitingPhase(state.phase);
+    if (isWaitingPhase(state.phase) || thread.latestRunCompletedAt == null) return false;
+    const completedAtMs = DateTime.toEpochMillis(thread.latestRunCompletedAt);
+    const endedInQuietHours =
+      completedAtMs < quietEndedAtMs ||
+      // A failure alerts at once, so only a completion can run into the start of quiet hours.
+      (state.phase === "failed"
+        ? quietWindow(quietSettings, completedAtMs, timeZone).quiet
+        : finishedInQuietHours(quietSettings, completedAtMs, timeZone));
+    if (!endedInQuietHours) return false;
+    if (terminal) return outlastedQuietHours.get(thread.id) !== thread.latestRunId;
+    outlastedQuietHours.set(thread.id, thread.latestRunId);
+    return false;
+  };
 
   const readSecretString = (name: string) =>
     secrets
@@ -745,12 +805,35 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+    const projected = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
+    const { quiet } = yield* readQuietHours;
+    const heldBack =
+      Option.isSome(thread) &&
+      isHeldBack(thread.value, projected.state, quiet) &&
+      // What the phone already shows does not alert again, so its card can stay.
+      publishedStateByThread.get(threadId) !==
+        agentAwarenessPublishIdentity(
+          projected.state,
+          projected.waitRequestId,
+          thread.value.latestRunId,
+        );
+    if (quiet || heldBack) heldCompletions.delete(threadId);
+    // Decided before the first publish below, so a held completion cannot get past it. Reading as
+    // no state sends a removal, which the relay delivers without an alert.
+    const snapshot = heldBack
+      ? {
+          ...projected,
+          state: null,
+          subagentWait: null,
+          waitRequestId: null,
+          reason: "quiet-hours" as const,
+        }
+      : projected;
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
       snapshot.waitRequestId,
@@ -782,13 +865,10 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       overseenRuns.set(threadId, threadShell.latestRunId);
       if (snapshot.state === null && !relayMayHoldRow) return;
     }
-    if (
-      (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
-      !relayMayHoldRow
-    ) {
+    if (isTerminalPhase(projected.state?.phase) && !relayMayHoldRow) {
       if (
         Option.isNone(thread) ||
-        !terminalWorkSinceStart(thread.value, startedAt) ||
+        !terminalWorkSinceStart(thread.value, terminalWorkSince()) ||
         overseenRuns.get(threadId) === thread.value.latestRunId
       )
         return;
@@ -818,10 +898,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     // Confirm tombstones over live state to avoid removing active cards.
     // Confirm completion: a run can end moments before its continuation starts, and the relay
     // alerts on every move into completed.
-    const isTerminalOrRemoved =
-      snapshot.state === null ||
-      snapshot.state.phase === "completed" ||
-      snapshot.state.phase === "failed";
+    const isTerminalOrRemoved = snapshot.state === null || isTerminalPhase(snapshot.state.phase);
     const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
     if (isTerminalOrRemoved && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
     if (requiresConfirmation) {
@@ -835,7 +912,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       const nowMs = (yield* DateTime.now).epochMilliseconds;
       const deadline = publishConfirmDeadlines.get(threadId);
       if (deadline === undefined) {
-        publishConfirmDeadlines.set(threadId, nowMs + 5_000);
+        publishConfirmDeadlines.set(threadId, nowMs + COMPLETION_CONFIRM_MS);
         yield* Effect.logInfo("agent activity publish deferred pending confirmation", {
           environmentId,
           threadId,
@@ -880,7 +957,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         }).pipe(withRelayClientTracing);
         heldCompletions.delete(threadId);
         publishedWaitByThread.delete(threadId);
-        publishConfirmDeadlines.set(threadId, nowMs + 5_000);
+        publishConfirmDeadlines.set(threadId, nowMs + COMPLETION_CONFIRM_MS);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
           new Map(publishedStates).set(
             threadId,
@@ -1140,13 +1217,14 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
     const projectSnapshot = yield* projects.snapshot;
+    const completedAfterMs = terminalWorkSince();
     const activitySnapshot = yield* threads.getAgentAwarenessSnapshot(undefined, {
-      completedAfter: DateTime.formatIso(DateTime.makeUnsafe(startedAt)),
+      completedAfter: DateTime.formatIso(DateTime.makeUnsafe(completedAfterMs)),
     });
     const activeThreadIds = new Set([
       ...resolveAgentAwarenessRelayActiveThreadIds({
         environmentId,
-        startedAt,
+        startedAt: completedAfterMs,
         projects: projectSnapshot.projects,
         threads: activitySnapshot.threads,
       }),
@@ -1206,7 +1284,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   schedulePublishConfirm = (threadId) => {
     const generation = linkGeneration;
     return Effect.forkIn(
-      Effect.sleep("5 seconds").pipe(
+      Effect.sleep(COMPLETION_CONFIRM_MS).pipe(
         Effect.andThen(
           Effect.suspend(() =>
             generation === linkGeneration ? worker.enqueue(threadId) : Effect.void,
@@ -1276,6 +1354,19 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
               }),
             ),
           ),
+        ),
+      );
+      const settingsChanges = yield* serverSettings.subscribeChanges;
+      const watchQuietHours = readQuietHours.pipe(
+        Effect.flatMap(({ changesInMs }) =>
+          Effect.sleep(Math.min(changesInMs, QUIET_HOURS_RECHECK_MS)),
+        ),
+        Effect.forever,
+      );
+      yield* forkParked(
+        Stream.concat(Stream.make(undefined), settingsChanges).pipe(
+          Stream.switchMap(() => Stream.fromEffect(watchQuietHours)),
+          Stream.runDrain,
         ),
       );
       const isForegroundItem = makeForegroundWorkTracker();

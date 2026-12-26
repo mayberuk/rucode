@@ -190,7 +190,7 @@ import {
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
+import { chiefCompactionDueMs, idleCompactionWindow } from "./IdleCompaction.ts";
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -9674,15 +9674,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // The service checked eligibility on an earlier snapshot. Recheck it here so a Snooze, Settle,
     // selection change or cache expiry that committed since drops the /compact instead of being
     // undone; a run or a delegated result that landed since makes the thread busy.
+    let idleWindowClosed = false;
+    if (command.idleCompaction === "beforeCacheExpires") {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const coordinatorThreadId = yield* coordinatorThread.read;
+      const { chiefThreadId } = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      // Chief compacts on a cold cache too, which the cache window would drop.
+      if (command.threadId === chiefThreadId) {
+        const chief = chiefCompactionDueMs(projection, nowMs, coordinatorThreadId);
+        idleWindowClosed = chief === null || nowMs < chief.dueMs;
+      } else {
+        idleWindowClosed = idleCompactionWindow(projection, nowMs, coordinatorThreadId) === null;
+      }
+    }
     if (
       (command.idleCompaction === "beforeCacheExpires" ||
         command.idleCompaction === "beforeAccountSwitch") &&
-      ((command.idleCompaction === "beforeCacheExpires" &&
-        idleCompactionWindow(
-          projection,
-          DateTime.toEpochMillis(yield* DateTime.now),
-          yield* coordinatorThread.read,
-        ) === null) ||
+      (idleWindowClosed ||
         projection.runs.some(
           (run) =>
             run.status === "queued" ||

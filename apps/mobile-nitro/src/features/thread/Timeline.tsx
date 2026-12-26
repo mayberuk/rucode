@@ -5,6 +5,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { keptSummaryTarget } from "@t3tools/client-runtime/state/question-inbox";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
@@ -100,6 +101,7 @@ import {
   citeSelection,
   openQuoteAssistantMessageSheet,
 } from "./AssistantCitationSheet.tsx";
+import { loadKeptSummary } from "./CompactionKeptSheet.tsx";
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
 import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
@@ -1976,6 +1978,7 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   const { entry } = props;
   const m = useMessages();
   const { threadRef } = useActions();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const first = entry.activities[0];
   if (first === undefined) return null;
   const expanded = new Set(props.row.expandedRowIds);
@@ -2004,7 +2007,8 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   if (isContextCompactionActivityGroup(entry)) {
     const failure =
       item.type === "compaction" && item.status === "failed" ? item.summary?.trim() : undefined;
-    return (
+    const kept = keptSummaryTarget(first.projectedItem);
+    const divider = (
       <ContextDivider
         label={
           failure
@@ -2016,6 +2020,19 @@ const ActivityGroup = memo(function ActivityGroup(props: {
         failed={item.status === "failed"}
         active={props.row.compactionActive}
       />
+    );
+    return kept ? (
+      <Pressable
+        onPress={() => {
+          const { environmentId } = threadRef;
+          loadKeptSummary(environmentId, kept);
+          navigation.push("CompactionKept", { environmentId, ...kept });
+        }}
+      >
+        {divider}
+      </Pressable>
+    ) : (
+      divider
     );
   }
   return (

@@ -5,7 +5,8 @@ import {
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -18,6 +19,8 @@ import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/threa
 import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -36,7 +39,9 @@ import {
   canMarkLatestRunUnread,
   coordinatorMenuState,
   isThreadTriageAction,
+  isTopLevelThread,
   threadActionRequiresOperate,
+  type ChiefMenuId,
   type ThreadActionMenuId,
   type ThreadActionMenuState,
 } from "../components/threadActionMenu.logic";
@@ -63,7 +68,12 @@ import {
 import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { openThreadRecap } from "../state/threadRecap";
-import { readEnvironmentProviders, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  readEnvironment,
+  readEnvironmentProviders,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
+import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { isClaudeThread } from "../components/cliSession.logic";
 import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
@@ -90,6 +100,75 @@ function failureToast(title: string, error: unknown, m: M) {
       description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     }),
   );
+}
+
+const readChiefId = (environmentId: EnvironmentId) =>
+  readEnvironment(environmentId)?.serverConfig?.settings.chiefThreadId ?? null;
+
+/** "Make this Chief" and "Not Chief", shared by every thread menu. */
+export function useChiefMenu() {
+  const m = useMessages();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+
+  const readState = (
+    thread: EnvironmentThreadShell,
+  ): Exclude<ThreadActionMenuState["chief"], undefined> =>
+    readEnvironmentScope(thread.environmentId, AuthSettingsWriteScope)
+      ? {
+          isChief: readChiefId(thread.environmentId) === thread.id,
+          isTopLevel: isTopLevelThread(thread.lineage),
+          isClaude: isClaudeThread(thread, readEnvironmentProviders(thread.environmentId) ?? []),
+        }
+      : null;
+
+  const run = async (action: ChiefMenuId, thread: EnvironmentThreadShell) => {
+    const { environmentId } = thread;
+    const failed = m(msg("Couldn't change Chief"));
+    const write = async (chiefThreadId: ThreadId | null) => {
+      // Checked at each write: the menu and the Undo toast can outlive the permission.
+      if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) {
+        const denied = m(msg("This connection lacks permission to change these settings."));
+        failureToast(failed, new Error(denied), m);
+        return false;
+      }
+      const result = await updateSettings({
+        environmentId,
+        input: { patch: { chiefThreadId } },
+      });
+      if (result._tag === "Success") return true;
+      if (!isAtomCommandInterrupted(result)) {
+        failureToast(failed, squashAtomCommandFailure(result), m);
+      }
+      return false;
+    };
+    if (action === "not-chief") {
+      await write(null);
+      return;
+    }
+    const previous = readChiefId(environmentId);
+    const shell =
+      previous === null || previous === thread.id
+        ? null
+        : readThreadShell(scopeThreadRef(environmentId, previous));
+    // A deleted or archived Chief counts as none, so replacing it has nothing to undo.
+    const replaced =
+      shell !== null && shell.archivedAt == null && shell.deletedAt == null ? previous : null;
+    if (!(await write(thread.id)) || replaced === null) return;
+    const toastId = toastManager.add({
+      type: "success",
+      title: m(msg`Chief is now "${{ title: thread.title }}"`),
+      actionProps: {
+        children: m(msg("Undo")),
+        onClick: () => {
+          toastManager.close(toastId);
+          void write(replaced);
+        },
+      },
+      data: { actionVariant: "outline" },
+    });
+  };
+
+  return { readState, run };
 }
 
 export function useThreadActionMenu(input: {
@@ -132,6 +211,7 @@ export function useThreadActionMenu(input: {
   const coordinatorCommandOptions = { reportFailure: false };
   const oversee = useAtomCommand(overseeThread, coordinatorCommandOptions);
   const release = useAtomCommand(releaseThread, coordinatorCommandOptions);
+  const chiefMenu = useChiefMenu();
   const gt = useGT();
   const continueInTerminal = useContinueInTerminal();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -179,6 +259,7 @@ export function useThreadActionMenu(input: {
           coordinatorThreadIds.get(threadRef.environmentId) === threadRef.threadId
             ? { isCoordinator: true, isCoordinated: false, available: false }
             : coordinatorMenuState(coordinatorFeed, threadRef.threadId),
+        chief: chiefMenu.readState(thread),
         canTriage: threadTriagePermitted(threadRef.environmentId),
         canFind: onFind !== undefined,
         canRecap: thread.latestUserMessageAt !== null,
@@ -267,6 +348,10 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "make-chief":
+        case "not-chief":
+          await chiefMenu.run(action, thread);
+          return;
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });
           return;

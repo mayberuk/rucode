@@ -291,6 +291,16 @@ import {
   NotesSearchResult,
 } from "./note.ts";
 import {
+  KeptSummaryInput,
+  KeptSummaryResult,
+  QuestionAnswerInput,
+  QuestionIdInput,
+  QuestionInboxError,
+  QuestionInboxState,
+  ReadyOlderResult,
+  ReadyThreadInput,
+} from "./questionInbox.ts";
+import {
   SlackActivityKeyInput,
   SlackConnectionStatus,
   SlackConversation,
@@ -962,6 +972,14 @@ export const WS_METHODS = {
   notesLater: "notes.later",
   notesSetComesBack: "notes.setComesBack",
   notesAnswer: "notes.answer",
+  questionInboxSubscribe: "questionInbox.subscribe",
+  questionInboxAnswer: "questionInbox.answer",
+  questionInboxNotNeeded: "questionInbox.notNeeded",
+  questionInboxUndo: "questionInbox.undo",
+  readyToTryDone: "readyToTry.done",
+  readyToTryUndoDone: "readyToTry.undoDone",
+  readyToTryOlder: "readyToTry.older",
+  threadKeptSummary: "threads.keptSummary",
   issuesLinkedThreads: "issues.linkedThreads",
   accountsSubscribe: "accounts.subscribe",
   accountsPrepareSignIn: "accounts.prepareSignIn",
@@ -2034,6 +2052,52 @@ const WsNotesAnswerRpc = Rpc.make(WS_METHODS.notesAnswer, {
   payload: NoteAnswerInput,
   success: Note,
   error: NoteRpcError,
+});
+
+const QuestionInboxRpcError = Schema.Union([QuestionInboxError, EnvironmentAuthorizationError]);
+
+const WsQuestionInboxSubscribeRpc = Rpc.make(WS_METHODS.questionInboxSubscribe, {
+  payload: Schema.Struct({}),
+  success: QuestionInboxState,
+  error: QuestionInboxRpcError,
+  stream: true,
+});
+
+const WsQuestionInboxAnswerRpc = Rpc.make(WS_METHODS.questionInboxAnswer, {
+  payload: QuestionAnswerInput,
+  error: QuestionInboxRpcError,
+});
+
+const WsQuestionInboxNotNeededRpc = Rpc.make(WS_METHODS.questionInboxNotNeeded, {
+  payload: QuestionIdInput,
+  error: QuestionInboxRpcError,
+});
+
+const WsQuestionInboxUndoRpc = Rpc.make(WS_METHODS.questionInboxUndo, {
+  payload: QuestionIdInput,
+  error: QuestionInboxRpcError,
+});
+
+const WsReadyToTryDoneRpc = Rpc.make(WS_METHODS.readyToTryDone, {
+  payload: ReadyThreadInput,
+  error: QuestionInboxRpcError,
+});
+
+const WsReadyToTryUndoDoneRpc = Rpc.make(WS_METHODS.readyToTryUndoDone, {
+  payload: ReadyThreadInput,
+  error: QuestionInboxRpcError,
+});
+
+const WsReadyToTryOlderRpc = Rpc.make(WS_METHODS.readyToTryOlder, {
+  payload: Schema.Struct({}),
+  success: ReadyOlderResult,
+  error: QuestionInboxRpcError,
+});
+
+const WsThreadKeptSummaryRpc = Rpc.make(WS_METHODS.threadKeptSummary, {
+  payload: KeptSummaryInput,
+  success: KeptSummaryResult,
+  error: QuestionInboxRpcError,
 });
 
 const AccountRpcError = Schema.Union([AccountRegistryError, EnvironmentAuthorizationError]);
@@ -3518,6 +3582,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsNotesLaterRpc,
   WsNotesSetComesBackRpc,
   WsNotesAnswerRpc,
+  WsQuestionInboxSubscribeRpc,
+  WsQuestionInboxAnswerRpc,
+  WsQuestionInboxNotNeededRpc,
+  WsQuestionInboxUndoRpc,
+  WsReadyToTryDoneRpc,
+  WsReadyToTryUndoDoneRpc,
+  WsReadyToTryOlderRpc,
+  WsThreadKeptSummaryRpc,
   WsAccountsSubscribeRpc,
   WsAccountsPrepareSignInRpc,
   WsAccountsReadBackRpc,

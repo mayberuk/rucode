@@ -2570,6 +2570,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       summary: Schema.optional(Schema.String),
       beforeTokenCount: Schema.optional(NonNegativeInt),
       afterTokenCount: Schema.optional(NonNegativeInt),
+      /** When the harness compacted, set where that was well before the row completed. */
+      compactedAt: Schema.optional(timestamp),
     }),
     Schema.Struct({
       ...base,

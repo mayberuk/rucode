@@ -147,6 +147,7 @@ import {
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import { CALL_KEY, pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
+import { QUESTION_ANSWER_MESSAGE_ID_PREFIX } from "./SettlementHolds.ts";
 import {
   OPEN_REMOTE_DELEGATED_TASK,
   REMOTE_DELEGATED_TASK_CONDITION,
@@ -13718,6 +13719,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id AND message.role = 'user'
                   AND NOT ${isIdleCompactionMessage("message")}
+                  -- A merge must be newer than this, so counting the last question answer would block it.
+                  AND message.message_id NOT LIKE ${`${QUESTION_ANSWER_MESSAGE_ID_PREFIX}%`}
                   AND (
                     json_extract(message.payload_json, '$.createdBy') = 'user'
                     OR (

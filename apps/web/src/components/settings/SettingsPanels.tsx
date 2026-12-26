@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { PhoneQuietHours } from "./PhoneQuietHours";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { WorkspacesSettings } from "./WorkspacesSettings";
@@ -533,6 +534,11 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt`Thread notifications`]
       : []),
+    ...(settings.phoneQuietHoursEnabled !== DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursEnabled ||
+    settings.phoneQuietHoursFrom !== DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursFrom ||
+    settings.phoneQuietHoursTo !== DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursTo
+      ? [gt`Quiet hours on the phone`]
+      : []),
     ...(settings.notificationsOnlyWhenNeeded !==
     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
       ? [gt`Only when a thread needs you`]
@@ -746,6 +752,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
+      phoneQuietHoursEnabled: DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursEnabled,
+      phoneQuietHoursFrom: DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursFrom,
+      phoneQuietHoursTo: DEFAULT_UNIFIED_SETTINGS.phoneQuietHoursTo,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
@@ -910,6 +919,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
+        <PhoneQuietHours />
         <SettingsRow
           {...setting("notifications-only-when-needed")}
           description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}

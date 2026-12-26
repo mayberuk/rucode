@@ -116,6 +116,7 @@ import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor"
 import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import { useJarvisHomeEntry } from "../jarvis/JarvisHomeEntry";
+import { useNeedsYouListLine } from "../needs-you/NeedsYouRows";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
@@ -964,6 +965,15 @@ export function HomeScreen(props: HomeScreenProps) {
     m,
   );
   const jarvisEntry = useJarvisHomeEntry(props.visible);
+  const needsYouLine = useNeedsYouListLine("px-5 py-2", visibleThreads);
+  // The empty layouts below have no list header to carry these.
+  const emptyTopEntry =
+    jarvisEntry === null && needsYouLine === null ? null : (
+      <>
+        {jarvisEntry}
+        {needsYouLine}
+      </>
+    );
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -994,8 +1004,8 @@ export function HomeScreen(props: HomeScreenProps) {
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
           <View className="flex-1">
-            {jarvisEntry === null ? null : (
-              <View style={{ paddingTop: emptyTopInset }}>{jarvisEntry}</View>
+            {emptyTopEntry === null ? null : (
+              <View style={{ paddingTop: emptyTopInset }}>{emptyTopEntry}</View>
             )}
             <View
               className={cn(
@@ -1005,7 +1015,7 @@ export function HomeScreen(props: HomeScreenProps) {
               style={{
                 paddingBottom:
                   Platform.OS === "ios" ? iosBottomClearance : Math.max(insets.bottom, 24),
-                paddingTop: jarvisEntry === null ? emptyTopInset : 0,
+                paddingTop: emptyTopEntry === null ? emptyTopInset : 0,
                 paddingLeft: 32 + (contentSideInsets?.left ?? 0),
                 paddingRight: 32 + (contentSideInsets?.right ?? 0),
               }}
@@ -1077,6 +1087,7 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      {needsYouLine}
     </>
   );
 
@@ -1123,7 +1134,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
-          {jarvisEntry}
+          {emptyTopEntry}
           <View className="flex-1">
             <View
               className="flex-1 items-center justify-center px-4"

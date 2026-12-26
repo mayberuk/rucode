@@ -26,6 +26,7 @@ import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -160,6 +161,13 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
+import * as NightFinished from "./questions/nightFinished.ts";
+import * as QuestionAnswers from "./questions/questionAnswers.ts";
+import * as QuestionInbox from "./questions/QuestionInbox.ts";
+import { makeTypedYes } from "./questions/typedYes.ts";
+import { SettlementHolds } from "./orchestration-v2/SettlementHolds.ts";
+import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
+import * as ReadyToTry from "./questions/ReadyToTry.ts";
 import * as RefereeReader from "./referee/RefereeReader.ts";
 import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as SafeRestart from "./restart/SafeRestart.ts";
@@ -832,6 +840,76 @@ const layerNoteRepeatsWorker = Layer.effectDiscard(
   NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
+// ReadyToTry is a reference, so no type shows that a server lacks it and refuses every report.
+// NightFinished stays in the output because a test looks for it there instead.
+const layerReadyToTry = Layer.effectDiscard(
+  Effect.flatMap(NightFinished.NightFinished, (service) => service.start()),
+).pipe(
+  Layer.provideMerge(NightFinished.layer),
+  Layer.provideMerge(ReadyToTry.layer),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+);
+
+// The settling sweeps are built before the question list, so they read its holds through this.
+class QuestionHolds extends Context.Service<
+  QuestionHolds,
+  Deferred.Deferred<(typeof SettlementHolds)["Service"]>
+>()("t3/server/QuestionHolds") {}
+
+/** @public for the test that settles a thread through the question list. */
+export const layerQuestionHolds = Layer.effect(
+  SettlementHolds,
+  Effect.map(QuestionHolds, (built) => ({
+    read: Effect.flatMap(Deferred.await(built), (holds) => holds.read),
+    changes: Stream.unwrap(Effect.map(Deferred.await(built), (holds) => holds.changes)),
+  })),
+).pipe(
+  Layer.provideMerge(
+    Layer.effect(QuestionHolds, Deferred.make<(typeof SettlementHolds)["Service"]>()),
+  ),
+);
+
+const startTypedYes = Effect.fnUntraced(
+  function* (inbox: (typeof QuestionInbox.QuestionInbox)["Service"]) {
+    const typedYes = yield* makeTypedYes(inbox.refresh);
+    yield* typedYes.start();
+    yield* inbox.showRefusals(typedYes.lastRefusal);
+  },
+  Effect.catchCause((cause) => Effect.logError("Could not start the typed yes", cause)),
+);
+
+/**
+ * The question list, its answers and the typed yes. What cannot start is logged and left out.
+ *
+ * @public for the test that runs the question calls end to end.
+ */
+export const layerQuestions = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const inbox = yield* QuestionInbox.QuestionInbox;
+    yield* Deferred.succeed(yield* QuestionHolds, inbox.holds);
+    yield* startTypedYes(inbox);
+  }),
+).pipe(
+  Layer.provideMerge(QuestionInbox.layer),
+  Layer.provideMerge(QuestionAnswers.layer),
+  Layer.catchCause((cause) =>
+    Layer.effectDiscard(
+      Effect.gen(function* () {
+        yield* Effect.logError("Could not start the question list", cause);
+        // Left unfilled, the settling sweeps would wait for the holds forever.
+        yield* Deferred.succeed(
+          yield* QuestionHolds,
+          Context.get(Context.empty(), SettlementHolds),
+        );
+      }),
+    ),
+  ),
+  // `catchCause` drops the question services from the type. This stays in it, so the type check of
+  // the composed server still sees this layer.
+  Layer.merge(Layer.effect(QuestionHolds, QuestionHolds)),
+);
+
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
@@ -950,6 +1028,7 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadSettlementWorker,
   layerNoteCompletionWorker,
   layerIdleCompactionWorker,
+  layerReadyToTry,
   // Records account switches as they happen and answers the Usage page's reads.
   AccountSwitchLog.layer,
   layerPluginCards,
@@ -961,10 +1040,21 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Its morning task and launches need the orchestration runtime merged in below.
   layerJarvisToday,
   // Starts the coordinator's ingest, wake rules and scheduler; they read threads and launch through the runtime merged in below.
-  CoordinatorLive.pipe(
-    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
-    // A ready-to-merge report reads the host; the registry finds the service only if given here.
-    Layer.provide(layerPullRequestService),
+  layerQuestions.pipe(
+    Layer.provideMerge(PluginThreadIndex.layer),
+    // ReadyToTry and the session holds are references: without these, their defaults apply.
+    Layer.provide(ReadyToTry.layer),
+    Layer.provide(CliSessionSync.layerHolds),
+    Layer.provideMerge(
+      CoordinatorLive.pipe(
+        Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+        // A ready-to-merge report reads the host; the registry finds the service only if given here.
+        Layer.provide(layerPullRequestService),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(ProcessRunner.layer, ProjectionStoreV2.layer, RuntimeLayer.layerEventSink),
+    ),
   ),
   StorageCleanup.layer.pipe(
     Layer.provide(Layer.merge(ProjectionStoreV2.layer, ThreadCommandExecutor.layer)),
@@ -1040,56 +1130,58 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       );
     }),
   ),
-).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
-  // One hub, which the feeders above and the workflow store inside the runtime publish to.
-  Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
-  Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
-  ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
-  // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
-  Layer.provideMerge(layerServerSettings),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(layerGit),
-  Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-  Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
-  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-  Layer.provideMerge(ProviderRegistry.layer),
-  Layer.provideMerge(
-    ProviderInstanceRegistryHydration.layer.pipe(
-      Layer.provide(SqlitePersistence.layerConfig),
-      Layer.provide(layerNativeTelemetry),
+)
+  .pipe(Layer.provide(layerQuestionHolds))
+  .pipe(
+    Layer.provideMerge(layerOrchestrationApplication),
+    // One hub, which the feeders above and the workflow store inside the runtime publish to.
+    Layer.provideMerge(MilestoneHub.layer),
+    Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+    Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
+    // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
+    Layer.provideMerge(
+      Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
     ),
-  ),
-  // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it. The ledger recorder sits there too, because the
-  // provider drivers hydration builds make the text generation that records its runs.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      ProviderInstallationGate.layer,
-      UsageLedgerRecorder.layer.pipe(Layer.provideMerge(UsageLedgerStore.layer)),
-    ),
-  ),
-  // Provider hydration builds the Claude runner, which reports agents to the same scanner the
-  // terminal and preview layers share.
-  Layer.provideMerge(layerPortScanner),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      AntigravityInstallation.AntigravityInstallation.layer.pipe(
-        Layer.provide(layerServerSettings),
+    Layer.provideMerge(SecretCheck.layer),
+    Layer.provideMerge(SecretResolver.layer),
+    // Above the settings it writes when a theme is applied.
+    Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+    Layer.provideMerge(layerServerSettings),
+    Layer.provideMerge(layerSourceControlProviderRegistry),
+    Layer.provideMerge(layerGit),
+    Layer.provideMerge(layerVcs),
+    Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+    Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
+    Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
+    Layer.provideMerge(ProviderRegistry.layer),
+    Layer.provideMerge(
+      ProviderInstanceRegistryHydration.layer.pipe(
+        Layer.provide(SqlitePersistence.layerConfig),
+        Layer.provide(layerNativeTelemetry),
       ),
-      CodexInstallation.CodexInstallation.layer,
-      VendorCliInstallation.layer,
     ),
-  ),
-);
+    // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
+    // reference, so the runtime layer shares it. The ledger recorder sits there too, because the
+    // provider drivers hydration builds make the text generation that records its runs.
+    Layer.provideMerge(
+      Layer.mergeAll(
+        ProviderInstallationGate.layer,
+        UsageLedgerRecorder.layer.pipe(Layer.provideMerge(UsageLedgerStore.layer)),
+      ),
+    ),
+    // Provider hydration builds the Claude runner, which reports agents to the same scanner the
+    // terminal and preview layers share.
+    Layer.provideMerge(layerPortScanner),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AntigravityInstallation.AntigravityInstallation.layer.pipe(
+          Layer.provide(layerServerSettings),
+        ),
+        CodexInstallation.CodexInstallation.layer,
+        VendorCliInstallation.layer,
+      ),
+    ),
+  );
 
 // Over the base rather than in it, so they read its one AccountRegistry and ledger store.
 const layerUsageLedger = Layer.mergeAll(
