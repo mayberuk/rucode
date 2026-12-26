@@ -14,12 +14,14 @@ import {
 } from "../../../test/fakeEnvironment";
 
 await installFakeDriver();
-const { openApp } = await import("../../../test/openApp");
+const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+await loadRoutes("/settings/general");
 
 /** A server that keeps what is saved to it, so that a second `open` is a reload. */
 async function settingsServer(initial: ServerSettingsPatch = {}) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   await page.viewport(1280, 800);
   appAtomRegistry.reset();
   stack.defer(() => appAtomRegistry.reset());
