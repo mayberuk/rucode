@@ -25,7 +25,7 @@ type Request =
   | { readonly kind: "idle" }
   | { readonly kind: "sending" }
   | { readonly kind: "sent"; readonly item: InboxQuestion }
-  | { readonly kind: "refused"; readonly error: unknown };
+  | { readonly kind: "refused"; readonly error: unknown; readonly undoing: boolean };
 
 const IDLE: Request = { kind: "idle" };
 const isInboxError = Schema.is(QuestionInboxError);
@@ -83,17 +83,14 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
       (request.kind === "sent" && (request.item === question || progress === null)) ||
       progress?.status === "recording");
 
-  const send = async (
-    run: () => Promise<AtomCommandResult<unknown, unknown>>,
-    sent: Request = { kind: "sent", item: question },
-  ) => {
+  const send = async (run: () => Promise<AtomCommandResult<unknown, unknown>>, undoing = false) => {
     setRequest({ kind: "sending" });
     const result = await run();
-    setRequest(
-      result._tag === "Success"
-        ? sent
-        : { kind: "refused", error: squashAtomCommandFailure(result) },
-    );
+    if (result._tag !== "Success") {
+      setRequest({ kind: "refused", error: squashAtomCommandFailure(result), undoing });
+    } else {
+      setRequest(undoing ? IDLE : { kind: "sent", item: question });
+    }
   };
 
   const openThread = (threadId: ThreadId) =>
@@ -122,7 +119,10 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
     if (error?.detail) return error.detail;
     if (error?.reason === "closed") return gt`This question is already closed`;
     if (error?.reason === "too-late") return gt`Too late to undo`;
-    return gt`The answer wasn't recorded. Try again.`;
+    if (error?.reason === "dp-missing") return gt`dispatch is not installed`;
+    return request.undoing
+      ? gt`Couldn't undo. Try again.`
+      : gt`The answer wasn't recorded. Try again.`;
   };
   const problem = refusal();
 
@@ -151,7 +151,9 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
       <Facts>
         {[
           question.initiative ? <span className="wrap-anywhere">{question.initiative}</span> : null,
-          count > 0 ? (
+          count > 0 && question.threads.length === 0 ? (
+            <span>{threads}</span>
+          ) : count > 0 ? (
             <Menu>
               <MenuTrigger render={<InlineButton tone="muted" touchTarget="padded" />}>
                 {threads}
@@ -212,7 +214,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
             <UndoButton
               until={pending.until}
               disabled={request.kind === "sending"}
-              onUndo={() => void send(() => undo({ environmentId, input: { id } }), IDLE)}
+              onUndo={() => void send(() => undo({ environmentId, input: { id } }), true)}
             />
           ) : null}
         </div>

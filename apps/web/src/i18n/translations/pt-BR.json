@@ -7132,6 +7132,8 @@
   "9db00682bc3fef00": "Abra a thread para responder",
   "641e1e85950ef148": "Esta pergunta já foi encerrada",
   "0f5f255b245192b3": "Tarde demais para desfazer",
+  "9e54d3770d1f983b": "O dispatch não está instalado",
+  "1ac58888e6edb0aa": "Não foi possível desfazer. Tente novamente.",
   "65a8c29fef2508f9": ["termina em ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["termina em ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["perguntado em ", ["count"], " thread"], "other": ["perguntado em ", ["count"], " threads"] }]],

@@ -86,6 +86,18 @@ export function combineQuestionInboxes(
   };
 }
 
+/** The older entries after a read; an environment whose read failed (null) keeps what it showed. */
+export function olderAfterRead(
+  shown: ReadonlyArray<InEnvironment<ReadyToTryItem>>,
+  reads: ReadonlyArray<InEnvironment<{ readonly items: ReadonlyArray<ReadyToTryItem> | null }>>,
+): ReadonlyArray<InEnvironment<ReadyToTryItem>> {
+  return reads.flatMap(({ environmentId, items }) =>
+    items === null
+      ? shown.filter((item) => item.environmentId === environmentId)
+      : items.map((item) => ({ ...item, environmentId })),
+  );
+}
+
 /** Whole seconds, rounded up, so Undo still reads 1 while any of the last second remains. */
 export function undoSecondsLeft(until: string, nowMs: number): number {
   return Math.max(0, Math.ceil((Date.parse(until) - nowMs) / 1000));

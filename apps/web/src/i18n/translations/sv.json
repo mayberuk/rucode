@@ -6919,6 +6919,8 @@
   "9db00682bc3fef00": "Öppna tråden för att svara",
   "641e1e85950ef148": "Den här frågan är redan stängd",
   "0f5f255b245192b3": "För sent att ångra",
+  "9e54d3770d1f983b": "dispatch är inte installerat",
+  "1ac58888e6edb0aa": "Det gick inte att ångra. Försök igen.",
   "65a8c29fef2508f9": ["slutar om ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["slutar om ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["frågad i ", ["count"], " tråd"], "other": ["frågad i ", ["count"], " trådar"] }]],

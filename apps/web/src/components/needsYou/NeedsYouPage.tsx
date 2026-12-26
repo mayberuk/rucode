@@ -1,3 +1,4 @@
+import { olderAfterRead } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { plural, part, useGT } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react";
@@ -47,15 +48,13 @@ function Older({ inbox }: { inbox: Inbox }) {
     const reads = await Promise.all(
       inbox.readable.map(async (environmentId: EnvironmentId) => {
         const result = await readyOlder({ environmentId, input: {} });
-        return result._tag === "Success"
-          ? result.value.items.map((item) => ({ ...item, environmentId }))
-          : null;
+        return { environmentId, items: result._tag === "Success" ? result.value.items : null };
       }),
     );
-    setOlder({
-      status: reads.includes(null) ? "failed" : "loaded",
-      items: reads.flatMap((items) => items ?? []),
-    });
+    setOlder(({ items }) => ({
+      status: reads.some((read) => read.items === null) ? "failed" : "loaded",
+      items: olderAfterRead(items, reads),
+    }));
   };
 
   return (

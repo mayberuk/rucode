@@ -57,7 +57,8 @@ const inboxAtom = Atom.family((key: string) =>
 
 export function useQuestionInbox() {
   const registry = useContext(RegistryContext);
-  const { isReady, environments } = useEnvironments();
+  const { isReady, environments: saved } = useEnvironments();
+  const environments = saved.filter(({ entry }) => entry.enabled);
   const connected = environments.filter(({ connection }) => connection.phase === "connected");
   const inbox = useAtomValue(
     inboxAtom(JSON.stringify(connected.map((environment) => environment.environmentId).sort())),
@@ -80,7 +81,7 @@ export function useQuestionInbox() {
         )),
     multiple: connected.length > 1,
     name: (environmentId: EnvironmentId) => names.get(environmentId) ?? environmentId,
-    // The server has no "read again" call, so this restarts the subscription.
+    // The server reads again for a subscription that starts after a failed read.
     retry: (environmentId: EnvironmentId) => registry.refresh(stateAtom(environmentId)),
   };
 }

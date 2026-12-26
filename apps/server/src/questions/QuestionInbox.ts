@@ -610,7 +610,11 @@ const make = Effect.gen(function* () {
 
   return QuestionInbox.of({
     state: updateOnceRead,
-    changes: Stream.fromPubSub(states),
+    // A client's Retry is a new subscription: replaying the failure alone would change nothing.
+    changes: Effect.suspend(() => (latest?.status === "failed" ? request : Effect.void)).pipe(
+      Effect.as(Stream.fromPubSub(states)),
+      Stream.unwrap,
+    ),
     older: splitReady.pipe(
       Effect.flatMap(({ older }) => readyItems(older)),
       Effect.orDie,

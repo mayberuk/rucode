@@ -7733,6 +7733,8 @@
   "9db00682bc3fef00": "Otwórz wątek, aby odpowiedzieć",
   "641e1e85950ef148": "To pytanie jest już zamknięte",
   "0f5f255b245192b3": "Za późno, aby cofnąć",
+  "9e54d3770d1f983b": "dispatch nie jest zainstalowany",
+  "1ac58888e6edb0aa": "Nie udało się cofnąć. Spróbuj ponownie.",
   "65a8c29fef2508f9": ["kończy się za ", ["hours"], " godz."],
   "b2f4c57cc367c42a": ["kończy się za ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["pytano w ", ["count"], " wątku"], "few": ["pytano w ", ["count"], " wątkach"], "many": ["pytano w ", ["count"], " wątkach"], "other": ["pytano w ", ["count"], " wątku"] }]],

@@ -32,6 +32,8 @@ import {
   listShowsLabels,
   nightWord,
   questionControls,
+  questionStatus,
+  readyAction,
   refusalLine,
   webLink,
 } from "./needsYou.logic";
@@ -95,9 +97,12 @@ export function NeedsYouLabels() {
   );
 }
 
-/** The labels for the top of the thread list while no thread is Chief, otherwise null. */
-export function useNeedsYouListLine(className: string) {
-  const shown = useAtomValue(questionInboxAtom, listShowsLabels);
+/** The labels for the top of a thread list that has no Chief row to carry them, otherwise null. */
+export function useNeedsYouListLine(
+  className: string,
+  rows: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly id: ThreadId }>,
+) {
+  const shown = useAtomValue(questionInboxAtom, (view) => listShowsLabels(view, rows));
   return shown ? (
     <View className={className}>
       <NeedsYouLabels />
@@ -113,10 +118,7 @@ function useRowAction() {
   const [error, setError] = useState<string | null>(null);
   // Taken in the handler: a second tap can land before the busy state renders.
   const acting = useRef(false);
-  const run = async <A, E>(
-    work: () => Promise<AtomCommandResult<A, E>>,
-    onSuccess?: () => void,
-  ) => {
+  const run = async <A, E>(work: () => Promise<AtomCommandResult<A, E>>) => {
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
@@ -124,8 +126,7 @@ function useRowAction() {
     const result = await work();
     acting.current = false;
     setBusy(false);
-    if (result._tag === "Success") onSuccess?.();
-    else if (!isAtomCommandInterrupted(result)) {
+    if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setError(
         refusalLine(failure, m) ??
@@ -169,6 +170,7 @@ export interface RowPlace {
 export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem }) {
   const { item, environmentId } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const openThread = useOpenThread(environmentId);
   const permitted = useAtomValue(questionInboxEnvironment.answer.permissionAtom(environmentId));
@@ -190,6 +192,7 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
     pending === null ? 0 : undoSecondsLeft(pending.until, toServerClock(environmentId, nowMs)),
   );
   const controls = questionControls(item, secondsLeft);
+  const status = questionStatus(item, secondsLeft, m);
   const disabled = busy || !permitted || !props.connected;
   const target = { environmentId, input: { id: item.id } };
   const meta = [
@@ -238,16 +241,12 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
         <Text className="text-xs text-foreground-muted">{`+${unlisted}`}</Text>
       ) : null}
       {progress?.status === "failed" ? (
-        <ErrorLine text={progress.detail ?? gt`The answer was not recorded.`} />
+        <ErrorLine text={progress.detail ?? gt`The answer wasn't recorded. Try again.`} />
       ) : null}
       <ErrorLine text={error} />
       {pending !== null ? (
         <View className="flex-row items-center gap-3">
-          <Text className="min-w-0 flex-1 text-sm text-foreground">
-            {controls === "undo"
-              ? `${pending.label} · ${gt`${{ seconds: secondsLeft }} s`}`
-              : pending.label}
-          </Text>
+          <Text className="min-w-0 flex-1 text-sm text-foreground">{status}</Text>
           {controls === "undo" ? (
             <Button
               size="compact"
@@ -258,9 +257,7 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
           ) : null}
         </View>
       ) : controls === "recording" ? (
-        <Text className="text-sm text-foreground-muted">
-          {gt`Recording ${{ answer: progress?.label ?? "" }}`}
-        </Text>
+        <Text className="text-sm text-foreground-muted">{status}</Text>
       ) : (
         <>
           <View className="flex-row flex-wrap gap-2">
@@ -295,11 +292,7 @@ export function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem
 }
 
 export function ReadyRow(
-  props: RowPlace & {
-    readonly item: ReadyToTryItem;
-    /** Called once Done or Undo has been recorded. */
-    readonly onChanged?: () => void;
-  },
+  props: RowPlace & { readonly item: ReadyToTryItem; readonly older?: boolean },
 ) {
   const { item, environmentId } = props;
   const gt = useGT();
@@ -317,6 +310,7 @@ export function ReadyRow(
   const { busy, error, run } = useRowAction();
   const link = webLink(item.link);
   const night = nightWord(item);
+  const action = readyAction(item, props.older === true);
   return (
     <View className="gap-1 border-b border-border-subtle px-5 py-3">
       <Text className="text-xs text-foreground-muted">
@@ -358,21 +352,21 @@ export function ReadyRow(
         </Text>
       ))}
       <ErrorLine text={error} />
-      <Button
-        size="compact"
-        label={item.doneAt === null ? gt`Done` : gt`Undo`}
-        disabled={busy || !permitted || !props.connected}
-        onPress={() =>
-          void run(
-            () =>
-              (item.doneAt === null ? done : undoDone)({
+      {action === null ? null : (
+        <Button
+          size="compact"
+          label={action === "done" ? gt`Done` : gt`Undo`}
+          disabled={busy || !permitted || !props.connected}
+          onPress={() =>
+            void run(() =>
+              (action === "done" ? done : undoDone)({
                 environmentId,
                 input: { threadId: item.threadId },
               }),
-            props.onChanged,
-          )
-        }
-      />
+            )
+          }
+        />
+      )}
     </View>
   );
 }

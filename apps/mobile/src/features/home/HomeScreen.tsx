@@ -950,7 +950,7 @@ export function HomeScreen(props: HomeScreenProps) {
     m,
   );
   const jarvisEntry = useJarvisHomeEntry(props.visible);
-  const needsYouLine = useNeedsYouListLine("px-5 py-2");
+  const needsYouLine = useNeedsYouListLine("px-5 py-2", visibleThreads);
   // The empty layouts below have no list header to carry these.
   const emptyTopEntry =
     jarvisEntry === null && needsYouLine === null ? null : (

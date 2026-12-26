@@ -7356,6 +7356,8 @@
   "9db00682bc3fef00": "Zum Antworten den Thread öffnen",
   "641e1e85950ef148": "Diese Frage ist bereits geschlossen",
   "0f5f255b245192b3": "Zu spät zum Rückgängigmachen",
+  "9e54d3770d1f983b": "dispatch ist nicht installiert",
+  "1ac58888e6edb0aa": "Rückgängigmachen fehlgeschlagen. Versuche es erneut.",
   "65a8c29fef2508f9": ["endet in ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["endet in ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["in ", ["count"], " Thread gefragt"], "other": ["in ", ["count"], " Threads gefragt"] }]],

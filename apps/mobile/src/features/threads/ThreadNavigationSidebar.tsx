@@ -783,7 +783,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
-  const needsYouLine = useNeedsYouListLine("px-2.5 py-1.5");
+  const needsYouLine = useNeedsYouListLine("px-2.5 py-1.5", visibleThreads);
   const header = (
     <WorkspaceListHeader
       accessibilityLabel={gt`${{ appName: "RuCode" }}, Threads`}

@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { combineQuestionInboxes, undoSecondsLeft } from "./questionInboxView.ts";
+import { combineQuestionInboxes, olderAfterRead, undoSecondsLeft } from "./questionInboxView.ts";
 
 const home = EnvironmentId.make("home");
 const work = EnvironmentId.make("work");
@@ -206,6 +206,22 @@ describe("combineQuestionInboxes", () => {
     expect(combined.readyCount).toBe(1);
     expect(combined.ready).toHaveLength(2);
   });
+});
+
+it("keeps the older entries of an environment whose read failed, and replaces the others", () => {
+  const at = "2026-12-20T08:00:00.000Z";
+  const shown = [
+    { ...ready("home-1", at), environmentId: home },
+    { ...ready("work-1", at), environmentId: work },
+  ];
+  const after = olderAfterRead(shown, [
+    { environmentId: home, items: null },
+    { environmentId: work, items: [ready("work-2", at)] },
+  ]);
+  expect(after.map((item) => [item.environmentId, item.threadId])).toStrictEqual([
+    [home, "home-1"],
+    [work, "work-2"],
+  ]);
 });
 
 describe("undoSecondsLeft", () => {

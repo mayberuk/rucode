@@ -6666,6 +6666,8 @@
   "9db00682bc3fef00": "Open the thread to answer",
   "641e1e85950ef148": "This question is already closed",
   "0f5f255b245192b3": "Too late to undo",
+  "9e54d3770d1f983b": "dispatch is not installed",
+  "1ac58888e6edb0aa": "Couldn't undo. Try again.",
   "65a8c29fef2508f9": ["ends in ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["ends in ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["asked in ", ["count"], " thread"], "other": ["asked in ", ["count"], " threads"] }]],

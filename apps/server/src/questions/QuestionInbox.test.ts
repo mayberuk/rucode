@@ -887,6 +887,20 @@ it.effect.each(FAILURES)(
     }),
 );
 
+it.effect("reads again for a subscription that starts after a failed read", () =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1)] });
+    yield* h.nextState;
+    yield* h.script("", "disk trouble\n", 1);
+    yield* h.reread;
+    yield* h.list(question(Q1));
+
+    const retried = yield* h.inbox.changes.pipe(Stream.take(2), Stream.runCollect);
+
+    expect(retried.map(({ status }) => status)).toEqual(["failed", "ok"]);
+  }),
+);
+
 it.effect("shows cards and ready entries when dp was never read, and recovers", () =>
   Effect.gen(function* () {
     const h = yield* harness({

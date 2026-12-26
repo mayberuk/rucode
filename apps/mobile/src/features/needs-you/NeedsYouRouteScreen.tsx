@@ -1,7 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { olderAfterRead } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId, ReadyToTryItem } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { use, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,11 +12,12 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { useNowMinuteMs } from "../../lib/clock";
 import { useEnvironments } from "../../state/environments";
 import { questionInboxAtom, questionInboxEnvironment } from "../../state/questionInbox";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRetryEnvironment } from "../connection/useRetryEnvironment";
-import { screenNotices, type EnvironmentProblem } from "./needsYou.logic";
+import { problemLine, screenNotices } from "./needsYou.logic";
 import { QuestionRow, ReadyRow, type RowPlace } from "./NeedsYouRows";
 
 function SectionTitle(props: { readonly title: string }) {
@@ -46,21 +48,17 @@ function OlderReady(props: { readonly placeOf: (environmentId: EnvironmentId) =>
   }>({ loading: false, failed: false, items: [] });
   const load = async () => {
     setState((current) => ({ ...current, loading: true, failed: false }));
-    const results = await Promise.all(
-      environmentIds.map(async (environmentId) => ({
-        environmentId,
-        result: await readOlder({ environmentId, input: {} }),
-      })),
+    const reads = await Promise.all(
+      environmentIds.map(async (environmentId) => {
+        const result = await readOlder({ environmentId, input: {} });
+        return { environmentId, items: result._tag === "Success" ? result.value.items : null };
+      }),
     );
-    setState({
+    setState(({ items }) => ({
       loading: false,
-      failed: results.some(({ result }) => result._tag === "Failure"),
-      items: results.flatMap(({ environmentId, result }) =>
-        result._tag === "Success"
-          ? result.value.items.map((item) => ({ ...item, environmentId }))
-          : [],
-      ),
-    });
+      failed: reads.some((read) => read.items === null),
+      items: olderAfterRead(items, reads),
+    }));
   };
   if (total === 0) return null;
   return (
@@ -85,14 +83,16 @@ function OlderReady(props: { readonly placeOf: (environmentId: EnvironmentId) =>
               key={`${item.environmentId}:${item.threadId}`}
               {...props.placeOf(item.environmentId)}
               item={item}
-              onChanged={() => void load()}
+              older
             />
           ))}
           {state.loading ? (
             <Text className="px-5 py-3 text-sm text-foreground-muted">{gt`Loading…`}</Text>
           ) : state.failed ? (
             <View className="gap-2 px-5 py-3">
-              <Text className="text-sm text-danger-foreground">{gt`Couldn't read the list`}</Text>
+              <Text className="text-sm text-danger-foreground">
+                {gt`Couldn't read the older entries`}
+              </Text>
               <Button size="compact" label={gt`Retry`} onPress={() => void load()} />
             </View>
           ) : null}
@@ -104,11 +104,13 @@ function OlderReady(props: { readonly placeOf: (environmentId: EnvironmentId) =>
 
 function NeedsYouList() {
   const gt = useGT();
+  const m = useMessages();
   const insets = useSafeAreaInsets();
   const registry = use(RegistryContext);
   const retryEnvironment = useRetryEnvironment();
   const { environments, isReady } = useEnvironments();
   const view = useAtomValue(questionInboxAtom);
+  const now = useNowMinuteMs();
   if (isReady && environments.length === 0) {
     return (
       <EmptyState
@@ -145,13 +147,6 @@ function NeedsYouList() {
   };
 
   const { questions, parked, ready, notCounted, lastRefusal } = view.inbox;
-  const problemWords: Record<EnvironmentProblem, string> = {
-    offline: gt`Offline`,
-    "needs-update": gt`${{ product: "RuCode" }} needs an update`,
-    "read-failed": gt`Couldn't read the list`,
-    "dp-missing": gt`dispatch is not installed`,
-    "dp-too-old": gt`dispatch needs an update`,
-  };
   return (
     <ScreenScrollView
       contentInsetAdjustmentBehavior="automatic"
@@ -160,7 +155,7 @@ function NeedsYouList() {
       {problems.map((problem) => (
         <View key={problem.environmentId} className="flex-row items-center gap-3 px-5 py-2">
           <Text className="min-w-0 flex-1 text-sm text-warning-foreground">
-            {`${problem.label}: ${problemWords[problem.problem]}`}
+            {problemLine(problem, { now, several: environments.length > 1 }, m)}
           </Text>
           {problem.retry ? (
             <Button size="compact" label={gt`Retry`} onPress={() => retry(problem.environmentId)} />

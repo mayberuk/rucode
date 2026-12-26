@@ -7213,6 +7213,8 @@
   "9db00682bc3fef00": "Ouvrez le fil pour répondre",
   "641e1e85950ef148": "Cette question est déjà fermée",
   "0f5f255b245192b3": "Trop tard pour annuler",
+  "9e54d3770d1f983b": "dispatch n’est pas installé",
+  "1ac58888e6edb0aa": "Impossible d’annuler. Réessayez.",
   "65a8c29fef2508f9": ["se termine dans ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["se termine dans ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["demandé dans ", ["count"], " fil"], "other": ["demandé dans ", ["count"], " fils"] }]],

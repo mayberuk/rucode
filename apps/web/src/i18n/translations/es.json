@@ -7176,6 +7176,8 @@
   "9db00682bc3fef00": "Abre el hilo para responder",
   "641e1e85950ef148": "Esta pregunta ya está cerrada",
   "0f5f255b245192b3": "Demasiado tarde para deshacer",
+  "9e54d3770d1f983b": "dispatch no está instalado",
+  "1ac58888e6edb0aa": "No se pudo deshacer. Inténtalo de nuevo.",
   "65a8c29fef2508f9": ["termina en ", ["hours"], " h"],
   "b2f4c57cc367c42a": ["termina en ", ["minutes"], " min"],
   "2a1a45d94c5655e5": [["count", "plural", { "one": ["preguntado en ", ["count"], " hilo"], "other": ["preguntado en ", ["count"], " hilos"] }]],

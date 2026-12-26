@@ -298,13 +298,18 @@ describe("answering", () => {
     },
   );
 
-  it("says when it is too late to undo", async () => {
+  it.each([
+    ["too-late", "Too late to undo"],
+    ["dp-missing", "dispatch is not installed"],
+    ["failed", "Couldn't undo. Try again."],
+  ] as const)("says why Undo was refused as %s, beside the answer", async (reason, line) => {
     const pending = { label: "Merge it", until: fromNow(42_000) };
     await using _app = await openPage(inbox({ questions: [question("q1", { pending })] }), {
-      undo: () => Effect.fail(new QuestionInboxError({ reason: "too-late" })),
+      undo: () => Effect.fail(new QuestionInboxError({ reason })),
     });
     await userEvent.click(button("Undo (42 s)"));
-    await expect.element(text("Too late to undo")).toBeVisible();
+    await expect.element(text(line)).toBeVisible();
+    await expect.element(text("Answered “Merge it”")).toBeVisible();
   });
 
   it("offers the thread when the answer cannot be posted anywhere", async () => {
@@ -362,6 +367,14 @@ describe("a question row", () => {
     await userEvent.click(button("asked in 2 threads").first());
     await userEvent.click(page.getByRole("menuitem", { name: "Review retries" }));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER}`);
+  });
+
+  it("has no menu when none of the threads that asked can be named", async () => {
+    await using _app = await openPage(
+      inbox({ questions: [question("q1", { threads: [], threadCount: 1 })] }),
+    );
+    await expect.element(text("asked in 1 thread")).toBeVisible();
+    await expect.element(button("asked in 1 thread")).not.toBeInTheDocument();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {
@@ -587,6 +600,24 @@ describe("states", () => {
     await userEvent.click(button("Retry"));
     await expect.element(text("Change from thread-old")).toBeVisible();
     expect(app.calls.older).toBe(2);
+  });
+
+  it("does not name an environment the person turned off as offline", async () => {
+    await using _app = await openPage(inbox(), {
+      beforeOpen: laptop(inbox({ questions: [question("remote")] })),
+    });
+    await expect.element(text("Should we merge remote?")).toBeVisible();
+
+    await act(() =>
+      runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+        environmentId: LAPTOP_ID,
+        enabled: false,
+      }),
+    );
+
+    await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
+    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("laptop is offline")).not.toBeInTheDocument();
   });
 
   it("names an environment as offline until it reconnects", async () => {
