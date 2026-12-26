@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// oxlint-disable effecttsgo/node-builtin-import -- runs in a copy whose dependencies are not linked yet.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+// Third-party entries link to the checkout that `node_modules` points at, workspace ones to this copy.
+// Never link a scope or package directory whole: pnpm's relative links would resolve over there.
+
+const TOOL_CACHES = new Set([".cache", ".vite", ".vite-temp"]);
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+];
+
+const copy = NodePath.dirname(import.meta.dirname);
+const rootModules = NodePath.join(copy, "node_modules");
+// Guards a real install: with no symlink, the source would be the copy itself.
+if (!NodeFS.lstatSync(rootModules).isSymbolicLink()) {
+  throw new Error(`${rootModules} is not a symlink to another checkout's node_modules.`);
+}
+const source = NodePath.dirname(NodeFS.realpathSync(rootModules));
+
+interface Manifest {
+  readonly name?: string;
+  readonly [field: string]: unknown;
+}
+
+const readManifest = (dir: string): Manifest =>
+  JSON.parse(NodeFS.readFileSync(NodePath.join(copy, dir, "package.json"), "utf8"));
+
+const workspaceGlobs = /^packages:\n((?:[ \t]+.*\n|\n)+)/mu
+  .exec(NodeFS.readFileSync(NodePath.join(copy, "pnpm-workspace.yaml"), "utf8"))?.[1]
+  ?.matchAll(/^[ \t]+- +["']?([^"'#\s]+)/gmu);
+if (!workspaceGlobs) throw new Error("pnpm-workspace.yaml lists no packages.");
+
+const members = [
+  ".",
+  ...Array.from(workspaceGlobs, (match) => `${match[1]}/package.json`).flatMap((pattern) =>
+    NodeFS.globSync(pattern, { cwd: copy }).map((file) => NodePath.dirname(file)),
+  ),
+];
+const manifests = new Map(members.map((dir) => [dir, readManifest(dir)]));
+const workspacePackages = new Map(
+  Array.from(manifests, ([dir, { name }]) => [name, NodePath.join(copy, dir)] as const),
+);
+
+// Declared local dependencies, so one the source has not installed yet still resolves.
+function localDependencies(dir: string): Map<string, string> {
+  const local = new Map<string, string>();
+  for (const field of DEPENDENCY_FIELDS) {
+    const dependencies = (manifests.get(dir)?.[field] ?? {}) as Record<string, string>;
+    for (const [name, spec] of Object.entries(dependencies)) {
+      if (spec.startsWith("workspace:")) {
+        const alias = /^workspace:(.+)@/u.exec(spec)?.[1];
+        const target = workspacePackages.get(alias ?? name);
+        if (target) local.set(name, target);
+      } else if (spec.startsWith("file:")) {
+        // A directory dependency is our code too; a tarball is third-party.
+        const target = NodePath.resolve(copy, dir, spec.slice("file:".length));
+        if (NodeFS.statSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+          local.set(name, target);
+        }
+      }
+    }
+  }
+  return local;
+}
+
+function link(path: string, target: string): void {
+  NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
+  NodeFS.symlinkSync(target, path);
+}
+
+function entries(dir: string): NodeFS.Dirent[] {
+  return NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir, { withFileTypes: true }) : [];
+}
+
+for (const dir of members) {
+  const from = NodePath.join(source, dir, "node_modules");
+  const to = NodePath.join(copy, dir, "node_modules");
+  const local = localDependencies(dir);
+  if (NodeFS.lstatSync(to, { throwIfNoEntry: false })?.isSymbolicLink()) NodeFS.unlinkSync(to);
+  if (!NodeFS.existsSync(from) && local.size === 0) continue;
+  NodeFS.mkdirSync(to, { recursive: true });
+
+  const names = entries(from).flatMap((entry) => {
+    if (TOOL_CACHES.has(entry.name)) return [];
+    // A scope directory must be real, so each package in it can be linked on its own.
+    if (!entry.name.startsWith("@") || !entry.isDirectory()) return [entry.name];
+    return entries(NodePath.join(from, entry.name)).map((child) => `${entry.name}/${child.name}`);
+  });
+  for (const name of new Set([...names, ...local.keys()])) {
+    const path = NodePath.join(to, name);
+    const own = local.get(name) ?? workspacePackages.get(name);
+    link(path, own ? NodePath.relative(NodePath.dirname(path), own) : NodePath.join(from, name));
+  }
+}
