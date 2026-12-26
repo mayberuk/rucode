@@ -1,9 +1,11 @@
 import {
   decisionWaitsOnPerson,
+  type DispatchFixLoop,
   type DispatchRunProgressCardData,
   type PluginCard,
   type PluginCheckState,
 } from "@t3tools/contracts";
+import { fixLoopMinutes, fixLoopView } from "@t3tools/client-runtime/state/fix-loop";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -22,7 +24,7 @@ import { isPageOpenedCard, pipelineLabel, pushSummary } from "../cards/iter8Gitt
 import { progressMeta, verdictPresentation } from "../cards/livecheckCards.logic";
 import { decisionLine } from "../decision/decisionPanel.logic";
 
-export type CardPresence = "needs-you" | "failed" | "background";
+export type CardPresence = "needs-you" | "failed" | "background" | "active";
 
 function startedMs(data: Pick<DispatchRunProgressCardData, "startedAt">): number {
   const ms = Date.parse(data.startedAt);
@@ -60,6 +62,11 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
       if (card.data.status === "failed") return "failed";
       return card.data.rows.length > 0 ? "needs-you" : "background";
     case "dispatch.runProgress":
+      if (card.data.fixLoop !== undefined) {
+        const { state, gateFailedAt } = card.data.fixLoop;
+        if (state !== "fixed") return "active";
+        return gateFailedAt === null ? "background" : "failed";
+      }
       return card.data.outcome !== "running" &&
         card.data.outcome !== "passed" &&
         !passedLater(card.data, cards)
@@ -97,6 +104,25 @@ interface CardOutcome {
 interface CardSummary {
   readonly label: string;
   readonly outcome: CardOutcome | null;
+}
+
+export function fixedStepLabel(loop: DispatchFixLoop, tries: number, resolve: MessageResolver) {
+  const step = loop.step;
+  switch (tries) {
+    case 0:
+    case 1:
+      return resolve(msg`Step ${{ step }} fixed on the first try`);
+    case 2:
+      return resolve(msg`Step ${{ step }} fixed on the second try`);
+    case 3:
+      return resolve(msg`Step ${{ step }} fixed on the third try`);
+    default:
+      return resolve(msg`Step ${{ step }} fixed on try ${{ tries }}`);
+  }
+}
+
+export function fixMinutesLabel(minutes: number, resolve: MessageResolver): string {
+  return resolve(msg`${{ minutes }} min`);
 }
 
 function verifyOutcome(
@@ -160,6 +186,16 @@ export function cardSummary(
         outcome: null,
       };
     case "dispatch.runProgress":
+      if (card.data.fixLoop !== undefined) {
+        const { loop, triesUsed } = fixLoopView(card.data.fixLoop, card.threadId, null);
+        const elapsed = fixMinutesLabel(fixLoopMinutes(loop, Date.parse(card.updatedAt)), resolve);
+        return {
+          label: resolve(
+            msg`${{ step: fixedStepLabel(loop, triesUsed, resolve) }} · ${{ elapsed }}`,
+          ),
+          outcome: null,
+        };
+      }
       return {
         label: [
           resolve(msg({ context: "noun, one agent run of a plan part" })`Run`),

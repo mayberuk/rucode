@@ -21,6 +21,7 @@ import { Button, InlineButton } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { cn } from "~/lib/utils";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -52,6 +53,7 @@ function UndoButton(props: {
   environmentId: EnvironmentId;
   until: string;
   disabled: boolean;
+  inCard: boolean;
   onUndo: () => void;
 }) {
   const gt = useGT();
@@ -60,7 +62,12 @@ function UndoButton(props: {
   );
   if (seconds === 0) return null;
   return (
-    <Button size="sm" variant="outline" disabled={props.disabled} onClick={props.onUndo}>
+    <Button
+      size={props.inCard ? "sm-touch" : "sm"}
+      variant="outline"
+      disabled={props.disabled}
+      onClick={props.onUndo}
+    >
       {gt`Undo (${{ seconds }} s)`}
     </Button>
   );
@@ -81,8 +88,12 @@ function Facts({ children }: { children: ReadonlyArray<ReactNode> }) {
   );
 }
 
-export function QuestionRow(props: { question: InboxQuestion; environmentName: string | null }) {
-  const { question } = props;
+export function QuestionRow(props: {
+  question: InboxQuestion;
+  environmentName: string | null;
+  inCard?: boolean;
+}) {
+  const { question, inCard = false } = props;
   const { environmentId, id, pending, progress, earlier } = question;
   const gt = useGT();
   const locale = useLocale();
@@ -175,14 +186,14 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
   )}`;
 
   return (
-    <li data-question={id} className="space-y-2 py-4">
+    <li data-question={id} className={cn("space-y-2", inCard ? "min-w-0 pt-2" : "py-4")}>
       <p className="whitespace-pre-wrap text-sm wrap-anywhere">{question.question}</p>
       <Facts>
         {[
           question.initiative ? <span className="wrap-anywhere">{question.initiative}</span> : null,
-          count > 0 && question.threads.length === 0 ? (
+          !inCard && count > 0 && question.threads.length === 0 ? (
             <span>{threads}</span>
-          ) : count > 0 ? (
+          ) : !inCard && count > 0 ? (
             <Menu>
               <MenuTrigger render={<InlineButton tone="muted" touchTarget="padded" />}>
                 {threads}
@@ -201,7 +212,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
           props.environmentName ? <span>{props.environmentName}</span> : null,
         ]}
       </Facts>
-      {earlier ? (
+      {!inCard && earlier ? (
         <p className="text-muted-foreground text-xs wrap-anywhere">
           <span>
             {gt`You said on ${{
@@ -243,6 +254,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
             <UndoButton
               environmentId={environmentId}
               until={pending.until}
+              inCard={inCard}
               disabled={request.kind === "sending" || request.kind === "sent"}
               onUndo={() => void send(() => undo({ environmentId, input: { id } }), true)}
             />
@@ -254,8 +266,8 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
             <Button
               key={option.key}
               size="multiline"
-              variant="outline"
-              className="max-w-full wrap-anywhere"
+              variant={inCard ? "default" : "outline"}
+              className={cn("max-w-full wrap-anywhere", inCard && "max-sm:min-h-11")}
               disabled={busy || request.kind === "sending"}
               onClick={() =>
                 void send(() => answer({ environmentId, input: { id, optionKey: option.key } }))
@@ -267,7 +279,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
           <InlineButton
             tone="muted"
             touchTarget="padded"
-            className="ml-auto"
+            className={cn("ml-auto", inCard && "max-sm:min-h-11")}
             disabled={busy || request.kind === "sending"}
             onClick={() => void send(() => notNeeded({ environmentId, input: { id } }))}
           >

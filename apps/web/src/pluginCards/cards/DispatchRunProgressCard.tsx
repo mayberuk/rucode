@@ -15,6 +15,7 @@ import { cn } from "~/lib/utils";
 import { PluginCardShell } from "../core/PluginCardShell";
 import { PluginCardStep } from "../core/PluginCardStep";
 import type { PluginCardRendererProps } from "../core/types";
+import { FixLoopCard } from "./FixLoopCard";
 import { agentModelName, engineDriverKind, useAgentModelCatalog } from "../live/agentModels.logic";
 import {
   childDotClassName,
@@ -194,10 +195,18 @@ function PhaseChildren({
   );
 }
 
-export function DispatchRunProgressCard({
-  card,
-  environmentId,
-}: PluginCardRendererProps<"dispatch.runProgress">) {
+export function DispatchRunProgressCard(
+  props: PluginCardRendererProps<"dispatch.runProgress"> & { readonly collapsed?: boolean },
+) {
+  const loop = props.card.data.fixLoop;
+  return loop === undefined ? (
+    <RunProgressCard {...props} />
+  ) : (
+    <FixLoopCard loop={loop} threadRef={props.threadRef} collapsed={props.collapsed ?? false} />
+  );
+}
+
+function RunProgressCard({ card, environmentId }: PluginCardRendererProps<"dispatch.runProgress">) {
   const gt = useGT();
   const messages = useMessages();
   const data = card.data;

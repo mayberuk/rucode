@@ -97,6 +97,76 @@ const plan = (actions: ReadonlyArray<PluginCardAction>): PluginCard => ({
   },
 });
 
+const fixedLoop = {
+  state: "fixed",
+  step: 3,
+  stepsTotal: 7,
+  title: "Ticket page",
+  faults: [
+    {
+      taskId: "ticket",
+      task: "Ticket page",
+      text: "Closing a ticket leaves the wrong page open",
+      tries: [{ number: 1, state: "fixed", startedAt: at, endedAt: "2026-11-21T09:12:00Z" }],
+    },
+  ],
+  startedAt: at,
+  endedAt: "2026-11-21T09:12:00Z",
+  gateFailedAt: null,
+  asked: null,
+} as const;
+
+it.each(["aborted", "running", "failed"] as const)(
+  "folds a fixed step while the overall run is %s",
+  (outcome) => {
+    const card = run("first", { outcome, fixLoop: fixedLoop });
+    expect(cardPresence(card, [card])).toBe("background");
+    expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(true);
+    expect(cardSummary(card, () => "09:12")).toEqual({
+      label: "Step 3 fixed on the first try · 12 min",
+      outcome: null,
+    });
+  },
+);
+
+it.each([
+  { state: "fixed", gateFailedAt: "2026-11-21T09:13:00Z", presence: "failed" },
+  { state: "asked", gateFailedAt: null, presence: "active" },
+  { state: "working", gateFailedAt: null, presence: "active" },
+  { state: "stopped", gateFailedAt: null, presence: "active" },
+  { state: "taken-over", gateFailedAt: null, presence: "active" },
+] as const)(
+  "keeps a $state loop open with $presence presence",
+  ({ state, gateFailedAt, presence }) => {
+    const card = run("first", {
+      outcome: "passed",
+      fixLoop: { ...fixedLoop, state, gateFailedAt },
+    });
+    expect(cardPresence(card, [card])).toBe(presence);
+    expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(false);
+  },
+);
+
+it.each([
+  [2, "Step 3 fixed on the second try · 12 min"],
+  [3, "Step 3 fixed on the third try · 12 min"],
+  [4, "Step 3 fixed on try 4 · 12 min"],
+] as const)("summarizes a fix on try %i", (number, label) => {
+  const [fault] = fixedLoop.faults;
+  const card = run("first", {
+    fixLoop: { ...fixedLoop, faults: [{ ...fault, tries: [{ ...fault.tries[0], number }] }] },
+  });
+  expect(cardSummary(card, () => "09:12")).toEqual({ label, outcome: null });
+});
+
+it("shows zero minutes for a fix settled in under a minute", () => {
+  const card = run("first", { fixLoop: { ...fixedLoop, endedAt: "2026-11-21T09:00:59Z" } });
+  expect(cardSummary(card, () => "09:00")).toEqual({
+    label: "Step 3 fixed on the first try · 0 min",
+    outcome: null,
+  });
+});
+
 const initiative = (title: string | null, reviewStage: number | null): PluginCard => ({
   ...shell("dispatch.initiative:checkout"),
   kind: "dispatch.initiative",

@@ -4820,7 +4820,7 @@ describe("plugin card rows", () => {
     key: string,
     outcome: "running" | "passed" | "failed",
     startSecond: number,
-  ): PluginCard => ({
+  ): Extract<PluginCard, { kind: "dispatch.runProgress" }> => ({
     id: `dispatch.runProgress:${key}`,
     threadId,
     placement: onItem("answer"),
@@ -5064,6 +5064,49 @@ describe("plugin card rows", () => {
       presence: "background",
       collapsed: true,
     });
+  });
+
+  it("moves a command's run card to the loop's start and keeps it there as the loop changes", () => {
+    const card = runCard("first", "running", 1);
+    const baseRows = deriveMessagesTimelineRowsWithState(rowsInput([card]));
+    const id = "plugin-card:dispatch.runProgress:first";
+    expect(neighbours(baseRows.rows, id)).toEqual(["answer", "final"]);
+
+    const withLoop = {
+      ...card,
+      placement: { type: "time", at: time(3) } as const,
+      data: {
+        ...card.data,
+        fixLoop: {
+          state: "working" as const,
+          step: 3,
+          stepsTotal: 7,
+          title: "Ticket page",
+          faults: [],
+          startedAt: time(3),
+          endedAt: null,
+          gateFailedAt: null,
+          asked: null,
+        },
+      },
+    };
+    const started = deriveMessagesTimelineRowsWithState(rowsInput([withLoop]), baseRows);
+    expect(neighbours(started.rows, id)).toEqual(["work-toggle:raise", "progress"]);
+    const fixed = deriveMessagesTimelineRowsWithState(
+      rowsInput([
+        {
+          ...withLoop,
+          updatedAt: time(30),
+          data: {
+            ...withLoop.data,
+            fixLoop: { ...withLoop.data.fixLoop, state: "fixed", endedAt: time(7) },
+          },
+        },
+      ]),
+      started,
+    );
+    expect(neighbours(fixed.rows, id)).toEqual(["work-toggle:raise", "progress"]);
+    expect(rowById(fixed.rows, id)).toMatchObject({ createdAt: time(3), collapsed: true });
   });
 
   it("moves a card whose placement changes", () => {

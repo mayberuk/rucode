@@ -630,8 +630,13 @@ export function selectThreadRelationshipShells(
   const current = threads.find((thread) => thread.id === threadId);
   const currentParentId = current === undefined ? null : shellParentThreadId(current);
   if (currentParentId !== null) named.add(currentParentId);
+  const planning = projection?.thread.driverFor ?? current?.driverFor;
+  if (planning !== undefined) named.add(planning.threadId);
   return threads.filter(
-    (thread) => named.has(thread.id) || shellParentThreadId(thread) === threadId,
+    (thread) =>
+      named.has(thread.id) ||
+      shellParentThreadId(thread) === threadId ||
+      thread.driverFor?.threadId === threadId,
   );
 }
 
@@ -662,6 +667,22 @@ export function useThreadRelationshipShells(
   ref: ScopedThreadRef,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
+}
+
+const remoteDriverShellsAtom = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  return Atom.make((get) =>
+    get(environmentThreadShells.quietThreadShellsAtom).filter(
+      (shell) =>
+        shell.environmentId !== ref.environmentId &&
+        shell.source.driverFor?.environmentId === ref.environmentId &&
+        shell.source.driverFor.threadId === ref.threadId,
+    ),
+  ).pipe(Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>));
+});
+
+export function useRemoteDriverShells(ref: ScopedThreadRef): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(remoteDriverShellsAtom(threadKey(ref)));
 }
 
 const EMPTY_SUBAGENT_SHELLS: ReadonlyArray<OrchestrationV2ThreadShell> = [];
