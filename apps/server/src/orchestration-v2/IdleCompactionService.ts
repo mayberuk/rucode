@@ -20,14 +20,23 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
-import { CoordinatorThread, idleCompactionWindow } from "./IdleCompaction.ts";
+import {
+  chiefCompactionDueMs,
+  CoordinatorThread,
+  idleCompactionWindow,
+  latestStartedRun,
+} from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
+// Newer messages start runs, which push the due time past any older message dropped here.
+const RECENT_USER_MESSAGES = 20;
+
 /**
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
- * away when its scheduled task fires again after expiry (Codex's cache never expires). Timers
- * live in memory, so a restart skips compactions still waiting.
+ * away when its scheduled task fires again after expiry (Codex's cache never expires). Chief
+ * follows `chiefCompactionDueMs` instead, whatever the setting says. Timers live in memory, so a
+ * restart skips compactions still waiting, except Chief's.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -70,13 +79,14 @@ export const make = Effect.gen(function* () {
         if (threadId === (yield* coordinator.read)) return;
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
+        const isChief = threadId === current.chiefThreadId;
         const mode = resolveIdleCompaction(
           current,
           resolveLaunchInstance(current, thread).instanceId,
         );
         if (
           !isClaudeInstance(current, thread.providerInstanceId) ||
-          mode === "off" ||
+          (!isChief && mode === "off") ||
           !resolveProjectProviderInstanceEnabled(
             current,
             thread.projectId,
@@ -84,8 +94,8 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
-        const nextRunMs = yield* nextScheduledRunMs(threadId, run.userMessageId);
-        if (mode !== "beforeCacheExpires" && nextRunMs === null) return;
+        const nextRunMs = isChief ? null : yield* nextScheduledRunMs(threadId, run.userMessageId);
+        if (!isChief && mode !== "beforeCacheExpires" && nextRunMs === null) return;
         const activeProviderThreadIds =
           thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
         const records = yield* projections.getThreadRecords(
@@ -120,8 +130,9 @@ export const make = Effect.gen(function* () {
           resolveLaunchInstance(current, records.thread).instanceId,
         );
         if (
-          recordsMode === "off" ||
-          (recordsMode !== "beforeCacheExpires" && nextRunMs === null) ||
+          (!isChief &&
+            (recordsMode === "off" ||
+              (recordsMode !== "beforeCacheExpires" && nextRunMs === null))) ||
           !resolveProjectProviderInstanceEnabled(
             current,
             records.thread.projectId,
@@ -129,26 +140,42 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
-        const latestRun = records.runs
-          .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-          .reduce<(typeof records.runs)[number] | undefined>(
-            (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
-            undefined,
-          );
+        const latestRun = latestStartedRun(records.runs);
         // A late update for an earlier run replaced the latest run's timer, so take it over.
         if (latestRun?.status === "completed" && latestRun.id !== run.id) {
           run = latestRun;
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const window = idleCompactionWindow(records, nowMs, yield* coordinator.read);
-        if (window?.runId !== run.id) return;
-        // The next scheduled run would miss the cache, so compact while it is warm.
-        const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
-        if (!compactNow && recordsMode !== "beforeCacheExpires") return;
-        if (!compactNow && nowMs < window.startMs) {
-          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
-          continue;
+        /** After this a compaction is no longer wanted; Chief's never lapses. */
+        let closesAtMs = Number.POSITIVE_INFINITY;
+        if (isChief) {
+          // The person may have written since the run, without that message starting one.
+          const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["user"],
+            recentMessageLimit: RECENT_USER_MESSAGES,
+          });
+          const due = chiefCompactionDueMs(
+            { ...records, messages: [...records.messages, ...messages] },
+            nowMs,
+            yield* coordinator.read,
+          );
+          if (due?.runId !== run.id) return;
+          if (nowMs < due.dueMs) {
+            yield* Effect.sleep(Duration.millis(due.dueMs - nowMs));
+            continue;
+          }
+        } else {
+          const window = idleCompactionWindow(records, nowMs, yield* coordinator.read);
+          if (window?.runId !== run.id) return;
+          // The next scheduled run would miss the cache, so compact while it is warm.
+          const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
+          if (!compactNow && recordsMode !== "beforeCacheExpires") return;
+          if (!compactNow && nowMs < window.startMs) {
+            yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
+            continue;
+          }
+          closesAtMs = window.endMs;
         }
         // Dispatch treats the run as busy until its turn-end capture commits, and that commit
         // reports the run again, with its checkpoint, before the capture effect settles.
@@ -163,7 +190,7 @@ export const make = Effect.gen(function* () {
         if (records.thread.activeProviderThreadId !== null) {
           const waited = yield* backgroundCompactions
             .settled(records.thread.activeProviderThreadId)
-            .pipe(Effect.timeoutOption(Duration.millis(window.endMs - nowMs)));
+            .pipe(Effect.timeoutOption(Duration.millis(closesAtMs - nowMs)));
           if (Option.isNone(waited) || waited.value) continue;
         }
         yield* orchestrator.dispatch({
@@ -191,6 +218,33 @@ export const make = Effect.gen(function* () {
   const start = Effect.fn("IdleCompactionService.start")(function* () {
     // Keyed by thread: a newer completed run replaces the waiting timer.
     const timers = yield* FiberMap.make<ThreadId>();
+    // Chief's timer cannot wait for a completed run: it may have completed before a restart, or
+    // before the thread became Chief.
+    const armChief = Effect.fn("IdleCompactionService.armChief")(
+      function* (chiefThreadId: ThreadId) {
+        const { runs } = yield* projections.getThreadRecords(chiefThreadId, ["runs"]);
+        const latestRun = latestStartedRun(runs);
+        if (latestRun?.status !== "completed") return;
+        yield* FiberMap.run(timers, chiefThreadId, compactWhenDue(chiefThreadId, latestRun));
+      },
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Chief compaction not scheduled", { threadId, cause }),
+          ),
+        ),
+    );
+    // Subscribed before the first read, so a change between the two is not lost.
+    const settingsChanges = yield* settings.subscribeChanges;
+    yield* forkParked(
+      Stream.concat(Stream.fromEffect(settings.getSettings), settingsChanges).pipe(
+        Stream.map((current) => current.chiefThreadId),
+        Stream.changes,
+        Stream.runForEach((chiefThreadId) =>
+          chiefThreadId === null ? Effect.void : armChief(chiefThreadId),
+        ),
+      ),
+    );
     yield* forkParked(
       Stream.runForEach(orchestrator.streamReactorEvents("lifecycle"), (event) =>
         event.type === "run.updated" && event.payload.status === "completed"

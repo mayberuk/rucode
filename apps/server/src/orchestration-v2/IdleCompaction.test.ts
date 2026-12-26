@@ -40,6 +40,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
+  chiefCompactionDueMs,
   CoordinatorThread,
   idleCompactionWindow,
   type IdleCompactionRecords,
@@ -362,6 +363,70 @@ describe("idleCompactionWindow", () => {
       },
     ];
     expect(idleCompactionWindow(data, NOW_MS)).toBeNull();
+  });
+});
+
+describe("chiefCompactionDueMs", () => {
+  it.each([
+    { label: "a 5 minute cache", cacheExpiresInMs: 5 * MINUTE_MS, dueInMinutes: 30 },
+    { label: "a 60 minute cache", cacheExpiresInMs: 60 * MINUTE_MS, dueInMinutes: 58 },
+    { label: "a cache that expired", cacheExpiresInMs: -MINUTE_MS, dueInMinutes: 30 },
+    { label: "a cache of unknown expiry", dueInMinutes: 30 },
+  ])("is due $dueInMinutes minutes after the run with $label", (test) => {
+    expect(chiefCompactionDueMs(records(test), NOW_MS, null)).toEqual({
+      runId,
+      dueMs: NOW_MS + test.dueInMinutes * MINUTE_MS,
+    });
+  });
+
+  it.each([
+    { label: "the person's", overrides: {}, dueInMinutes: 59 },
+    { label: "an agent's", overrides: { createdBy: "agent" }, dueInMinutes: 30 },
+    {
+      label: "a scheduled task's",
+      overrides: { scheduledTaskId: ScheduledTaskId.make("task-1") },
+      dueInMinutes: 30,
+    },
+  ] as const)("counts 30 minutes from only the person's last message: $label", (test) => {
+    const data = records();
+    data.messages = [
+      ...data.messages,
+      {
+        ...data.messages[0]!,
+        id: MessageId.make("message-later"),
+        runId: null,
+        createdAt: at(29 * MINUTE_MS),
+        ...test.overrides,
+      },
+    ];
+    expect(chiefCompactionDueMs(data, NOW_MS, null)?.dueMs).toBe(
+      NOW_MS + test.dueInMinutes * MINUTE_MS,
+    );
+  });
+
+  it("skips the coordinator, Codex, small contexts, busy or snoozed threads and compactions", () => {
+    expect(chiefCompactionDueMs(records(), NOW_MS, threadId)).toBeNull();
+    expect(chiefCompactionDueMs(records({ usedTokens: 199_999 }), NOW_MS, null)).toBeNull();
+    expect(chiefCompactionDueMs(records({ usedTokens: 200_000 }), NOW_MS, null)).not.toBeNull();
+    const codex = records();
+    codex.providerThreads = [
+      { ...codex.providerThreads[0]!, driver: ProviderDriverKind.make("codex") },
+    ];
+    expect(chiefCompactionDueMs(codex, NOW_MS, null)).toBeNull();
+    const busy = records();
+    busy.providerThreads = [
+      {
+        ...busy.providerThreads[0]!,
+        pendingBackgroundTasks: [{ taskId: "build", kind: "background_task" }],
+      },
+    ];
+    expect(chiefCompactionDueMs(busy, NOW_MS, null)).toBeNull();
+    const snoozed = records();
+    snoozed.thread = { ...snoozed.thread, snoozedUntil: at(MINUTE_MS) };
+    expect(chiefCompactionDueMs(snoozed, NOW_MS, null)).toBeNull();
+    const compacted = records();
+    compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
+    expect(chiefCompactionDueMs(compacted, NOW_MS, null)).toBeNull();
   });
 });
 
