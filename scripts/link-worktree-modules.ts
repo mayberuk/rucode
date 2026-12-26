@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 // Third-party entries link to the checkout that `node_modules` points at, workspace ones to this copy.
 // Never link a scope or package directory whole: pnpm's relative links would resolve over there.
 
-const TOOL_CACHES = new Set([".cache", ".vite", ".vite-temp", ".vitest-cache"]);
+const TOOL_CACHES = new Set([".cache", ".vite", ".vite-temp", ".vitest-cache", ".astro"]);
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
