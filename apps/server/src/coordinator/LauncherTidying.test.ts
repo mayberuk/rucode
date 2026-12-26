@@ -28,6 +28,7 @@ import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -207,6 +208,8 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       launcherCandidate: launcherCandidate as ProjectionStore.ProjectionSettlementCandidate | null,
       autoSettleDisabledAt: null as DateTime.Utc | null,
       launcherSubprocess: false,
+      openQuestion: false,
+      questionAsksDuringSubprocessCheck: false,
       coordinatorAfterSubprocessCheck: null as ThreadId | null,
       streamFailures: setup.streamFailures ?? 0,
       failNextRead: false,
@@ -224,6 +227,13 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       archivedAt: state.launcherArchivedAt,
     });
     const deps = Layer.mergeAll(
+      Layer.succeed(SettlementHolds, {
+        read: Effect.sync(() => ({
+          withOpenQuestion: new Set(state.openQuestion ? [launcher] : []),
+          awaitingReady: new Set<ThreadId>(),
+        })),
+        changes: Stream.empty,
+      }),
       Layer.mock(Registry.CoordinatorRegistry)({
         coordinatorThreadId: Effect.sync(() => state.coordinator),
       }),
@@ -317,6 +327,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
           expect(input).toEqual({ threadId: launcher });
           return Effect.sync(() => {
             state.coordinator = state.coordinatorAfterSubprocessCheck ?? state.coordinator;
+            state.openQuestion ||= state.questionAsksDuringSubprocessCheck;
             return state.launcherSubprocess;
           });
         },
@@ -626,6 +637,18 @@ it.effect.each([
       };
     },
   ],
+  [
+    "an open question held for the person",
+    (state: { openQuestion: boolean }) => {
+      state.openQuestion = true;
+    },
+  ],
+  [
+    "a question that arrives while it is being checked",
+    (state: { questionAsksDuringSubprocessCheck: boolean }) => {
+      state.questionAsksDuringSubprocessCheck = true;
+    },
+  ],
 ] as const)("leaves a launcher with %s unsettled until it clears", ([_, block]) =>
   Effect.gen(function* () {
     const harness = yield* makeHarness(settledDriver);
@@ -634,6 +657,8 @@ it.effect.each([
     expect(harness.commands).toEqual([]);
     harness.state.launcherCandidate = launcherCandidate;
     harness.state.launcherSubprocess = false;
+    harness.state.openQuestion = false;
+    harness.state.questionAsksDuringSubprocessCheck = false;
     yield* TestClock.adjust(60000);
     expect(harness.commands).toEqual([launcherSettlement]);
   }),

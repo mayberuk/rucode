@@ -446,6 +446,13 @@ it.effect("sql: a question answer after a merge does not keep the thread open", 
       latestResumingMessageAt: wroteAt,
       settles: false,
     });
+    const answeredAgainAt = DateTime.subtract(now, { days: 2 });
+    yield* say("message:question-answer:81657b22af3b-2", answeredAgainAt);
+    assert.deepEqual(yield* read, {
+      latestUserMessageAt: answeredAgainAt,
+      latestResumingMessageAt: wroteAt,
+      settles: false,
+    });
   }).pipe(Effect.provide(layerSql)),
 );
 
