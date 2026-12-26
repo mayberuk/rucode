@@ -32,6 +32,8 @@ import { act } from "../../test/render";
 
 await installFakeDriver();
 const { openApp } = await import("../../test/openApp");
+// Loaded here so the first test does not spend its time limit loading the chat view.
+await import("~/components/ChatView");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 const { readEnvironment } = await import("~/state/environments");
