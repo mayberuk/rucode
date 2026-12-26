@@ -520,6 +520,7 @@ describe("ServerSettings.sourceControlWritingStyle", () => {
 const decodeDeviceHostSettings = Schema.decodeSync(ServerSettings);
 
 it("validates remote device hosts and rejects ambiguous host ids", () => {
+  // test-policy: allow fixed-port — port is decoded settings data, never bound
   const host = { id: "mini", label: "Mac mini", target: "user@mini", port: 2222 };
   // Hosts saved before Expo hosts existed have no `kind`; they are SSH hosts.
   expect(decodeDeviceHostSettings({ deviceHosts: [host] }).deviceHosts).toEqual([
