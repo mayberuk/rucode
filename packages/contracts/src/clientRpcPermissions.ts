@@ -183,6 +183,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Both end a Claude process for the chat, one in a terminal and one rucode's own.
   [WS_METHODS.cliSessionsTakeOver]: AuthOrchestrationOperateScope,
   [WS_METHODS.cliSessionsContinueInTerminal]: AuthOrchestrationOperateScope,
+  [WS_METHODS.questionInboxSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.questionInboxAnswer]: AuthOrchestrationOperateScope,
+  [WS_METHODS.questionInboxNotNeeded]: AuthOrchestrationOperateScope,
+  [WS_METHODS.questionInboxUndo]: AuthOrchestrationOperateScope,
+  [WS_METHODS.readyToTryDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.readyToTryUndoDone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.readyToTryOlder]: AuthOrchestrationReadScope,
+  [WS_METHODS.threadKeptSummary]: AuthOrchestrationReadScope,
   ...COORDINATOR_RPC_SCOPES,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;

@@ -22,6 +22,13 @@ import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
+import { questionInboxAtom } from "../../state/questionInbox";
+import {
+  chiefRowHidesStatus,
+  chiefRowShowsLabels,
+  chiefThreadKey,
+} from "../needs-you/needsYou.logic";
+import { NeedsYouLabels } from "../needs-you/NeedsYouRows";
 import type { ThreadMoveDestination } from "./threadOrder";
 import type {
   EnvironmentProject,
@@ -1619,11 +1626,22 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const statusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
-    // A completion read from rows that are still checking in can be old news.
-    unread: isUnread && !syncing,
-  });
+  const chiefKey = chiefThreadKey(thread.environmentId, thread.id);
+  const showsChiefLabels = useAtomValue(
+    questionInboxAtom,
+    (view) => !props.preview && chiefRowShowsLabels(view, chiefKey),
+  );
+  const hidesStatus = useAtomValue(
+    questionInboxAtom,
+    (view) => !props.preview && chiefRowHidesStatus(view, chiefKey, status),
+  );
+  const statusEntry = hidesStatus
+    ? undefined
+    : threadRowStatusLabel(status, {
+        goalActive: thread.goal?.status === "active",
+        // A completion read from rows that are still checking in can be old news.
+        unread: isUnread && !syncing,
+      });
   const statusLabel = statusEntry && {
     ...statusEntry,
     label: statusEntry.label === null ? null : m(statusEntry.label),
@@ -2616,6 +2634,23 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
       ? { ...rowAppearance.style, backgroundColor: theme["--color-thread-hover"] }
       : rowAppearance.style;
 
+  const showsDivider =
+    !sidebarPane &&
+    THREAD_LIST_ROW_DIVIDERS &&
+    props.showTrailingDivider !== false &&
+    (!grouped || props.groupEnd);
+  // Beside the row, not inside it, so a screen reader reaches each label on its own.
+  const chiefLabels = showsChiefLabels ? (
+    <View className={sidebarPane ? undefined : rowBackgroundClassName}>
+      <View className={sidebarPane ? "px-2.5 py-1.5" : "px-5 pb-2"}>
+        <NeedsYouLabels />
+      </View>
+      {showsDivider && (variant === "card" || props.outline) ? (
+        <View className="ml-5 h-px bg-border-subtle" />
+      ) : null}
+    </View>
+  ) : null;
+
   // Without a swipeable, Pressable treats a drag across the row as a tap.
   const pressStartX = useRef<number | null>(null);
   const rowPress = (close: () => void) => ({
@@ -2684,9 +2719,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
         ) : (
           <View>
             <View className={THREAD_LIST_ROW_CONTENT_CLASS_NAME}>{selectableCardContent}</View>
-            {THREAD_LIST_ROW_DIVIDERS &&
-            props.showTrailingDivider !== false &&
-            (!grouped || props.groupEnd) ? (
+            {showsDivider && !showsChiefLabels ? (
               <View className="ml-5 h-px bg-border-subtle" />
             ) : null}
           </View>
@@ -2860,7 +2893,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
     );
 
   if (props.preview || selectionMode || !canUseMenu)
-    return <View style={swipeContainerStyle}>{rowContent(() => {})}</View>;
+    return (
+      <View style={swipeContainerStyle}>
+        {rowContent(() => {})}
+        {chiefLabels}
+      </View>
+    );
 
   const withMenu = (close: () => void) => (
     <Menu
@@ -2909,6 +2947,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
           {withMenu}
         </ThreadSwipeable>
       )}
+      {chiefLabels}
     </View>
   );
 }, rowPropsEqual);

@@ -160,6 +160,8 @@ import {
 } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
+import { NeedsYouLabels, useListShowsLabels } from "../needsYou/NeedsYouScreen.tsx";
+import { emptyHomeTops } from "../needsYou/needsYouRows.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -216,6 +218,8 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
   shelfGap: null;
+  /** The two labels, for a list that leaves Chief's row out. */
+  needsYou: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
   thread: ThreadRowData;
@@ -268,8 +272,48 @@ const SHELF_PREFERENCE = {
   settled: "threadListSettledShelfExpanded",
 } as const;
 
+function NeedsYouLine(props: {
+  readonly top?: number;
+  readonly left?: number;
+  readonly right?: number;
+}) {
+  return (
+    <View
+      layout={{
+        paddingLeft: (props.left ?? 0) + 20,
+        paddingRight: (props.right ?? 0) + 20,
+        paddingTop: (props.top ?? 0) + 8,
+        paddingBottom: 8,
+      }}
+    >
+      <NeedsYouLabels />
+    </View>
+  );
+}
+
+// Its own component, so that the bar's animated inset does not re-render the whole screen.
+function EmptyHome(
+  props: { readonly showsNeedsYou: boolean } & Omit<
+    Parameters<typeof HomeEmptyState>[0],
+    "topInset"
+  >,
+) {
+  const { showsNeedsYou, ...emptyState } = props;
+  const insets = useSafeArea("top", "left", "right");
+  const tops = emptyHomeTops(Platform.OS, insets.top, showsNeedsYou);
+  return (
+    <>
+      {showsNeedsYou ? (
+        <NeedsYouLine top={tops.labels} left={insets.left} right={insets.right} />
+      ) : null}
+      <HomeEmptyState {...emptyState} topInset={tops.emptyState} />
+    </>
+  );
+}
+
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
+  needsYou: () => <NeedsYouLine />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
@@ -360,6 +404,7 @@ function measureChatRows(
   }
   const renderers: ListRenderers<Rows> = {
     ...chatRenderers,
+    needsYou: measured("needsYou"),
     chips: measured("chips"),
     group: measured("group"),
     thread: measured("thread"),
@@ -395,6 +440,7 @@ function threadRowCellType(
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
   shelfGap: () => true,
+  needsYou: () => true,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
@@ -1088,6 +1134,7 @@ function ChatsContent() {
     [items],
   );
   const visibleKeys = useMemo(() => visibleThreads.map(threadSelectionKey), [visibleThreads]);
+  const showsNeedsYouLine = useListShowsLabels(visibleThreads);
   const visibleKeySet = useMemo(() => new Set(visibleKeys), [visibleKeys]);
   const visibleKeySetRef = useRef<ReadonlySet<string>>(visibleKeySet);
   useLayoutEffect(() => {
@@ -1602,6 +1649,7 @@ function ChatsContent() {
       });
     }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
+    if (showsNeedsYouLine) next.unshift({ type: "needsYou", key: "needs-you", data: null });
     if (gap > 0) {
       const firstShelf = next.findIndex((row) => row.type === "shelf");
       if (firstShelf >= 0) {
@@ -1662,6 +1710,7 @@ function ChatsContent() {
     showMoreSettled,
     rows,
     inSidebar,
+    showsNeedsYouLine,
   ]);
 
   // Cancel and the clear button empty the field in one step; apps/mobile remembers the search then.
@@ -1856,7 +1905,8 @@ function ChatsContent() {
       {hasAnyThreads ? (
         chatsList
       ) : (
-        <HomeEmptyState
+        <EmptyHome
+          showsNeedsYou={showsNeedsYouLine}
           title={emptyState.title}
           detail={emptyState.detail}
           loading={emptyState.loading}

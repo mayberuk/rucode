@@ -12,7 +12,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -149,6 +149,7 @@ import {
   useMarkThreadVisited,
   useThreadActions,
 } from "../hooks/useThreadActions";
+import { useChiefMenu } from "../hooks/useThreadActionMenu";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -212,7 +213,7 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
-import { coordinatorSnapshotAtomFamily, overseeThread, releaseThread } from "../rpc/coordinator";
+import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { useAtomCommand } from "../state/use-atom-command";
 import { openInstructionDialog } from "./chat/instruction/InstructionDialogHost";
 
@@ -227,7 +228,7 @@ import {
   SidebarCoordinatorListItem,
   SidebarCoordinatorRow,
 } from "./sidebar/SidebarCoordinatorRow";
-import { useCoordinatorThreadIds } from "./coordinator/useCoordinator";
+import { readCoordinatorFeed, useCoordinatorThreadIds } from "./coordinator/useCoordinator";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -339,6 +340,7 @@ import {
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
+import { ChiefLabels, useChiefLabels } from "./sidebar/ChiefLabels";
 import {
   draftTerminalLabel,
   SidebarDraftBlock,
@@ -1253,19 +1255,6 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-/** Only a live snapshot takes commands: a cached one on a dropped connection would act on old state. */
-function readThreadMenuCoordinator(threadRef: ScopedThreadRef, connected: boolean) {
-  const snapshot = appAtomRegistry.get(
-    coordinatorSnapshotAtomFamily({ environmentId: threadRef.environmentId, input: {} }),
-  );
-  return connected && AsyncResult.isSuccess(snapshot)
-    ? coordinatorMenuState(
-        { kind: "live", snapshot: snapshot.value, receivedAt: new Date(snapshot.timestamp) },
-        threadRef.threadId,
-      )
-    : null;
-}
-
 /** The dock, drawn while `dockRef` is set, shares the room between header and footer with the list. */
 function SidebarFrame({
   header,
@@ -1568,6 +1557,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
   const coordinatorThreadIds = useCoordinatorThreadIds();
   const coordinatorRowIds = useCoordinatorRowEnvironmentIds();
+  const chiefMenu = useChiefMenu();
+  const chief = useChiefLabels();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const withLaunchingThreads = (list: readonly EnvironmentThreadShell[]) =>
     promotingDraftThreadKeys.length === 0
@@ -3043,6 +3034,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Update the local list too; threadByKey already omits rows moved into collapsed shelves.
     sidebarListItems = sidebarListItemsFresh;
   }
+  const showsChiefLabels = chief.needsYou !== null || chief.readyCount > 0;
+  const coordinatorIsChief = (environmentId: EnvironmentId) => {
+    const threadId = coordinatorThreadIds.get(environmentId);
+    return (
+      threadId !== undefined &&
+      chief.chiefKeys.has(scopedThreadKey(scopeThreadRef(environmentId, threadId)))
+    );
+  };
+  // The counts move above the list whenever no drawn row is Chief's.
+  const chiefRowDrawn =
+    showThreadList &&
+    (sidebarListItems.some(
+      (item) =>
+        item.kind === "thread" &&
+        !item.hidden &&
+        chief.chiefKeys.has(item.key) &&
+        !(projectFolders !== null && item.section === "active"),
+    ) ||
+      // The workspace draws these itself, with project folders on too.
+      waitingRows.some(({ thread }) => chief.chiefKeys.has(threadShellKey(thread))) ||
+      (projectFolders ?? []).some((folder) =>
+        folder.threads.some((thread) => chief.chiefKeys.has(threadShellKey(thread))),
+      ) ||
+      (listsCoordinatedThreads &&
+        coordinatedLists.some(
+          (list) =>
+            coordinatorIsChief(list.environmentId) ||
+            list.shown.some((thread) => chief.chiefKeys.has(threadShellKey(thread))),
+        )));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the dnd-kit drag sensor when the dragged row leaves the list
   useEffect(() => {
     if (
@@ -3881,10 +3901,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   threadRef.environmentId,
                   AuthOrchestrationOperateScope,
                 ),
-                coordinator: readThreadMenuCoordinator(
-                  threadRef,
-                  connectedEnvironmentIds.includes(threadRef.environmentId),
+                coordinator: coordinatorMenuState(
+                  readCoordinatorFeed(threadRef.environmentId),
+                  threadRef.threadId,
                 ),
+                chief: chiefMenu.readState(thread),
                 canTriage: threadTriagePermitted(threadRef.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
@@ -4046,6 +4067,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "send-instruction":
             openInstructionDialog({ ...threadRef, threadTitle: thread.title });
+            return;
+          case "make-chief":
+          case "not-chief":
+            await chiefMenu.run(clicked.value, thread);
             return;
           case "coordinate-thread":
             await runCoordinatorCommand(messages(msg("Failed to coordinate thread")), () =>
@@ -4384,6 +4409,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       >
         <SidebarGroup className="flex-1" role="presentation">
           {workspace.active === null && !listsCoordinatedThreads ? <SidebarCoordinatorRow /> : null}
+          {!chiefRowDrawn && showsChiefLabels ? (
+            <div className="px-2.5 pb-1">
+              <ChiefLabels needsYou={chief.needsYou} readyCount={chief.readyCount} />
+            </div>
+          ) : null}
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches
@@ -4680,6 +4710,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           hasDispatchDecision={decisionRowKeys.has(threadKey)}
+                          chiefNeedsYou={
+                            chief.chiefKeys.has(threadKey) ? chief.needsYou : undefined
+                          }
+                          chiefReady={chief.chiefKeys.has(threadKey) ? chief.readyCount : undefined}
                           isActive={routeRowThreadKey === threadKey}
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
@@ -4753,6 +4787,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onToggle: () => toggleCoordinatedThreads(environmentId),
                             }}
                           />,
+                          ...(showsChiefLabels && coordinatorIsChief(environmentId)
+                            ? [
+                                <li
+                                  key={`coordinator-labels:${environmentId}`}
+                                  className="px-2.5 pb-1"
+                                >
+                                  <ChiefLabels
+                                    needsYou={chief.needsYou}
+                                    readyCount={chief.readyCount}
+                                  />
+                                </li>,
+                              ]
+                            : []),
                           ...shown.map((thread) =>
                             renderThreadRow(
                               thread,

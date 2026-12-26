@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
@@ -76,6 +77,7 @@ import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { questionInboxAtom } from "../../state/questionInbox.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
@@ -88,6 +90,12 @@ import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption, copyText } from "../../ui/uikit.ts";
 import { ProviderIcon, ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
+import { NeedsYouLabels } from "../needsYou/NeedsYouScreen.tsx";
+import {
+  chiefRowHidesStatus,
+  chiefRowShowsLabels,
+  chiefThreadKey,
+} from "../needsYou/needsYouRows.ts";
 import {
   ThreadHostPressureIcon,
   type ThreadHostPressureNote,
@@ -573,7 +581,7 @@ type StatusThread = Parameters<typeof resolveThreadListRowStatus>[0] &
 function threadCardStatus(
   thread: StatusThread,
   wokeAt: string | null,
-  { selected, syncing = false, multiSelected }: CardContext,
+  { selected, syncing = false, multiSelected, hidesActionStatus = false }: CardContext,
 ) {
   const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
@@ -590,10 +598,12 @@ function threadCardStatus(
     status,
     showsWoke,
     entry:
-      status === "working" && thread.goal?.status === "active"
-        ? GOAL_STATUS
-        : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+      status === "action" && hidesActionStatus
+        ? undefined
+        : status === "working" && thread.goal?.status === "active"
+          ? GOAL_STATUS
+          : // A completion read from rows that are still checking in can be old news.
+            (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null
@@ -725,7 +735,11 @@ type CardContext = Pick<
   | "rowLayout"
   | "selected"
   | "syncing"
-> & { readonly multiSelected?: boolean };
+> & {
+  readonly multiSelected?: boolean;
+  /** Set on Chief's row while its counted Needs you label stands in for that status. */
+  readonly hidesActionStatus?: boolean;
+};
 
 type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 
@@ -1262,14 +1276,25 @@ export function threadRowsEqual(left: ThreadRowData, right: ThreadRowData): bool
   );
 }
 
+const NEEDS_YOU_LAYOUT = { paddingLeft: 20, paddingRight: 20, paddingBottom: 10 };
+const SIDEBAR_NEEDS_YOU_LAYOUT = { paddingLeft: 12, paddingRight: 12, paddingBottom: 8 };
+
 function ThreadListRowView(props: ThreadRowData) {
   const theme = useTheme();
   const rowStyles = themeRowStyles(theme);
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const splitRole = useSplitRole();
-  const { item, context } = props;
+  const { item } = props;
   const { thread, variant } = item.item;
+  const chiefKey = chiefThreadKey(thread.environmentId, thread.id);
+  const showsNeedsYou = useAtomValue(questionInboxAtom, (view) =>
+    chiefRowShowsLabels(view, chiefKey),
+  );
+  const hidesActionStatus = useAtomValue(questionInboxAtom, (view) =>
+    chiefRowHidesStatus(view, chiefKey, "action"),
+  );
+  const context = hidesActionStatus ? { ...props.context, hidesActionStatus } : props.context;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
   const canOperate = context.canOperate;
@@ -1886,6 +1911,11 @@ function ThreadListRowView(props: ThreadRowData) {
         />
       ) : null}
       {bodyWithSelection}
+      {showsNeedsYou ? (
+        <View layout={sidebarPane ? SIDEBAR_NEEDS_YOU_LAYOUT : NEEDS_YOU_LAYOUT}>
+          <NeedsYouLabels />
+        </View>
+      ) : null}
       {((variant === "card" && !grouped) || item.item.groupEnd === true) &&
       item.showTrailingDivider &&
       !sidebarPane ? (

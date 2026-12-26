@@ -31,7 +31,9 @@ import {
 import { act } from "../../test/render";
 
 await installFakeDriver();
-const { openApp } = await import("../../test/openApp");
+const { finishTestAfter, loadRoutes, openApp } = await import("../../test/openApp");
+// "/" redirects to a new draft.
+await loadRoutes("/", "/draft/new");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 const { readEnvironment } = await import("~/state/environments");
@@ -100,6 +102,7 @@ async function openPalette(
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   appAtomRegistry.reset();
   stack.defer(() => appAtomRegistry.reset());
 

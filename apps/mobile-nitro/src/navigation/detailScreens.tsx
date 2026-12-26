@@ -47,11 +47,13 @@ import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
+import { CompactionKeptSheet } from "../features/thread/CompactionKeptSheet.tsx";
 import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
 import { ThreadPullRequestsScreen } from "../features/thread/ThreadPullRequestsScreen.tsx";
 import { ThreadScreen } from "../features/thread/ThreadScreen.tsx";
 import { ThreadWorkspaceSheet } from "../features/thread/ThreadWorkspaceSheet.tsx";
+import { NeedsYouScreen } from "../features/needsYou/NeedsYouScreen.tsx";
 import { WorkflowsScreen } from "../features/workflows/WorkflowsScreen.tsx";
 import { WorkflowRunScreen } from "../features/workflows/WorkflowRunScreen.tsx";
 import { WorkflowStepScreen } from "../features/workflows/WorkflowStepScreen.tsx";
@@ -283,6 +285,11 @@ export function detailScreens(m: MessageResolver) {
         }}
       />
       <DetailStack.Screen
+        name="NeedsYou"
+        component={NeedsYouScreen}
+        options={{ title: m(msg("Needs you")) }}
+      />
+      <DetailStack.Screen
         name="WorkflowRun"
         component={WorkflowRunScreen}
         getId={({ params }) => `${params.environmentId}:${params.runId}`}
@@ -327,6 +334,11 @@ export function detailScreens(m: MessageResolver) {
               ? m(msg("Change project folder"))
               : m(msg("Choose a workspace folder")),
         })}
+      />
+      <DetailStack.Screen
+        name="CompactionKept"
+        component={CompactionKeptSheet}
+        options={{ title: m(msg("Context compacted")) }}
       />
       <DetailStack.Screen
         name="NativeChildWork"

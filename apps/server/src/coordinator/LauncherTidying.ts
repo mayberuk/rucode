@@ -33,6 +33,7 @@ import {
 } from "../orchestration-v2/idleSettlement.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
   isAutoSettlementCandidate,
@@ -147,6 +148,7 @@ const make = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
   const random = yield* SecureRandom.SecureRandom;
   const store = yield* CoordinatorStore.CoordinatorStore;
+  const holds = yield* SettlementHolds;
 
   const pending = yield* Queue.unbounded<ThreadId>();
   const queued = new Set<ThreadId>();
@@ -335,6 +337,7 @@ const make = Effect.gen(function* () {
     )
       return Infinity;
     if (!isAutoSettlementCandidate(candidate, now)) return retryAt;
+    if ((yield* holds.read).withOpenQuestion.has(launcherId)) return retryAt;
     if (mayHaveOpenPullRequest(candidate)) {
       const linkedOpen = mayHaveOpenPullRequest({
         pullRequests: candidate.pullRequests ?? [],
@@ -351,6 +354,8 @@ const make = Effect.gen(function* () {
     if (yield* terminals.hasActiveSubprocess({ threadId: launcherId })) return retryAt;
     if (yield* branchMayHaveOpenPullRequest(candidate)) return now + DEADLINE_MOVE_MS;
     if (launcherId === (yield* registry.coordinatorThreadId)) return Infinity;
+    // A question can arrive during the reads above.
+    if ((yield* holds.read).withOpenQuestion.has(launcherId)) return retryAt;
     // The idle id leaves terminals and the settle script alone: finished drivers say nothing about
     // whether the launcher's own workspace is still needed.
     yield* threads.dispatch({

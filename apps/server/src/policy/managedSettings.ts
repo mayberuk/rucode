@@ -24,7 +24,7 @@ const PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set(
 /**
  * Per-project stores; admins lock the top-level key and the lock reaches every project. The
  * telemetry level is each user's choice: a policy can turn telemetry off with `telemetry: false`
- * and can never raise it.
+ * and can never raise it. `chiefThreadId` names one machine's thread, which no shared policy knows.
  */
 const UNMANAGEABLE_KEYS: ReadonlySet<string> = new Set([
   "projectSettingsOverrides",
@@ -33,6 +33,7 @@ const UNMANAGEABLE_KEYS: ReadonlySet<string> = new Set([
   "projectScriptOverrides",
   "telemetryTier",
   "telemetryTierUpdatedAt",
+  "chiefThreadId",
 ]);
 
 /**

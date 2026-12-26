@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   EnvironmentId,
   ThreadId,
   type ContextMenuItem,
@@ -28,6 +29,10 @@ const state = vi.hoisted(() => ({
   feed: { kind: "loading" } as unknown,
   feedLookups: [] as Array<string | null>,
   commandCalls: [] as Array<{ command: string; value: unknown }>,
+  settingsGranted: new Set<string>(),
+  isClaude: false,
+  chiefThreadId: null as string | null,
+  previousChief: null as { archivedAt: string | null; deletedAt: string | null } | null,
   commandResult: null as unknown,
   commandOptions: [] as unknown[],
   latestUserMessageAt: "2026-12-20T10:00:00.000Z" as string | null,
@@ -54,7 +59,7 @@ vi.mock("../components/chat/instruction/InstructionDialogHost", () => ({
 }));
 vi.mock("./useContinueInTerminal", () => ({ useContinueInTerminal: () => vi.fn() }));
 vi.mock("../pluginCards/live/liveAtoms", () => ({ readThreadCliSession: () => null }));
-vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => false }));
+vi.mock("../components/cliSession.logic", () => ({ isClaudeThread: () => state.isClaude }));
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
@@ -74,26 +79,30 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
-    scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
+    (scope === AuthOrchestrationOperateScope && state.granted.has(environmentId)) ||
+    (scope === AuthSettingsWriteScope && state.settingsGranted.has(environmentId)),
   readEnvironmentScopeDenied: (environmentId: string) => !state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
-  readThreadShell: () => ({
-    id: "thread",
-    environmentId: "secondary",
-    projectId: "project",
-    title: "Thread",
-    branch: "main",
-    worktreePath: null,
-    lineage: { relationshipToParent: null },
-    runtime: null,
-    latestRun: state.latestRun,
-    latestUserMessageAt: state.latestUserMessageAt,
-    // The server never fills this in shell rows; see ProjectionStore.
-    source: { latestVisibleMessage: null },
-  }),
+  readThreadShell: (ref: { threadId: string }) =>
+    ref.threadId === "previous"
+      ? state.previousChief
+      : {
+          id: "thread",
+          environmentId: "secondary",
+          projectId: "project",
+          title: "Thread",
+          branch: "main",
+          worktreePath: null,
+          lineage: { relationshipToParent: null },
+          runtime: null,
+          latestRun: state.latestRun,
+          latestUserMessageAt: state.latestUserMessageAt,
+          // The server never fills this in shell rows; see ProjectionStore.
+          source: { latestVisibleMessage: null },
+        },
   readProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
 vi.mock("../state/threadWorkspace", () => ({
@@ -108,6 +117,13 @@ vi.mock("../state/threadHandoff", () => ({
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => state.primary,
   readEnvironmentProviders: () => [],
+  readEnvironment: (environmentId: string) =>
+    environmentId === "secondary"
+      ? { serverConfig: { settings: { chiefThreadId: state.chiefThreadId } } }
+      : null,
+}));
+vi.mock("../state/server", () => ({
+  serverEnvironment: { updateSettings: { label: "update-settings" } },
 }));
 vi.mock("gt-react", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react")>();
@@ -178,6 +194,7 @@ vi.mock("../components/ui/toast", () => ({
       state.toasts.push(toast);
       state.completed.resolve();
     },
+    close: () => {},
   },
 }));
 vi.mock("../components/Sidebar.snooze", () => ({
@@ -245,6 +262,10 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 
 beforeEach(() => {
   state.granted = new Set(["primary"]);
+  state.settingsGranted = new Set();
+  state.isClaude = false;
+  state.chiefThreadId = null;
+  state.previousChief = null;
   state.effects = [];
   state.latestRun = null;
   state.instructionDialogs = [];
@@ -547,5 +568,129 @@ describe("thread menu snooze", () => {
     createMenu().openMenu(position);
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
+  });
+});
+
+describe("thread menu Chief actions", () => {
+  const offeredIds = () =>
+    (state.show.mock.calls[0]![0] as ReadonlyArray<{ id: string }>)
+      .map((item) => item.id)
+      .filter((id) => id === "make-chief" || id === "not-chief");
+  const written = (chiefThreadId: string | null) => ({
+    command: "update-settings",
+    value: { environmentId: "secondary", input: { patch: { chiefThreadId } } },
+  });
+  const choose = async (action: ThreadActionMenuId) => {
+    const shown = deferred<void>();
+    state.show.mockImplementation(async () => {
+      shown.resolve();
+      return action;
+    });
+    createMenu().openMenu(position);
+    await shown.promise;
+    // The menu's runner and the settings write are promises that settle without timers.
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    state.settingsGranted.add("secondary");
+    state.isClaude = true;
+    state.feed = { kind: "unavailable", reason: "not-configured" };
+  });
+
+  it("does not offer Make this Chief on another agent's thread", () => {
+    state.isClaude = false;
+    createMenu().openMenu(position);
+    expect(offeredIds()).toEqual([]);
+  });
+
+  it.each([
+    ["is still loading", { kind: "loading" }],
+    ["failed", { kind: "failed", detail: "boom", retry: () => {} }],
+    ["was lost", { kind: "lost", snapshot: { coordinatorThreadId: "planner", threads: [] } }],
+  ])("does not offer Make this Chief while the coordinator feed %s", (_name, feed) => {
+    state.feed = feed;
+    createMenu().openMenu(position);
+    expect(offeredIds()).toEqual([]);
+  });
+
+  it("makes the first Chief without offering Undo", async () => {
+    await choose("make-chief");
+
+    expect(offeredIds()).toEqual(["make-chief"]);
+    expect(state.commandCalls).toEqual([written("thread")]);
+    expect(state.toasts).toEqual([]);
+  });
+
+  it("replaces Chief and puts the last one back on Undo", async () => {
+    state.chiefThreadId = "previous";
+    state.previousChief = { archivedAt: null, deletedAt: null };
+
+    await choose("make-chief");
+
+    expect(state.commandCalls).toEqual([written("thread")]);
+    expect(state.toasts).toHaveLength(1);
+    const toast = state.toasts[0] as unknown as {
+      type: string;
+      actionProps: { children: string; onClick: () => void };
+    };
+    expect(toast.type).toBe("success");
+    expect(toast.actionProps.children).toBe("Undo");
+    toast.actionProps.onClick();
+    expect(state.commandCalls).toEqual([written("thread"), written("previous")]);
+  });
+
+  it.each([
+    { name: "deleted", previousChief: null },
+    { name: "archived", previousChief: { archivedAt: "2026-12-01T00:00:00Z", deletedAt: null } },
+  ])("counts a $name Chief as none", async ({ previousChief }) => {
+    state.chiefThreadId = "previous";
+    state.previousChief = previousChief;
+
+    await choose("make-chief");
+
+    expect(state.commandCalls).toEqual([written("thread")]);
+    expect(state.toasts).toEqual([]);
+  });
+
+  it("clears Chief with Not Chief", async () => {
+    state.chiefThreadId = "thread";
+
+    await choose("not-chief");
+
+    expect(offeredIds()).toEqual(["not-chief"]);
+    expect(state.commandCalls).toEqual([written(null)]);
+  });
+
+  it("offers neither without the settings permission, even with operate", async () => {
+    state.granted.add("secondary");
+    state.settingsGranted.clear();
+
+    createMenu().openMenu(position);
+    await Promise.resolve();
+
+    expect(offeredIds()).toEqual([]);
+  });
+
+  it("writes nothing when the permission is lost while the menu is open", async () => {
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.settingsGranted.clear();
+    choice.resolve("make-chief");
+    await state.completed.promise;
+
+    expect(state.commandCalls).toEqual([]);
+    expect(state.toasts).toMatchObject([{ type: "error", title: "Couldn't change Chief" }]);
+  });
+
+  it("says so when the write fails", async () => {
+    state.commandResult = AsyncResult.failure(Cause.fail(new Error("offline")));
+
+    await choose("make-chief");
+
+    expect(state.toasts).toMatchObject([
+      { type: "error", title: "Couldn't change Chief", description: "offline" },
+    ]);
   });
 });

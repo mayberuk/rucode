@@ -6,6 +6,7 @@ import {
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
   coordinatorMenuState,
+  isTopLevelThread,
   threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
@@ -288,17 +289,20 @@ describe("coordinatorMenuState", () => {
     expect(coordinatorMenuState(live(null, []), thread)).toBeNull();
   });
 
-  it("is unavailable until a live snapshot arrives", () => {
-    const lost = live(thread, [record(thread, null)], "lost");
-    const feeds: ReadonlyArray<CoordinatorFeed> = [
-      { kind: "loading" },
-      { kind: "unavailable", reason: "not-supported" },
-      { kind: "unavailable", reason: "not-configured" },
-      { kind: "unavailable", reason: "no-permission" },
-      { kind: "failed", detail: "boom", retry: () => {} },
-      lost,
-    ];
-    for (const feed of feeds) expect(coordinatorMenuState(feed, thread)).toBeNull();
+  it.each<CoordinatorFeed>([
+    { kind: "unavailable", reason: "not-supported" },
+    { kind: "unavailable", reason: "not-configured" },
+  ])("is null on a server without a coordinator: $reason", (feed) => {
+    expect(coordinatorMenuState(feed, thread)).toBeNull();
+  });
+
+  it.each<CoordinatorFeed>([
+    { kind: "loading" },
+    { kind: "unavailable", reason: "no-permission" },
+    { kind: "failed", detail: "boom", retry: () => {} },
+    live(thread, [record(thread, null)], "lost"),
+  ])("is unavailable while the feed cannot say: $kind", (feed) => {
+    expect(coordinatorMenuState(feed, thread)).toMatchObject({ available: false });
   });
 });
 
@@ -365,5 +369,90 @@ describe("buildSidebarThreadMenuItems", () => {
       expect(own).not.toContain(refused);
     }
     expect(own).toContain("share-guest");
+  });
+});
+
+describe("Chief menu items", () => {
+  const coordinator = { isCoordinated: false, isCoordinator: false, available: true };
+  const ordinary = { isChief: false, isTopLevel: true, isClaude: true };
+  const chief = { isChief: true, isTopLevel: true, isClaude: true };
+  const chiefItems = (state: Partial<ThreadActionMenuState>) =>
+    [
+      buildThreadActionMenuItems({ ...baseState, ...state }),
+      buildSidebarThreadMenuItems({ ...baseState, ...state, confirmsDelete: false }),
+    ].map((items) =>
+      items
+        .filter((item) => item.id === "make-chief" || item.id === "not-chief")
+        .map(({ label, disabled }) => ({ label, disabled: disabled === true })),
+    );
+  const make = [{ label: "Make this Chief", disabled: false }];
+  const not = [{ label: "Not Chief", disabled: false }];
+
+  it.each<{
+    name: string;
+    state: Partial<ThreadActionMenuState>;
+    offered: ReadonlyArray<{ label: string; disabled: boolean }>;
+  }>([
+    { name: "an ordinary thread", state: { chief: ordinary }, offered: make },
+    { name: "Chief", state: { chief }, offered: not },
+    { name: "no settings permission", state: { chief: null }, offered: [] },
+    {
+      name: "a child thread",
+      state: { chief: { ...ordinary, isTopLevel: false } },
+      offered: [],
+    },
+    {
+      name: "a thread of another agent than Claude",
+      state: { chief: { ...ordinary, isClaude: false } },
+      offered: [],
+    },
+    {
+      name: "a thread of another agent that is already Chief",
+      state: { chief: { ...chief, isClaude: false } },
+      offered: not,
+    },
+    {
+      name: "the coordinator's thread",
+      state: { chief: ordinary, coordinator: { ...coordinator, isCoordinator: true } },
+      offered: [],
+    },
+    {
+      name: "an overseen thread",
+      state: { chief: ordinary, coordinator: { ...coordinator, isCoordinated: true } },
+      offered: [],
+    },
+    {
+      name: "a thread whose coordinator state is unknown",
+      state: { chief: ordinary, coordinator: { ...coordinator, available: false } },
+      offered: [],
+    },
+    {
+      name: "Chief while the coordinator state is unknown",
+      state: { chief, coordinator: { ...coordinator, available: false } },
+      offered: not,
+    },
+    {
+      name: "a coordinator's thread already marked Chief",
+      state: { chief, coordinator: { ...coordinator, isCoordinator: true } },
+      offered: not,
+    },
+    { name: "a read-only operator", state: { chief: ordinary, canOperate: false }, offered: make },
+  ])("on $name", ({ state, offered }) => {
+    expect(chiefItems(state)).toEqual([offered, offered]);
+  });
+
+  it.each([
+    { name: "a root thread", lineage: { parentThreadId: null }, top: true },
+    { name: "a fork", lineage: { parentThreadId: "p", relationshipToParent: "fork" }, top: true },
+    { name: "a subagent", lineage: { parentThreadId: "p", relationshipToParent: "subagent" } },
+    { name: "a side chat", lineage: { parentThreadId: "p", sideChat: true } },
+    { name: "an agent-started thread", lineage: { parentThreadId: "p" } },
+  ])("$name is top-level: $top", ({ lineage, top }) => {
+    expect(
+      isTopLevelThread({
+        relationshipToParent: null,
+        ...lineage,
+      } as Parameters<typeof isTopLevelThread>[0]),
+    ).toBe(top === true);
   });
 });

@@ -72,7 +72,7 @@ import { withMessageReferences } from "./NotificationMailbox.ts";
 import {
   backgroundCompactionApplyReason,
   backgroundCompactionMatches,
-  backgroundCompactionTokenCounts,
+  backgroundCompactionRow,
   providerThreadUsageByRun,
   type PreparedBackgroundCompaction,
 } from "./BackgroundCompaction.ts";
@@ -721,7 +721,13 @@ export const layer: Layer.Layer<
           | Pick<Extract<OrchestrationV2TurnItem, { type: "error" }>, "type" | "title" | "failure">
           | Pick<
               Extract<OrchestrationV2TurnItem, { type: "compaction" }>,
-              "type" | "title" | "driver" | "summary" | "beforeTokenCount" | "afterTokenCount"
+              | "type"
+              | "title"
+              | "driver"
+              | "summary"
+              | "beforeTokenCount"
+              | "afterTokenCount"
+              | "compactedAt"
             >
           | Pick<
               Extract<OrchestrationV2TurnItem, { type: "command_execution" }>,
@@ -921,12 +927,7 @@ export const layer: Layer.Layer<
           contextUsage: null,
           updatedAt: now,
         };
-        const item = {
-          type: "compaction" as const,
-          title: "Context compacted",
-          driver: input.driver,
-          ...backgroundCompactionTokenCounts(compaction, usageByRun.at(-1)),
-        };
+        const item = backgroundCompactionRow(compaction, input.driver, usageByRun.at(-1));
         const signal = "background-compaction";
         // The copy holds everything the source session did, so history delivered to the source
         // stays delivered; otherwise a missed run's retry would be sent into the copy again.

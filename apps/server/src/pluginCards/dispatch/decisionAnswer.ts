@@ -51,22 +51,30 @@ const instant = (iso: string) => {
   return BigInt(millis) * 1_000_000n + BigInt(subMillis);
 };
 
+/** `exact` takes only a message that is nothing but the text, so "yes" never matches "yesterday". */
+export type QuoteMatch = "contains" | "exact";
+
 /**
  * Applies the same tests `dp decision answer --from-turn` applies to the quoted line, so a uuid
- * returned here is one dp accepts as a person's own turn.
+ * returned here is one dp accepts as a person's own turn. With `replaces`, a turn counts only while
+ * no later one is accepted by it. Turns in `used` are passed over.
  */
 export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(function* (
   transcriptPath: string,
   text: string,
   after: string,
   fromOffset: number,
+  match: QuoteMatch = "contains",
+  replaces?: (body: string) => boolean,
+  used?: ReadonlySet<string>,
 ) {
   const { lines, nextOffset } = yield* readCompleteLines(transcriptPath, fromOffset);
   const raisedAt = instant(after);
+  let uuid: string | null = null;
   for (const raw of lines) {
     const line = Option.getOrUndefined(decodeTranscriptLine(raw));
     if (line === undefined || line.type !== "user" || line.message.role !== "user") continue;
-    if (line.isMeta === true) continue;
+    if (line.isMeta === true || used?.has(line.uuid) === true) continue;
     const content = line.message.content;
     if (typeof content !== "string" && content.some((block) => block.type === "tool_result")) {
       continue;
@@ -75,12 +83,14 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
       typeof content === "string"
         ? content
         : content.flatMap((block) => (block.type === "text" ? [block.text ?? ""] : [])).join("\n");
-    if (!body.includes(text) || body.trim().startsWith("<")) continue;
+    const matches = match === "exact" ? body.trim() === text : body.includes(text);
+    if ((!matches && replaces?.(body) !== true) || body.trim().startsWith("<")) continue;
     const at = instant(line.timestamp);
     if (raisedAt === null || at === null || at <= raisedAt) continue;
-    return { uuid: line.uuid as string | null, nextOffset };
+    uuid = matches ? line.uuid : null;
+    if (replaces === undefined) break;
   }
-  return { uuid: null as string | null, nextOffset };
+  return { uuid, nextOffset };
 });
 
 const DP_ERROR_REASONS: Readonly<Record<string, PluginCardErrorReason>> = {

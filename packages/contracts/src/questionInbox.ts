@@ -1,0 +1,162 @@
+import * as Schema from "effect/Schema";
+
+import {
+  IsoDateTime,
+  MessageId,
+  NonNegativeInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+
+const QuestionText = Schema.String.check(Schema.isMaxLength(2000));
+const AnswerLabel = Schema.String.check(Schema.isMaxLength(120));
+const CopyName = Schema.String.check(Schema.isMaxLength(60));
+const QuestionId = TrimmedNonEmptyString;
+
+export const QuestionInboxItem = Schema.Struct({
+  id: QuestionId,
+  /** `question` is a recorded one; `call` is a coordinator card that waits for the user. */
+  source: Schema.Literals(["question", "call"]),
+  question: QuestionText,
+  initiative: Schema.NullOr(Schema.String),
+  options: Schema.Array(Schema.Struct({ key: TrimmedNonEmptyString, label: AnswerLabel })).check(
+    Schema.isMaxLength(8),
+  ),
+  protected: Schema.Boolean,
+  estimateUsd: Schema.NullOr(Schema.Finite),
+  raisedAt: IsoDateTime,
+  /** When the coordinator passed it to the user. */
+  passedAt: Schema.optionalKey(IsoDateTime),
+  endsAt: Schema.NullOr(IsoDateTime),
+  parkedAt: Schema.NullOr(IsoDateTime),
+  threads: Schema.Array(Schema.Struct({ threadId: ThreadId, title: Schema.String })).check(
+    Schema.isMaxLength(20),
+  ),
+  /** Every thread that waits, including those past the listed ones. */
+  threadCount: NonNegativeInt,
+  earlier: Schema.NullOr(
+    Schema.Struct({
+      quote: Schema.String.check(Schema.isMaxLength(1000)),
+      threadId: ThreadId,
+      messageId: MessageId,
+      at: IsoDateTime,
+    }),
+  ),
+  changed: Schema.NullOr(Schema.String),
+  wouldPick: Schema.NullOr(Schema.String),
+  /** An answer that can still be undone, until `until`. */
+  pending: Schema.NullOr(Schema.Struct({ label: AnswerLabel, until: IsoDateTime })),
+  progress: Schema.NullOr(
+    Schema.Struct({
+      status: Schema.Literals(["recording", "failed"]),
+      label: Schema.NullOr(AnswerLabel),
+      detail: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+export type QuestionInboxItem = typeof QuestionInboxItem.Type;
+
+/**
+ * When a question became the user's to answer. Lists sort by it because `dp question answer
+ * --latest` does: by any other order, a typed "yes" could answer a question that is not on top.
+ */
+export const questionReachedAt = ({
+  raisedAt,
+  passedAt,
+}: {
+  readonly raisedAt: string;
+  readonly passedAt?: string | null | undefined;
+}): string =>
+  passedAt != null && Date.parse(passedAt) > Date.parse(raisedAt) ? passedAt : raisedAt;
+
+export const InstalledCopy = Schema.Struct({
+  place: CopyName,
+  item: CopyName,
+  version: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  /** RuCode or the reporting thread read this version there; otherwise it is only claimed. */
+  checked: Schema.Boolean,
+});
+export type InstalledCopy = typeof InstalledCopy.Type;
+
+export const ReadyToTryItem = Schema.Struct({
+  threadId: ThreadId,
+  threadTitle: Schema.String,
+  /** `night` is added by the server for a thread that finished in quiet hours. */
+  source: Schema.Literals(["report", "night"]),
+  failed: Schema.Boolean,
+  what: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),
+  how: Schema.NullOr(Schema.String.check(Schema.isMaxLength(280))),
+  link: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
+  installedOn: Schema.Array(InstalledCopy).check(Schema.isMaxLength(8)),
+  reportedAt: IsoDateTime,
+  doneAt: Schema.NullOr(IsoDateTime),
+  agedOutAt: Schema.NullOr(IsoDateTime),
+  settled: Schema.Boolean,
+  /** Linked pull requests whose state was never read, so whether they are merged is unknown. */
+  unreadPullRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ReadyToTryItem = typeof ReadyToTryItem.Type;
+
+export const QuestionInboxStatus = Schema.Literals(["ok", "dp-missing", "dp-too-old", "failed"]);
+export type QuestionInboxStatus = typeof QuestionInboxStatus.Type;
+
+export const QuestionInboxState = Schema.Struct({
+  status: QuestionInboxStatus,
+  /** When the lists were last read successfully; null before the first time. */
+  asOf: Schema.NullOr(IsoDateTime),
+  chiefThreadId: Schema.NullOr(ThreadId),
+  questions: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(200)),
+  /** Every open question for the user, including those past the listed ones. */
+  questionTotal: NonNegativeInt,
+  parked: Schema.Array(QuestionInboxItem).check(Schema.isMaxLength(50)),
+  notCounted: Schema.Struct({ coordinator: NonNegativeInt, agents: NonNegativeInt }),
+  ready: Schema.Array(ReadyToTryItem).check(Schema.isMaxLength(100)),
+  /** Ready entries that `ready` leaves out. */
+  olderTotal: NonNegativeInt,
+  lastRefusal: Schema.NullOr(Schema.Struct({ detail: Schema.String, at: IsoDateTime })),
+});
+export type QuestionInboxState = typeof QuestionInboxState.Type;
+
+export const ReadyOlderResult = Schema.Struct({ items: Schema.Array(ReadyToTryItem) });
+export type ReadyOlderResult = typeof ReadyOlderResult.Type;
+
+export const QuestionAnswerInput = Schema.Struct({
+  id: QuestionId,
+  optionKey: TrimmedNonEmptyString,
+});
+export type QuestionAnswerInput = typeof QuestionAnswerInput.Type;
+
+export const QuestionIdInput = Schema.Struct({ id: QuestionId });
+export type QuestionIdInput = typeof QuestionIdInput.Type;
+
+export const ReadyThreadInput = Schema.Struct({ threadId: ThreadId });
+export type ReadyThreadInput = typeof ReadyThreadInput.Type;
+
+export const KeptSummaryInput = Schema.Struct({ threadId: ThreadId, completedAt: IsoDateTime });
+export type KeptSummaryInput = typeof KeptSummaryInput.Type;
+
+export const KeptSummaryResult = Schema.Struct({ text: Schema.NullOr(Schema.String) });
+export type KeptSummaryResult = typeof KeptSummaryResult.Type;
+
+export class QuestionInboxError extends Schema.TaggedError<QuestionInboxError>()(
+  "QuestionInboxError",
+  {
+    reason: Schema.Literals([
+      "not-found",
+      "closed",
+      "too-late",
+      "nowhere-to-answer",
+      "not-recorded",
+      "dp-missing",
+      "dp-too-old",
+      "refused",
+      "failed",
+    ]),
+    /** dp's own words for a refusal, shown to the user as plain text. */
+    detail: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    return this.detail ?? this.reason;
+  }
+}

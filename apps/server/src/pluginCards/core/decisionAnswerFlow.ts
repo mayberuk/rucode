@@ -14,11 +14,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
-import * as Stream from "effect/Stream";
 
 import {
   ExternalSessionHolds,
@@ -26,15 +23,14 @@ import {
 } from "../../orchestration-v2/ExternalSessionHolds.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
-import { decisionAnswerArgs, findQuotedTurn, parseDpError } from "../dispatch/decisionAnswer.ts";
+import { decisionAnswerArgs, parseDpError } from "../dispatch/decisionAnswer.ts";
 import {
   canonicalDecisionCardId,
   type DispatchDecisionSource,
 } from "../dispatch/decisionSource.ts";
 import { PluginThreadIndex } from "./PluginThreadIndex.ts";
+import { awaitQuotedTurn } from "./quotedTurn.ts";
 
-/** A queued message is written to the transcript only when the active turn ends. */
-const QUOTE_DEADLINE = Duration.minutes(15);
 const DP_TIMEOUT = Duration.seconds(30);
 
 interface QuotedTurn {
@@ -92,40 +88,6 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
       );
     if (output.code !== 0) return yield* parseDpError(output.stderr, output.code);
     quoted.delete(cardId);
-  });
-
-  const awaitQuote = Effect.fnUntraced(function* (
-    transcriptPath: string,
-    text: string,
-    raisedAt: string,
-    fromOffset: number,
-  ) {
-    let offset = fromOffset;
-    const scan = Effect.suspend(() => findQuotedTurn(transcriptPath, text, raisedAt, offset)).pipe(
-      Effect.tap((found) => Effect.sync(() => void (offset = found.nextOffset))),
-      Effect.map((found) => found.uuid),
-      Effect.provideService(FileSystem.FileSystem, fs),
-    );
-    // Scanning once the watcher is installed catches a line written before it was.
-    const ready = yield* Queue.unbounded<void>();
-    const changes = fs.watch(transcriptPath, {
-      onReady: () => Queue.offerUnsafe(ready, undefined),
-    });
-    const uuid = yield* Stream.merge(Stream.fromQueue(ready), changes).pipe(
-      Stream.mapEffect(() => scan),
-      Stream.filter((found): found is string => found !== null),
-      Stream.runHead,
-      Effect.timeoutOption(QUOTE_DEADLINE),
-      Effect.map(Option.flatten),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
-    if (Option.isNone(uuid)) {
-      return yield* refuse(
-        "message-not-in-transcript",
-        "The answer was posted, but it did not appear in the chat's transcript.",
-      );
-    }
-    return uuid.value;
   });
 
   const startAnswer = Effect.fnUntraced(function* (
@@ -244,12 +206,13 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
     return yield* finishAnswer(
       post,
       Effect.gen(function* () {
-        const uuid = yield* awaitQuote(
+        const uuid = yield* awaitQuotedTurn(
           transcript.transcriptPath,
           text,
           decision.raisedAt,
           fromOffset,
-        );
+          "contains",
+        ).pipe(Effect.provideService(FileSystem.FileSystem, fs));
         const turn = { optionKey, transcriptPath: transcript.transcriptPath, uuid };
         quoted.set(cardId, turn);
         yield* record(cardId, decision, dp, turn);

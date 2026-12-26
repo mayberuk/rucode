@@ -18743,7 +18743,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             notified: false,
             settled: false,
           };
+          let compactedAt: DateTime.Utc | undefined;
           const result = yield* query.messages.pipe(
+            Stream.tap((message) =>
+              message.type === "system" && message.subtype === "compact_boundary"
+                ? DateTime.now.pipe(Effect.map((now) => void (compactedAt = now)))
+                : Effect.void,
+            ),
             Stream.scan(
               () => initial,
               (state, message) => {
@@ -18781,7 +18787,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             result,
             () => initial,
           );
-          return { compacted, afterTokenCount, tokensAtCut, exited: query.exited };
+          return { compacted, compactedAt, afterTokenCount, tokensAtCut, exited: query.exited };
         }, scopedInSession);
 
         const prepareCompaction = Effect.fn("ClaudeAdapter.prepareCompaction")(
@@ -18894,6 +18900,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ...prepared,
               afterTokenCount: compaction.afterTokenCount,
               tokensAtCut: compaction.tokensAtCut,
+              ...(compaction.compactedAt === undefined
+                ? {}
+                : { compactedAt: compaction.compactedAt }),
             };
           },
           (effect) =>

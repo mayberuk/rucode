@@ -4252,6 +4252,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         assert.equal(prepared.cutPoint, uuid(3));
         assert.equal(prepared.afterTokenCount, 8_000);
         assert.equal(prepared.tokensAtCut, 50_000);
+        assert.isDefined(prepared.compactedAt);
         assert.notEqual(prepared.nativeThreadId, sourceSessionId);
 
         const [mainQuery, compactionQuery] = h.claude.openedInputs();
