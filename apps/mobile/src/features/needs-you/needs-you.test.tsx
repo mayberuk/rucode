@@ -31,11 +31,13 @@ import {
   pageSections,
   problemLine,
   readQuestionInboxes,
+  readyKey,
   rowRefusal,
   type RowRequest,
   screenNotices,
   showsSettled,
   timeLeftLine,
+  unreadLines,
   webLink,
 } from "./needsYou.logic";
 
@@ -220,6 +222,15 @@ describe("what the screen says about an environment", () => {
     const disabled = { environmentId: local, label: "Laptop", phase: "offline", enabled: false };
     expect(screenNotices(view, [], false).loading).toBe(true);
     expect(screenNotices(view, [disabled], true).problems).toEqual([]);
+  });
+
+  it("asks for an environment when none is saved or every one is turned off", () => {
+    const view = readQuestionInboxes([]);
+    const laptop = { environmentId: local, label: "Laptop", phase: "offline" };
+    expect(screenNotices(view, [], true).noEnvironment).toBe(true);
+    expect(screenNotices(view, [{ ...laptop, enabled: false }], true).noEnvironment).toBe(true);
+    expect(screenNotices(view, [{ ...laptop, enabled: true }], true).noEnvironment).toBe(false);
+    expect(screenNotices(view, [], false).noEnvironment).toBe(false);
   });
 
   it.each([
@@ -460,10 +471,21 @@ describe("a press on a question's row", () => {
     expect(isRecording(IDLE, question({ progress: failed }))).toBe(false);
   });
 
-  const refused = (error: unknown, undoing = false): RowRequest => ({
-    kind: "refused",
-    undoing,
-    error,
+  const refused = (
+    error: unknown,
+    undoing = false,
+    before: QuestionInboxItem = question(undoing ? { pending } : {}),
+  ): RowRequest => ({ kind: "refused", undoing, before, error });
+
+  it("drops an old refusal once the list has moved past it", () => {
+    const answer = refused(new Error("socket closed"));
+    expect(liveRequest(answer, question())).toBe(answer);
+    expect(liveRequest(answer, question({ pending }))).toEqual(IDLE);
+
+    const undo = refused(new Error("socket closed"), true);
+    // The server sends the same held answer again as a new object.
+    expect(liveRequest(undo, question({ pending: { ...pending } }))).toBe(undo);
+    expect(liveRequest(undo, question())).toEqual(IDLE);
   });
 
   it.each([
@@ -513,6 +535,22 @@ describe("a ready entry", () => {
     expect(showsSettled(settled, { settledOverride: "settled" })).toBe(true);
     expect(showsSettled(settled, { settledOverride: "active" })).toBe(false);
     expect(showsSettled(ready({ settled: false }), null)).toBe(false);
+  });
+
+  it("has one plain line per pull request whose state could not be read", () => {
+    const urls = ["https://example.test/repo/pull/1", "https://example.test/repo/pull/2"];
+    expect(unreadLines(ready({ unreadPullRequests: urls }), words)).toEqual([
+      "Couldn't read the state of https://example.test/repo/pull/1",
+      "Couldn't read the state of https://example.test/repo/pull/2",
+    ]);
+    expect(unreadLines(ready(), words)).toEqual([]);
+  });
+
+  it("tells two older entries of one thread apart", () => {
+    const first = { ...ready(), environmentId: local };
+    const second = { ...first, reportedAt: "2026-12-20T10:00:00.000Z" };
+    expect(readyKey(first)).not.toBe(readyKey(second));
+    expect(readyKey(first)).not.toBe(readyKey({ ...first, environmentId: remote }));
   });
 
   it.each([

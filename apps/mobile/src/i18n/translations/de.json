@@ -6379,7 +6379,6 @@
   "9673b7748826700d": "Der Thread konnte nicht wieder geöffnet werden",
   "98d972592024c01a": "Der Link konnte nicht geöffnet werden",
   "ed9297004f75496f": ["Status von ", ["url"], " konnte nicht gelesen werden"],
-  "8e4718c779c60cce": "Erledigt",
   "51cdedee920b7620": ["Nicht mitgezählt: ", ["coordinator"], " beim Koordinator, ", ["agents"], " zwischen Agenten."],
   "511dafcc2fd4b29f": "Nicht nötig",
   "583e876dadac0e4c": "Über Nacht fehlgeschlagen",

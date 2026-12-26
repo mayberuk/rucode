@@ -73,6 +73,7 @@ export function useQuestionInbox() {
       ({ connection }) =>
         connection.phase !== "connected" && (connection.phase !== "connecting" || inbox.answered),
     ),
+    noEnvironment: isReady && environments.length === 0,
     skeleton:
       !isReady ||
       (!inbox.answered &&

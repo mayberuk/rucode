@@ -4,6 +4,7 @@ import { plural, part, useGT } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { PageEmptyState } from "~/components/PageEmptyState";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -20,6 +21,10 @@ import { ReadyRow } from "./ReadyRow";
 import { type InboxReadyItem, type InboxView, useQuestionInbox } from "./useQuestionInbox";
 
 type Inbox = ReturnType<typeof useQuestionInbox>;
+
+/** One thread can have several older entries. */
+const readyKey = (item: InboxReadyItem) =>
+  `${item.environmentId}:${item.threadId}:${item.reportedAt}`;
 
 function Fold(props: { label: string; children: ReactNode; onOpen?: () => void }) {
   return (
@@ -62,7 +67,7 @@ function Older({ inbox }: { inbox: Inbox }) {
       <ul className="divide-y divide-border">
         {older.items.map((item) => (
           <ReadyRow
-            key={`${item.environmentId}:${item.threadId}`}
+            key={readyKey(item)}
             item={item}
             environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
             older
@@ -195,6 +200,14 @@ export function NeedsYouPage() {
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-184 px-4 pb-10 sm:px-6">
           <Problems inbox={inbox} />
+          {inbox.noEnvironment ? (
+            <PageEmptyState
+              className="py-16"
+              icon={<CircleHelpIcon />}
+              title={gt`No environment connected`}
+              description={gt`Connect an environment to see what needs you.`}
+            />
+          ) : null}
           {inbox.skeleton ? (
             <div role="status" aria-label={gt`Loading questions`} className="py-2">
               {[0, 1, 2].map((index) => (
@@ -227,7 +240,7 @@ export function NeedsYouPage() {
               <ul className="divide-y divide-border">
                 {ready.map((item) => (
                   <ReadyRow
-                    key={`${item.environmentId}:${item.threadId}`}
+                    key={readyKey(item)}
                     item={item}
                     environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
                   />

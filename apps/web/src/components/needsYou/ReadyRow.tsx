@@ -123,7 +123,7 @@ export function ReadyRow(props: {
       ) : null}
       {settled ? (
         <p className="flex items-center gap-2 text-muted-foreground text-xs">
-          <span>{gt`Settled`}</span>
+          <span>{gt({ context: "thread status" })`Settled`}</span>
           {canOperate ? (
             <InlineButton
               touchTarget="padded"

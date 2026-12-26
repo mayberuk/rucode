@@ -24,6 +24,7 @@ import {
   openReady,
   pageSections,
   problemLine,
+  readyKey,
   screenNotices,
 } from "./needsYou.logic";
 import { QuestionRow, ReadyRow, type RowNotice, type RowPlace } from "./NeedsYouRows";
@@ -105,7 +106,7 @@ function OlderReady(props: {
     <Fold label={`${gt`Older`} ${total}`} onOpen={() => void load()}>
       {state.items.map((item) => (
         <ReadyRow
-          key={`${item.environmentId}:${item.threadId}`}
+          key={readyKey(item)}
           {...props.placeOf(item.environmentId)}
           item={item}
           onNotice={props.onNotice}
@@ -151,16 +152,6 @@ function NeedsYouList() {
   const view = useAtomValue(questionInboxAtom);
   const now = useNowMinuteMs();
   const { notice, show, dismiss } = useNotice();
-  if (isReady && environments.length === 0) {
-    return (
-      <EmptyState
-        variant="plain"
-        title={gt`No environment connected`}
-        detail={gt`Connect an environment to see what needs you.`}
-      />
-    );
-  }
-
   const several = environments.filter(({ entry }) => entry.enabled !== false).length > 1;
   const placeOf = (environmentId: EnvironmentId): RowPlace => {
     const environment = environments.find((entry) => entry.environmentId === environmentId);
@@ -181,6 +172,16 @@ function NeedsYouList() {
     })),
     isReady,
   );
+
+  if (notices.noEnvironment) {
+    return (
+      <EmptyState
+        variant="plain"
+        title={gt`No environment connected`}
+        detail={gt`Connect an environment to see what needs you.`}
+      />
+    );
+  }
 
   const retry = (environmentId: EnvironmentId) => {
     if (!placeOf(environmentId).connected) void retryEnvironment(environmentId);
@@ -219,7 +220,7 @@ function NeedsYouList() {
             <SectionTitle title={`${gt`Ready to try`} ${readyCount}`} />
             {openReady(view).map((item) => (
               <ReadyRow
-                key={`${item.environmentId}:${item.threadId}`}
+                key={readyKey(item)}
                 {...placeOf(item.environmentId)}
                 item={item}
                 onNotice={show}

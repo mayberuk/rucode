@@ -12,9 +12,11 @@ import {
   type ReadyThreadInput,
   type ReadyToTryItem,
 } from "@t3tools/contracts";
+import { recordServerClock } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { setLocale } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -30,6 +32,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { act } from "../../../test/render";
+import { DEFAULT_LOCALE } from "../../i18n/locales";
 
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
@@ -253,6 +256,57 @@ describe("answering", () => {
     await app.push(inbox({ questions: [question("q1")] }));
     await expect.element(button("Merge it")).toBeEnabled();
     await expect.element(text("Answered “Merge it”")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["ahead of", HOUR],
+    ["behind", -HOUR],
+  ])("counts Undo on the host's clock when the browser runs %s it", async (_name, ahead) => {
+    await using app = await openPage(inbox({ questions: [question("q1")] }));
+    await expect.element(button("Merge it")).toBeVisible();
+    await using stack = new AsyncDisposableStack();
+    const clock = (serverTimeMs: number | undefined) =>
+      recordServerClock(ENVIRONMENT_ID, {
+        serverTimeMs,
+        requestedAtMs: NOW.getTime(),
+        receivedAtMs: NOW.getTime(),
+      });
+    stack.defer(() => clock(undefined));
+    clock(NOW.getTime() - ahead);
+
+    const pending = { label: "Merge it", until: fromNow(42_000 - ahead) };
+    await app.push(inbox({ questions: [question("q1", { pending })] }));
+
+    await expect.element(button("Undo (42 s)")).toBeVisible();
+  });
+
+  it("drops an old refusal once another client has answered", async () => {
+    await using app = await openPage(inbox({ questions: [question("q1")] }), {
+      answer: () => Effect.fail(new QuestionInboxError({ reason: "failed" })),
+    });
+    await userEvent.click(button("Merge it"));
+    const refusal = text("The answer wasn't recorded. Try again.");
+    await expect.element(refusal).toBeVisible();
+
+    const pending = { label: "Wait", until: fromNow(42_000) };
+    await app.push(inbox({ questions: [question("q1", { pending })] }));
+
+    await expect.element(text("Answered “Wait”")).toBeVisible();
+    await expect.element(refusal).not.toBeInTheDocument();
+  });
+
+  it("drops an Undo refusal once the held answer is gone", async () => {
+    const pending = { label: "Merge it", until: fromNow(42_000) };
+    await using app = await openPage(inbox({ questions: [question("q1", { pending })] }), {
+      undo: () => Effect.fail(new QuestionInboxError({ reason: "failed" })),
+    });
+    await userEvent.click(button("Undo (42 s)"));
+    await expect.element(text("Couldn't undo. Try again.")).toBeVisible();
+
+    await app.push(inbox({ questions: [question("q1")] }));
+
+    await expect.element(button("Merge it")).toBeEnabled();
+    await expect.element(text("Couldn't undo. Try again.")).not.toBeInTheDocument();
   });
 
   it("keeps Undo disabled after it was accepted until the list changes", async () => {
@@ -498,6 +552,17 @@ describe("ready to try", () => {
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
   });
 
+  it("words Settled for one thread, not for a list of them", async () => {
+    await using _app = await openPage(inbox({ ready: [ready("thread-work", { settled: true })] }), {
+      settledThread: WORK,
+    });
+    await using stack = new AsyncDisposableStack();
+    stack.defer(() => act(() => setLocale(DEFAULT_LOCALE)));
+    await act(() => setLocale("es"));
+    const row = page.elementLocator(pageRoot());
+    await expect.element(row.getByText("Resuelto", { exact: true })).toBeVisible();
+  });
+
   it("says Installed only for a checked copy", async () => {
     await using _app = await openPage(
       inbox({
@@ -561,6 +626,26 @@ describe("ready to try", () => {
     await expect.element(button("Open thread")).toBeVisible();
     await expect.element(button("Done")).not.toBeInTheDocument();
     expect(app.calls.older).toBe(1);
+  });
+
+  it("lists each older entry of one thread once when Older is read again", async () => {
+    const old = (what: string, days: number, thread = "thread-old") =>
+      ready(thread, { what, reportedAt: fromNow(-days * 24 * HOUR), agedOutAt: fromNow(-HOUR) });
+    const older = [old("Second try", 8), old("First try", 9)];
+    await using app = await openPage(inbox({ olderTotal: 2 }), { older });
+    const fold = page.getByRole("button", { name: /^Older/ });
+    await userEvent.click(fold);
+    await expect.element(text("First try")).toBeVisible();
+    await userEvent.click(fold);
+
+    older.unshift(old("Other thread", 7, "thread-new"));
+    await app.push(inbox({ olderTotal: 3 }));
+    await userEvent.click(fold);
+
+    await expect.element(text("Other thread")).toBeVisible();
+    await expect.element(text("Second try")).toBeVisible();
+    await expect.element(text("First try")).toBeVisible();
+    expect(page.getByText(/^(First try|Second try|Other thread)$/).elements()).toHaveLength(3);
   });
 });
 
@@ -655,6 +740,22 @@ describe("states", () => {
     await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
     await expect.element(text("Nothing needs you")).toBeVisible();
     await expect.element(text("laptop is offline")).not.toBeInTheDocument();
+  });
+
+  it("says that no environment is connected when every one is turned off", async () => {
+    await using _app = await openPage(inbox());
+    await expect.element(text("Nothing needs you")).toBeVisible();
+
+    await act(() =>
+      runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
+        environmentId: ENVIRONMENT_ID,
+        enabled: false,
+      }),
+    );
+
+    await expect.element(text("No environment connected")).toBeVisible();
+    await expect.element(text("Connect an environment to see what needs you.")).toBeVisible();
+    await expect.element(text("Nothing needs you")).not.toBeInTheDocument();
   });
 
   it("names an environment as offline until it reconnects", async () => {

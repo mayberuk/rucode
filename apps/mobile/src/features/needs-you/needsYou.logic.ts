@@ -129,6 +129,7 @@ export function screenNotices(
     }
   }
   return {
+    noEnvironment: isReady && enabled.length === 0,
     problems: problems.sort((left, right) => problemRank(left) - problemRank(right)),
     loading: !isReady || (starting && !answered),
     nothingWaiting: view.inbox.questions.length === 0 && read && !unread,
@@ -230,17 +231,24 @@ export type RowRequest =
   | { readonly kind: "idle" }
   | { readonly kind: "sending"; readonly undoing: boolean }
   | { readonly kind: "sent"; readonly undoing: boolean; readonly before: Progress }
-  | { readonly kind: "refused"; readonly undoing: boolean; readonly error: unknown };
+  | {
+      readonly kind: "refused";
+      readonly undoing: boolean;
+      readonly before: Progress;
+      readonly error: unknown;
+    };
 
 export const IDLE: RowRequest = { kind: "idle" };
 
-/** The request while the list has not caught up with it, otherwise idle. */
+/** The request while the list has not moved past it, otherwise idle. */
 export function liveRequest(request: RowRequest, item: Progress): RowRequest {
-  if (request.kind !== "sent") return request;
+  if (request.kind !== "sent" && request.kind !== "refused") return request;
   const caughtUp = request.undoing
-    ? item.pending !== request.before.pending
+    ? item.pending?.until !== request.before.pending?.until
     : item.pending !== null ||
-      (item.progress?.status === "failed" && item.progress !== request.before.progress);
+      (request.kind === "sent" &&
+        item.progress?.status === "failed" &&
+        item.progress !== request.before.progress);
   return caughtUp ? IDLE : request;
 }
 
@@ -331,6 +339,17 @@ export function installedLine(
       : msg`Says it's installed: ${{ copy }} on ${{ place }}`,
   );
 }
+
+/** The pull requests whose state could not be read, one line each. */
+export const unreadLines = (item: ReadyToTryItem, translate: MessageResolver) =>
+  (item.unreadPullRequests ?? []).map((url) =>
+    translate(msg`Couldn't read the state of ${{ url }}`),
+  );
+
+/** One thread can have several older entries. */
+export const readyKey = (
+  item: Pick<ReadyToTryItem, "threadId" | "reportedAt"> & { readonly environmentId: EnvironmentId },
+) => `${item.environmentId}:${item.threadId}:${item.reportedAt}`;
 
 /** The entry is not sent again when its thread unsettles, so the thread's own state wins. */
 export const showsSettled = (

@@ -45,6 +45,7 @@ import {
   type RowRequest,
   showsSettled,
   timeLeftLine,
+  unreadLines,
   webLink,
 } from "./needsYou.logic";
 
@@ -208,7 +209,7 @@ export function QuestionRow(
     setRequest(
       result._tag === "Success"
         ? { kind: "sent", undoing, before: item }
-        : { kind: "refused", undoing, error: squashAtomCommandFailure(result) },
+        : { kind: "refused", undoing, before: item, error: squashAtomCommandFailure(result) },
     );
   };
   const { pending, earlier, threads } = item;
@@ -409,9 +410,9 @@ export function ReadyRow(
           {installedLine(copy, m)}
         </Text>
       ))}
-      {item.unreadPullRequests?.map((url) => (
-        <Text key={url} className="text-xs text-foreground-muted">
-          {gt`Couldn't read the state of ${{ url }}`}
+      {unreadLines(item, m).map((line) => (
+        <Text key={line} className="text-xs text-foreground-muted">
+          {line}
         </Text>
       ))}
       {props.environmentLabel === null ? null : (
@@ -419,7 +420,9 @@ export function ReadyRow(
       )}
       {showsSettled(item, thread) ? (
         <View className="flex-row items-center gap-2">
-          <Text className="text-xs text-foreground-muted">{gt`Settled`}</Text>
+          <Text className="text-xs text-foreground-muted">{gt({
+            context: "thread state",
+          })`Settled`}</Text>
           {permitted ? (
             <Button
               tone="text"

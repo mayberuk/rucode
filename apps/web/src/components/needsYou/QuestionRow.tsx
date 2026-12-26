@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
-import { QuestionInboxError, type ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, QuestionInboxError, type ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { part, plural, useGT, useLocale } from "gt-react";
@@ -21,15 +22,18 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import type { InboxQuestion } from "./useQuestionInbox";
 
+type Progress = Pick<InboxQuestion, "pending" | "progress">;
+
 type Request =
   | { readonly kind: "idle" }
   | { readonly kind: "sending"; readonly undoing: boolean }
+  | { readonly kind: "sent"; readonly undoing: boolean; readonly before: Progress }
   | {
-      readonly kind: "sent";
+      readonly kind: "refused";
       readonly undoing: boolean;
-      readonly before: Pick<InboxQuestion, "pending" | "progress">;
-    }
-  | { readonly kind: "refused"; readonly error: unknown; readonly undoing: boolean };
+      readonly before: Progress;
+      readonly error: unknown;
+    };
 
 const IDLE: Request = { kind: "idle" };
 const isInboxError = Schema.is(QuestionInboxError);
@@ -39,9 +43,16 @@ const everySecond = (onChange: () => void) => {
   return () => clearInterval(timer);
 };
 
-function UndoButton(props: { until: string; disabled: boolean; onUndo: () => void }) {
+function UndoButton(props: {
+  environmentId: EnvironmentId;
+  until: string;
+  disabled: boolean;
+  onUndo: () => void;
+}) {
   const gt = useGT();
-  const seconds = useSyncExternalStore(everySecond, () => undoSecondsLeft(props.until, Date.now()));
+  const seconds = useSyncExternalStore(everySecond, () =>
+    undoSecondsLeft(props.until, toServerClock(props.environmentId, Date.now())),
+  );
   if (seconds === 0) return null;
   return (
     <Button size="sm" variant="outline" disabled={props.disabled} onClick={props.onUndo}>
@@ -78,10 +89,10 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
   const undo = useAtomCommand(questionInboxEnvironment.undo, { reportFailure: false });
   const [request, setRequest] = useState<Request>(IDLE);
 
-  // The list now shows what the request did, so it is over.
+  // The list has moved past the request, so neither it nor its refusal holds any more.
   if (
-    request.kind === "sent" &&
-    (request.undoing ? pending !== request.before.pending : pending !== null)
+    (request.kind === "sent" || request.kind === "refused") &&
+    (request.undoing ? pending?.until !== request.before.pending?.until : pending !== null)
   ) {
     setRequest(IDLE);
   }
@@ -96,10 +107,11 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
   const send = async (run: () => Promise<AtomCommandResult<unknown, unknown>>, undoing = false) => {
     setRequest({ kind: "sending", undoing });
     const result = await run();
+    const before = { pending, progress };
     setRequest(
       result._tag === "Success"
-        ? { kind: "sent", undoing, before: { pending, progress } }
-        : { kind: "refused", error: squashAtomCommandFailure(result), undoing },
+        ? { kind: "sent", undoing, before }
+        : { kind: "refused", undoing, before, error: squashAtomCommandFailure(result) },
     );
   };
 
@@ -222,6 +234,7 @@ export function QuestionRow(props: { question: InboxQuestion; environmentName: s
           </p>
           {canOperate ? (
             <UndoButton
+              environmentId={environmentId}
               until={pending.until}
               disabled={request.kind === "sending" || request.kind === "sent"}
               onUndo={() => void send(() => undo({ environmentId, input: { id } }), true)}
