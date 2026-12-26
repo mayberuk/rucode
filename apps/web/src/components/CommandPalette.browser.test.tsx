@@ -1,4 +1,10 @@
-import { EnvironmentId, ProjectId, ThreadId, type CoordinatorProfile } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type CoordinatorProfile,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, act } from "../../test/render";
@@ -87,7 +93,12 @@ vi.mock("../state/entities", async (original) => ({
   usePaletteThreadShells: () => entities.threads,
   readVisibleThreadShells: () => entities.threads,
   useServerConfigs: () =>
-    new Map([[EnvironmentId.make("local"), { environment: { capabilities: {} } }]]),
+    new Map([
+      [
+        EnvironmentId.make("local"),
+        { environment: { capabilities: {} }, settings: DEFAULT_SERVER_SETTINGS },
+      ],
+    ]),
 }));
 
 vi.mock("./slack/page/useSlackPageEnvironmentId", () => ({

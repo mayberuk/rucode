@@ -9,7 +9,7 @@ import { unified, type Processor } from "unified";
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import { UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
-import { parseUrl } from "./url.ts";
+import { httpOrigin, parseUrl } from "./url.ts";
 
 export const THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
@@ -67,18 +67,14 @@ const LINK_TITLE_END = new RegExp(`^${TITLE_SEPARATOR}${LINK_TITLE}${DESTINATION
 const TRAILING_PUNCTUATION = String.raw`?!.,:;*_~'")`;
 
 interface HostedLinkPatterns {
-  readonly registeredOrigin: string | null;
   readonly prefixes: ReadonlyArray<string>;
   readonly parsedThreadDestination: RegExp;
   readonly threadLinkSource: string;
   readonly threadLinkOutsideCodeSource: string;
 }
 
-function buildHostedLinkPatterns(registeredOrigin: string | null): HostedLinkPatterns {
-  const prefixes = [
-    LEGACY_HOSTED_ORIGIN,
-    ...(registeredOrigin === null ? [] : [registeredOrigin]),
-  ].map((origin) => `${origin}/threads/`);
+function buildHostedLinkPatterns(origins: ReadonlyArray<string>): HostedLinkPatterns {
+  const prefixes = origins.map((origin) => `${origin}/threads/`);
   const escapedPrefixes = prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
   const hostedLink = `(?:${escapedPrefixes.join("|")})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
   const threadDestination = String.raw`(?:(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+|${hostedLink})>|(?<href>${hostedLink}))${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`;
@@ -92,7 +88,6 @@ function buildHostedLinkPatterns(registeredOrigin: string | null): HostedLinkPat
     String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${hostedLink})(?!(?:[${TRAILING_PUNCTUATION}]|&[A-Za-z]+;)*(?:[\w%/#+=@$-]|&(?![A-Za-z]+;)))`,
   ].join("|");
   return {
-    registeredOrigin,
     prefixes,
     parsedThreadDestination: new RegExp(`^${threadDestination}`),
     threadLinkSource: new RegExp(`${ESCAPED_CHARACTER}|${linkPatterns}`, "gm").source,
@@ -109,26 +104,37 @@ function buildHostedLinkPatterns(registeredOrigin: string | null): HostedLinkPat
   };
 }
 
-let registeredHostedOrigin: string | null = null;
-let hostedLinkPatternsCache = buildHostedLinkPatterns(null);
+let registeredOrigins: { readonly app: string | null; readonly addresses: ReadonlyArray<string> } =
+  { app: null, addresses: [] };
+let hostedOrigins: ReadonlyArray<string> = [LEGACY_HOSTED_ORIGIN];
+let hostedLinkPatternsCache = buildHostedLinkPatterns(hostedOrigins);
+const hostedLinkPatterns = () => hostedLinkPatternsCache;
 
-// Rebuilt only when the registration changes: every render scans with these.
-function hostedLinkPatterns(): HostedLinkPatterns {
-  if (hostedLinkPatternsCache.registeredOrigin !== registeredHostedOrigin) {
-    hostedLinkPatternsCache = buildHostedLinkPatterns(registeredHostedOrigin);
-  }
-  return hostedLinkPatternsCache;
+function registerOrigins(next: Partial<typeof registeredOrigins>): void {
+  registeredOrigins = { ...registeredOrigins, ...next };
+  const { app, addresses } = registeredOrigins;
+  const origins = [
+    ...new Set([LEGACY_HOSTED_ORIGIN, ...(app === null ? [] : [app]), ...addresses]),
+  ];
+  // Rebuilt only when the origins change: every render scans with these.
+  if (origins.join(" ") === hostedOrigins.join(" ")) return;
+  hostedOrigins = origins;
+  hostedLinkPatternsCache = buildHostedLinkPatterns(origins);
 }
 
 /**
  * Reads `/threads/` links on this http(s) origin as thread links too, beside the legacy hosted
- * app's. One origin, not any: ids are free-form, so forum URLs would become thread chips. A later
- * call replaces it, the legacy origin clears it, and anything else is ignored.
+ * app's. Known origins, not any: ids are free-form, so forum URLs would become thread chips. A
+ * later call replaces it, the legacy origin clears it, and anything else is ignored.
  */
 export function registerThreadLinkOrigin(origin: string): void {
-  const url = parseUrl(origin);
-  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) return;
-  registeredHostedOrigin = url.origin === LEGACY_HOSTED_ORIGIN ? null : url.origin;
+  const app = httpOrigin(origin);
+  if (app !== null) registerOrigins({ app });
+}
+
+/** Does the same for the link addresses servers are set to, all at once. */
+export function registerThreadLinkAddresses(addresses: ReadonlyArray<string>): void {
+  registerOrigins({ addresses: addresses.flatMap((address) => httpOrigin(address) ?? []) });
 }
 
 const hostedPrefixOf = (href: string) =>

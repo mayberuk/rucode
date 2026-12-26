@@ -126,6 +126,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as ThreadLinkAddress from "./mcp/threadLinkAddress.ts";
 import * as NoteActions from "./notes/NoteActions.ts";
 import * as NoteIntake from "./notes/NoteIntake.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -1374,6 +1375,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Writes up notes saved just before a restart, and those saved from now on.
   Layer.effectDiscard(NoteIntake.NoteIntake.pipe(Effect.flatMap((intake) => intake.start()))),
   layerNoteRepeatsWorker,
+  ThreadLinkAddress.layer,
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),

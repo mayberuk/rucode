@@ -21,6 +21,7 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { httpOrigin } from "@t3tools/shared/url";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -655,16 +656,25 @@ export const layerMcpClientAuthenticator = Layer.effect(
       ),
     );
     const connectAllowed = ManagedLimits.allowsConnect(yield* ManagedPolicy.ManagedPolicy);
-    // Without T3 Connect the hosted app cannot reach this server; link to the origin the client used.
+    const settings = yield* ServerSettings.ServerSettingsService;
     const threadLinkOrigin = (request: HttpServerRequest.HttpServerRequest) =>
-      connectAllowed ? hostedAppUrl : requestUrls(request).issuer;
+      settings.getSettings.pipe(
+        Effect.map(({ linkAddress }) => httpOrigin(linkAddress)),
+        Effect.orElseSucceed(() => null),
+        Effect.map(
+          (address) =>
+            address ??
+            // Without T3 Connect the hosted app cannot reach this server; link to the origin the client used.
+            (connectAllowed ? hostedAppUrl : requestUrls(request).issuer),
+        ),
+      );
     return McpHttpServer.McpClientAuthenticator.of({
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
           return environmentAuth.authenticateMcpClient(request).pipe(
             Effect.zipWith(
-              Clock.currentTimeMillis,
-              (client, issuedAt): McpInvocationContext.McpInvocationScope => ({
+              Effect.all([Clock.currentTimeMillis, threadLinkOrigin(request)]),
+              (client, [issuedAt, linkOrigin]): McpInvocationContext.McpInvocationScope => ({
                 environmentId,
                 requestNamespace: `client:${client.sessionId}`,
                 thread: undefined,
@@ -675,7 +685,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
                   linked: client.peerLink,
                   linkedEnvironmentId: client.linkedEnvironmentId,
                   linkExpiresAt: client.linkExpiresAt,
-                  ...(client.peerLink ? {} : { hostedAppUrl: threadLinkOrigin(request) }),
+                  ...(client.peerLink ? {} : { hostedAppUrl: linkOrigin }),
                 },
                 capabilities: new Set<McpInvocationContext.McpCapability>([
                   "orchestration",
