@@ -5,28 +5,6 @@ import * as Schema from "effect/Schema";
 
 import { readCompleteLines } from "./runFeed.ts";
 
-export function decisionAnswerArgs(
-  id: string,
-  key: string,
-  dir: string,
-  transcriptPath: string,
-  uuid: string,
-): ReadonlyArray<string> {
-  return [
-    "decision",
-    "answer",
-    id,
-    key,
-    "--dir",
-    dir,
-    "--actor",
-    "person",
-    "--from-turn",
-    `${transcriptPath}:${uuid}`,
-    "--json",
-  ];
-}
-
 const TranscriptLine = Schema.Struct({
   type: Schema.String,
   uuid: Schema.String,
@@ -94,25 +72,15 @@ export const findQuotedTurn = Effect.fn("DispatchReader.findQuotedTurn")(functio
 });
 
 const DP_ERROR_REASONS: Readonly<Record<string, PluginCardErrorReason>> = {
-  chat_quote_invalid: "chat-quote-invalid",
   protected_decision: "protected-decision",
   decision_closed: "decision-closed",
   not_found: "unknown-card",
 };
 
-export function parseDpError(stderr: string, exitCode: number | null): PluginCardError {
-  const lines = stderr.split("\n").map((line) => line.trim());
-  const code = lines
-    .flatMap((line) => {
-      const match = /^ERROR_CODE=(\S+)$/.exec(line);
-      return match?.[1] === undefined ? [] : [match[1]];
-    })
-    .at(-1);
-  const detail =
-    lines.find((line) => line !== "" && !line.startsWith("ERROR_CODE=")) ??
-    (exitCode === null ? "dp did not exit." : `dp exited with code ${exitCode}.`);
+/** What a card shows when dp refuses to record an answer. */
+export function decisionRefusal(error: { readonly code: string | null; readonly detail: string }) {
   return new PluginCardError({
-    reason: (code === undefined ? undefined : DP_ERROR_REASONS[code]) ?? "dp-failed",
-    detail,
+    reason: (error.code === null ? undefined : DP_ERROR_REASONS[error.code]) ?? "dp-failed",
+    detail: error.detail,
   });
 }

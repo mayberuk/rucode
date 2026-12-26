@@ -220,6 +220,25 @@ export const answerQuestion = Effect.fn("Questions.answer")(function* (
   yield* runCommand(["question", "answer", question.id, optionKey, ...quotedByPerson(turn)]);
 });
 
+/** As `answerByButton`, for a decision: only the person's own button press may lead here. */
+export const answerDecisionByButton = Effect.fn("Questions.answerDecisionByButton")(function* (
+  decision: { readonly dir: string; readonly id: string },
+  optionKey: string,
+) {
+  return yield* runCommand([
+    "decision",
+    "answer",
+    decision.id,
+    optionKey,
+    "--dir",
+    decision.dir,
+    "--actor",
+    "person",
+    ...operatorArgs(`decision answer ${decision.id} ${optionKey}`),
+    "--json",
+  ]);
+});
+
 /**
  * Answers in the person's name with no chat message to prove it, so only the person's own button
  * press may lead here: never a typed or relayed message, an agent's tool, a schedule or a
@@ -231,20 +250,7 @@ export const answerByButton = Effect.fn("Questions.answerByButton")(function* (
 ) {
   yield* requireQuestionId(question.id);
   const { decision } = question;
-  if (decision !== null) {
-    return yield* runCommand([
-      "decision",
-      "answer",
-      decision.id,
-      optionKey,
-      "--dir",
-      decision.dir,
-      "--actor",
-      "person",
-      ...operatorArgs(`decision answer ${decision.id} ${optionKey}`),
-      "--json",
-    ]);
-  }
+  if (decision !== null) return yield* answerDecisionByButton(decision, optionKey);
   // `question answer` takes no operator, so dp refuses this one, and its refusal is what is shown.
   return yield* runCommand([
     "question",
