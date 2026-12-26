@@ -249,6 +249,8 @@ export function useCommandSummaryText(
         labelParts.push(gt`run as ${{ user: chip.text.slice("sudo -u ".length) }}`);
       } else if (chip.kind === "filter") {
         labelParts.push(gt`output filtered by ${{ filter: chip.text }}`);
+      } else if (chip.kind === "others") {
+        labelParts.push(gt`+${{ count: chip.count }} more`);
       }
     }
   }

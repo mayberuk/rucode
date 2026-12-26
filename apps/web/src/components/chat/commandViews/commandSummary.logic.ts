@@ -106,6 +106,7 @@ export function commandSummaryRowModel(
   lifecycleStatus: WorkLogToolLifecycleStatus | undefined,
   failed: boolean,
   exitCode: number | undefined,
+  mixed = false,
 ): CommandSummaryRowModel | null {
   const variant = rowVariant(lifecycleStatus, failed, exitCode);
   if (variant === null) return null;
@@ -120,7 +121,8 @@ export function commandSummaryRowModel(
     mark: commandMark(summary.view, summary.service, summary.discovery),
     title: {
       view: summary.view,
-      tense: variant === "running" ? "present" : variant === "ran" ? "past" : "failed",
+      // Any command on a mixed line can set its exit code, such as a `grep` with no match.
+      tense: variant === "running" ? "present" : variant === "ran" || mixed ? "past" : "failed",
       subject: summary.subject,
       service: summary.service,
       ...(summary.discovery === undefined ? {} : { discovery: summary.discovery }),

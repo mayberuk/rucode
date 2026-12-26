@@ -1127,6 +1127,11 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
   >;
+  /** Open questions on delegated children, archived ones included. A coordinator's cards are left out. */
+  readonly getSubagentOpenQuestions: () => Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly key: string }>,
+    ProjectionStoreV2Error
+  >;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -14946,6 +14951,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows.map((row) => row.thread_id);
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getSubagentOpenQuestions = Effect.fn("ProjectionStore.getSubagentOpenQuestions")(
+      function* () {
+        // The text search comes first, so only the few threads that match are parsed.
+        const rows = yield* sql<{ readonly thread_id: ThreadId; readonly key: string }>`
+          SELECT t.thread_id, json_extract(question.value, '$.key') AS key
+          FROM orchestration_v2_projection_threads t
+          JOIN json_each(
+            CASE WHEN instr(t.payload_json, '"openQuestions":[{') > 0
+              AND instr(t.payload_json, '"relationshipToParent":"subagent"') > 0
+              THEN t.payload_json ELSE '{}' END,
+            '$.openQuestions'
+          ) question
+          WHERE t.deleted_at IS NULL
+            AND json_extract(question.value, '$.key') NOT LIKE ${`${CALL_KEY}%`}
+        `;
+        return rows.map((row) => ({ threadId: row.thread_id, key: row.key }));
+      },
+      Effect.mapError(shellSnapshotReadError),
+    );
+
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,
     ) {
@@ -15121,6 +15146,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
       getCoordinationMarkedThreadIds: readOnReader(getCoordinationMarkedThreadIds),
+      getSubagentOpenQuestions: readOnReader(getSubagentOpenQuestions),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),

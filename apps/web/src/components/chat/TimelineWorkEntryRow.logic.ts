@@ -2,6 +2,7 @@ import { mSource, msg } from "gt-react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { isMixedCommand } from "@t3tools/shared/commandViews";
 import * as DateTime from "effect/DateTime";
 import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
@@ -28,6 +29,7 @@ export function workEntryCommandSummary(workEntry: TimelineWorkEntry): {
     workEntry.toolLifecycleStatus,
     workEntryDisplayIndicatesToolFailure(workEntry),
     item.exitCode,
+    isMixedCommand(item.input),
   );
   if (model === null) return null;
   const startedAtMs = item.startedAt === null ? null : DateTime.toEpochMillis(item.startedAt);

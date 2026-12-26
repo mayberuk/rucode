@@ -11,14 +11,16 @@ export interface CommandCompound {
   readonly filter: string | undefined;
   /** The user named by the literal `sudo -n -u USER` wrapper. */
   readonly runAs: string | undefined;
+  /** Set on a line that `analyzeCommandLine` rejects: how many other statements it holds. */
+  readonly others?: number;
 }
 
-/** One shell command reduced to its program and arguments, or rejected by `analyzeCommandLine`. */
+/** One shell command reduced to its program and arguments. */
 export interface CommandInvocation {
   readonly program: string;
   readonly args: ReadonlyArray<string>;
   readonly asksForJson: boolean;
-  /** A flag such as `--jq` or a filter stage reshapes the output, so a decoder must not read it. */
+  /** A flag, a filter stage or another command changes the output, so a decoder must not read it. */
   readonly shaped: boolean;
   /** Absent for a simple command. */
   readonly compound?: CommandCompound;

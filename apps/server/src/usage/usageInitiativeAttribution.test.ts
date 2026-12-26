@@ -192,28 +192,27 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
     }),
   );
 
-  it.effect("prefers a nested worktree to its newer parent and the pair's repo root", () =>
-    Effect.gen(function* () {
-      const { path, temp, root, live, pair, transcript } = yield* setup;
-      const repo = path.join(temp, "repo");
-      const parent = path.join(repo, "worktrees");
-      const child = path.join(parent, "feature");
-      yield* pair("pair-root", repo);
-      yield* live("a-parent", { repos: [{ root: repo, worktrees: [parent] }] });
-      yield* live("b-child", {
-        repos: [{ root: temp }, { root: repo, worktrees: [child] }],
-        started: "2026-12-11T10:00:00Z",
-      });
-      const nested = yield* transcript("nested", cwdLine(path.join(child, "src")));
-      const pairOnly = yield* transcript("pair-only", cwdLine(repo));
+  it.effect(
+    "prefers a nested worktree to its newer parent and leaves the pair's repo root out",
+    () =>
+      Effect.gen(function* () {
+        const { path, temp, root, live, pair, transcript } = yield* setup;
+        const repo = path.join(temp, "repo");
+        const parent = path.join(repo, "worktrees");
+        const child = path.join(parent, "feature");
+        yield* pair("pair-root", repo);
+        yield* live("a-parent", { repos: [{ root: repo, worktrees: [parent] }] });
+        yield* live("b-child", {
+          repos: [{ root: temp }, { root: repo, worktrees: [child] }],
+          started: "2026-12-11T10:00:00Z",
+        });
+        const nested = yield* transcript("nested", cwdLine(path.join(child, "src")));
+        const pairOnly = yield* transcript("pair-only", cwdLine(repo));
 
-      expect(yield* attributeSessionsToInitiatives(root, [nested, pairOnly])).toEqual(
-        new Map([
-          ["nested", { slug: "b-child", rule: "registry-worktree" }],
-          ["pair-only", { slug: "pair-root", rule: "pair-dir" }],
-        ]),
-      );
-    }),
+        expect(yield* attributeSessionsToInitiatives(root, [nested, pairOnly])).toEqual(
+          new Map([["nested", { slug: "b-child", rule: "registry-worktree" }]]),
+        );
+      }),
   );
 
   it.effect("uses a registered worktree ahead of the enclosing initiative directory", () =>
@@ -246,13 +245,13 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
   );
 
   it.effect(
-    "prefers a pair dir to an initiative dir and falls through when it does not match",
+    "uses the initiative dir for a session in a pair's folder, a sibling folder or the dir itself",
     () =>
       Effect.gen(function* () {
         const { path, root, pair, transcript } = yield* setup;
         const shared = path.join(root, "directory", "checkout");
         yield* pair("pair", shared);
-        const overlapping = yield* transcript("pair-dir", cwdLine(path.join(shared, "src")));
+        const overlapping = yield* transcript("overlapping", cwdLine(path.join(shared, "src")));
         const sibling = yield* transcript("sibling", cwdLine(`${shared}-sibling`));
         const initiative = yield* transcript("initiative", cwdLine(path.join(root, "directory")));
         const atRoot = yield* transcript("at-root", cwdLine(root));
@@ -270,7 +269,7 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
           ]),
         ).toEqual(
           new Map([
-            ["pair-dir", { slug: "pair", rule: "pair-dir" }],
+            ["overlapping", { slug: "directory", rule: "initiative-dir" }],
             ["sibling", { slug: "directory", rule: "initiative-dir" }],
             ["initiative", { slug: "directory", rule: "initiative-dir" }],
           ]),
@@ -278,33 +277,25 @@ it.layer(NodeServices.layer)("session initiative attribution", (it) => {
       }),
   );
 
-  it.effect(
-    "matches normalized cwd, worktree and pair paths without matching sibling prefixes",
-    () =>
-      Effect.gen(function* () {
-        const { fs, path, temp, root, pair, worktrees, transcript } = yield* setup;
-        const checkout = path.join(temp, "checkout");
-        const worktree = path.join(checkout, "tree");
-        const worktreeAlias = path.join(temp, "tree-link");
-        const pairAlias = path.join(temp, "pair-link");
-        const cwdAlias = path.join(temp, "cwd-link");
-        yield* fs.makeDirectory(path.join(worktree, "src"), { recursive: true });
-        yield* fs.makeDirectory(path.join(checkout, "tree-elsewhere"));
-        yield* fs.symlink(worktree, worktreeAlias);
-        yield* fs.symlink(checkout, pairAlias);
-        yield* fs.symlink(checkout, cwdAlias);
-        yield* worktrees("worktree", worktreeAlias);
-        yield* pair("pair", pairAlias);
-        const tree = yield* transcript("tree", cwdLine(path.join(cwdAlias, "tree", "src")));
-        const sibling = yield* transcript("pair", cwdLine(path.join(checkout, "tree-elsewhere")));
+  it.effect("matches normalized cwd and worktree paths without matching sibling prefixes", () =>
+    Effect.gen(function* () {
+      const { fs, path, temp, root, worktrees, transcript } = yield* setup;
+      const checkout = path.join(temp, "checkout");
+      const worktree = path.join(checkout, "tree");
+      const worktreeAlias = path.join(temp, "tree-link");
+      const cwdAlias = path.join(temp, "cwd-link");
+      yield* fs.makeDirectory(path.join(worktree, "src"), { recursive: true });
+      yield* fs.makeDirectory(path.join(checkout, "tree-elsewhere"));
+      yield* fs.symlink(worktree, worktreeAlias);
+      yield* fs.symlink(checkout, cwdAlias);
+      yield* worktrees("worktree", worktreeAlias);
+      const tree = yield* transcript("tree", cwdLine(path.join(cwdAlias, "tree", "src")));
+      const sibling = yield* transcript("sibling", cwdLine(path.join(checkout, "tree-elsewhere")));
 
-        expect(yield* attributeSessionsToInitiatives(root, [tree, sibling])).toEqual(
-          new Map([
-            ["tree", { slug: "worktree", rule: "registry-worktree" }],
-            ["pair", { slug: "pair", rule: "pair-dir" }],
-          ]),
-        );
-      }),
+      expect(yield* attributeSessionsToInitiatives(root, [tree, sibling])).toEqual(
+        new Map([["tree", { slug: "worktree", rule: "registry-worktree" }]]),
+      );
+    }),
   );
 
   it.effect("uses the first cwd string, after malformed and non-string transcript lines", () =>
