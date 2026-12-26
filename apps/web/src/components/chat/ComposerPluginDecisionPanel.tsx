@@ -48,8 +48,10 @@ const answerAttemptAtom = Atom.family((_key: string) =>
 
 const UNCONFIRMED_ANSWER = msg("The connection dropped before the answer was confirmed.");
 const isPluginCardError = Schema.is(PluginCardError);
-const UNTOLD_TITLE = msg("Answer recorded, but this chat was not told");
-const UNTOLD_NEXT = msg("Send it a message so the agent carries on.");
+const UNCONFIRMED_SEND_TITLE = msg("Answer recorded, but we could not confirm this chat got it");
+const UNCONFIRMED_SEND_NEXT = msg(
+  "If it does not show here, send a message so the agent carries on.",
+);
 // Older servers can emit an identical failure after the 30-second recording window.
 const REUSED_RETRY_WAIT_MS = 31_000;
 
@@ -144,27 +146,25 @@ export const ComposerPluginDecisionPanel = memo(function ComposerPluginDecisionP
       return;
     }
     const error = isAtomCommandInterrupted(result) ? null : squashAtomCommandFailure(result);
-    // The recorded answer closes the card, and this panel with it, so only a toast can say this.
+    let message =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message
+        : messages(UNCONFIRMED_ANSWER);
     if (isPluginCardError(error) && error.reason === "message-refused") {
+      // The reason's shared prefix says the message was not queued, which may be false here.
+      message = error.detail ?? messages(UNCONFIRMED_SEND_NEXT);
+      // The recorded answer closes the card, and this panel with it, so only a toast outlives it.
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: messages(UNTOLD_TITLE),
-          description: messages(UNTOLD_NEXT),
+          title: messages(UNCONFIRMED_SEND_TITLE),
+          description: messages(UNCONFIRMED_SEND_NEXT),
           timeout: 0,
           data: { threadRef },
         }),
       );
     }
-    setAttempt({
-      status: "failed",
-      optionKey,
-      cardAtSend: decision,
-      message:
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : messages(UNCONFIRMED_ANSWER),
-    });
+    setAttempt({ status: "failed", optionKey, cardAtSend: decision, message });
   };
 
   const progressStatus = data.answer?.status;

@@ -29,8 +29,8 @@ import {
 import { locateDp } from "../runs/dpCommand.ts";
 import { PluginThreadIndex } from "./PluginThreadIndex.ts";
 
-const CHAT_NOT_TOLD =
-  "Your answer is recorded, but this chat was not told. Send it a message so the agent carries on.";
+const CHAT_NOT_CONFIRMED =
+  "Your answer is recorded, but we could not confirm this chat received it. If it does not show here, send a message so the agent carries on.";
 
 const refuse = (reason: PluginCardError["reason"], detail?: string) =>
   Effect.fail(new PluginCardError(detail === undefined ? { reason } : { reason, detail }));
@@ -123,7 +123,7 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
           // Same ids each time, so a send that did commit is replayed rather than repeated.
           Effect.retry({ times: 2 }),
           Effect.tapError((error) =>
-            Effect.logWarning("could not tell a chat about its recorded decision", {
+            Effect.logWarning("could not confirm a chat received its recorded decision", {
               threadId,
               decisionId: decision.id,
               error: error._tag,
@@ -131,7 +131,7 @@ export const make = Effect.fn("PluginCards.makeDecisionAnswerFlow")(function* (
           ),
           Effect.mapError(
             (cause) =>
-              new PluginCardError({ reason: "message-refused", detail: CHAT_NOT_TOLD, cause }),
+              new PluginCardError({ reason: "message-refused", detail: CHAT_NOT_CONFIRMED, cause }),
           ),
         );
       return {
