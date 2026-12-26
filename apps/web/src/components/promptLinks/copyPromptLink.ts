@@ -21,15 +21,15 @@ import {
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { configuredHostedAppUrl } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { getMessages, msg } from "gt-react";
 
-/** A shareable link to a prompt on the hosted app, or null when the prompt cannot fit in one. */
+/** A shareable link that opens a prompt at `origin`, or null when the prompt cannot fit in one. */
 export function promptLinkFor(
   prompt: string,
+  origin: string,
   context?: {
     readonly repository: PromptLinkRepository | null;
     readonly provider: string | null;
@@ -39,7 +39,7 @@ export function promptLinkFor(
   const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : trimMessageText(prompt);
   if (trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
   if (sanitizeLinkedPrompt(trimmed).text.length === 0) return null;
-  return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
+  return buildNewThreadLink({ prompt: trimmed, ...context, origin });
 }
 
 export function promptLinkRepositoryOf(
@@ -58,12 +58,13 @@ export function composerPromptLink(input: {
   readonly threadModelSelection: ModelSelection | null;
   readonly threadStarted: boolean;
   readonly withContext: boolean;
+  readonly origin: string;
 }): string | null {
   const draft = useComposerDraftStore.getState().getComposerDraft(input.target);
   if (!draft) return null;
   // A link carries plain text, so context chips become their labels, as on a sent message.
   const prompt = replaceComposerContextReferences(draft.prompt, (reference) => reference.label);
-  if (!input.withContext) return promptLinkFor(prompt);
+  if (!input.withContext) return promptLinkFor(prompt, input.origin);
   const selection =
     (draft.activeProvider && draftModelSelectionApplies(draft, input.threadStarted)
       ? draft.modelSelectionByProvider[draft.activeProvider]
@@ -72,7 +73,7 @@ export function composerPromptLink(input: {
     ? (input.providers.find((candidate) => candidate.instanceId === selection.instanceId)?.driver ??
       null)
     : null;
-  return promptLinkFor(prompt, {
+  return promptLinkFor(prompt, input.origin, {
     repository: promptLinkRepositoryOf(input.project),
     provider,
     model: provider === null ? null : (selection?.model ?? null),

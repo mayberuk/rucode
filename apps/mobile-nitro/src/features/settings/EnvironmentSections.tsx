@@ -13,6 +13,7 @@ import {
   signsInThroughConnect,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { readLinkAddress } from "@t3tools/client-runtime/link-address";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   runAtomCommand,
@@ -22,12 +23,16 @@ import {
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
+  AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type EnvironmentId,
+  isManagedSettingPath,
+  type ServerConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
@@ -52,7 +57,7 @@ import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { ActionRow, ConfirmRow, Note, TextBlock } from "./controls.tsx";
+import { ActionRow, ConfirmRow, FieldRow, Note, TextBlock } from "./controls.tsx";
 import { checkEnvironmentUpdate } from "./environmentUpdate.ts";
 
 function failureText(
@@ -200,6 +205,81 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
           />
         );
       })}
+    </GroupedSection>
+  );
+}
+
+export function LinkAddressSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly connected: boolean;
+  readonly config: Pick<ServerConfig, "environment" | "managedPolicy" | "settings">;
+}) {
+  const m = useMessages();
+  const { environmentId, config } = props;
+  const canWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const saved = config.settings.linkAddress;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (config.environment.capabilities.linkAddress !== true) return null;
+  const policy = config.managedPolicy;
+  const managed = policy !== undefined && isManagedSettingPath(policy, "linkAddress");
+  const disabled = !props.connected || !canWrite || managed || saving;
+
+  const save = () => {
+    const linkAddress = readLinkAddress(draft ?? saved);
+    if (linkAddress === null) {
+      setFailure(m(msg("Enter a web address, such as https://machine.example.com.")));
+      return;
+    }
+    setSaving(true);
+    setFailure(null);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
+      environmentId,
+      input: { patch: { linkAddress } },
+    }).then((result) => {
+      setSaving(false);
+      setFailure(failureText(result, mNow));
+      if (result._tag === "Success") setDraft(null);
+    });
+  };
+
+  return (
+    <GroupedSection
+      title={m(msg("Copied links"))}
+      footer={
+        failure ??
+        (managed
+          ? m(msg`Managed by ${{ organization: policy.organization }}.`)
+          : m(
+              msg(
+                "Thread and prompt links you copy open at this address, whichever app you copy them from.",
+              ),
+            ))
+      }
+    >
+      <FieldRow
+        key={saved}
+        label={m(msg("Link address"))}
+        placeholder={DEFAULT_HOSTED_APP_URL}
+        defaultValue={saved}
+        disabled={disabled}
+        verbatim
+        onChange={(text) => {
+          setDraft(text.trim() === saved ? null : text);
+          setFailure(null);
+        }}
+      />
+      {draft === null ? null : (
+        <ActionRow
+          icon="checkmark.circle"
+          title={m(msg("Save link address"))}
+          busyTitle={m(msg("Saving…"))}
+          busy={saving}
+          disabled={disabled}
+          onPress={save}
+        />
+      )}
     </GroupedSection>
   );
 }

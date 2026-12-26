@@ -52,6 +52,7 @@ import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/thre
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+import { readLinkOrigin } from "../state/linkAddress";
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
@@ -69,7 +70,6 @@ import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
 import { useContinueInTerminal } from "./useContinueInTerminal";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
@@ -453,7 +453,12 @@ export function useThreadActionMenu(input: {
           return;
         case "copy-thread":
           void copyThreadReference(
-            threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
+            threadChipCopyTarget(
+              threadRef,
+              thread.title,
+              readLinkOrigin(threadRef.environmentId),
+              m,
+            ),
           );
           return;
         case "copy-thread-id":

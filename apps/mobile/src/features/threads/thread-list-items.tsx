@@ -18,6 +18,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { readLinkOrigin } from "../../state/link-address";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -2175,7 +2176,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: ThreadListRowPro
         const target = threadChipCopyTarget(
           { environmentId: thread.environmentId, threadId: thread.id },
           thread.title,
-          undefined,
+          readLinkOrigin(thread.environmentId),
           m,
         );
         void copyThreadReference(target).then((didCopy) => {

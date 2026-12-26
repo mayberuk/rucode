@@ -72,6 +72,7 @@ import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { readLinkOrigin } from "../../state/linkAddress.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -1339,7 +1340,7 @@ function ThreadListRowView(props: ThreadRowData) {
           threadChipCopyTarget(
             { environmentId: thread.environmentId, threadId: thread.id },
             thread.title,
-            undefined,
+            readLinkOrigin(thread.environmentId),
             m,
           ).value,
         );

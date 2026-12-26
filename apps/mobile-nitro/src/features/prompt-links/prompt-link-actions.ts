@@ -55,6 +55,6 @@ export async function applyLinkedPromptToThreadDraft(
   if (index === 1) replaceDraftWithPrompt(ref, draftKey, prompt.text);
 }
 
-export function copyPromptLink(prompt: string): void {
-  copyText(buildNewThreadLink({ prompt }));
+export function copyPromptLink(prompt: string, origin: string | undefined): void {
+  copyText(buildNewThreadLink({ prompt, ...(origin === undefined ? {} : { origin }) }));
 }

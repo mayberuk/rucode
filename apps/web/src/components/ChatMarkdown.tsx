@@ -172,6 +172,7 @@ import {
   preloadPullRequestDetailPanel,
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
+import { linkAddressesAtom } from "../state/linkAddress";
 import { useEnvironmentQuery } from "../state/query";
 import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
@@ -485,8 +486,11 @@ function safeUrl(value: string): string {
     : "";
 }
 
-const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
-  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
+const parseChatThreadLinkHref = (
+  href: string,
+  environmentId: EnvironmentId | null,
+  linkAddresses: ReadonlyArray<string>,
+) => parseThreadLinkHref(href, [...threadLinkOrigins(environmentId), ...linkAddresses]);
 
 function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
@@ -1657,6 +1661,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citations = use(ChatMarkdownCitationsContext);
+    // Messages can render before a server says its link address, so read it here to follow it.
+    const linkAddresses = useAtomValue(linkAddressesAtom);
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
@@ -1673,12 +1679,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
-    const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
+    const threadLink = href ? parseChatThreadLinkHref(href, environmentId, linkAddresses) : null;
     if (threadLink) {
       const written = hastPlainTextDeep(node);
       // An autolink's text is its own URL, which is no label.
       const label =
-        written && parseChatThreadLinkHref(written, environmentId) === null ? written : null;
+        written && parseChatThreadLinkHref(written, environmentId, linkAddresses) === null
+          ? written
+          : null;
       return environmentId ? (
         <MarkdownThreadLink
           environmentId={environmentId}

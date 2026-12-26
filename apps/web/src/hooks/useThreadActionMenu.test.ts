@@ -114,6 +114,7 @@ vi.mock("gt-react", async (importOriginal) => {
   return { ...gt, useGT: () => (text: string) => text, useMessages: () => gt.mSource };
 });
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../state/linkAddress", () => ({ readLinkOrigin: () => "https://app.t3.codes" }));
 vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: "app-registry" }));
 vi.mock("../state/threadRecap", () => ({
   openThreadRecap: (...args: unknown[]) => {

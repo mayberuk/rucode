@@ -7,7 +7,12 @@ export function parseUrl(value: string, base?: string): URL | null {
   }
 }
 
+/** The origin of an http(s) address, or null for anything else. */
+export function httpOrigin(value: string): string | null {
+  const url = parseUrl(value);
+  return url?.protocol === "http:" || url?.protocol === "https:" ? url.origin : null;
+}
+
 export function isWebUrl(value: string): boolean {
-  const protocol = parseUrl(value)?.protocol;
-  return protocol === "http:" || protocol === "https:";
+  return httpOrigin(value) !== null;
 }

@@ -26,7 +26,11 @@ https://devbox.example.ts.net/new?pr=owner/name/123&prompt=Fix%20the%20failing%2
 
 ## How links open
 
-From the web app, **Copy thread** and **Copy prompt link** use the address you opened RuCode at. The desktop and mobile apps still copy `https://app.t3.codes/...` links. Those links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
+From the web app, **Copy thread** and **Copy prompt link** use the address you opened RuCode at. The desktop and mobile apps copy `https://app.t3.codes/...` links.
+
+To copy links that open on your own address instead, set **Settings → Sharing & access → Link address** (on mobile, **Settings → Environments →** your machine), for example to its Tailscale address. It belongs to the machine, so set it once and every app you copy from uses it for that machine's threads. The address must be one your other devices can open.
+
+`app.t3.codes` links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
@@ -40,4 +44,4 @@ RuCode strips invisible characters (such as zero-width and hidden tag characters
 
 ## Share a thread
 
-**Copy thread** copies a link with the path `/threads/<environment>/<thread>`. Paste it into a composer in the app you copied it from to see it as a thread chip. Only someone connected to the machine running that thread can view it.
+**Copy thread** copies a link with the path `/threads/<environment>/<thread>`. Paste it into a composer in the app you copied it from, or in any app connected to a machine whose **Link address** it uses, to see it as a thread chip. Only someone connected to the machine running that thread can view it.

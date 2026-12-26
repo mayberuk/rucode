@@ -124,7 +124,6 @@ import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
@@ -141,6 +140,7 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+import { useLinkOrigin } from "../state/linkAddress";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
@@ -667,6 +667,9 @@ function OpenCommandPaletteDialog(props: {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
   };
+  const activeLinkOrigin = useLinkOrigin(
+    activeThread?.environmentId ?? activeDraftThread?.environmentId,
+  );
   // The thread menu's Copy link, kept findable when the context-sensitive row copies something else.
   const activeThreadLinkCopyTarget = activeThread
     ? resolveActiveReferenceCopyTarget(
@@ -676,7 +679,7 @@ function OpenCommandPaletteDialog(props: {
             threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
             title: activeThread.title,
           },
-          hostedAppUrl: configuredHostedAppUrl(),
+          linkOrigin: () => activeLinkOrigin,
         },
         messages,
       )
@@ -1819,6 +1822,7 @@ function OpenCommandPaletteDialog(props: {
           ),
           threadModelSelection: activeThread?.modelSelection ?? null,
           threadStarted: threadHasStarted(activeThread),
+          origin: activeLinkOrigin,
         };
   const plainPromptLink = promptLinkInput
     ? composerPromptLink({ ...promptLinkInput, providers: [], withContext: false })
