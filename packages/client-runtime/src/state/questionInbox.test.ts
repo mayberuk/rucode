@@ -59,14 +59,18 @@ const makeHarness = Effect.fn("TestQuestionInbox.makeHarness")(function* (
     attempt: 1,
     generation: 1,
   };
-  const session = {
-    client,
-    initialConfig: Effect.succeed({ environment: { capabilities: {} } }),
-  } as unknown as RpcSession.RpcSession;
+  const sessionWith = (sessionClient: Client) =>
+    Option.some({
+      client: sessionClient,
+      initialConfig: Effect.succeed({ environment: { capabilities: {} } }),
+    } as unknown as RpcSession.RpcSession);
+  const session = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+    sessionWith(client),
+  );
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: ENVIRONMENT,
     state: yield* SubscriptionRef.make(state),
-    session: yield* SubscriptionRef.make(Option.some(session)),
+    session,
     prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
       Option.some({
         environmentId: ENVIRONMENT.environmentId,
@@ -124,7 +128,13 @@ const makeHarness = Effect.fn("TestQuestionInbox.makeHarness")(function* (
     },
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-  return { atoms, registry };
+  /** Drops the connection, then opens a new one to a server that answers as `next` does. */
+  const reconnect = (next: Client) =>
+    SubscriptionRef.set(session, Option.none()).pipe(
+      Effect.andThen(Effect.yieldNow),
+      Effect.andThen(SubscriptionRef.set(session, sessionWith(next))),
+    );
+  return { atoms, registry, reconnect };
 });
 
 /** Answers each call in turn, repeating the last one, and keeps what was sent. */
@@ -171,17 +181,40 @@ describe("the question list", () => {
     }),
   );
 
-  it.effect("shows an older server as having no list", () =>
+  it.effect("shows an older server as having no list, and its list once it is updated", () =>
     Effect.gen(function* () {
-      const { atoms, registry } = yield* makeHarness({
+      let calls = 0;
+      const secondCall = yield* Deferred.make<void>();
+      const older: Client = {
         [WS_METHODS.questionInboxSubscribe]: () =>
-          Stream.die("Unknown request tag: questionInbox.subscribe"),
-      });
+          Stream.unwrap(
+            Effect.gen(function* () {
+              calls += 1;
+              if (calls === 2) yield* Deferred.succeed(secondCall, undefined);
+              return Stream.die("Unknown request tag: questionInbox.subscribe");
+            }),
+          ),
+      };
+      const { atoms, registry, reconnect } = yield* makeHarness(older);
       const state = atoms.stateAtomFamily(stateTarget);
       registry.mount(state);
+      expect(yield* AtomRegistry.getResult(registry, state)).toBeNull();
 
-      expect(yield* settled(registry, state)).toBeNull();
-      expect(registry.get(state)._tag).toBe("Success");
+      yield* reconnect(older);
+      yield* Deferred.await(secondCall);
+      expect(yield* AtomRegistry.getResult(registry, state)).toBeNull();
+
+      yield* reconnect({
+        [WS_METHODS.questionInboxSubscribe]: () => Stream.concat(Stream.make("list"), Stream.never),
+      });
+      const values = AtomRegistry.toStream(registry, state).pipe(
+        Stream.map((result) => Option.getOrUndefined(AsyncResult.value(result))),
+      );
+      yield* values.pipe(
+        Stream.filter((value) => value === ("list" as never)),
+        Stream.runHead,
+      );
+      expect(calls).toBe(2);
     }),
   );
 

@@ -904,6 +904,9 @@ export const layerQuestions = Layer.effectDiscard(
       }),
     ),
   ),
+  // `catchCause` drops the question services from the type. This stays in it, so the type check of
+  // the composed server still sees this layer.
+  Layer.merge(Layer.effect(QuestionHolds, QuestionHolds)),
 );
 
 const layerIdleCompactionWorker = Layer.effectDiscard(

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it } from "@effect/vitest";
+import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   type CoordinatorCall,
   CoordinatorCallId,
@@ -39,6 +39,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import type { layerQuestions, layerRuntimeCoreDependenciesBase } from "../server.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
 import * as QuestionInbox from "./QuestionInbox.ts";
@@ -1180,3 +1181,14 @@ it.effect("sends why a typed yes was refused, until the reason is gone", () =>
     expect((yield* h.nextState).lastRefusal).toBeNull();
   }),
 );
+
+// Checked by the type check, not at run time. `ws.ts` looks the question services up optionally, so
+// a server composed without them still typechecks.
+it("is wired into the composed server", () => {
+  expectTypeOf<
+    Extract<
+      Layer.Success<typeof layerRuntimeCoreDependenciesBase>,
+      Layer.Success<typeof layerQuestions>
+    >
+  >().not.toBeNever();
+});

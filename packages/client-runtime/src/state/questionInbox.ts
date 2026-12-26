@@ -1,9 +1,13 @@
 import { type EnvironmentId, type QuestionInboxState, WS_METHODS } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -13,6 +17,35 @@ import {
 const isOlderServer = (cause: Cause.Cause<unknown>) =>
   cause.reasons.some(
     (reason) => reason._tag === "Die" && String(reason.defect).startsWith("Unknown request tag:"),
+  );
+
+/**
+ * Null while the server has no list. The defect ends the subscription, so this subscribes again
+ * once the environment has another session: its server may have been updated.
+ */
+const nullOnOlderServer = <E, R>(
+  stream: Stream.Stream<QuestionInboxState, E, R>,
+): Stream.Stream<QuestionInboxState | null, E, R | EnvironmentSupervisor> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const { session } = yield* EnvironmentSupervisor;
+      const current = Option.getOrNull(yield* SubscriptionRef.get(session));
+      const nextSession = SubscriptionRef.changes(session).pipe(
+        Stream.filter((next) => Option.isSome(next) && next.value !== current),
+        Stream.take(1),
+      );
+      return stream.pipe(
+        Stream.map((state): QuestionInboxState | null => state),
+        Stream.catchCause((cause) =>
+          isOlderServer(cause)
+            ? Stream.concat(
+                Stream.succeed(null),
+                Stream.flatMap(nextSession, () => nullOnOlderServer(stream)),
+              )
+            : Stream.failCause(cause),
+        ),
+      );
+    }),
   );
 
 const perQuestion = {
@@ -39,13 +72,7 @@ export function createQuestionInboxEnvironmentAtoms<R, E>(
     stateAtomFamily: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:question-inbox:state",
       tag: WS_METHODS.questionInboxSubscribe,
-      transform: (stream) =>
-        stream.pipe(
-          Stream.map((state): QuestionInboxState | null => state),
-          Stream.catchCause((cause) =>
-            isOlderServer(cause) ? Stream.succeed(null) : Stream.failCause(cause),
-          ),
-        ),
+      transform: nullOnOlderServer,
     }),
     answer: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:question-inbox:answer",
