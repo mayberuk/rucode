@@ -1,6 +1,9 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { hasListedQuestion } from "@t3tools/client-runtime/state/question-inbox-view";
-import { resolveWaitingAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { listedQuestionsOf } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  askBesidesListed,
+  resolveWaitingAsk,
+} from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import {
@@ -16,7 +19,7 @@ import type { InboxView } from "./useQuestionInbox";
 
 /**
  * Every chat whose row status waits for the person, oldest first, also when it is settled or
- * snoozed. A question on the list only leaves out the chat's own words.
+ * snoozed. `unlistedAsk` is null when the list already shows all it asks.
  */
 export function useWaitingChats(view: InboxView) {
   const delegatedUnderParent = useDelegatedUnderParent();
@@ -51,7 +54,16 @@ export function useWaitingChats(view: InboxView) {
         hasDispatchDecision: decisionRowKeys.has(key),
       });
       const ask = resolveWaitingAsk(thread, status);
-      return ask === null ? [] : [{ thread, ask, listed: hasListedQuestion(view, thread) }];
+      if (ask === null) return [];
+      const listed = listedQuestionsOf(view, thread);
+      return [
+        {
+          thread,
+          ask,
+          unlistedAsk: askBesidesListed(thread, ask, listed),
+          listedCount: listed.length,
+        },
+      ];
     })
     .toSorted((left, right) => (left.ask.askedAt ?? "").localeCompare(right.ask.askedAt ?? ""));
 }

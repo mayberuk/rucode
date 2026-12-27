@@ -9,6 +9,7 @@ import {
   type ConfirmSection,
   parseConfirmSection,
   parseSentAnswers,
+  questionsEndedElsewhere,
   splitSentAnswerText,
 } from "./confirmBlock.logic";
 
@@ -46,14 +47,33 @@ const confirmHistory = Atom.family((key: string) => {
 
 const unloadedConfirmMessageId = Atom.make<MessageId | null | undefined>(undefined);
 
+const noConfirmMessageId = Atom.make<MessageId | null>(null);
+
+/** The message whose questions ended without an answer in this chat. */
+export const endedConfirmMessageIdAtom = Atom.family((key: string | null) =>
+  key === null
+    ? noConfirmMessageId
+    : Atom.make((get) => {
+        const ref = parseThreadKey(key);
+        const messageId = get(confirmHistory(key)).answerableMessageId;
+        const projection = get(environmentThreadDetails.quietThreadAtom(ref))?.projection;
+        if (messageId === null || !projection) return null;
+        const items = get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)).map(
+          ({ item }) => item,
+        );
+        return questionsEndedElsewhere(items, messageId, projection, Date.now()) ? messageId : null;
+      }).pipe(Atom.setIdleTTL(0)),
+);
+
 export const answerableConfirmMessageIdAtom = Atom.family((key: string | null) =>
   key === null
     ? unloadedConfirmMessageId
-    : Atom.make((get) =>
-        get(environmentThreadDetails.statusAtom(parseThreadKey(key))) === "live"
-          ? get(confirmHistory(key)).answerableMessageId
-          : undefined,
-      ).pipe(Atom.setIdleTTL(0)),
+    : Atom.make((get) => {
+        if (get(environmentThreadDetails.statusAtom(parseThreadKey(key))) !== "live")
+          return undefined;
+        const messageId = get(confirmHistory(key)).answerableMessageId;
+        return messageId === get(endedConfirmMessageIdAtom(key)) ? null : messageId;
+      }).pipe(Atom.setIdleTTL(0)),
 );
 
 const sentQuestions = Atom.family((key: string) =>

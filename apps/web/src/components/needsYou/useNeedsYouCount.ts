@@ -5,7 +5,7 @@ import { useWaitingChats } from "./useWaitingChats";
 export function useNeedsYouCount() {
   const inbox = useQuestionInbox();
   const chats = useWaitingChats(inbox.view);
-  const waiting = inbox.view.needsYou + chats.filter(({ listed }) => !listed).length;
+  const waiting = inbox.view.needsYou + chats.filter(({ listedCount }) => listedCount === 0).length;
   return {
     inbox,
     chats,

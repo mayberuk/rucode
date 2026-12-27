@@ -1,4 +1,4 @@
-import type { CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord, QuestionInboxItem } from "@t3tools/contracts";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
@@ -61,15 +61,61 @@ export function resolveWaitingAsk(
   }
 }
 
-type ThreadSource = EnvironmentThreadShell["source"];
+/** What a waiting thread asks besides its questions in `listed`, or null when they are all there. */
+export function askBesidesListed(
+  thread: EnvironmentThreadShell,
+  ask: ThreadAsk,
+  listed: ReadonlyArray<Pick<QuestionInboxItem, "source" | "question">>,
+): ThreadAsk | null {
+  if (listed.length === 0) return ask;
+  if (ask.kind === "decision") return null;
+  const questions = ask.kind === "question" ? recordedQuestions(thread) : [];
+  if (questions.length === 0) return ask;
+  const unlisted = questions.filter((question) => !isOnList(question, listed));
+  if (unlisted.length > 0) return questionAsk(thread, unlisted);
+  // The shell carries only the first few, and the words of the rest are unknown.
+  const { openQuestionCount, pendingRuntimeRequest } = thread.source;
+  return pendingRuntimeRequest?.callCardsOnly || (openQuestionCount ?? 0) <= questions.length
+    ? null
+    : { ...ask, text: null };
+}
 
-function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell): ThreadAsk {
+type ThreadSource = EnvironmentThreadShell["source"];
+type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
+
+const CARD_KEY = "call-";
+
+/** The list shows an agent's text without its Markdown. */
+const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
+
+function isOnList(
+  { key, summary, text }: OpenQuestion,
+  listed: ReadonlyArray<Pick<QuestionInboxItem, "source" | "question">>,
+): boolean {
+  if (key.startsWith(CARD_KEY)) return listed.some(({ source }) => source === "call");
+  const asked = bareText(text ?? summary);
+  const start = asked.replace(/(?:\.\.\.|…)$/, "");
+  return listed.some(({ question }) => {
+    const shown = bareText(question);
+    return start === asked ? shown === asked : shown.startsWith(start);
+  });
+}
+
+// Recorded questions stay on the shell while a run answers them, so when something else asks for
+// the input their words would name the wrong question.
+function recordedQuestions({ source, pendingSubagentRequest }: EnvironmentThreadShell) {
   const request = source.pendingRuntimeRequest;
-  // Recorded questions stay listed while a run answers them, so when something else asks for the
-  // input their words would name the wrong question.
   const asksElsewhere =
     request === null ? pendingSubagentRequest != null : !isRecordedQuestion(request.id);
-  const questions = asksElsewhere ? [] : (source.openQuestions ?? []);
+  return asksElsewhere ? [] : (source.openQuestions ?? []);
+}
+
+function questionAsk(
+  thread: EnvironmentThreadShell,
+  questions: ReadonlyArray<OpenQuestion> = recordedQuestions(thread),
+): ThreadAsk {
+  const { source } = thread;
+  const request = source.pendingRuntimeRequest;
   const [first, ...others] = questions;
   if (first === undefined) {
     return {

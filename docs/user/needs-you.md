@@ -24,7 +24,9 @@ its own chat. A thread with a question on the list is counted once.
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
 its questions is on the list above, and also when you snoozed or settled it. Settling a thread sets its own
 questions aside, so a settled one is listed only when something else waits, such as a guest's message.
-Choose a line to answer in its chat. A thread under a tag you hid is left out.
+Each line says what the thread waits for, or that its question is in the list above. A question can be in both
+places in other words. Choose a line to
+answer in its chat. A thread under a tag you hid is left out.
 
 Questions are grouped by project. The first one is open, and the next opens when you answer. A question
 that is about to be decided without you comes first and shows the time left. The others are newest
