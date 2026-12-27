@@ -21,6 +21,7 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { isQuestionDismissedTag, questionDismissedTag } from "@t3tools/shared/questionDismissal";
 
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { AccountTurnPlannerSlot } from "../../../accounts/switching/AccountTurnPlanner.ts";
 import {
   accountChoiceActor,
@@ -368,13 +369,21 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
           Effect.mapError(unavailable),
         );
+        const runsOn = modelSelection?.instanceId ?? thread.providerInstanceId;
         const account = yield* resolveAccountChoice(
-          input,
+          yield* checkAccountRequest({
+            work: "change",
+            thread,
+            person: actor === "user",
+            request: {
+              account: input.account,
+              pool: input.pool,
+              ...(runsOn !== thread.providerInstanceId && { instanceId: runsOn }),
+            },
+            runsOn,
+          }),
           modelSelection ?? thread.modelSelection,
           {
-            explicitInstance:
-              modelSelection !== undefined &&
-              modelSelection.instanceId !== thread.providerInstanceId,
             thread,
             person: actor === "user",
             projectPools: resolveProjectSettings(settings, thread.projectId).settings.accountPools,

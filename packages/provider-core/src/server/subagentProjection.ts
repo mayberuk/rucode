@@ -50,7 +50,9 @@ export function subagentThreadTitle(input: {
   return detail.length <= 72 ? detail : `${graphemePrefix(detail, 69)}...`;
 }
 
-export function inheritedThreadAccount(parent: OrchestrationV2AppThread) {
+export function inheritedThreadAccount(
+  parent: Pick<OrchestrationV2AppThread, "id" | "accountPool" | "accountChoice" | "accountMode">,
+) {
   const choice = threadAccountChoice(parent);
   return {
     ...(parent.accountPool && {

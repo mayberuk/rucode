@@ -4,9 +4,7 @@ import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   AuthSessionId,
   CommandId,
-  personChoseThreadAccount,
   type PoolBookPool,
-  threadAccountChoice,
   type ThreadPoolChoice,
   ProviderDriverKind,
   type RunId,
@@ -149,7 +147,12 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
-import type * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
+import {
+  type CheckedAccountRequest,
+  checkAccountRequest,
+  instanceAccountKey,
+  personMustChooseAccount,
+} from "../accounts/switching/accountRequest.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { PERSON_CLI_BROWSER } from "./personCliBrowser.ts";
@@ -1678,12 +1681,13 @@ export const accountChoiceActor = Effect.fn("OrchestratorMcpService.accountChoic
     : "agent";
 });
 
-type AccountTarget = Pick<OrchestratorMcpTarget, "account" | "pool">;
+const namedAccount = (target: OrchestratorMcpTarget | undefined) => ({
+  account: target?.account,
+  pool: target?.pool,
+  instanceId: target?.providerInstanceId,
+});
 
 const invalidAccountChoice = (message: string) => failure("invalid_request", message);
-
-const personMustChooseAccount = () =>
-  invalidAccountChoice("personRequired: A person must choose the account or pool.");
 
 export const accountChoiceFailure = (error: OrchestratorMcpFailure) =>
   error.message === "personRequired"
@@ -1724,23 +1728,6 @@ function poolLabel({ provider, settings: { name, owner } }: PoolBookPool) {
   if (name) return name;
   if (owner === null) return "Pool";
   return `${owner === "personal" ? "Personal" : "Work"} ${provider === "claudeAgent" ? "Claude" : "Codex"}`;
-}
-
-function instanceAccountKey(
-  { book, registry }: AccountSwitchingState.AccountSwitchingSnapshot,
-  instanceId: ProviderInstanceId,
-) {
-  const local = (id: ProviderInstanceId) =>
-    book.instances.find(
-      (row) => row.environmentId === registry.environmentId && row.instanceId === id,
-    );
-  const instance = local(instanceId);
-  const login = instance?.sharesLoginOf ? local(instance.sharesLoginOf) : instance;
-  return (
-    login?.accountKey ??
-    registry.signIns.find((row) => row.instanceId === (instance?.sharesLoginOf ?? instanceId))
-      ?.accountKey
-  );
 }
 
 const PASSED_OVER: Partial<Record<AccountBlock, string>> = {
@@ -1790,14 +1777,10 @@ const namedAccountNotice = Effect.fn("OrchestratorMcpService.namedAccountNotice"
 
 export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAccountChoice")(
   function* (
-    target: AccountTarget,
+    target: CheckedAccountRequest,
     selection: ModelSelection,
     context: {
-      readonly explicitInstance?: boolean;
-      readonly thread?: Pick<
-        OrchestrationV2AppThread,
-        "accountPool" | "accountChoice" | "accountMode" | "acceptedCrossings" | "agentAccountPick"
-      >;
+      readonly thread?: Pick<OrchestrationV2AppThread, "accountPool" | "acceptedCrossings">;
       /** Only for a child that inherits this pool. */
       readonly parentPool?: ThreadPoolChoice | undefined;
       readonly projectPools:
@@ -1806,11 +1789,11 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       readonly person?: boolean;
     },
   ) {
-    if (target.account === undefined && target.pool === undefined && !context.explicitInstance)
-      return {};
+    const named: string | undefined = target.account;
+    if (named === undefined && target.pool === undefined && !target.instanceId) return {};
     const { current } = yield* AccountTurnPlanner.AccountTurnPlannerSlot;
     if (!current?.waitSnapshot) {
-      if (target.account === undefined && target.pool === undefined) return {};
+      if (named === undefined && target.pool === undefined) return {};
       return yield* invalidAccountChoice("Account pools are unavailable on this machine.");
     }
     const snapshot = yield* current.waitSnapshot;
@@ -1829,27 +1812,24 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       target.pool === undefined
         ? undefined
         : yield* namedAccountTarget("pool", target.pool, pools, (row) => row.id, poolLabel);
-    const namedCopy = target.account === undefined ? undefined : instanceOf(target.account);
+    const namedCopy = named === undefined ? undefined : instanceOf(named);
     const account =
-      target.account !== undefined
-        ? (accounts.find((row) => row.key === target.account) ??
+      named !== undefined
+        ? (accounts.find((row) => row.key === named) ??
           (namedCopy && !namedCopy.sharesLoginOf
             ? accounts.find((row) => row.key === namedCopy.accountKey)
             : undefined) ??
           (yield* namedAccountTarget(
             "account",
-            target.account,
+            named,
             accounts,
             (row) => row.key,
             (row) => row.settings.name,
           )))
-        : context.explicitInstance && !instance?.sharesLoginOf && pool === undefined
+        : target.instanceId && !instance?.sharesLoginOf && pool === undefined
           ? bound
           : undefined;
     if (!account && !pool) return {};
-    if (!context.person && context.thread && personChoseThreadAccount(context.thread)) {
-      return yield* personMustChooseAccount();
-    }
 
     const provider =
       bound?.provider ?? (instance?.poolId ? resolve(instance.poolId)?.provider : undefined);
@@ -1914,7 +1894,7 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       accountCrossing &&
       context.person &&
       !context.thread &&
-      target.account === undefined &&
+      named === undefined &&
       !pool &&
       ownPool &&
       (!crossesOwner(book, account.key, ownPool.id) ||
@@ -3970,16 +3950,19 @@ const make = Effect.gen(function* () {
           : { modelSelection: committedThread.modelSelection, supportedRuntimeModes: undefined };
       const account = isRetryOfAcceptedDelegation
         ? {}
-        : yield* resolveAccountChoice(input.target ?? {}, target.modelSelection, {
-            explicitInstance:
-              input.target?.providerInstanceId !== undefined &&
-              !(
-                threadAccountChoice(parent.thread)._tag === "pinned" &&
-                input.target.providerInstanceId === parent.thread.providerInstanceId
-              ),
-            parentPool: parent.thread.accountPool,
-            projectPools: yield* projectAccountPools(parent.thread.projectId),
-          });
+        : yield* resolveAccountChoice(
+            yield* checkAccountRequest({
+              work: "delegate",
+              thread: parent.thread,
+              request: namedAccount(input.target),
+              runsOn: target.modelSelection.instanceId,
+            }),
+            target.modelSelection,
+            {
+              parentPool: parent.thread.accountPool,
+              projectPools: yield* projectAccountPools(parent.thread.projectId),
+            },
+          );
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -4486,10 +4469,16 @@ const make = Effect.gen(function* () {
                     };
               const account = launch.isRetry
                 ? {}
-                : yield* resolveAccountChoice(request.target ?? {}, target.modelSelection, {
-                    explicitInstance: request.target?.providerInstanceId !== undefined,
-                    projectPools: yield* projectAccountPools(parent.thread.projectId),
-                  });
+                : yield* resolveAccountChoice(
+                    yield* checkAccountRequest({
+                      work: "create",
+                      thread: parent.thread,
+                      request: namedAccount(request.target),
+                      runsOn: target.modelSelection.instanceId,
+                    }),
+                    target.modelSelection,
+                    { projectPools: yield* projectAccountPools(parent.thread.projectId) },
+                  );
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",

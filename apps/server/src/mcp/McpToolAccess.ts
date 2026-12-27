@@ -27,6 +27,7 @@ import {
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -326,6 +327,8 @@ export const startsThreads = <P, A, E, R>(
   },
   handle: (params: P, modes: StartedModes) => Effect.Effect<A, E, R>,
   linked: "stamped" | { readonly refused: string },
+  /** What else this machine checks before the call goes to a linked environment. */
+  checkRemote?: (caller: Caller, params: P) => Effect.Effect<unknown, OrchestratorMcpFailure>,
 ) => {
   const started = Effect.fn("McpToolAccess.started")(function* (caller: Caller, params: P) {
     const requested = modes(params);
@@ -345,7 +348,11 @@ export const startsThreads = <P, A, E, R>(
         if (linked !== "stamped") yield* assertNotLinked(caller, linked.refused);
         return yield* handle(params, yield* started(caller, params));
       }),
-    (params: P) => Effect.flatMap(writingCaller, (caller) => started(caller, params)),
+    (params: P) =>
+      writingCaller.pipe(
+        Effect.tap((caller) => checkRemote?.(caller, params) ?? Effect.void),
+        Effect.flatMap((caller) => started(caller, params)),
+      ),
   );
 };
 
@@ -558,10 +565,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
-        const result = yield* forwarding.value.call(scope, tool, target, {
-          ...params,
-          environmentId,
-        });
+        // `remote` has checked an account or pool in them.
+        const sent = { ...params, environmentId } as Pick<
+          CheckedAccountRequest,
+          "account" | "pool"
+        >;
+        const result = yield* forwarding.value.call(scope, tool, target, sent);
         return forwarded === undefined ? result : yield* forwarded(params, target, result);
       });
     }

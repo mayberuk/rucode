@@ -39,7 +39,7 @@ import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentPro
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
-import { pinRefusesDelegatedChoice } from "../accounts/switching/AccountTurnPlanner.ts";
+import { checkAccountRequest } from "../accounts/switching/accountRequest.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import {
   providerOptionDescriptors,
@@ -347,8 +347,6 @@ const make = Effect.gen(function* () {
             "The linked environment cannot take an account or pool yet. Update RuCode there, or omit both.",
         });
       }
-      const account =
-        target.account ?? (target.pool === undefined ? target.providerInstanceId : undefined);
       const instanceId =
         target.driverKind === undefined
           ? (target.providerInstanceId ?? inherited.instanceId)
@@ -357,20 +355,18 @@ const make = Effect.gen(function* () {
               providerInstanceId: target.providerInstanceId,
               inheritedInstanceId: inherited.instanceId,
             });
-      if (namesChoice && !(yield* threads.hasReceipt(commandId))) {
-        const providers = yield* providerRegistry.getProviders;
-        const driverOf = (id: string) => providers.find((row) => row.instanceId === id)?.driver;
-        const parentDriver = driverOf(inherited.instanceId);
-        const driver = target.driverKind ?? driverOf(instanceId);
-        // A driver this machine cannot name may be the pinned one.
-        const sameProvider = !driver || !parentDriver || driver === parentDriver;
-        if (pinRefusesDelegatedChoice(parent.thread, sameProvider)) {
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: "personRequired: A person must choose the account or pool.",
-          });
-        }
-      }
+      // A retry replays the task there, whatever account it names now.
+      const checked = yield* checkAccountRequest({
+        work: "delegate",
+        thread: parent.thread,
+        request: (yield* threads.hasReceipt(commandId))
+          ? {}
+          : { account: target.account, pool: target.pool, instanceId: target.providerInstanceId },
+        runsOn: instanceId,
+        driver: target.driverKind,
+      });
+      const account =
+        checked.account ?? (checked.pool === undefined ? checked.instanceId : undefined);
       const model =
         target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
       if (model === undefined) {
@@ -427,7 +423,7 @@ const make = Effect.gen(function* () {
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
           ...(carriesChoice && account !== undefined && { account }),
-          ...(target.pool !== undefined && { pool: target.pool }),
+          ...(checked.pool !== undefined && { pool: checked.pool }),
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.

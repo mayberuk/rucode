@@ -26,6 +26,7 @@ import {
   OrchestratorDispatchError,
   OrchestratorRuntimeModeAboveCeilingError,
 } from "../../../orchestration-v2/Orchestrator.ts";
+import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -685,10 +686,18 @@ const launchesThread = McpToolAccess.startsThreads(
       const actor = yield* OrchestrationMcp.accountChoiceActor(scope);
       const account = choosing
         ? yield* OrchestrationMcp.resolveAccountChoice(
-            delegatedInstance ? {} : input,
+            yield* checkAccountRequest({
+              work: "create",
+              thread: caller,
+              person: actor === "user",
+              request: {
+                ...(!delegatedInstance && { account: input.account, pool: input.pool }),
+                ...(explicitInstance && { instanceId: modelSelection.instanceId }),
+              },
+              runsOn: modelSelection.instanceId,
+            }),
             modelSelection,
             {
-              explicitInstance,
               person: actor === "user",
               projectPools: projectSettings?.accountPools,
             },
@@ -802,6 +811,15 @@ const launchesThread = McpToolAccess.startsThreads(
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
+  ({ caller }, { account, pool, modelSelection }) =>
+    caller === undefined
+      ? Effect.void
+      : checkAccountRequest({
+          work: "create",
+          thread: caller,
+          request: { account, pool, instanceId: modelSelection?.instanceId },
+          runsOn: modelSelection?.instanceId ?? caller.providerInstanceId,
+        }),
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {

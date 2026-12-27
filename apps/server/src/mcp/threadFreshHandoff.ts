@@ -20,6 +20,12 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import { inheritedThreadAccount } from "@t3tools/provider-core/server/subagentProjection";
+
+import {
+  type CheckedAccountRequest,
+  checkAccountRequest,
+} from "../accounts/switching/accountRequest.ts";
 import * as ServerConfig from "../config.ts";
 import {
   OrchestratorDispatchError,
@@ -185,8 +191,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
     readonly title: string;
     readonly file: string;
     readonly content: string;
-    readonly account?: string | undefined;
-    readonly pool?: string | undefined;
+    readonly account: CheckedAccountRequest;
   },
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -194,16 +199,16 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   // finds the same thread; the key already names the source thread and the file.
   const commandId = CommandId.make(`mcp:fresh-handoff:${input.key}`);
   const threadId = ThreadId.make(commandId);
-  const choosing =
-    (input.account !== undefined || input.pool !== undefined) &&
-    !(yield* (yield* readCaller()).threads.hasReceipt(commandId));
   const actor = yield* accountChoiceActor(scope);
-  const account = choosing
-    ? yield* resolveAccountChoice(input, source.modelSelection, {
+  const named = (yield* (yield* readCaller()).threads.hasReceipt(commandId))
+    ? {}
+    : yield* resolveAccountChoice(input.account, source.modelSelection, {
         projectPools: yield* projectPools(source.projectId),
         person: actor === "user",
-      })
-    : {};
+      });
+  const { accountChoice: pin } = inheritedThreadAccount(source);
+  // The new thread continues this work, so it stays on the pinned account until a person unpins it.
+  const account = pin && !named.choice && !named.poolId ? { choice: pin } : named;
   const launched = yield* launches
     .launch({
       ...account,
@@ -276,8 +281,7 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     readonly content: string;
     readonly repositoryKey: string | undefined;
     readonly targetProjectId: ProjectId | undefined;
-    readonly account?: string | undefined;
-    readonly pool?: string | undefined;
+    readonly account: CheckedAccountRequest;
   },
 ) {
   if (scope.linkedEnvironments === false) {
@@ -307,8 +311,7 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     {
       projectId,
       title: input.title,
-      ...(input.account === undefined ? {} : { account: input.account }),
-      ...(input.pool === undefined ? {} : { pool: input.pool }),
+      ...input.account,
       message: freshHandoffStartPrompt({
         sourceTitle: source.title,
         file: input.file,
@@ -361,12 +364,19 @@ export const freshHandoff = Effect.fn("ThreadFreshHandoff.start")(function* (
   );
   const key = yield* handoffKey(source.id, absolutePath, content);
   const title = input.title ?? continuedTitle(source.title);
+  const account = yield* checkAccountRequest({
+    work: "create",
+    thread: source,
+    person: (yield* accountChoiceActor(scope)) === "user",
+    request: { account: input.account, pool: input.pool },
+    runsOn: source.providerInstanceId,
+  });
   const target = PeerForwarding.remoteTarget(scope, input.targetEnvironmentId);
   const started =
     target === undefined
-      ? yield* launchHere(scope, source, { ...input, key, title, file: absolutePath, content })
+      ? yield* launchHere(scope, source, { account, key, title, file: absolutePath, content })
       : yield* launchThere(scope, target, source, {
-          ...input,
+          account,
           key,
           title,
           file: absolutePath,
