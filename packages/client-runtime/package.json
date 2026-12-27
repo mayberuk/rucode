@@ -194,6 +194,11 @@
       "types": "./src/state/accountSwitching.ts",
       "default": "./src/state/accountSwitching.ts"
     },
+    "./state/accountPools": "./src/state/accountPools.ts",
+    "./state/accountPoolPage": "./src/state/accountPoolPage.ts",
+    "./state/accountSignInSequence": "./src/state/accountSignInSequence.ts",
+    "./state/accountMenu": "./src/state/accountMenu.ts",
+    "./state/accountNotices": "./src/state/accountNotices.ts",
     "./state/accounts": {
       "types": "./src/state/accounts.ts",
       "default": "./src/state/accounts.ts"

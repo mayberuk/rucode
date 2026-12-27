@@ -13,6 +13,7 @@ import { installChatRouteCommands } from "./shortcuts/chatRouteCommands";
 import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommands";
 import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";
+import { startAccountPoolSync } from "./state/accountPools";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
@@ -25,6 +26,7 @@ function AppNotifications({ router }: { readonly router: AppRouter }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep notification history and shortcut registrations across language changes.
   useEffect(() => {
     const stop = [
+      startAccountPoolSync(appAtomRegistry),
       installChatRouteCommands(router, m),
       installCommandPaletteCommands(router, { messages: m }),
       startBackgroundThreadAnnouncements(appAtomRegistry, router, m),

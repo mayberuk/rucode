@@ -1,0 +1,131 @@
+import type {
+  AccountKey,
+  AccountPoolKey,
+  AccountSignIn,
+  EnvironmentId,
+  UsageAccountReading,
+} from "@t3tools/contracts";
+import {
+  forecastPoolRuns,
+  orderPool,
+  poolCandidates,
+  type PoolAccountFacts,
+} from "@t3tools/shared/accountPools";
+import type * as DateTime from "effect/DateTime";
+import type { syncPoolBooks } from "./accountPools.ts";
+
+export type AccountPoolSelection =
+  | { readonly _tag: "pool"; readonly poolId: AccountPoolKey }
+  | { readonly _tag: "account"; readonly poolId: AccountPoolKey; readonly accountKey: AccountKey }
+  | { readonly _tag: "machine"; readonly environmentId: EnvironmentId }
+  | null;
+
+type Readings =
+  | { readonly _tag: "ready"; readonly values: ReadonlyArray<UsageAccountReading> }
+  | { readonly _tag: "loading" | "failed" | "unknown" };
+
+type PageState =
+  | { readonly _tag: "ready" }
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "failed" | "unknown"; readonly action: "retry" }
+  | { readonly _tag: "empty"; readonly action: "addAccount" };
+
+function pageState(
+  sync: ReturnType<typeof syncPoolBooks>,
+  readings: Readings,
+  count: number,
+): PageState {
+  const state = sync.state === "ready" ? readings._tag : sync.state;
+  switch (state) {
+    case "failed":
+    case "unknown":
+      return { _tag: state, action: "retry" };
+    case "loading":
+      return { _tag: state };
+    case "ready":
+      return count === 0 ? { _tag: "empty", action: "addAccount" } : { _tag: state };
+  }
+}
+
+export function accountPoolPageModel(input: {
+  readonly sync: ReturnType<typeof syncPoolBooks>;
+  readonly readings: Readings;
+  readonly previous?: { readonly facts: PoolAccountFacts | null };
+  readonly signIns: ReadonlyArray<AccountSignIn & { readonly environmentId: EnvironmentId }>;
+  readonly now: DateTime.Utc;
+}) {
+  const { sync, readings, signIns } = input;
+  const { book, machines } = sync;
+  const previous = input.previous?.facts;
+  const values = readings._tag === "ready" ? readings.values : (previous?.readings ?? []);
+  const byKey = new Map(values.map((value) => [value.accountKey, value]));
+  const accounts = book?.accounts.filter((account) => !account.existence.removed) ?? [];
+  const accountsByKey = new Map(accounts.map((account) => [account.key, account]));
+  const state = pageState(sync, readings, accounts.length);
+  const facts: PoolAccountFacts | null = book && {
+    book,
+    signIns,
+    readings: values,
+    now: readings._tag === "ready" ? input.now : (previous?.now ?? input.now),
+    model: null,
+    turnedOff: new Set(),
+    withoutModel: new Set(),
+    withoutMemory: new Set(),
+  };
+  const pools = (book?.pools ?? [])
+    .filter((pool) => !pool.existence.removed)
+    .map((pool) => {
+      const rows = facts === null ? [] : orderPool(poolCandidates({ ...facts, poolId: pool.id }));
+      return {
+        ...pool,
+        rows: rows.map((row) => ({
+          ...row,
+          account: accountsByKey.get(row.accountKey)!,
+          reading: byKey.get(row.accountKey) ?? null,
+        })),
+      };
+    });
+  const lines = pools.flatMap(({ id: poolId, rows }) =>
+    rows.flatMap(({ accountKey }) =>
+      signIns
+        .filter((signIn) => signIn.accountKey === accountKey && signIn.status === "signedIn")
+        .map(({ environmentId, instanceId }) => ({
+          environmentId,
+          poolId,
+          accountKey,
+          instanceId,
+        })),
+    ),
+  );
+  const problems = [
+    ...sync.notUpdated,
+    ...pools.flatMap(({ id: poolId, rows }) =>
+      rows.flatMap(({ accountKey, block, backAt }) =>
+        block === null ? [] : [{ poolId, accountKey, reason: block, backAt }],
+      ),
+    ),
+  ];
+  const weekly = new Map(
+    pools.flatMap(({ rows }) => rows.map((row) => [row.accountKey, row.leftPercent] as const)),
+  );
+  const totals = {
+    accounts: accounts.length,
+    activeSessions: accounts.reduce(
+      (sum, { key }) => sum + (byKey.get(key)?.activeSessions ?? 0),
+      0,
+    ),
+    weeklyLeftPercent: [...weekly.values()].reduce<number>((sum, value) => sum + (value ?? 0), 0),
+  };
+  return { state, machines, accounts, pools, lines, problems, totals, facts };
+}
+
+export function poolForecast(
+  page: ReturnType<typeof accountPoolPageModel>,
+  poolId: AccountPoolKey,
+) {
+  if (page.state._tag !== "ready") return page.state;
+  if (page.facts === null) return { _tag: "unknown", action: "retry" } as const;
+  if (!page.pools.some((pool) => pool.id === poolId))
+    return { _tag: "failed", reason: "poolNotFound" } as const;
+  return { _tag: "ready", runs: forecastPoolRuns({ ...page.facts, poolId }) } as const;
+}

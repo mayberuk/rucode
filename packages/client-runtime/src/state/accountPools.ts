@@ -1,0 +1,271 @@
+import {
+  AccountPoolError,
+  WS_METHODS,
+  type AccountPoolBook,
+  type AccountPoolEdit,
+  type AccountPoolSnapshot,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentUnaryRpcTag } from "../rpc/client.ts";
+import {
+  createAtomCommandScheduler,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  isAtomCommandOutcomeUnknown,
+} from "./runtime.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
+
+interface Machine {
+  readonly environmentId: EnvironmentId;
+  readonly snapshot: AccountPoolSnapshot | "offline" | "olderVersion" | "loading" | "failed";
+  readonly failure?: AccountPoolError["reason"] | "failed";
+}
+type Reason =
+  | Exclude<Machine["snapshot"], AccountPoolSnapshot>
+  | Exclude<AccountPoolSnapshot["state"], "ready">
+  | AccountPoolError["reason"]
+  | "unknown";
+interface NotUpdated {
+  readonly environmentId: EnvironmentId;
+  readonly reason: Reason;
+}
+
+export function syncPoolBooks(machines: ReadonlyArray<Machine>) {
+  const notUpdated: NotUpdated[] = [];
+  const copies = new Map<EnvironmentId, AccountPoolBook>();
+  let book: AccountPoolBook | null = null;
+  for (const { environmentId, snapshot, failure } of machines) {
+    if (typeof snapshot === "string") {
+      notUpdated.push({ environmentId, reason: failure ?? snapshot });
+      continue;
+    }
+    if (snapshot.state !== "ready") {
+      notUpdated.push({ environmentId, reason: snapshot.state });
+      continue;
+    }
+    // A local edit appends rows. Compare in merge order so row order alone never triggers a write.
+    const copy = mergePoolBooks(emptyPoolBook(), snapshot.book);
+    copies.set(environmentId, copy);
+    book = book === null ? copy : mergePoolBooks(book, copy);
+  }
+  const targets = [...copies].flatMap(([id, copy]) => (Equal.equals(book, copy) ? [] : [id]));
+  let state: "loading" | "ready" | "failed" | "unknown";
+  if (machines.length === 0 || notUpdated.some(({ reason }) => reason === "loading")) {
+    state = "loading";
+  } else if (book !== null) {
+    state = "ready";
+  } else {
+    state = machines.some(({ snapshot }) => snapshot === "failed") ? "failed" : "unknown";
+  }
+  return { state, book, machines, targets, notUpdated };
+}
+
+interface Presentation {
+  readonly entry: { readonly enabled: boolean };
+  readonly connection: { readonly phase: EnvironmentConnectionPhase };
+}
+
+const isPoolError = Schema.is(AccountPoolError);
+
+function failureReason(cause: Cause.Cause<unknown>) {
+  const failure = Cause.squash(cause);
+  return isPoolError(failure) ? failure.reason : "failed";
+}
+
+export function createAccountPoolAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  presentations: Atom.Atom<ReadonlyMap<EnvironmentId, Presentation>>,
+  accountSnapshot: (environmentId: EnvironmentId) => Atom.Atom<unknown>,
+) {
+  const subscription = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:account-pools",
+    tag: WS_METHODS.accountsPoolsSubscribe,
+    idleTtlMs: 0,
+  });
+  const snapshot = (environmentId: EnvironmentId) => subscription({ environmentId, input: {} });
+  const scheduler = createAtomCommandScheduler();
+  const command = <Tag extends Extract<EnvironmentUnaryRpcTag, `accounts.pools${string}`>>(
+    tag: Tag,
+  ) =>
+    createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:${tag}`,
+      tag,
+      scheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    });
+  const sessions = createEnvironmentSessionAtoms(runtime);
+  const merge = command(WS_METHODS.accountsPoolsMerge);
+  const save = command(WS_METHODS.accountsPoolsEdit);
+  const failures = Atom.make<ReadonlyMap<EnvironmentId, { book: AccountPoolBook; reason: Reason }>>(
+    new Map(),
+  );
+  const planAtom = Atom.make((get) => {
+    const machines: Machine[] = [];
+    for (const [environmentId, { entry, connection }] of get(presentations)) {
+      if (!entry.enabled || connection.phase !== "connected") {
+        machines.push({
+          environmentId,
+          snapshot: connection.phase === "unsupported" ? "olderVersion" : "offline",
+        });
+        continue;
+      }
+      const result = get(snapshot(environmentId));
+      if (AsyncResult.isInitial(result)) {
+        machines.push({ environmentId, snapshot: "loading" });
+      } else if (AsyncResult.isFailure(result)) {
+        const older = result.cause.reasons.some(
+          (reason) =>
+            reason._tag === "Die" &&
+            String(reason.defect).includes(
+              `Unknown request tag: ${WS_METHODS.accountsPoolsSubscribe}`,
+            ),
+        );
+        machines.push(
+          older
+            ? { environmentId, snapshot: "olderVersion" }
+            : { environmentId, snapshot: "failed", failure: failureReason(result.cause) },
+        );
+      } else {
+        const value = result.value;
+        if (value.state === "ready") {
+          const session = get(sessions.sessionStateAtom(environmentId));
+          if (session._tag !== "Success") {
+            machines.push({
+              environmentId,
+              snapshot: session._tag === "Initial" ? "loading" : "failed",
+            });
+            continue;
+          }
+        }
+        machines.push({
+          environmentId,
+          snapshot:
+            value.state === "ready" && !get(save.permissionAtom(environmentId))
+              ? { ...value, state: "readOnly" }
+              : value,
+        });
+      }
+    }
+    return syncPoolBooks(machines);
+  });
+  const fleetAtom = Atom.make((get) => {
+    const plan = get(planAtom);
+    const errors = get(failures);
+    const notUpdated = [...plan.notUpdated];
+    for (const environmentId of plan.targets) {
+      const failure = errors.get(environmentId);
+      if (failure && Equal.equals(failure.book, plan.book))
+        notUpdated.push({ environmentId, reason: failure.reason });
+    }
+    return { ...plan, notUpdated };
+  });
+
+  const sync = Effect.fn("accountPools.sync")(function* (registry: AtomRegistry.AtomRegistry) {
+    const sent = new Map<EnvironmentId, AccountPoolBook>();
+    const scope = yield* Effect.scope;
+    yield* AtomRegistry.toStream(registry, fleetAtom).pipe(
+      Stream.runForEach(({ machines, book, targets }) =>
+        Effect.gen(function* () {
+          for (const id of sent.keys()) {
+            const value = machines.find((machine) => machine.environmentId === id)?.snapshot;
+            if (
+              !value ||
+              value === "offline" ||
+              (typeof value !== "string" && value.state !== "ready")
+            )
+              sent.delete(id);
+          }
+          if (book === null) return;
+          for (const environmentId of targets) {
+            if (Equal.equals(sent.get(environmentId), book)) continue;
+            sent.set(environmentId, book);
+            yield* merge.run(registry, { environmentId, input: { book } }).pipe(
+              Effect.catchCause((cause) =>
+                Effect.sync(() => {
+                  if (sent.get(environmentId) !== book || Cause.hasInterruptsOnly(cause)) return;
+                  const reason = isAtomCommandOutcomeUnknown(AsyncResult.failure(cause))
+                    ? "unknown"
+                    : failureReason(cause);
+                  registry.update(failures, (old) =>
+                    new Map(old).set(environmentId, { book, reason }),
+                  );
+                }),
+              ),
+              Effect.forkIn(scope),
+            );
+          }
+        }),
+      ),
+    );
+  });
+
+  const edit = Effect.fn("accountPools.edit")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    edit: AccountPoolEdit,
+  ) {
+    const { machines, book, notUpdated, targets, state } = registry.get(fleetAtom);
+    const available = machines.filter(
+      ({ environmentId }) => !notUpdated.some((row) => row.environmentId === environmentId),
+    );
+    const environmentId = (
+      available.find((machine) => !targets.includes(machine.environmentId)) ?? available[0]
+    )?.environmentId;
+    if (!environmentId)
+      return {
+        _tag: state === "loading" ? "loading" : "failed",
+        reason: notUpdated[0]?.reason ?? "unknown",
+        book,
+      } as const;
+    return yield* save.run(registry, { environmentId, input: { edit } }).pipe(
+      Effect.matchCause({
+        onSuccess: () => ({ _tag: "saved", environmentId }) as const,
+        onFailure: (cause) => {
+          const confirmed = registry.get(fleetAtom).book ?? book;
+          return isAtomCommandOutcomeUnknown(AsyncResult.failure(cause))
+            ? ({
+                _tag: "unknown",
+                reason: "editOutcomeUnknown",
+                book: confirmed,
+                environmentId,
+              } as const)
+            : ({
+                _tag: "failed",
+                reason: failureReason(cause),
+                book: confirmed,
+                environmentId,
+              } as const);
+        },
+      }),
+    );
+  });
+
+  function refresh(registry: AtomRegistry.AtomRegistry) {
+    for (const [id, { entry, connection }] of registry.get(presentations)) {
+      if (!entry.enabled || connection.phase !== "connected") continue;
+      registry.refresh(snapshot(id));
+      registry.refresh(accountSnapshot(id));
+    }
+  }
+
+  return {
+    snapshot,
+    fleetAtom,
+    sync,
+    edit,
+    refresh,
+    permissionAtom: save.permissionAtom,
+    undoConversion: command(WS_METHODS.accountsPoolsUndoConversion),
+    convertAgain: command(WS_METHODS.accountsPoolsConvertAgain),
+    dismissNotice: command(WS_METHODS.accountsPoolsDismissNotice),
+  };
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AccountKey,
+  AccountPoolKey,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -47,6 +48,7 @@ import {
   getShellArrayReplacementIndex,
   type ShellStreamEvent,
 } from "./shellReducer.ts";
+import { presentThreadShell } from "./models.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
@@ -375,6 +377,49 @@ describe("interrupt turn", () => {
 });
 
 describe("account mode", () => {
+  const accountKey = AccountKey.make("account:work");
+  const choice = { _tag: "picked", accountKey, spendKept: true } as const;
+  const poolId = AccountPoolKey.make("home");
+  const crossing = {
+    target: { _tag: "account", accountKey },
+    fromOwner: "personal",
+    toOwner: "org:team",
+  } as const;
+
+  it("presents a pick, its pool, saved acceptance and wait together", () => {
+    const fields = {
+      accountChoice: choice,
+      accountPool: { poolId, from: "thread" },
+      acceptedCrossings: [{ ...crossing, at: NOW }],
+      accountWait: { reason: "limit", accountKey, until: FUTURE, canSpendKept: false },
+    } as const;
+    const shell = SNAPSHOT.threads[0]!;
+    expect(presentThreadShell(ENVIRONMENT_ID, { ...shell, ...fields })).toMatchObject(fields);
+    const old = presentThreadShell(ENVIRONMENT_ID, shell);
+    for (const field of Object.keys(fields)) expect(old).not.toHaveProperty(field);
+  });
+
+  it.effect("dispatches the choice and crossing on the selected thread", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const input = {
+        commandId: CommandId.make("pick"),
+        threadId: THREAD_ID,
+        choice,
+        poolId,
+        crossing,
+      };
+      const result = yield* Effect.forkChild(
+        h.commands.setAccountChoice.run(h.registry, { environmentId: ENVIRONMENT_ID, input }),
+        { startImmediately: true },
+      );
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toStrictEqual({ type: "thread.account-choice.set", ...input });
+      yield* Deferred.succeed(request.reply, { sequence: 1 });
+      yield* Fiber.join(result);
+    }),
+  );
+
   it.effect("dispatches thread.account-mode.set for the thread with the chosen mode", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

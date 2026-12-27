@@ -1,5 +1,6 @@
 import {
   AccountKey,
+  AccountPoolKey,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -59,6 +60,7 @@ import {
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  setThreadAccountChoice,
   setThreadAccountMode,
   setThreadTag,
   startThreadTurn,
@@ -373,13 +375,37 @@ describe("V2 environment commands", () => {
     }).pipe(Effect.provide(layerTestRandom)),
   );
 
+  const poolId = AccountPoolKey.make("team");
+  const choiceFields = {
+    choice: { _tag: "picked", accountKey: AccountKey.make("account:team") },
+    poolId,
+    crossing: { target: { _tag: "pool", poolId }, fromOwner: "personal", toOwner: "org:team" },
+  } as const;
   it.effect.each([
+    { name: "a pick and crossing", fields: choiceFields },
+    { name: "a pool alone", fields: { poolId } },
+    { name: "automatic", fields: { choice: { _tag: "automatic" } } },
+  ] as const)("sends only the supplied fields for $name", ({ fields }) =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const input = { commandId: CommandId.make("choice"), threadId: v2ThreadId, ...fields };
+      yield* setThreadAccountChoice(input).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+      expect(commands).toStrictEqual([{ type: "thread.account-choice.set", ...input }]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each([
+    { name: "a pick, pool and crossing", accountMode: undefined, fields: choiceFields },
     {
+      fields: {},
       name: "a pinned account",
       accountMode: { _tag: "pinned", accountKey: AccountKey.make("account:spare") },
     },
-    { name: "no account mode", accountMode: undefined },
-  ] as const)("launches a new thread with $name", ({ accountMode }) =>
+    { name: "no account mode", accountMode: undefined, fields: {} },
+  ] as const)("launches a new thread with $name", ({ accountMode, fields }) =>
     Effect.gen(function* () {
       const launches: OrchestrationV2ThreadLaunchInput[] = [];
       const supervisor = yield* makeSupervisor({ commands: [], projects: [], launches });
@@ -405,12 +431,15 @@ describe("V2 environment commands", () => {
             branch: null,
             worktreePath: null,
             createdAt: "2026-06-20T00:00:00.000Z",
+            ...fields,
             ...(accountMode === undefined ? {} : { accountMode }),
           },
         },
       }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
 
       expect(launches).toHaveLength(1);
+      if ("choice" in fields) expect(launches[0]).toMatchObject(fields);
+      else for (const key of Object.keys(choiceFields)) expect(launches[0]).not.toHaveProperty(key);
       if (accountMode === undefined) expect(launches[0]).not.toHaveProperty("accountMode");
       else expect(launches[0]?.accountMode).toStrictEqual(accountMode);
     }).pipe(Effect.provide(layerTestRandom)),

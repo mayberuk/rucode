@@ -171,6 +171,19 @@ export interface SetThreadToolOverridesInput extends ThreadCommandInput {
   readonly toolOverrides: ThreadToolOverrides;
 }
 
+type AccountChoiceFields = Pick<
+  Extract<OrchestrationV2Command, { type: "thread.account-choice.set" }>,
+  "choice" | "poolId" | "crossing"
+>;
+
+function accountChoiceFields(input: AccountChoiceFields | undefined) {
+  return {
+    ...(input?.choice === undefined ? {} : { choice: input.choice }),
+    ...(input?.poolId === undefined ? {} : { poolId: input.poolId }),
+    ...(input?.crossing === undefined ? {} : { crossing: input.crossing }),
+  };
+}
+
 export interface SetThreadAccountModeInput extends ThreadCommandInput {
   readonly accountMode: ThreadAccountMode;
 }
@@ -187,7 +200,7 @@ export interface SetThreadTagInput extends ThreadCommandInput {
 }
 
 interface StartThreadBootstrap {
-  readonly createThread?: {
+  readonly createThread?: AccountChoiceFields & {
     readonly projectId: ProjectId;
     readonly title: string;
     readonly modelSelection: ModelSelection;
@@ -884,6 +897,17 @@ export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadTo
   },
 );
 
+export const setThreadAccountChoice = Effect.fn("EnvironmentCommands.setThreadAccountChoice")(
+  function* (input: ThreadCommandInput & AccountChoiceFields) {
+    return yield* dispatch({
+      type: "thread.account-choice.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      ...accountChoiceFields(input),
+    });
+  },
+);
+
 export const setThreadAccountMode = Effect.fn("EnvironmentCommands.setThreadAccountMode")(
   function* (input: SetThreadAccountModeInput) {
     return yield* dispatch({
@@ -992,6 +1016,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...accountChoiceFields(bootstrap),
       ...(bootstrap?.accountMode === undefined ? {} : { accountMode: bootstrap.accountMode }),
       initialMessage: {
         messageId: input.message.messageId,
