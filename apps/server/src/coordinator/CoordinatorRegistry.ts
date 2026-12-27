@@ -401,17 +401,14 @@ function resolveStage(
     });
     break;
   }
-  const reported = decodeFact("stage.status-tool", facts.get("stage.status-tool"));
   for (const key of REPORTED_STAGE_KEYS) {
     const fact = decodeFact(key, facts.get(key));
     if (fact?.value == null) continue;
-    // The thread went back to work, so the pause must not show again once its report expires.
+    // The thread went back to work, so the pause must not show again once that work goes quiet.
     if (
       key === "stage.coordinator" &&
       fact.value.stage === "paused" &&
-      reported?.value != null &&
-      reported.value.stage !== "paused" &&
-      Date.parse(reported.observedAt) > Date.parse(fact.observedAt)
+      runs.some(({ view }) => Date.parse(view.lastRowAt) > Date.parse(fact.observedAt))
     )
       continue;
     if (!isDoneBeforeReopen(fact.value, fact.observedAt, reopened)) {
@@ -1491,7 +1488,31 @@ const make = Effect.gen(function* () {
               };
               const verdict = acceptStage(proposed, withLive(resolution.evidence, live));
               if (verdict.accepted) {
-                yield* putFact(threadId, "stage.status-tool", proposed, "status-tool", budget, now);
+                const given = decodeFact("stage.coordinator", facts.get("stage.coordinator"));
+                const endsPause = given?.value?.stage === "paused" && proposed.stage !== "paused";
+                yield* store
+                  .inTransaction(
+                    Effect.gen(function* () {
+                      yield* writeFact(
+                        threadId,
+                        "stage.status-tool",
+                        proposed,
+                        "status-tool",
+                        budget,
+                        now,
+                      );
+                      if (endsPause)
+                        yield* writeFact(
+                          threadId,
+                          "stage.coordinator",
+                          null,
+                          "status-tool",
+                          null,
+                          now,
+                        );
+                    }),
+                  )
+                  .pipe(Effect.mapError(storeFailed));
                 yield* clearClaimBy(threadId, facts, "status-tool", now);
               } else {
                 stageIgnored = verdict.reason;
