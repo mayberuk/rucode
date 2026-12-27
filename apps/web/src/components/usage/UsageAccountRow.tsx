@@ -66,7 +66,7 @@ export interface AccountRowContext {
   /** Machines in the fleet read that did not answer, by id. */
   readonly missingMachines: ReadonlyMap<EnvironmentId, UsageMachine>;
   readonly forecastsUnavailable: boolean;
-  readonly nameOfAccount: (accountKey: AccountKey) => string;
+  readonly nameOfAccount: (accountKey: AccountKey | undefined) => string;
 }
 
 export interface AccountRowSwitching {

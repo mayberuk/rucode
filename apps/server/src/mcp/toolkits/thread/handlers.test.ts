@@ -33,7 +33,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import { McpSchema, McpServer, Tool } from "effect/ai";
 
 import {
@@ -602,17 +601,17 @@ const startParent = Effect.fnUntraced(function* (
     creationSource: "web",
   });
   if (running)
-  yield* threads.dispatch({
-    type: "message.dispatch",
-    commandId: CommandId.make("send-parent"),
-    threadId,
-    messageId: MessageId.make("start-parent"),
-    text: "Start",
-    attachments: [],
-    dispatchMode: { type: "start_immediately" },
-    createdBy: "user",
-    creationSource: "web",
-  });
+    yield* threads.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-parent"),
+      threadId,
+      messageId: MessageId.make("start-parent"),
+      text: "Start",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
   slot.current = installed;
 });
 
@@ -1513,9 +1512,11 @@ const pinLayer = Effect.fnUntraced(function* (sent: Array<SentCall>) {
       Effect.map(PeerLinks.PeerLinks, (real) => ({
         ...real,
         get: () =>
-          Effect.succeed(
-            Option.some({ environmentId: box, label: "Box", access: "full-access" }),
-          ) as unknown as ReturnType<typeof real.get>,
+          Effect.succeedSome({
+            environmentId: box,
+            label: "Box",
+            access: "full-access",
+          }) as unknown as ReturnType<typeof real.get>,
         resolve: () =>
           Effect.succeed({
             capabilities: { threadAccountChoice: true },

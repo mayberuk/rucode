@@ -489,7 +489,7 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
 
   // Coverage keeps to `readings`: a live limit has no pace, so it promises nothing.
   const rowReadings = withLiveReadings(readings, live);
-  const lookOf = (accountKey: AccountKey): ActivityAccountLook => {
+  const lookOf = (accountKey: AccountKey | undefined): ActivityAccountLook => {
     const pooled = userPools === null ? null : fleetAccount(accountFleet, accountKey);
     const account = pooled ?? fleetAccount(wholeFleet, accountKey);
     return account === null

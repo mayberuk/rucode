@@ -58,7 +58,10 @@ export class PeerForwarding extends Context.Service<
       scope: Scope,
       tool: T,
       environmentId: EnvironmentId,
-      params: Tool.Parameters<T> & Pick<CheckedAccountRequest, "account" | "pool">,
+      params: Tool.Parameters<T> &
+        ("pool" extends keyof Tool.Parameters<T>
+          ? Pick<CheckedAccountRequest, "account" | "pool">
+          : unknown),
     ) => Effect.Effect<Tool.Success<T>, OrchestratorMcpFailure>;
     /** `t3_thread_read` there. */
     readonly readThread: (
