@@ -623,6 +623,7 @@ function OneQuestionView({ only }: { only: string }) {
             <QuestionRow
               question={listed}
               environmentName={inbox.multiple ? inbox.name(listed.environmentId) : null}
+              {...(inbox.view.later.includes(listed) ? { laterIn: listed.initiative } : {})}
               open={open}
               digits={open}
               openedByItself={false}

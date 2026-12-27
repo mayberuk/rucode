@@ -249,6 +249,51 @@ it.effect("sends no snapshot when a change leaves the thread's cards as they wer
   }),
 );
 
+it.effect("sends a run card that cannot be read only to an app that asks for it", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness({
+      existing: [command(1, "push main")],
+      mapped: [
+        {
+          id: "dispatch.runProgress:damaged",
+          threadId: THREAD,
+          placement: { type: "time", at: "2026-11-21T11:00:00.000Z" },
+          kind: "dispatch.runProgress",
+          updatedAt: "2026-11-21T11:00:00.000Z",
+          actions: [],
+          data: {
+            runId: "damaged",
+            dir: "/repo",
+            part: "tickets",
+            wave: 1,
+            initiative: null,
+            spec: "ticket.md",
+            outcome: "aborted",
+            reason: null,
+            phases: [],
+            phasesTotal: 0,
+            startedAt: "2026-11-21T11:00:00.000Z",
+            settledAt: null,
+            costUsd: null,
+            unreadable: true,
+          },
+        },
+      ],
+    });
+    harness.cards.set("main", pushCard("main"));
+    const first = (options?: { readonly unreadableRuns: boolean }) =>
+      harness.service
+        .subscribeThread(THREAD, options)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    const ids = (snapshot: PluginThreadCards) => snapshot.cards.map((card) => card.id);
+    assert.deepStrictEqual(ids(yield* first()), ["gitty.push:main"]);
+    assert.deepStrictEqual(ids(yield* first({ unreadableRuns: true })), [
+      "gitty.push:main",
+      "dispatch.runProgress:damaged",
+    ]);
+  }),
+);
+
 it.effect("leaves out only the card whose source resolves to nothing", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness({

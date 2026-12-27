@@ -109,6 +109,7 @@ interface CardSummary {
 export function fixedOnTryLabel(tries: number, resolve: MessageResolver): string {
   switch (tries) {
     case 0:
+      return resolve(msg("Fixed"));
     case 1:
       return resolve(msg("Fixed on the first try"));
     case 2:

@@ -578,6 +578,7 @@ const CASES: ReadonlyArray<Case> = [
       faults: twoFailed,
       asked: { ...askedNow, at: "2026-12-05T08:30:00Z" },
     }),
+    inbox: inbox([]),
     lines: [
       work,
       sentence,
@@ -784,6 +785,7 @@ const CASES: ReadonlyArray<Case> = [
       asked: { ...askedNow, reason: "no-start" },
       faults: [bug([], { kind: "review-timed-out", text: "" })],
     }),
+    inbox: inbox([]),
     lines: [
       work,
       "The review ran out of time, so nothing was checked.",
@@ -960,27 +962,56 @@ it("keeps live status text readable in every built-in appearance", async () => {
   }
 });
 
-it.each([
-  ["loading", null],
-  ["empty", inbox([])],
-  ["missing", "missing"],
-  ["failed", "failed"],
-  ["unknown", { ...inbox(), asOf: null }],
-] as const)("says another agent decides while the question list is %s", async (_name, result) => {
-  using view = setup(result);
+it("says another agent decides once the person's list is read without the question", async () => {
+  using _view = setup(inbox([]));
   await using screen = await render(card(asked));
   await expect
     .element(screen.getByText("Another agent is deciding what to do next · 2 min", { exact: true }))
     .toBeVisible();
   expect(screen.getByRole("link").elements()).toEqual([]);
+});
+
+it.each([
+  ["loading", null],
+  ["missing", "missing"],
+  ["failed", "failed"],
+  ["unknown", { ...inbox(), asOf: null }],
+] as const)("does not say who decides while the question list is %s", async (_name, result) => {
+  using view = setup(result);
+  await using screen = await render(card(asked));
+  await expect
+    .element(screen.getByText("The fix is waiting for a decision · 2 min", { exact: true }))
+    .toBeVisible();
+  expect(screen.getByRole("link").elements()).toEqual([]);
   await vi.waitFor(() => expect(view.subscribe).toHaveBeenCalledWith({}));
+});
+
+it("says the fix is stuck when no question could be raised", async () => {
+  using _view = setup(inbox([]));
+  await using screen = await render(card({ ...asked, asked: { ...asked.asked!, decision: null } }));
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("The fix is stuck. The main agent has to decide what to do next.");
+  expect(screen.container.textContent).not.toContain("Another agent");
+  expect(screen.getByRole("link").elements()).toEqual([]);
+});
+
+it("keeps Answer on a question past its deadline", async () => {
+  using _view = setup({ ...inbox([]), parked: [{ ...question, parkedAt: askedAt }] });
+  await using screen = await render(card(asked));
+  await expect.element(screen.getByRole("link", { name: "Answer" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Another agent");
 });
 
 const DISPATCH_WORDS = "its review has no answer: the reviewer settled as deadline";
 
 it.each([
   ["review-timed-out", "The review ran out of time, so nothing was checked."],
-  ["work-cut-off", "The fixer stopped before it finished."],
+  ["work-timed-out", "The work ran out of time."],
+  ["work-cut-off", "The work stopped before it finished."],
+  ["work-not-started", "The work could not start."],
+  ["work-spend-limit", "The work reached its spending limit."],
+  ["work-no-changes", "The work ended without changing anything."],
   ["unknown", "Something went wrong in this step, and its details could not be read."],
   [
     "a-kind-of-a-newer-server",
@@ -1217,9 +1248,9 @@ it.each([
     "Rättningen avbröts. Huvudagenten måste starta den igen.",
   ],
 ] as const)("states who did what in %s", async (locale, value, status, visible) => {
-  using _view = setup();
+  using _view = setup(inbox([]));
   await using screen = await render(card(value), { locale });
-  expect(screen.getByRole("status").element().textContent).toBe(status);
+  await expect.poll(() => screen.getByRole("status").element().textContent).toBe(status);
   await expect.element(screen.getByText(visible, { exact: true }).last()).toBeVisible();
 });
 
@@ -1263,7 +1294,7 @@ it("announces every bug being fixed and heads each with its own work", async () 
 });
 
 it("announces a changed try or moment once without reading the passing minutes", async () => {
-  using _view = setup();
+  using _view = setup(inbox([]));
   await using screen = await render(card(loop()));
   const status = screen.getByRole("status");
   expect(status.element().textContent).toBe("Try 2, fixing now");
@@ -1277,8 +1308,12 @@ it("announces a changed try or moment once without reading the passing minutes",
   const reviewing = [{ ...asked.faults[0]!, tries: [attempt({ state: "reviewing" })] }];
   await screen.rerender(card(loop({ faults: reviewing })));
   await screen.rerender(card(asked));
-  expect(changes).toEqual([
-    "Try 2, reviewer checking",
-    "Another agent is deciding what to do next",
-  ]);
+  // The list is first asked for once the fix waits on an answer.
+  await expect
+    .poll(() => changes)
+    .toEqual([
+      "Try 2, reviewer checking",
+      "The fix is waiting for a decision",
+      "Another agent is deciding what to do next",
+    ]);
 });

@@ -94,6 +94,7 @@ describe("fixLoopView", () => {
       loop: current,
       triesUsed: 6,
       question: null,
+      withAgent: false,
       personPicked: null,
     });
   });
@@ -115,7 +116,27 @@ describe("fixLoopView", () => {
       loop,
       triesUsed: 6,
       question: matching,
+      withAgent: false,
       personPicked: null,
+    });
+  });
+
+  it.each([
+    { list: "parked", state: { ...inbox(), parked: [{ ...question, parkedAt: askedAt }] } },
+    { list: "open", state: inbox({ ...question, parkedAt: askedAt }) },
+  ])("keeps a question past its deadline answerable in the $list list", ({ state }) => {
+    expect(fixLoopView(loop, driverId, state)).toMatchObject({
+      moment: "needs-you",
+      withAgent: false,
+      question: { id: question.id },
+    });
+  });
+
+  it("says nobody else holds a fix that raised no question", () => {
+    const unraised = { ...loop, asked: { ...loop.asked!, decision: null } };
+    expect(fixLoopView(unraised, driverId, inbox())).toMatchObject({
+      moment: "asked",
+      withAgent: false,
     });
   });
 
@@ -162,38 +183,39 @@ describe("fixLoopView", () => {
   it.each([
     {
       name: "an older question for the same decision",
+      withAgent: true,
       state: inbox({ ...question, raisedAt: "2026-11-21T09:13:59Z" }),
     },
+    { name: "the list is loading", withAgent: false, state: undefined },
+    { name: "the server has no inbox", withAgent: false, state: null },
+    { name: "the inbox is empty", withAgent: true, state: inbox() },
     {
-      name: "a parked question for the same decision",
-      state: { ...inbox(), parked: [{ ...question, parkedAt: "2026-11-21T09:15:00Z" }] },
+      name: "there has been no successful read",
+      withAgent: false,
+      state: { ...inbox(question), asOf: null },
     },
-    {
-      name: "a stale open row is marked as parked",
-      state: inbox({ ...question, parkedAt: "2026-11-21T09:15:00Z" }),
-    },
-    { name: "the list is loading", state: undefined },
-    { name: "the server has no inbox", state: null },
-    { name: "the inbox is empty", state: inbox() },
-    { name: "there has been no successful read", state: { ...inbox(question), asOf: null } },
     {
       name: "the request failed with cached questions",
+      withAgent: false,
       state: { ...inbox(question), status: "failed" },
     },
     {
       name: "dispatch is missing with cached questions",
+      withAgent: false,
       state: { ...inbox(question), status: "dp-missing" },
     },
     {
       name: "dispatch is too old with cached questions",
+      withAgent: false,
       state: { ...inbox(question), status: "dp-too-old" },
     },
-  ] as const)("shows asked with no question when $name", ({ state }) => {
+  ] as const)("shows asked with no question when $name", ({ state, withAgent }) => {
     expect(fixLoopView(loop, driverId, state)).toStrictEqual({
       moment: "asked",
       loop,
       triesUsed: 6,
       question: null,
+      withAgent,
       personPicked: null,
     });
   });
@@ -210,6 +232,7 @@ describe("fixLoopView", () => {
       loop: withoutDecision,
       triesUsed: 6,
       question: null,
+      withAgent: false,
       personPicked: null,
     });
     expect(state.questions).toStrictEqual([standalone]);
@@ -282,6 +305,7 @@ describe("fixLoopView", () => {
         loop: resumed,
         triesUsed: 6,
         question: null,
+        withAgent: false,
         personPicked: picked,
       });
     },
@@ -294,6 +318,7 @@ describe("fixLoopView", () => {
       loop: starting,
       triesUsed: 0,
       question: null,
+      withAgent: false,
       personPicked: null,
     });
   });

@@ -208,6 +208,7 @@ const questionItem = (
         return {
           key: option.key,
           label: label(option.label),
+          ...(option.shortLabel ? { shortLabel: label(option.shortLabel) } : {}),
           ...(option.effect ? { effect: fact(option.effect) } : {}),
           ...(command === null ? {} : { command }),
         };

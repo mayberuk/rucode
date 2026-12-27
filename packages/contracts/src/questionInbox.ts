@@ -25,6 +25,8 @@ export const QuestionInboxItem = Schema.Struct({
     Schema.Struct({
       key: TrimmedNonEmptyString,
       label: AnswerLabel,
+      /** Shown in place of `label`, which older apps show and answers are recorded under. */
+      shortLabel: Schema.optionalKey(AnswerLabel),
       /** What happens after this answer. */
       effect: Schema.optionalKey(Fact),
       /** Set when only the user's own terminal can record this answer. */

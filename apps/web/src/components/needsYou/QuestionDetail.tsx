@@ -94,7 +94,9 @@ function Answers(props: {
               onClick={(event) => (props.isStray(event) ? undefined : press(index))}
             >
               <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
-                <span dir={textDirection(option.label)}>{option.label}</span>
+                <span dir={textDirection(option.shortLabel ?? option.label)}>
+                  {option.shortLabel ?? option.label}
+                </span>
                 {question.wouldPick === option.key ? (
                   <span className="ms-2 font-normal text-xs">{gt`Suggested`}</span>
                 ) : null}

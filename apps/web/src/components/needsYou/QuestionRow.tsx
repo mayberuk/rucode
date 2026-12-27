@@ -83,7 +83,8 @@ export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: str
   const gt = useGT();
   const navigate = useNavigate();
   const thread = question.threadCount === 1 ? question.threads[0] : undefined;
-  const label = question.options.find(({ key }) => key === optionKey)?.label;
+  const option = question.options.find(({ key }) => key === optionKey);
+  const label = option?.shortLabel ?? option?.label;
   return (
     <Receipt
       title={splitQuestion(question.question).headline}

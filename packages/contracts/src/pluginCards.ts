@@ -1064,7 +1064,11 @@ export const PluginInitiativeBoard = Schema.Struct({
 });
 export type PluginInitiativeBoard = typeof PluginInitiativeBoard.Type;
 
-export const PluginCardsThreadInput = Schema.Struct({ threadId: ThreadId });
+export const PluginCardsThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Left off, run cards that cannot be read are withheld: older apps draw them as aborted. */
+  unreadableRuns: Schema.optionalKey(Schema.Boolean),
+});
 export type PluginCardsThreadInput = typeof PluginCardsThreadInput.Type;
 
 export const PluginDecisionAnswerInput = Schema.Struct({

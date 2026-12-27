@@ -748,6 +748,27 @@ describe("a question row", () => {
     await expect.element(text("Should we merge q1?")).toBeVisible();
   });
 
+  it("asks before answering a later step that a link names", async () => {
+    await using _app = await openPage(inbox({ later: [question("q9")] }), {
+      path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:q9`)}`,
+    });
+    await expect.element(text("Should we merge q9?")).toBeVisible();
+    await expect.element(button("Merge it")).not.toBeInTheDocument();
+    await userEvent.click(button("Answer it early"));
+    await expect.element(button("Merge it")).toHaveFocus();
+  });
+
+  it("shows an answer's short words and keeps its full label for the record", async () => {
+    const options = [
+      { key: "widen", label: "Also let it change a.ts, b.ts", shortLabel: "Let it change 2 files" },
+    ];
+    await using app = await openPage(inbox({ questions: [question("q1", { options })] }));
+    await userEvent.click(button("Let it change 2 files"));
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "widen" }]);
+    await app.push(inbox());
+    await expect.element(text("You answered “Let it change 2 files”")).toBeVisible();
+  });
+
   it("shows the whole list when the linked question is gone", async () => {
     await using _app = await openPage(inbox({ questions: [question("q1")] }), {
       path: `/needs-you?question=${encodeURIComponent(`${ENVIRONMENT_ID}:gone`)}`,

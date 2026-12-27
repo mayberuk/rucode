@@ -94,6 +94,8 @@ When the tries end without a fix, the last line says who acts next:
 - **Waiting for your answer: …**: the line ends with what is being asked. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
 - **You chose: …**: your answer, followed by who does what with it: the fixer (the agent making the tries) or the main agent (the one running the whole job).
 - **Another agent is deciding what to do next**: you have nothing to do. That agent decides, or passes the question to you.
+- **The fix is waiting for a decision**: RuCode has not read your list of questions, so it can't say who holds this one. Check [Needs you](./needs-you.md) if the line stays.
+- **The fix is stuck**: no question was raised. The main agent has to decide what happens next.
 - **The fix stopped**: the main agent has to start it again.
 - **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the main agent looks into it.
 

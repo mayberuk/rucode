@@ -655,7 +655,8 @@ it.effect.each([
       options: [
         {
           key: "widen",
-          label: "Also let it change 3 more files, then try again",
+          label: "Also let it change a.ts, b.ts, c.ts, then try again",
+          shortLabel: "Also let it change 3 more files, then try again",
           effect: "The fixer may also edit a.ts, b.ts, c.ts.",
         },
         { key: "try-again", label: "Try once more" },

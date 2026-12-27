@@ -14,6 +14,8 @@ export interface FixLoopView {
   readonly loop: DispatchFixLoop;
   readonly triesUsed: number;
   readonly question: QuestionInboxItem | null;
+  /** The person's list was read and the question is not in it, so they do not hold it. */
+  readonly withAgent: boolean;
   readonly personPicked: string | null;
 }
 
@@ -60,12 +62,12 @@ function findLoopQuestion(
 
   const { dir, id } = asked.decision;
   const askedMs = Date.parse(asked.at);
+  // A question past its deadline moves to `parked` and can still be answered.
   return (
-    questions.questions.find(
+    [...questions.questions, ...questions.parked].find(
       (item) =>
         item.decision?.dir === dir &&
         item.decision.id === id &&
-        item.parkedAt === null &&
         Date.parse(questionReachedAt(item)) >= askedMs,
     ) ?? null
   );
@@ -97,6 +99,12 @@ export function fixLoopView(
       ...loop.faults.flatMap((fault) => fault.tries.map((entry) => entry.number)),
     ),
     question,
+    withAgent:
+      loop.state === "asked" &&
+      found === null &&
+      loop.asked?.decision != null &&
+      questions?.status === "ok" &&
+      questions.asOf !== null,
     personPicked:
       answer?.byPerson === true
         ? answer.choice

@@ -118,11 +118,11 @@ function failedCheckSummary(names: string, locale: string, resolve: MessageResol
 type DispatchFixFault = DispatchFixLoop["faults"][number];
 
 const NO_FINDING = {
-  "work-timed-out": msg("The fixer ran out of time."),
-  "work-cut-off": msg("The fixer stopped before it finished."),
-  "work-not-started": msg("The fixer could not start."),
-  "work-spend-limit": msg("The fixer reached its spending limit."),
-  "work-no-changes": msg("The fixer finished without changing anything."),
+  "work-timed-out": msg("The work ran out of time."),
+  "work-cut-off": msg("The work stopped before it finished."),
+  "work-not-started": msg("The work could not start."),
+  "work-spend-limit": msg("The work reached its spending limit."),
+  "work-no-changes": msg("The work ended without changing anything."),
   "review-timed-out": msg("The review ran out of time, so nothing was checked."),
   "review-cut-off": msg("The review stopped before it finished, so nothing was checked."),
   "review-spend-limit": msg("The review reached its spending limit, so nothing was checked."),
@@ -243,10 +243,18 @@ function nowLine(
         return line(WrenchIcon, resolve(msg("The main agent fixes it next")));
       if (choice !== undefined)
         return line(WrenchIcon, resolve(msg("The main agent carries on next")));
+      // No question was raised, so nobody else has been asked.
+      if (loop.asked?.decision == null)
+        return line(
+          CircleStopIcon,
+          resolve(msg("The fix is stuck. The main agent has to decide what to do next.")),
+        );
       const startedAt = loop.asked?.at ?? loop.startedAt;
       return line(
         MessageSquareIcon,
-        resolve(msg("Another agent is deciding what to do next")),
+        view.withAgent
+          ? resolve(msg("Another agent is deciding what to do next"))
+          : resolve(msg("The fix is waiting for a decision")),
         fixMinutesLabel(fixLoopMinutes({ ...loop, startedAt, endedAt: null }, now), resolve),
       );
     }

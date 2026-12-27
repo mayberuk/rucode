@@ -124,6 +124,7 @@ export class PluginCards extends Context.Service<
   {
     readonly subscribeThread: (
       threadId: ThreadId,
+      options?: { readonly unreadableRuns?: boolean | undefined },
     ) => Stream.Stream<PluginThreadCards, PluginCardError>;
     readonly subscribeLive: Stream.Stream<PluginLiveState, PluginCardError>;
     readonly answerDecision: (
@@ -410,15 +411,25 @@ export const make = Effect.fn("PluginCards.make")(function* (options?: {
     return yield* placeCards(threadId, recognized);
   });
 
-  const subscribeThread = (threadId: ThreadId): Stream.Stream<PluginThreadCards, PluginCardError> =>
+  const subscribeThread = (
+    threadId: ThreadId,
+    options?: { readonly unreadableRuns?: boolean | undefined },
+  ): Stream.Stream<PluginThreadCards, PluginCardError> =>
     Stream.unwrap(
       Effect.gen(function* () {
         const signals = yield* PubSub.subscribe(sourceChanges);
         const { existing, completed } = yield* threadCommands.follow(threadId);
         const recognized = new Map<string, Anchor>();
         for (const command of existing) yield* recognize(recognized, command);
+        const shown = (card: PluginCard) =>
+          options?.unreadableRuns === true ||
+          card.kind !== "dispatch.runProgress" ||
+          card.data.unreadable !== true;
         const snapshot = placeCards(threadId, recognized).pipe(
-          Effect.map((placed) => ({ threadId, cards: placed.map((entry) => entry.card) })),
+          Effect.map((placed) => ({
+            threadId,
+            cards: placed.map((entry) => entry.card).filter(shown),
+          })),
         );
         const recognizedChanges = completed.pipe(
           Stream.filterEffect((command) => recognize(recognized, command)),

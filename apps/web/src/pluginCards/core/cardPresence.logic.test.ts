@@ -164,6 +164,12 @@ it.each([
   expect(cardSummary(card, () => "09:12")).toEqual({ label, outcome: null });
 });
 
+it("claims no try for a fix that passed without one", () => {
+  const [fault] = fixedLoop.faults;
+  const card = run("first", { fixLoop: { ...fixedLoop, faults: [{ ...fault, tries: [] }] } });
+  expect(cardSummary(card, () => "09:12").label).toBe("Ticket page · Step 3 of 7 · Fixed · 12 min");
+});
+
 it.each([
   [89, "89 min"],
   [90, "1 h 30 min"],

@@ -1,6 +1,9 @@
 import type { DpQuestion } from "./dpQuestions.ts";
 
-type Option = DpQuestion["options"][number];
+type Option = DpQuestion["options"][number] & {
+  /** For a button, where `label` is too long for one. */
+  readonly shortLabel?: string;
+};
 
 export interface PlainQuestion {
   readonly question: string;
@@ -63,7 +66,7 @@ const widenOption = (option: Option): Option => {
   const more = files.length === 1 ? "one more file" : `${files.length} more files`;
   return {
     ...option,
-    label: `Also let it change ${more}, then try again`,
+    shortLabel: `Also let it change ${more}, then try again`,
     effect: `The fixer may also edit ${names!}.`,
   };
 };
