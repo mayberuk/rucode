@@ -167,6 +167,57 @@ describe("evaluateGrant: repository scope", () => {
     },
   );
 
+  const nestedRepository = "gitlab.com/group/sub/project";
+  const nestedScope = { repositories: [nestedRepository] };
+
+  it("allows a merge and a draft pull request explicitly scoped to a GitLab subgroup", () => {
+    expect(decide(merge(nestedRepository), {}, [entry("merge", {}, nestedScope)])).toEqual(
+      allowed("merge"),
+    );
+    expect(
+      decide(open(nestedRepository), {}, [entry("open-draft-pull-request", {}, nestedScope)]),
+    ).toEqual(allowed("open-draft-pull-request"));
+  });
+
+  it("allows an unrestricted merge in a GitLab subgroup and keeps the draft default scoped", () => {
+    expect(decide(merge(nestedRepository), {}, [entry("merge")])).toEqual(allowed("merge"));
+    expect(decide(open(nestedRepository), {}, [entry("open-draft-pull-request")])).toEqual({
+      ...outsideGrant,
+      repositories: ["github.com/mayberuk/*"],
+    });
+  });
+
+  it.each([
+    ["disabled", { enabled: false }],
+    ["retired", { retiredAt: "2026-12-12T10:00:00.000Z" }],
+  ] as const)("cites the %s GitLab subgroup entry", (_state, overrides) => {
+    const refused = { allowed: false, reason: "disabled", needsCallCard: true };
+    expect(decide(merge(nestedRepository), {}, [entry("merge", overrides, nestedScope)])).toEqual({
+      ...refused,
+      entryId: id("merge"),
+    });
+    expect(
+      decide(open(nestedRepository), {}, [
+        entry("open-draft-pull-request", overrides, nestedScope),
+      ]),
+    ).toEqual({ ...refused, entryId: id("open-draft-pull-request") });
+  });
+
+  it.each([
+    "github.com/group/sub/project",
+    "GitHub.COM/group/sub/project",
+    "gitlab.com/group/../project",
+    "gitlab.com/group/./project",
+    "gitlab.com/group//project",
+  ])("rejects %s even when an entry names it", (repository) => {
+    const limits = { repositories: [repository] };
+    expect(decide(merge(repository), {}, [entry("merge")])).toEqual(outsideGrant);
+    expect(decide(open(repository), {}, [entry("open-draft-pull-request", {}, limits)])).toEqual({
+      ...outsideGrant,
+      ...limits,
+    });
+  });
+
   it("only reports repository patterns from enabled, unretired entries", () => {
     expect(
       decide(merge("other/repository"), {}, [

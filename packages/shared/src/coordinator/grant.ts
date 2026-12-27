@@ -48,12 +48,25 @@ const normalizeRepository = (repository: string): string | undefined => {
   const urlPath = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(repository)?.[1];
   const selector =
     urlPath === undefined ? repository : `github.com/${urlPath.replace(/\.git$/i, "")}`;
-  const match = /^(?:([a-z\d-]+(?:\.[a-z\d-]+)+)\/)?([a-z\d_-]+)\/([a-z\d_.-]+)$/i.exec(selector);
-  if (match === null) return undefined;
-  const [, host = "github.com", owner, name] = match;
-  if (name === undefined || name === "." || name === "..") return undefined;
-  if (host.toLowerCase() === "github.com" && /\.git$/i.test(name)) return undefined;
-  return `${host}/${owner}/${name}`;
+  const [first = "", ...segments] = selector.split("/");
+  const hasHost = /^[a-z\d-]+(?:\.[a-z\d-]+)+$/i.test(first);
+  const host = hasHost ? first : "github.com";
+  const path = hasHost ? segments : [first, ...segments];
+  const [owner, name, ...rest] = path;
+  if (
+    owner === undefined ||
+    name === undefined ||
+    path.some((segment) => !/^[a-z\d_.-]+$/i.test(segment) || segment === "." || segment === "..")
+  ) {
+    return undefined;
+  }
+  if (
+    host.toLowerCase() === "github.com" &&
+    (rest.length > 0 || owner.includes(".") || /\.git$/i.test(name))
+  ) {
+    return undefined;
+  }
+  return `${host}/${path.join("/")}`;
 };
 
 const globMatches = (glob: string, value: string): boolean =>
