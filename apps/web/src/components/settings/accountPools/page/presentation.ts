@@ -91,8 +91,7 @@ export type Display = PageProps & {
 };
 
 /** Offline, loading, failed or too old: what this client knows about the machine is not current. */
-export const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) =>
-  typeof snapshot === "string";
+const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) => typeof snapshot === "string";
 
 /** Its sign-ins are unknown until its accounts arrive, which is also the only source of `scope`. */
 export const hasUnknownSignIns = (machine: Pick<Machine, "snapshot" | "scope">) =>

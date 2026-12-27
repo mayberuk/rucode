@@ -351,7 +351,8 @@ export function PoolCanvas({ display }: { display: Display }) {
     ),
   };
   // Text here is already full size, so a small setup is centred, not enlarged.
-  const scale = Math.min(1, fitFleetLayout(layout, size).scale);
+  const fit = fitFleetLayout(layout, size);
+  const scale = Math.min(1, fit.scale);
   const fitted = {
     scale,
     x: (size.width - layout.width * scale) / 2,

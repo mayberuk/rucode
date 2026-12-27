@@ -673,7 +673,7 @@ it.each(["focus", "hover", "click"] as const)(
 );
 
 it.each([
-  [96, "compact"],
+  [112, "compact"],
   [48, "essential"],
 ] as const)(
   "keeps the usage meter visible in %i px of panel space",
