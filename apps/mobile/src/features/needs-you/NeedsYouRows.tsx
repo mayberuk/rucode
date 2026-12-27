@@ -43,6 +43,7 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
+  readyLabel,
   needsYouSpoken,
   nightWord,
   rowRefusal,
@@ -88,8 +89,8 @@ export function NeedsYouLabels() {
   const gt = useGT();
   const m = useMessages();
   const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
-  const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
-  if (needsYou === null && ready === 0) return null;
+  const ready = useAtomValue(questionInboxAtom, readyLabel);
+  if (needsYou === null && ready === null) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-4">
       {needsYou !== null ? (
@@ -102,11 +103,11 @@ export function NeedsYouLabels() {
           iconClassName="accent-warning-foreground"
         />
       ) : null}
-      {ready > 0 ? (
+      {ready !== null ? (
         <Label
           icon="checkmark.circle"
           word={gt`Ready to try`}
-          spoken={`${gt`Ready to try`}, ${ready}`}
+          spoken={ready > 0 ? `${gt`Ready to try`}, ${ready}` : gt`Ready to try`}
           count={ready}
           textClassName="text-foreground-muted"
           iconClassName="accent-foreground-muted"

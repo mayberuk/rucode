@@ -2,6 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { chatsNotListed } from "@t3tools/client-runtime/state/question-inbox-view";
 import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { waitsOnUser } from "@t3tools/client-runtime/state/threads";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
@@ -33,19 +34,31 @@ export function useWaitingChats(view: InboxView) {
   ]);
   const chats = shells.flatMap((thread) => {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    const ask = resolveThreadAsk({
-      thread,
-      status: resolveSidebarRowStatus({
-        ...thread,
-        lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),
-        hasDispatchDecision: decisionThreadKeys.has(key),
-      }),
-      record: homes.flatMap(({ environmentId, threadId, feed }) => {
-        const home = { environmentId, coordinatorThreadId: threadId, feed };
-        return coordinatedRecord(home, thread.environmentId, thread.id)?.record ?? [];
-      })[0],
+    const seen = {
+      ...thread,
+      lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),
+    };
+    const record = homes.flatMap(({ environmentId, threadId, feed }) => {
+      const home = { environmentId, coordinatorThreadId: threadId, feed };
+      return coordinatedRecord(home, thread.environmentId, thread.id)?.record ?? [];
+    })[0];
+    const status = resolveSidebarRowStatus({
+      ...seen,
+      hasDispatchDecision: decisionThreadKeys.has(key),
     });
-    return ask === null ? [] : [{ thread, ask }];
+    // The page may list the question or the decision already, and the chat can wait for more.
+    const behind = [
+      ...(waitsOnUser(thread) ? ["action" as const] : []),
+      resolveSidebarRowStatus({
+        ...seen,
+        hasPendingUserInput: false,
+        pendingSubagentRequest: null,
+      }),
+    ];
+    const asks = [status, ...behind].flatMap(
+      (shown) => resolveThreadAsk({ thread, status: shown, record }) ?? [],
+    );
+    return asks.length === 0 ? [] : [{ thread, asks }];
   });
   return chatsNotListed(chats, view).toSorted((left, right) =>
     (left.ask.askedAt ?? "").localeCompare(right.ask.askedAt ?? ""),

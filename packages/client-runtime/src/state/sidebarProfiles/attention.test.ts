@@ -47,6 +47,16 @@ const recorded = {
   openQuestionCount: 2,
 } satisfies Partial<OrchestrationV2ThreadShell>;
 
+const shipIt = { key: "a", text: "Ship it today?", askedAt: "2026-06-20T09:00:00.000Z" };
+const whichName = { key: "b", text: "Which name?", askedAt: "2026-06-20T09:30:00.000Z" };
+const recordedAsk = (more: number): ThreadAsk => ({
+  kind: "question",
+  text: shipIt.text,
+  more,
+  askedAt: shipIt.askedAt,
+  recorded: [shipIt, whichName],
+});
+
 const possible = {
   latestRunId: RunId.make("run-1"),
   latestRunCompletedAt: at("08:05"),
@@ -85,45 +95,26 @@ function askOf(
 describe("resolveThreadAsk", () => {
   it.each<[string, Partial<OrchestrationV2ThreadShell>, ThreadAsk | null]>([
     ["nothing on an idle thread", {}, null],
-    [
-      "the oldest recorded question and the number of others",
-      recorded,
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
-    ],
+    ["the oldest recorded question and the number of others", recorded, recordedAsk(1)],
     [
       "the oldest recorded question when the list is not in order",
       { ...recorded, openQuestions: recorded.openQuestions.toReversed() },
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
+      recordedAsk(1),
     ],
     [
       "the others the shell counts but does not list",
       { ...recorded, openQuestionCount: 6 },
-      { kind: "question", text: "Ship it today?", more: 5, askedAt: "2026-06-20T09:00:00.000Z" },
+      recordedAsk(5),
     ],
     [
       "the listed others when an older server sends no count",
       { ...recorded, openQuestionCount: undefined },
-      { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
-    ],
-    [
-      "which of the recorded questions are a coordinator's cards",
-      {
-        ...recorded,
-        openQuestions: [question("call-1", "Merge it?", "08:00"), ...recorded.openQuestions],
-        openQuestionCount: 5,
-      },
-      {
-        kind: "question",
-        text: "Merge it?",
-        more: 4,
-        askedAt: "2026-06-20T08:00:00.000Z",
-        cards: { count: 3, own: { text: "Ship it today?", askedAt: "2026-06-20T09:00:00.000Z" } },
-      },
+      recordedAsk(1),
     ],
     [
       "a live question card by its own time, not the words of an earlier recorded question",
       { ...recorded, pendingRuntimeRequest: request("request-1", "user_input", "10:00") },
-      { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z", live: true },
+      { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
     ],
     [
       "a live question card in its own words",
@@ -139,7 +130,6 @@ describe("resolveThreadAsk", () => {
         text: "Which scope?",
         more: 0,
         askedAt: "2026-06-20T10:00:00.000Z",
-        live: true,
       },
     ],
     [
@@ -202,9 +192,10 @@ describe("resolveThreadAsk", () => {
       more: 0,
       askedAt: null,
     });
+    expect(askOf(recorded, { subagent: "user_input" })).toEqual(recordedAsk(2));
     // Its own questions stay listed while a run answers them, with no pending request.
     expect(askOf({ ...recorded, pendingRuntimeRequest: null }, { subagent: "user_input" })).toEqual(
-      { kind: "question", text: null, more: 0, askedAt: null, live: true },
+      { kind: "question", text: null, more: 0, askedAt: null },
     );
   });
 
@@ -324,12 +315,7 @@ describe("resolveThreadAsk", () => {
     });
 
     it("asks when the coordinator's record waits on the person", () => {
-      expect(askOf(overseen, { record: waitingOn("person") })).toEqual({
-        kind: "question",
-        text: "Ship it today?",
-        more: 1,
-        askedAt: "2026-06-20T09:00:00.000Z",
-      });
+      expect(askOf(overseen, { record: waitingOn("person") })).toEqual(recordedAsk(1));
     });
 
     it("asks when the thread itself needs the person, without a record", () => {

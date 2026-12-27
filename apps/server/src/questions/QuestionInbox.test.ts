@@ -455,6 +455,7 @@ it.effect(
       });
       const bare = {
         source: "question",
+        askKey: expect.any(String),
         initiative: null,
         options: [],
         protected: false,
@@ -617,7 +618,8 @@ it.effect.each([
   {
     name: "a permission to merge",
     record: {
-      question: "tail-and-string.md names a merge and no grant allows one. May the run merge it?",
+      question: "plan.md names a merge and no grant allows one. May the run merge it?",
+      part: "tail-and-string",
       options: yesNo,
       initiative: "paper-kite-2026-03",
       protected: "release-merge",
@@ -770,6 +772,7 @@ it.effect("shows a card and a question about the same decision once", () =>
       id: "call:call_other_folder",
       source: "call",
       question: "Paint the sample fence?",
+      askKey: expect.stringMatching(/^call-/),
       initiative: null,
       options: [
         { key: "yes", label: "Paint it", effect: "Rain is due on Friday." },
@@ -1097,6 +1100,8 @@ it.effect("shows cards and ready entries when dp was never read, and recovers", 
     const state = yield* h.nextState;
     expect(state).toMatchObject({ status: "dp-missing", asOf: null, questionTotal: 1 });
     expect(idsOf(state)).toEqual(["call:call_1"]);
+    const id = CoordinatorCallId.make("call_1");
+    expect(state.questions[0]?.askKey).toBe(callQuestion({ id, question: TEXT, createdAt }).key);
     expect(state.ready.map(({ threadId }) => threadId)).toEqual([KITE]);
 
     yield* h.install;
@@ -1137,7 +1142,7 @@ it.effect("dismisses exactly the same question in the threads a closed one names
       ],
       refuseDismissIn: BOAT,
     });
-    yield* h.reread;
+    expect((yield* h.reread).questions.map(({ askKey }) => askKey)).toEqual([keyOf(TEXT)]);
     expect(dismissals(h)).toEqual([]);
 
     yield* h.list();
@@ -1337,7 +1342,7 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
   }),
 );
 
-it.effect("leaves out a night's finish of a chat that goes on by itself", () =>
+it.effect("leaves out a night's finish of a chat that goes on by itself or asks something", () =>
   Effect.gen(function* () {
     const id = (name: string) => ThreadId.make(`thread-${name}`);
     const own = id("own");
@@ -1347,10 +1352,14 @@ it.effect("leaves out a night's finish of a chat that goes on by itself", () =>
     const noStage = id("no-stage");
     const done = id("done");
     const settled = id("settled");
-    const threads = [own, chief, coordinator, testing, noStage, done, settled];
+    const asks = id("asks");
+    const threads = [own, chief, coordinator, testing, noStage, done, settled, asks];
     const h = yield* harness({
       threads: threads.map((thread) =>
-        appThread(thread, thread === settled ? { settledOverride: "settled" } : {}),
+        appThread(thread, {
+          ...(thread === settled ? { settledOverride: "settled" as const } : {}),
+          ...(thread === asks ? { openQuestions: askedInThread(TEXT) } : {}),
+        }),
       ),
       ready: [...threads.map((thread) => ready(thread, START, night)), ready(testing, after(1))],
       settings: { chiefThreadId: chief },

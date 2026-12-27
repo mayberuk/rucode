@@ -78,8 +78,8 @@ Choose **It works** when you have tried it, and **Undo** to bring it back. Choos
 
 **Chats that finished overnight** lists what finished or stopped during quiet hours. They are not counted,
 because there may be nothing to try: open one to read it, or choose **Clear** when you are done with them.
-A chat that only rests between two steps is not listed: Chief, a coordinator, one that waits for its own
-background work, and one a coordinator oversees until its work is done.
+A chat that is not done is not listed: Chief, a coordinator, one that waits for your answer or for its
+own background work, and one a coordinator oversees until its work is done.
 
 An entry you took off the list moves to **Older** after one day, and any other after 14 days. Nothing
 is deleted.

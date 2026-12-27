@@ -157,52 +157,47 @@ export function splitQuestion(text: string): { readonly headline: string; readon
   return { headline: withoutFullStop(headline), rest: parts.filter(Boolean).join("\n\n") };
 }
 
-/** The chats that ask for something no listed question already asks for them. */
+/** What each chat asks for first that no listed question already asks. */
 export function chatsNotListed<
   Chat extends {
     readonly thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId };
-    readonly ask: ThreadAsk;
+    /** Everything it waits for, the most urgent first. */
+    readonly asks: ReadonlyArray<ThreadAsk>;
   },
->(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox): ReadonlyArray<Chat> {
-  const unlisted = new Set([
+>(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox) {
+  const unread = new Set([
     ...inbox.loading,
     ...inbox.problems.map(({ environmentId }) => environmentId),
   ]);
   return chats.flatMap((chat) => {
-    const { thread, ask } = chat;
-    const listed = inbox.questions.filter(
-      (question) => question.environmentId === thread.environmentId,
+    const { thread } = chat;
+    const listedKeys = new Set(
+      inbox.questions.flatMap(({ askKey, environmentId, source, threads }) =>
+        askKey !== undefined &&
+        environmentId === thread.environmentId &&
+        // A coordinator's card asks in its own chat, whichever chat it is about.
+        (source === "call" || threads.some(({ threadId }) => threadId === thread.id))
+          ? [askKey]
+          : [],
+      ),
     );
-    const isFromHere = ({ threads }: QuestionInboxItem) =>
-      threads.some(({ threadId }) => threadId === thread.id);
-    switch (ask.kind) {
-      case "possible-question":
-        return [];
-      case "approval":
-      case "failed":
-      case "action":
-      case "request":
-        return [chat];
-      case "decision":
-        // dispatch lists its decisions as questions wherever its list can be read.
-        return unlisted.has(thread.environmentId) && !listed.some(isFromHere) ? [chat] : [];
-      case "question": {
-        if (ask.live) return [chat];
-        // A coordinator's cards ask in its own chat too, whichever chat they are about.
-        const cards = Math.min(
-          ask.cards?.count ?? 0,
-          listed.filter(({ source }) => source === "call").length,
-        );
-        const others = listed.filter(
-          (question) => (cards === 0 || question.source !== "call") && isFromHere(question),
-        );
-        if (cards + others.length > ask.more) return [];
-        if (cards === 0) return [chat];
-        const own = ask.cards?.own ?? { text: null, askedAt: null };
-        return [{ ...chat, ask: { ...ask, ...own, more: ask.more - cards } }];
-      }
-    }
+    const ask = chat.asks.flatMap((candidate) => {
+      if (candidate.kind === "possible-question") return [];
+      // dispatch lists its decisions as questions wherever its list can be read.
+      if (candidate.kind === "decision") return unread.has(thread.environmentId) ? [candidate] : [];
+      return withoutListed(candidate, listedKeys) ?? [];
+    })[0];
+    return ask === undefined ? [] : [{ ...chat, ask }];
   });
+}
+
+function withoutListed(ask: ThreadAsk, listedKeys: ReadonlySet<string>): ThreadAsk | null {
+  const recorded = ask.recorded?.filter(({ key }) => !listedKeys.has(key));
+  if (recorded === undefined || recorded.length === ask.recorded?.length) return ask;
+  const more = ask.more - (ask.recorded!.length - recorded.length);
+  if (more < 0) return null;
+  const [first] = recorded;
+  return { ...ask, text: first?.text ?? null, askedAt: first?.askedAt ?? null, more, recorded };
 }
 
 /** The older entries after a read; an environment whose read failed (null) keeps what it showed. */

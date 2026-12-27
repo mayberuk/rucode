@@ -40,6 +40,7 @@ const bare: DpQuestion = {
   question: "",
   for: "person",
   initiative: null,
+  part: null,
   decision: null,
   why: null,
   open: null,

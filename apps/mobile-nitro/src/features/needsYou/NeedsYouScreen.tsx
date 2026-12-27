@@ -56,6 +56,7 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
+  readyLabel,
   nightWord,
   notCountedLine,
   openReady,
@@ -142,8 +143,8 @@ export function NeedsYouLabels() {
   const theme = useTheme();
   const m = useMessages();
   const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
-  const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
-  if (needsYou === null && ready === 0) return null;
+  const ready = useAtomValue(questionInboxAtom, readyLabel);
+  if (needsYou === null && ready === null) return null;
   return (
     <View layout={{ ...WRAP, gap: 16 }}>
       {needsYou !== null ? (
@@ -154,7 +155,7 @@ export function NeedsYouLabels() {
           color={theme.warningForeground}
         />
       ) : null}
-      {ready > 0 ? (
+      {ready !== null ? (
         <Label
           icon="checkmark.circle"
           word={m(msg("Ready to try"))}

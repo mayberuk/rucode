@@ -41,6 +41,7 @@ import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { truncate } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { callQuestionKey } from "../orchestration-v2/needsYouQuestions.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
@@ -234,6 +235,7 @@ const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): Qu
     id,
     source: "call",
     question: call.question,
+    askKey: callQuestionKey(call.id),
     initiative: null,
     // Its other reasons say why not, which would read as what the answer does.
     options: call.options.map((option) =>
@@ -343,7 +345,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Between two wake-ups an agent's chat looks finished, although its work goes on. */
+  /** A chat looks finished between two wake-ups of its agent, and while it waits for an answer. */
   const goesOn = Effect.fnUntraced(function* (
     { threadId, settled }: ReadyToTryItem,
     chiefThreadId: ThreadId | null,
@@ -358,6 +360,7 @@ const make = Effect.gen(function* () {
       return true;
     }
     if (settled || shell?.status === "failed") return false;
+    if ((shell?.pendingRuntimeRequest ?? null) !== null) return true;
     if (threadId === chiefThreadId || threadId === (yield* registry.coordinatorThreadId)) {
       return true;
     }
@@ -404,6 +407,13 @@ const make = Effect.gen(function* () {
   });
 
   let refusalRead: Effect.Effect<QuestionInboxState["lastRefusal"]> = Effect.succeed(null);
+
+  // The key `detectAsks` gives the same text. The text kept beside it is cut at 500 characters.
+  const threadKeyOf = (text: string) =>
+    digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
+      Effect.map((hash) => Hex.encode(hash).slice(0, 16)),
+      Effect.orDie,
+    );
 
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
@@ -455,6 +465,10 @@ const make = Effect.gen(function* () {
       ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
       ...shownLater,
     ]);
+    const withAskKey = Effect.fnUntraced(function* (question: DpQuestion) {
+      const askKey = yield* threadKeyOf(normalizeText(question.question));
+      return { ...questionItem(question, titles, progress, workNames), askKey };
+    });
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
 
@@ -462,10 +476,8 @@ const make = Effect.gen(function* () {
       status,
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
-      questions: shownOpen.map((row) =>
-        "call" in row
-          ? callItem(row.call, titles, progress)
-          : questionItem(row, titles, progress, workNames),
+      questions: yield* Effect.forEach(shownOpen, (row) =>
+        "call" in row ? Effect.succeed(callItem(row.call, titles, progress)) : withAskKey(row),
       ),
       questionTotal: open.length,
       parked: [],
@@ -521,13 +533,6 @@ const make = Effect.gen(function* () {
       ),
     ),
   );
-
-  // The key `detectAsks` gives the same text. The text kept beside it is cut at 500 characters.
-  const threadKeyOf = (text: string) =>
-    digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
-      Effect.map((hash) => Hex.encode(hash).slice(0, 16)),
-      Effect.orDie,
-    );
 
   const dismissCopy = Effect.fn("QuestionInbox.dismissCopy")(function* (
     questionId: string,

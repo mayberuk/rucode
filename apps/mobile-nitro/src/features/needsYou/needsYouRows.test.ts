@@ -28,6 +28,7 @@ import {
   liveRequest,
   needsYouLabel,
   nightWord,
+  readyLabel,
   notCountedLine,
   openReady,
   pageSections,
@@ -340,6 +341,7 @@ describe("the two labels", () => {
     ["one waiting and one expired", { questions: [question()], parked: [question()] }, 1],
     ["one waiting and one held", { questions: [question(), question({ pending: held })] }, 1],
     ["something ready and nothing else", { ready: [ready()] }, null],
+    ["only an overnight chat", { ready: [ready({ source: "night" })] }, null],
     ["an empty page", {}, null],
   ])("with %s, Needs you shows %o", (_name, list, label) => {
     const view = read(listed(inbox({ chiefThreadId: chief, ...list })));
@@ -347,6 +349,8 @@ describe("the two labels", () => {
     const anyLabel = label !== null || "ready" in list;
     expect(chiefRowShowsLabels(view, "local:chief")).toBe(anyLabel);
     expect(listShowsLabels(view, [])).toBe(anyLabel);
+    const [entry] = view.inbox.ready;
+    expect(readyLabel(view)).toBe(entry ? Number(entry.source === "report") : null);
   });
 
   it("keeps Chief's own Needs you status beside a label without a number", () => {

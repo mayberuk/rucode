@@ -222,8 +222,12 @@ export const needsYouSpoken = (count: number, translate: MessageResolver) =>
     ? `${translate(msg("Needs you"))}, ${count}`
     : translate(msg("Needs you, nothing waiting"));
 
+/** The number on the Ready to try label; 0 for its words alone, or null for no label. */
+export const readyLabel = ({ inbox }: QuestionInboxesView): number | null =>
+  inbox.readyCount + inbox.overnightCount > 0 ? inbox.readyCount : null;
+
 const anyLabel = (view: QuestionInboxesView) =>
-  needsYouLabel(view) !== null || view.inbox.readyCount > 0;
+  needsYouLabel(view) !== null || readyLabel(view) !== null;
 
 export const chiefRowShowsLabels = (view: QuestionInboxesView, key: string) =>
   view.chiefKeys.has(key) && anyLabel(view);

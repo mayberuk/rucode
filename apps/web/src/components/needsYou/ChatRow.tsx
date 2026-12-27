@@ -16,7 +16,7 @@ import type { WaitingChat } from "./useWaitingChats";
 function TwoLines({ first, second, more }: { first: string; second: string; more?: string }) {
   return (
     <span className="min-w-0 flex-1 wrap-anywhere">
-      <span className="line-clamp-4" dir={textDirection(first)}>
+      <span className="line-clamp-8" dir={textDirection(first)}>
         {first}
       </span>
       <span className="flex gap-1 text-muted-foreground text-xs leading-5">

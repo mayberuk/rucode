@@ -12,6 +12,7 @@ export interface DpQuestion {
   readonly question: string;
   readonly for: "person" | "coordinator" | "agent";
   readonly initiative: string | null;
+  readonly part: string | null;
   readonly decision: { readonly dir: string; readonly id: string } | null;
   readonly options: ReadonlyArray<{
     readonly key: string;
@@ -75,6 +76,7 @@ const ListedQuestion = Schema.Struct({
   question: Schema.String,
   for: Schema.Literals(["person", "coordinator", "agent"]),
   initiative: maybe(Schema.String),
+  part: maybe(Schema.String),
   decision: maybe(Schema.Struct({ dir: Schema.String, id: Schema.String })),
   options: maybe(
     Schema.Array(
@@ -133,6 +135,7 @@ const toQuestion = (listed: typeof ListedQuestion.Type): DpQuestion => ({
   question: listed.question,
   for: listed.for,
   initiative: listed.initiative ?? null,
+  part: listed.part ?? null,
   decision: listed.decision ?? null,
   options: listed.options ?? [],
   why: listed.why || null,

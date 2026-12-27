@@ -9,7 +9,6 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
-import { CALL_KEY, isCallKey } from "@t3tools/shared/coordinator";
 import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
@@ -39,6 +38,10 @@ const QUESTION_TEXT_LENGTH = 500;
 const REQUEST_PREFIX = "question:";
 /** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
 export const SHELL_QUESTION_MAX_CHARS = 200;
+const SHELL_QUESTIONS_MAX = 10;
+/** Starts the key of a recorded question that stands for a coordinator's call card. */
+export const CALL_KEY = "call-";
+const isCallKey = (key: string) => key.startsWith(CALL_KEY);
 
 function summarizeQuestion(text: string): string {
   if (text.length <= SUMMARY_LENGTH) return text;
@@ -163,14 +166,16 @@ export function carryQuestions(previous: QuestionState, runId: RunId): QuestionS
   };
 }
 
+export const callQuestionKey = (id: CoordinatorCallId) =>
+  `${CALL_KEY}${NodeCrypto.createHash("sha256").update(id).digest("hex")}`.slice(0, 16);
+
 export function callQuestion(call: {
   readonly id: CoordinatorCallId;
   readonly question: string;
   readonly createdAt: DateTime.Utc;
 }): OrchestrationV2OpenQuestion {
-  const digest = NodeCrypto.createHash("sha256").update(call.id).digest("hex");
   return {
-    key: `${CALL_KEY}${digest}`.slice(0, 16),
+    key: callQuestionKey(call.id),
     text: call.question.slice(0, QUESTION_TEXT_LENGTH),
     summary: summarizeQuestion(call.question),
     kind: "needs-your-call",
@@ -255,7 +260,7 @@ export function dismissQuestion(previous: QuestionState, key: string): QuestionS
 export function shellQuestions(state: QuestionState) {
   return {
     openQuestions: state.openQuestions
-      .slice(0, 3)
+      .slice(0, SHELL_QUESTIONS_MAX)
       .map(({ key, summary, text, kind, firstAskedAt }) => ({
         key,
         summary,

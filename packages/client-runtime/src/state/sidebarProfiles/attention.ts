@@ -1,5 +1,4 @@
 import type { CoordinatorThreadRecord } from "@t3tools/contracts";
-import { isCallKey } from "@t3tools/shared/coordinator";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
@@ -7,6 +6,12 @@ import type { EnvironmentThreadShell } from "../models.ts";
 import { isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
 import { toSortableTimestamp } from "../threadSort.ts";
 import { type SidebarThreadStatus, sidebarStatusCountsAsWaiting } from "./status.ts";
+
+export interface RecordedAsk {
+  readonly key: string;
+  readonly text: string;
+  readonly askedAt: string;
+}
 
 export interface ThreadAsk {
   readonly kind:
@@ -23,14 +28,8 @@ export interface ThreadAsk {
   readonly more: number;
   /** Null when the shell does not carry the time. */
   readonly askedAt: string | null;
-  /** Set for a question its provider or a subagent asks, which no question list holds. */
-  readonly live?: true;
-  /** Set when some are a coordinator's cards, which the question list holds too. */
-  readonly cards?: {
-    readonly count: number;
-    /** The thread's own oldest question, null when the shell carries none. */
-    readonly own: Pick<ThreadAsk, "text" | "askedAt"> | null;
-  };
+  /** The recorded questions the shell carries, oldest first. A question list may hold them too. */
+  readonly recorded?: ReadonlyArray<RecordedAsk>;
 }
 
 export interface ThreadAskInput {
@@ -67,51 +66,41 @@ type ThreadSource = EnvironmentThreadShell["source"];
 
 function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell): ThreadAsk {
   const request = source.pendingRuntimeRequest;
+  const subagentAsks = pendingSubagentRequest != null;
   // Recorded questions stay listed while a run answers them, so when something else asks for the
   // input their words would name the wrong question.
-  const asksElsewhere =
-    request === null ? pendingSubagentRequest != null : !isRecordedQuestion(request.id);
-  const questions = asksElsewhere ? [] : (source.openQuestions ?? []);
-  const [first, ...others] = questions;
+  const answering = request === null ? subagentAsks : !isRecordedQuestion(request.id);
+  const recorded = answering ? [] : recordedAsks(source);
+  const [first] = recorded;
   if (first === undefined) {
     return {
       kind: "question",
       text: request?.question ?? null,
       more: 0,
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
-      ...(asksElsewhere ? { live: true as const } : {}),
     };
   }
-  const total = Math.max(questions.length, source.openQuestionCount ?? 0);
-  const own = questions.filter(({ key }) => !isCallKey(key));
-  const [firstOwn, ...otherOwn] = own;
+  const total = Math.max(recorded.length, source.openQuestionCount ?? 0) + (subagentAsks ? 1 : 0);
   return {
     kind: "question",
-    ...oldestOf(first, others),
+    text: first.text,
     more: total - 1,
-    ...(own.length === questions.length
-      ? {}
-      : {
-          cards: {
-            count: total - own.length,
-            own: firstOwn === undefined ? null : oldestOf(firstOwn, otherOwn),
-          },
-        }),
+    askedAt: first.askedAt,
+    recorded,
   };
 }
 
-type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
-
-function oldestOf(first: OpenQuestion, others: ReadonlyArray<OpenQuestion>) {
-  const oldest = others.reduce(
-    (held, question) =>
-      DateTime.toEpochMillis(question.firstAskedAt) < DateTime.toEpochMillis(held.firstAskedAt)
-        ? question
-        : held,
-    first,
-  );
-  return { text: oldest.text ?? oldest.summary, askedAt: DateTime.formatIso(oldest.firstAskedAt) };
-}
+const recordedAsks = ({ openQuestions = [] }: ThreadSource): ReadonlyArray<RecordedAsk> =>
+  [...openQuestions]
+    .sort(
+      (left, right) =>
+        DateTime.toEpochMillis(left.firstAskedAt) - DateTime.toEpochMillis(right.firstAskedAt),
+    )
+    .map(({ key, summary, text, firstAskedAt }) => ({
+      key,
+      text: text ?? summary,
+      askedAt: DateTime.formatIso(firstAskedAt),
+    }));
 
 function approvalAsk({ pendingRuntimeRequest: request }: ThreadSource): ThreadAsk {
   // A subagent's approval can outrank this thread's own question, whose time is not the approval's.

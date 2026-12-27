@@ -16,7 +16,6 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
-import { CALL_KEY } from "@t3tools/shared/coordinator";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncate } from "@t3tools/shared/String";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
@@ -148,6 +147,7 @@ import {
 } from "./deferredCommandMessage.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
 import {
+  CALL_KEY,
   pendingQuestionRequest,
   SHELL_QUESTION_MAX_CHARS,
   shellQuestions,

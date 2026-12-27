@@ -19,6 +19,8 @@ export const QuestionInboxItem = Schema.Struct({
   /** `question` is a recorded one; `call` is a coordinator card that waits for the user. */
   source: Schema.Literals(["question", "call"]),
   question: QuestionText,
+  /** The key of the same question among a thread's `openQuestions`. */
+  askKey: Schema.optionalKey(Schema.String),
   initiative: Schema.NullOr(Schema.String),
   options: Schema.Array(
     Schema.Struct({

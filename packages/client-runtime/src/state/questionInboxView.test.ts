@@ -299,81 +299,63 @@ describe("splitQuestion", () => {
 });
 
 describe("chatsNotListed", () => {
-  const chat = (
-    environmentId: EnvironmentId,
-    id: string,
-    kind: ThreadAsk["kind"],
-    more = 0,
-    live?: true,
-  ) => ({
-    thread: { environmentId, id: ThreadId.make(id) },
-    ask: { kind, more, text: null, askedAt: null, ...(live ? { live } : {}) },
+  const at = "2026-12-26T10:00:00.000Z";
+  const asking = (keys: string, more = keys.length - 1): ThreadAsk => {
+    const recorded = [...keys].map((key) => ({ key, text: `${key}?`, askedAt: at }));
+    return { kind: "question", text: recorded[0]!.text, more, askedAt: at, recorded };
+  };
+  const plain = (kind: ThreadAsk["kind"]): ThreadAsk => ({
+    kind,
+    text: null,
+    more: 0,
+    askedAt: null,
   });
-  const kept = (chats: ReadonlyArray<ReturnType<typeof chat>>, home_: QuestionInboxState) =>
+  const shown = (
+    asks: ReadonlyArray<ThreadAsk>,
+    list: Partial<QuestionInboxState>,
+    { environmentId = home, id = "thread-1" } = {},
+  ) =>
     chatsNotListed(
-      chats,
+      [{ thread: { environmentId, id: ThreadId.make(id) }, asks }],
       combineQuestionInboxes([
-        { environmentId: home, state: home_ },
+        { environmentId: home, state: state(list) },
         { environmentId: work, state: null },
       ]),
-    ).map(({ thread }) => thread.id);
+    ).map(({ ask }) => [ask.kind, ask.text, ask.more]);
+  const listed = (askKey: string, extra: Partial<QuestionInboxItem> = {}) =>
+    question(`id-${askKey}`, at, { askKey, ...extra });
 
-  it("leaves out a chat whose only question is listed, but not one that asks more", () => {
-    const listed = state({ questions: [question("a", "2026-12-26T10:00:00.000Z")] });
-    expect(kept([chat(home, "thread-1", "question")], listed)).toEqual([]);
-    expect(kept([chat(home, "thread-1", "question", 1)], listed)).toEqual(["thread-1"]);
-    expect(kept([chat(home, "thread-2", "question")], listed)).toEqual(["thread-2"]);
+  it("names and counts only the questions that are not listed", () => {
+    expect(shown([asking("abc")], {})).toEqual([["question", "a?", 2]]);
+    expect(shown([asking("abc")], { questions: [listed("a")] })).toEqual([["question", "b?", 1]]);
+    expect(shown([asking("ac")], { questions: [listed("a")] })).toEqual([["question", "c?", 0]]);
+    expect(shown([asking("a")], { questions: [listed("a")] })).toEqual([]);
+    expect(shown([asking("a", 1)], { questions: [listed("a")] })).toEqual([["question", null, 0]]);
   });
 
-  it("leaves a coordinator's cards to the question list, and names only what its chat asks itself", () => {
-    const listed = state({
-      questions: [
-        question("call:a", "2026-12-26T10:00:00.000Z", { source: "call" }),
-        question("call:b", "2026-12-26T11:00:00.000Z", { source: "call", threads: [] }),
-      ],
-    });
-    const inbox = combineQuestionInboxes([{ environmentId: home, state: listed }]);
-    const asks = (total: number, own: { text: string; askedAt: string } | null) =>
-      chatsNotListed(
-        [
-          {
-            thread: { environmentId: home, id: ThreadId.make("coordinator") },
-            ask: {
-              kind: "question" as const,
-              text: "The first card",
-              askedAt: "2026-12-26T10:00:00.000Z",
-              more: total - 1,
-              cards: { count: own === null ? total : total - 1, own },
-            },
-          },
-        ],
-        inbox,
-      ).map(({ ask }) => [ask.text, ask.more]);
-    const own = { text: "May I start?", askedAt: "2026-12-26T12:00:00.000Z" };
-    expect(asks(2, null)).toEqual([]);
-    expect(asks(3, own)).toEqual([["May I start?", 0]]);
-    // One card more than the list holds, so something still waits only there.
-    expect(asks(3, null)).toEqual([[null, 0]]);
+  it("takes only the same question as listed, whatever else the list holds for the chat", () => {
+    expect(shown([asking("a")], { questions: [listed("b")] })).toEqual([["question", "a?", 0]]);
+    expect(shown([asking("a")], { questions: [listed("a")] }, { id: "thread-2" })).toEqual([
+      ["question", "a?", 0],
+    ]);
+    const elsewhere = { questions: [listed("a", { source: "call", threads: [] })] };
+    expect(shown([asking("ab")], elsewhere)).toEqual([["question", "b?", 0]]);
   });
 
-  it("always shows what no question list holds, never a guess", () => {
-    const listed = state({ questions: [question("a", "2026-12-26T10:00:00.000Z")] });
-    const alone = (kind: ThreadAsk["kind"], live?: true) =>
-      kept([chat(home, "thread-1", kind, 0, live)], listed).length;
-    expect([alone("approval"), alone("action"), alone("request"), alone("question", true)]).toEqual(
-      [1, 1, 1, 1],
-    );
-    expect(alone("possible-question")).toBe(0);
+  it("falls to what else the chat waits for once its question is listed", () => {
+    const list = { questions: [listed("a")] };
+    for (const kind of ["action", "request", "failed"] as const) {
+      expect(shown([asking("a"), plain(kind)], list)).toEqual([[kind, null, 0]]);
+      expect(shown([plain("decision"), plain(kind)], list)).toEqual([[kind, null, 0]]);
+    }
+    expect(shown([asking("a"), plain("possible-question")], list)).toEqual([]);
   });
 
-  it("shows a dispatch decision only where the list could not be read", () => {
-    const chats = [chat(home, "here", "decision"), chat(work, "there", "decision")];
-    expect(kept(chats, state())).toEqual(["there"]);
-    expect(kept(chats, state({ status: "failed" }))).toEqual(["here", "there"]);
-    const lastRead = [question("a", "2026-12-26T10:00:00.000Z")];
-    expect(
-      kept([chat(home, "thread-1", "decision")], state({ status: "failed", questions: lastRead })),
-    ).toEqual([]);
+  it("shows a dispatch decision wherever the list could not be read", () => {
+    const decision = [plain("decision")];
+    expect(shown(decision, {})).toEqual([]);
+    expect(shown(decision, {}, { environmentId: work })).toHaveLength(1);
+    expect(shown(decision, { status: "failed", questions: [listed("a")] })).toHaveLength(1);
   });
 });
 

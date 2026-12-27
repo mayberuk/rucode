@@ -105,9 +105,10 @@ function reword(question: DpQuestion): PlainQuestion {
   if (grant !== null) {
     const [, plan, action] = grant;
     const { initiative } = question;
+    const part = question.part || plan;
     const whole = initiative === null ? "this work" : workName(initiative);
     const work =
-      initiative === null || plan === initiative ? whole : `the ${plan} part of ${whole}`;
+      initiative === null || part === initiative ? whole : `the ${part} part of ${whole}`;
     return {
       question: `May the agents ${action} ${work} themselves once it is finished?`,
       why: why ?? `The plan ends with a ${action}, and that needs your yes.`,
