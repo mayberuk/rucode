@@ -164,7 +164,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
     const { key, provider, label, icon, color } = entry;
     const owner = ownerOf(entry);
     const name = label?.includes("@")
-      ? `Account ${NodeCrypto.hash("sha256", key, "hex").slice(0, 16)}`
+      ? `Account ${parseInt(NodeCrypto.hash("sha256", key, "hex").slice(0, 8), 16) % 10_000}`
       : label || `Account ${accounts.length + 1}`;
     accountNames.set(key, name);
     accounts.push({

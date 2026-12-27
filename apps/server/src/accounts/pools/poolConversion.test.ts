@@ -466,12 +466,24 @@ it("replaces email labels and excludes adopted homes from the new setup", () => 
     bindings: { ...input.registry.bindings, [ProviderInstanceId.make("adopted")]: binding(work) },
   };
   const result = convertToPools({ ...input, registry });
+  const nameOf = (book: AccountPoolBook) =>
+    book.accounts.find((row) => row.key === work.key)?.settings.name;
+  const name = nameOf(result.book);
+  expect(name).toMatch(/^Account \d{1,4}$/);
   expect(result.setupHomes).toEqual(["studio"]);
-  expect(result.report.notes).toEqual([
-    "Account 3 on Laptop will use your plugins, rules and settings",
-  ]);
+  expect(result.report.notes).toEqual([`${name} on Laptop will use your plugins, rules and settings`]);
   expect(JSON.stringify(result.report)).not.toContain("@");
-  expect(result.book.accounts.find((row) => row.key === work.key)?.settings.name).toBe("Account 3");
+
+  const alone = machine("Desk");
+  const elsewhere = convertToPools({
+    ...alone,
+    registry: {
+      ...alone.registry,
+      accounts: { [work.key]: registry.accounts[work.key]! },
+      bindings: {},
+    },
+  });
+  expect(nameOf(elsewhere.book)).toBe(name);
 });
 
 it.each(["codex", "copy"])("keeps managed %s separate from the ordinary login", (id) => {
