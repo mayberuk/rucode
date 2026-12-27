@@ -113,6 +113,7 @@ const question: QuestionInboxItem = {
   decision,
   question: "Step 3, task 1: the fix loop stopped. Run `dp wave fixloop 3` to continue.",
   initiative: null,
+  reason: "The repair agent thinks the review is mistaken.",
   options: [
     { key: "try-again", label: "Try once more" },
     { key: "take-over", label: "Let the main agent fix it" },
@@ -584,6 +585,17 @@ it.each(["unknown", "missing"] as const)(
   },
 );
 
+it("shows the agent's code words without their Markdown marks", async () => {
+  using _view = setup();
+  const value = loop({
+    faults: [{ ...working.faults[0]!, text: "`saveChoice()` drops **wrap** when `quantity > 1`" }],
+  });
+  await using screen = await render(card(value));
+  await expect
+    .element(screen.getByText("saveChoice() drops wrap when quantity > 1", { exact: true }))
+    .toBeVisible();
+});
+
 it("opens the coordinator by touch with no question to answer", async () => {
   await using _phone = await phone();
   using _view = setup();
@@ -622,9 +634,7 @@ it.each(["light", "dark"])(
     expect(getComputedStyle(region).borderTopWidth).toBe("0px");
     await view.push(inbox());
     await expect.element(screen.getByRole("heading", { name: "Needs your answer" })).toBeVisible();
-    await expect
-      .element(screen.getByText("2 tries didn’t fix this.", { exact: true }))
-      .toBeVisible();
+    await expect.element(screen.getByText(question.reason!, { exact: true })).toBeVisible();
     await expect
       .element(screen.getByText("What should happen next?", { exact: true }))
       .toBeVisible();
@@ -632,7 +642,9 @@ it.each(["light", "dark"])(
     expect(
       screen.getByText("Closing a ticket leaves the list hidden", { exact: true }).elements(),
     ).toHaveLength(1);
-    expect(getComputedStyle(region).borderTopWidth).toBe("2px");
+    expect(getComputedStyle(region).borderTopWidth).toBe("0px");
+    const answerButton = screen.getByRole("button", { name: "Try once more" }).element();
+    expect(getComputedStyle(answerButton).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
     checkFits(screen);
 
     await view.push(inbox([{ ...question, options: [...question.options, widenOption] }]));
@@ -662,13 +674,11 @@ it.each(["light", "dark"])(
   },
 );
 
-it("explains that the fixer stopped when there is no recorded try", async () => {
+it("gives the reason it is stuck when there is no recorded try", async () => {
   using _view = setup(inbox());
   const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "", tries: [] }] };
   await using screen = await render(card(value));
-  await expect
-    .element(screen.getByText("The fixer couldn’t finish.", { exact: true }))
-    .toBeVisible();
+  await expect.element(screen.getByText(question.reason!, { exact: true })).toBeVisible();
 });
 
 it("uses the unsuccessful task’s try count and keeps dispatch’s choices as written in Spanish", async () => {
@@ -687,7 +697,6 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choices as w
     ],
   };
   await using screen = await render(card(value), { locale: "es" });
-  await expect.element(screen.getByText("Un intento no bastó.", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("¿Qué debe pasar ahora?", { exact: true })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: widenOption.label })).toBeVisible();
   await expect.element(screen.getByRole("link", { name: "Abrir en Te necesitan" })).toBeVisible();
@@ -713,6 +722,9 @@ it.each([
   await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
   // The loop still reads as asking until the run takes the answer up.
   expect(screen.container.textContent).not.toContain("Asked the coordinator");
+  await expect
+    .element(screen.getByText("The run picks up your answer next.", { exact: true }).last())
+    .toBeVisible();
 });
 
 it.each([

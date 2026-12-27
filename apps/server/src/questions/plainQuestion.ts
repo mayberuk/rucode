@@ -12,6 +12,7 @@ export interface PlainQuestion {
   readonly agentNotes?: true;
   /** Set to null where dp's note on what is new says nothing to a person. */
   readonly changed?: null;
+  readonly reason?: string;
 }
 
 const firstUpper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -150,16 +151,20 @@ function reword(question: DpQuestion): PlainQuestion {
         why ??
         [
           // dp quotes the fault the way Go quotes a string.
-          fault ? `Still wrong: ${fault.replace(/\\(["\\])/g, "$1")}.` : null,
+          fault ? `${fault.replace(/\\(["\\])/g, "$1")}.` : null,
           tries!.replace(/^It tried to fix the problem/, "The fixer tried") + ".",
           reason!.trim(),
         ]
           .filter(Boolean)
           .join(" "),
-      options: options.map((option) => {
-        const worded = option.key === "widen" ? widenOption(option) : option;
-        return { ...worded, effect: worded.effect ?? FIX_LOOP_EFFECTS[option.key] };
-      }),
+      reason: plain(reason!.trim()),
+      // dp offers to widen only where trying again as before would stop at the same place.
+      options: options
+        .toSorted((a, b) => Number(b.key === "widen") - Number(a.key === "widen"))
+        .map((option) => {
+          const worded = option.key === "widen" ? widenOption(option) : option;
+          return { ...worded, effect: worded.effect ?? FIX_LOOP_EFFECTS[option.key] };
+        }),
       later,
     };
   }

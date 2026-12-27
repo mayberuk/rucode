@@ -122,6 +122,14 @@ function failedCheckSummary(names: string, locale: string, resolve: MessageResol
   return new Intl.ListFormat(locale).format(checks);
 }
 
+/** "Step 1 of 1" says nothing, so a one-step plan with one fault is headed by its task. */
+const headedByTask = (loop: DispatchFixLoop) =>
+  loop.stepsTotal === 1 && loop.faults.length === 1 && loop.title !== "";
+
+/** Agents write Markdown; the card shows their words as they are. */
+const plainText = (text: string) =>
+  text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+
 function momentLabel(
   view: FixLoopView,
   failedChecks: string | null,
@@ -136,7 +144,8 @@ function momentLabel(
   }
   // The loop still reads as asking until the run takes up the person's answer.
   const answered = view.moment === "asked" && view.personPicked !== null;
-  if (view.moment !== "working" && !answered) return resolve(MOMENT_LABELS[view.moment]);
+  if (answered) return resolve(msg("The run picks up your answer next."));
+  if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
   const { faults } = view.loop;
   const current = faults.flatMap(({ task, tries }) =>
     tries.slice(-1).map((attempt) => ({ task, attempt })),
@@ -342,11 +351,15 @@ function FixLoopTrail({
       {loop.faults.map((fault, index) => {
         const nextTry = index === nextFault ? fault.tries.find(afterAnswer) : undefined;
         const task = fault.task || (loop.faults.length === 1 ? loop.title : "");
+        // Where the card's heading is this task, the name is not written twice.
+        const heading = headedByTask(loop) && task === loop.title;
         return (
           <div key={fault.taskId} className="min-w-0 space-y-2">
             <div>
-              {task ? <p className="text-xs text-muted-foreground wrap-anywhere">{task}</p> : null}
-              <p className="font-medium wrap-anywhere">{fault.text}</p>
+              {task && !heading ? (
+                <p className="text-xs text-muted-foreground wrap-anywhere">{plainText(task)}</p>
+              ) : null}
+              <p className="font-medium wrap-anywhere">{plainText(fault.text)}</p>
             </div>
             <ol aria-label={task || undefined} className="space-y-2">
               {fault.tries.map((attempt, tryIndex) => (
@@ -370,46 +383,20 @@ function FixLoopTrail({
   );
 }
 
-function NeedsYou({
-  view,
-  question,
-  status,
-  resolve,
-}: {
-  view: FixLoopView;
-  question: InboxQuestion;
-  status: string;
-  resolve: MessageResolver;
-}) {
-  const unfinished = view.loop.faults
-    .map(({ tries }) => tries.at(-1))
-    .filter((attempt) => attempt?.state !== "fixed");
-  const [latest] = unfinished;
-  const count = latest?.number ?? 0;
-  const counted =
-    latest?.state === "failed" && unfinished.every((attempt) => attempt?.number === count);
-  const problem = counted
-    ? resolve(
-        msg`${plural(
-          { count },
-          {
-            one: "One try didn’t fix this.",
-            other: part`${{ count }} tries didn’t fix this.`,
-          },
-        )}`,
-      )
-    : resolve(msg("The fixer couldn’t finish."));
-  // The card already says what is wrong, so only the question and its answers are added.
-  const { why: _why, ...asked } = question;
+function NeedsYou({ question, resolve }: { question: InboxQuestion; resolve: MessageResolver }) {
+  // The card already shows the fault and its tries, so only what stands in the way is added.
+  const { why: _why, reason, ...asked } = question;
 
   return (
     <div className="min-w-0 space-y-1.5 border-t border-foreground/10 pt-2.5">
-      <h3 className="font-medium text-foreground">{status}</h3>
-      <p className="wrap-anywhere">{problem}</p>
       <div className="-mx-3">
         <QuestionInCard
           key={asked.id}
-          question={{ ...asked, question: resolve(msg("What should happen next?")) }}
+          question={{
+            ...asked,
+            question: resolve(msg("What should happen next?")),
+            ...(reason === undefined ? {} : { why: reason }),
+          }}
         />
       </div>
       <Button
@@ -467,21 +454,29 @@ function FixLoopContent({
   const { step, stepsTotal: total } = view.loop;
   const stepLabel = resolve(msg`Step ${{ step }} of ${{ total }}`);
   const fixed = view.moment === "fixed";
+  const heading =
+    question !== null ? (
+      <span className="flex flex-wrap items-baseline gap-x-3 py-1">
+        <h3 className="font-semibold text-sm">{status}</h3>
+        {total > 1 ? <span className="text-muted-foreground">{stepLabel}</span> : null}
+      </span>
+    ) : (
+      <span className="py-1 text-sm wrap-anywhere">
+        {headedByTask(view.loop) ? plainText(view.loop.title) : stepLabel}
+      </span>
+    );
 
   return (
-    <PluginCardShell
-      label={fixed ? status : stepLabel}
-      title={fixed ? null : <span className="py-1 text-sm wrap-anywhere">{stepLabel}</span>}
-      className={view.moment === "needs-you" ? "border-2 border-primary" : undefined}
-    >
+    <PluginCardShell label={fixed ? status : stepLabel} title={fixed ? null : heading}>
       <div className={cn("min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed", fixed && "pt-3")}>
         {total > 1 ? <StepProgress view={view} label={stepLabel} /> : null}
         <FixLoopTrail view={view} now={now} resolve={resolve} />
         {view.moment === "asked" && view.personPicked === null ? (
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
         ) : question !== null ? (
-          <NeedsYou view={view} question={question} status={status} resolve={resolve} />
-        ) : view.moment === "gate-failed" ||
+          <NeedsYou question={question} resolve={resolve} />
+        ) : view.moment === "asked" ||
+          view.moment === "gate-failed" ||
           view.moment === "stopped" ||
           view.moment === "taken-over" ? (
           <p

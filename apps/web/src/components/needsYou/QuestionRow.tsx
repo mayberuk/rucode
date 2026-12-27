@@ -192,7 +192,13 @@ export function QuestionInCard({ question }: { question: InboxQuestion }) {
       <p dir={textDirection(headline)} className="px-3 font-medium text-sm wrap-anywhere">
         {headline}
       </p>
-      <QuestionDetail question={question} answer={answer} rest={rest} showSource={false} />
+      <QuestionDetail
+        question={question}
+        answer={answer}
+        rest={rest}
+        showSource={false}
+        answerVariant="outline"
+      />
     </div>
   );
 }

@@ -189,6 +189,7 @@ const questionItem = (
       : null,
     ...(question.initiative ? { initiativeSlug: question.initiative } : {}),
     ...(plain.why === null ? {} : { why: fact(plain.why) }),
+    ...(plain.reason === undefined ? {} : { reason: fact(plain.reason) }),
     ...(open === null || !/^https?:\/\//i.test(open.url)
       ? {}
       : {

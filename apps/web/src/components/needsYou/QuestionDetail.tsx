@@ -59,6 +59,7 @@ function Answers(props: {
   answer: QuestionAnswer;
   digits: boolean;
   isStray: (event: MouseEvent) => boolean;
+  variant: "secondary" | "outline";
 }) {
   const { question, answer } = props;
   const { options } = question;
@@ -85,7 +86,7 @@ function Answers(props: {
         {options.map((option, index) => (
           <li key={option.key}>
             <Button
-              variant="secondary"
+              variant={props.variant}
               size="multiline"
               className="w-full"
               disabled={answer.busy || answer.offline}
@@ -153,6 +154,8 @@ export function QuestionDetail(props: {
   openedByItself?: boolean;
   /** Nobody can act on it yet, so its answers stay out of sight until asked for. */
   later?: boolean;
+  /** `outline` where the surrounding card already has the secondary colour. */
+  answerVariant?: "secondary" | "outline";
 }) {
   const { question, answer, rest = "", showSource = true, digits = false, later = false } = props;
   const { environmentId, earlier, fallback, open } = question;
@@ -335,7 +338,13 @@ export function QuestionDetail(props: {
         </div>
       ) : null}
       {answers === "shown" ? (
-        <Answers question={question} answer={answer} digits={digits} isStray={isStray} />
+        <Answers
+          question={question}
+          answer={answer}
+          digits={digits}
+          isStray={isStray}
+          variant={props.answerVariant ?? "secondary"}
+        />
       ) : null}
       {answer.problem ? (
         <p
