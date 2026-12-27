@@ -234,9 +234,14 @@ const accountOf = (book: AccountPoolBook, key: AccountKey) =>
 function membershipRows(book: AccountPoolBook, poolId: AccountPoolKey) {
   const resolve = poolResolver(book);
   const pool = resolve(poolId);
-  return pool === undefined
-    ? []
-    : book.memberships.filter((row) => resolve(row.poolId)?.id === pool.id);
+  if (pool === undefined) return [];
+  return book.memberships
+    .filter((row) => resolve(row.poolId)?.id === pool.id)
+    .sort(
+      (left, right) =>
+        Number(right.poolId === pool.id) - Number(left.poolId === pool.id) ||
+        compareKeys(left.poolId, right.poolId),
+    );
 }
 
 const activeMembership = (book: AccountPoolBook, poolId: AccountPoolKey, key: AccountKey) =>
@@ -559,6 +564,7 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   /** The turn while background work holds the thread; null when nothing holds it. */
   const held = (): PoolTurnPlan | null => {
     if (!input.backgroundWork || currentAccountKey === null) return null;
+    if (removedFromPool(currentAccountKey)) return waitFor("backgroundWork", currentAccountKey);
     const here = single(currentAccountKey);
     return here && (canStayOn(here) || here.block === "keepReached")
       ? STAY
@@ -635,6 +641,8 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
 
   const here = candidates.find(({ accountKey }) => accountKey === currentAccountKey);
   if (!switches && currentAccountKey !== null) {
+    if (!here && removedFromPool(currentAccountKey))
+      return plan(waitFor("emptyPool", currentAccountKey));
     const current = here ?? single(currentAccountKey);
     if (!current) return plan(waitFor("signedOut", currentAccountKey));
     if (!here && needsYes(currentAccountKey))
