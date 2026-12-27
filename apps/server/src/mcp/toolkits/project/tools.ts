@@ -167,8 +167,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const driverDateTimePattern =
   /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 const DriverDoneBy = IsoDateTime.annotate({
-  description:
-    "When this thread runs an approved plan: the time it should be done. The launching thread sleeps until then.",
+  description: "Approved plan ETA (ISO datetime with zone). Launcher sleeps until then.",
 }).check(
   Schema.makeFilter(
     (value: string) => {
@@ -178,7 +177,6 @@ const DriverDoneBy = IsoDateTime.annotate({
     },
     {
       expected: "a valid ISO date and time",
-      toJsonSchema: () => [{ format: "date-time" }, true],
     },
   ),
 );
@@ -186,19 +184,18 @@ const DriverDoneBy = IsoDateTime.annotate({
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Task in `message`. Inherits project, modes (cannot exceed yours). From a thread: pass `modelSelection`. Outside one: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`.",
+    "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     scratch: Schema.optional(
       Schema.Boolean.annotate({
-        description:
-          "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
+        description: "New Scratch folder. Excludes `projectId` and `workspaceStrategy`.",
       }),
     ),
     reviewPullRequest: Schema.optional(
       Schema.String.annotate({
-        description: "Dedicated review thread's PR URL; it settles on merge.",
+        description: "Review PR URL. Settles on merge.",
       }),
     ),
     title: TrimmedNonEmptyString,
@@ -209,7 +206,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
+          "worktree: honor baseRef; else independent: default remote/branch, startFromOrigin true (no remote: local default); dependent/unpublished: local base, startFromOrigin false. existing_worktree: worktreePath. root (default): project checkout. Uncommitted edits not copied.",
       }),
     ),
     message: Schema.optional(
@@ -226,8 +223,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
     notifyOnCompletion: Schema.optional(
       Schema.Boolean.annotate({
-        description:
-          "Wake you once when its first run ends, only to act on its result. Best effort.",
+        description: "Best effort: wake once at first run's end, only to act on its result.",
       }),
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
@@ -261,7 +257,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   }).mapFields((fields) => ({
     ...fields,
     title: Schema.optional(
-      TrimmedNonEmptyString.annotate({ description: "Omitted: written from `message`." }),
+      TrimmedNonEmptyString.annotate({ description: "Default: from `message`." }),
     ),
   })),
   success: Schema.Struct({

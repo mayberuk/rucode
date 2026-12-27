@@ -16,7 +16,7 @@ describe("T3 orchestration instructions", () => {
   it("allows a top-level thread for an approved plan with an expected time", () => {
     assert.include(
       T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "only when the user asks for a new thread, or to run a plan they approved (`driverDoneBy`)",
+      "User approves a plan: call `t3_thread_launch` with its original ETA as `driverDoneBy`. Other top-level threads (`create_threads` too) only on user request.",
     );
   });
 

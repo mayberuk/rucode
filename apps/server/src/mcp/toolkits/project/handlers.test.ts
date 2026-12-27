@@ -992,9 +992,7 @@ it("advertises the expected time and what setting it does", () => {
     "driverDoneBy",
     {
       type: "string",
-      format: "date-time",
-      description:
-        "When this thread runs an approved plan: the time it should be done. The launching thread sleeps until then.",
+      description: "Approved plan ETA (ISO datetime with zone). Launcher sleeps until then.",
     },
   );
 });
@@ -1150,6 +1148,7 @@ it.effect.each([
   { name: "a non-string", driverDoneBy: 7 },
   { name: "an unparseable string", driverDoneBy: "this afternoon" },
   { name: "a date without a time", driverDoneBy: "2026-12-30" },
+  { name: "a time without a zone", driverDoneBy: "2026-12-30T12:00:00" },
   { name: "a time on an impossible date", driverDoneBy: "2026-02-30T12:00:00Z" },
 ])("rejects $name as an expected time before launch", ({ driverDoneBy }) =>
   Effect.gen(function* () {
