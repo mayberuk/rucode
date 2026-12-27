@@ -116,6 +116,10 @@ function loginHome(provider: AccountProvider, instance: ProviderInstanceConfig |
 
 export function convertToPools(input: PoolConversionInput): PoolConversionResult {
   const { registry, settings, environmentId } = input;
+  const machineName = displayName(
+    settings.environmentName.trim(),
+    /^\p{L}+(?: \p{L}+)*$/u.test(environmentId) ? environmentId : "",
+  );
   const stamp = { at: 0, by: environmentId };
   const existence = { removed: false, stamp };
   const notes: string[] = [];
@@ -127,7 +131,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   const accountNames = new Map<AccountKey, string>();
   const backupOrders = new Map<AccountPoolKey, number>();
 
-  function addPool(id: AccountPoolKey, provider: AccountProvider) {
+  function addPool(id: AccountPoolKey, provider: AccountProvider, name: string | null) {
     const existing = pools.get(id);
     if (existing) return existing;
     const owner = poolScopeOf(id) === "personal" ? "personal" : id.slice(`${provider}:`.length);
@@ -136,7 +140,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       provider,
       existence: { ...existence, replacedBy: null },
       settings: {
-        name: registry.poolNames[id]?.name ?? null,
+        name,
         owner,
         keep,
         switchAutomatically: settings.accountSwitching.automatic,
@@ -168,7 +172,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       settings: { name: label === null ? null : name, icon, color, stamp },
     });
     const poolId = effectivePoolKey(entry);
-    const pool = addPool(poolId, provider);
+    const pool = addPool(poolId, provider, registry.poolNames[poolId]?.name ?? null);
     const crossing = pool.settings.owner !== owner;
     const order = crossing ? (backupOrders.get(poolId) ?? 0) : 0;
     if (crossing) {
@@ -209,31 +213,42 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
         id;
       return driver === provider;
     });
-    const personal = personalPool(provider);
-    const fallbackPool = pools.has(personal)
-      ? personal
-      : [...pools.values()]
-          .filter((pool) => pool.provider === provider)
-          .map((pool) => pool.id)
-          .sort()[0];
-    if (!fallbackPool && !providerIds.length && !(provider === "claudeAgent" && !entries.length))
+    if (
+      !providerIds.length &&
+      !entries.some((entry) => entry.provider === provider) &&
+      !(provider === "claudeAgent" && !entries.length)
+    )
       continue;
-    const mainConfig = settings.providerInstances[main];
-    const mainBinding = registry.bindings[main];
-    const mainEntry = mainBinding && registry.accounts[mainBinding.accountKey];
-    const mainPool =
-      mainEntry && !usesKey(provider, mainConfig) ? effectivePoolKey(mainEntry) : null;
-    const poolId = mainPool ?? fallbackPool ?? addPool(personal, provider).id;
-    machineDefaults.push({ environmentId, provider, poolId, stamp });
-    const homes = new Map<string, PoolBookInstance>();
 
-    for (const instanceId of new Set([main, ...providerIds])) {
-      ids.delete(instanceId);
+    const logins = [...new Set([main, ...providerIds])].map((instanceId) => {
       const instance = settings.providerInstances[instanceId];
       const binding = registry.bindings[instanceId];
       const apiKey = usesKey(provider, instance);
       const entry = !apiKey && binding ? registry.accounts[binding.accountKey] : undefined;
       const home = apiKey || registry.pending[instanceId] ? null : loginHome(provider, instance);
+      return { instanceId, binding, apiKey, entry, home };
+    });
+    const primary = logins[0]!;
+    if (!primary.binding && primary.home !== null) {
+      const matches = new Set<AccountRegistryEntry>();
+      for (const { binding, home, entry } of logins) {
+        if (
+          binding?.origin === "adopted" &&
+          home === primary.home &&
+          entry?.provider === provider
+        ) {
+          matches.add(entry);
+        }
+      }
+      if (matches.size === 1) [primary.entry] = matches;
+    }
+    const mainPool = primary.entry ? effectivePoolKey(primary.entry) : null;
+    const poolId = mainPool ?? addPool(personalPool(provider), provider, null).id;
+    machineDefaults.push({ environmentId, provider, poolId, stamp });
+    const homes = new Map<string, PoolBookInstance>();
+
+    for (const { instanceId, binding, apiKey, entry, home } of logins) {
+      ids.delete(instanceId);
       const previous =
         home === null || binding?.origin === "addAccount" ? undefined : homes.get(home);
       const shared =
@@ -266,7 +281,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       ) {
         setupHomes.push(instanceId);
         notes.push(
-          `${accountNames.get(entry.key)} on ${displayName(environmentId, "this machine")} will use your plugins, rules and settings`,
+          `${accountNames.get(entry.key)}${machineName ? ` on ${machineName}` : ""} will use your plugins, rules and settings`,
         );
       }
     }

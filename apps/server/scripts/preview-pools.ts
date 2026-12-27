@@ -200,6 +200,7 @@ const preview = Effect.fn("previewPools")(function* (args: {
     // Aliases belong only in the output. Replacing names in the books would mask merge conflicts.
     const { report } = convertToPools({
       ...input,
+      settings: { ...settings, environmentName: name },
       registry: {
         ...registry,
         accounts: Record.map(registry.accounts, (row) => ({ ...row, label: accountName(row.key) })),
