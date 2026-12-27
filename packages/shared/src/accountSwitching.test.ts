@@ -1362,8 +1362,78 @@ describe("forecastSwitchingCoverage", () => {
   });
 });
 
+describe("pool predictions in a mixed fleet", () => {
+  it.each([
+    { name: "a signed-in member", key: spare, status: "signedIn", hasPools: true, managed: true },
+    { name: "an expiring member", key: spare, status: "expiring", hasPools: true, managed: true },
+    {
+      name: "a signed-out member",
+      key: spare,
+      status: "signedOut",
+      hasPools: true,
+      managed: false,
+    },
+    { name: "a mismatched member", key: spare, status: "mismatch", hasPools: true, managed: false },
+    { name: "an expired member", key: spare, status: "expired", hasPools: true, managed: false },
+    { name: "an unverified member", key: spare, status: "unknown", hasPools: true, managed: false },
+    {
+      name: "a signed-in nonmember",
+      key: work,
+      status: "signedIn",
+      hasPools: true,
+      managed: false,
+    },
+    {
+      name: "pools explicitly off",
+      key: spare,
+      status: "signedIn",
+      hasPools: false,
+      managed: false,
+    },
+  ] as const)("with $name on the second machine", ({ key, status, hasPools, managed }) => {
+    const original = fleetOf(account(main), account(spare), account(work));
+    const fleet: AccountFleet = {
+      ...original,
+      machines: [original.machines[0]!, { ...original.machines[1]!, hasPools }],
+      accounts: original.accounts.map((entry) =>
+        entry.key === key
+          ? account(key, { signIns: [{}, { environmentId: macBook, status }] })
+          : entry,
+      ),
+    };
+    expect(newThreadAccount(personalPool, fleet, mockReadings, rules, devbox, now)).toBe(
+      managed ? null : spare,
+    );
+    expect(expectedPoolMoves(personalPool, fleet, mockReadings, rules, now)).toEqual(
+      managed
+        ? []
+        : [
+            {
+              fromAccountKey: main,
+              toAccountKey: spare,
+              moveAtLeftPercent: 5,
+              at: at("Thu 14:42:55"),
+            },
+          ],
+    );
+    expect(forecastSwitchingCoverage(personalPool, fleet, mockReadings, rules, now)).toEqual(
+      managed
+        ? {
+            coveredUntil: null,
+            gap: { start: at("Thu 15:10"), end: at("Thu 15:40") },
+            waiting: [main],
+          }
+        : { coveredUntil: at("Fri 09:00"), gap: null, waiting: [] },
+    );
+  });
+});
+
 describe("threadAccountChipData", () => {
-  const spareFirst = fleetOf(account(spare), account(main), account(work));
+  const spareFirst = fleetOf(
+    account(spare, { signIns: [{}, { environmentId: macBook }] }),
+    account(main),
+    account(work),
+  );
   const chip = (input: {
     readonly instanceId?: ProviderInstanceId | null;
     readonly isDraft?: boolean;
@@ -1417,8 +1487,22 @@ describe("threadAccountChipData", () => {
     });
   });
 
-  it("shows a running thread on its own account with the coming move", () => {
-    expect(chip({ readings: [mainAt7, spareReading] })).toEqual({
+  it.each([
+    { name: "an older fleet", machineWithPools: null, announces: true },
+    {
+      name: "a machine without pools in a server-managed pool",
+      machineWithPools: macBook,
+      announces: true,
+    },
+    { name: "a machine with pools", machineWithPools: devbox, announces: false },
+  ])("shows the bound account on $name", ({ machineWithPools, announces }) => {
+    const fleet: AccountFleet = {
+      ...spareFirst,
+      machines: spareFirst.machines.map((machine) =>
+        machine.environmentId === machineWithPools ? { ...machine, hasPools: true } : machine,
+      ),
+    };
+    expect(chip({ fleet, readings: [mainAt7, spareReading] })).toEqual({
       accountKey: main,
       label: "Main",
       icon: "house",
@@ -1427,21 +1511,36 @@ describe("threadAccountChipData", () => {
       poolName: null,
       poolState: "automatic",
       mode: { _tag: "automatic" },
-      announcement: {
-        imminent: false,
-        reason: "fiveHourLow",
-        fromAccountKey: main,
-        toAccountKey: spare,
-        fromLeftPercent: 7,
-        toLeftPercent: 88,
-        moveAtLeftPercent: 5,
-        windowKind: "session",
-      },
+      announcement: announces
+        ? {
+            imminent: false,
+            reason: "fiveHourLow",
+            fromAccountKey: main,
+            toAccountKey: spare,
+            fromLeftPercent: 7,
+            toLeftPercent: 88,
+            moveAtLeftPercent: 5,
+            windowKind: "session",
+          }
+        : null,
       options: [
         option(main, true, { leftPercent: 7, resetsAt: at("Thu 15:40") }),
         option(spare, false, { leftPercent: 62, resetsAt: at("Mon 11:00") }),
       ],
     });
+  });
+
+  it("keeps the saved pin and the current provider copy on a machine with pools", () => {
+    const fleet: AccountFleet = {
+      ...spareFirst,
+      machines: [{ environmentId: devbox, machineScope: "any", hasPools: true }],
+    };
+    const data = chip({ fleet, mode: { _tag: "pinned", accountKey: spare } });
+    expect(data && [data.accountKey, data.mode, data.announcement]).toEqual([
+      main,
+      { _tag: "pinned", accountKey: spare },
+      null,
+    ]);
   });
 
   it("announces a forecast move for the thread's expected turn length", () => {

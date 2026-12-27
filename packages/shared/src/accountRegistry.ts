@@ -45,6 +45,7 @@ export interface AccountFleet {
   readonly machines: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly machineScope: MachineAccountScope;
+    readonly hasPools?: boolean;
   }>;
   readonly accounts: ReadonlyArray<AccountFleetAccount>;
   readonly pools: ReadonlyArray<AccountFleetPool>;
@@ -164,7 +165,11 @@ export function mergeAccountFleet(snapshots: ReadonlyArray<AccountRegistrySnapsh
   }
 
   return {
-    machines: snapshots.map(({ environmentId, machineScope }) => ({ environmentId, machineScope })),
+    machines: snapshots.map(({ environmentId, machineScope, hasPools }) => ({
+      environmentId,
+      machineScope,
+      ...(hasPools === undefined ? {} : { hasPools }),
+    })),
     accounts: [...accounts.values()].map((entry) => ({
       ...entry,
       signIns: signIns.get(entry.key) ?? [],

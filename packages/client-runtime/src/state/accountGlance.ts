@@ -38,6 +38,7 @@ import {
 import {
   expectedPoolMoves,
   forecastSwitchingCoverage,
+  isServerManagedPool,
   newThreadAccount,
   poolSwitchingState,
   type ExpectedPoolMove,
@@ -222,6 +223,7 @@ function rowForecast(input: {
   readonly reading: UsageAccountReading | null;
   readonly move: ExpectedPoolMove | undefined;
   readonly poolSize: number;
+  readonly serverManaged: boolean;
   readonly now: DateTime.Utc;
 }): GlanceForecast {
   const { reading, move } = input;
@@ -236,6 +238,7 @@ function rowForecast(input: {
       };
     }
   }
+  if (input.serverManaged) return { _tag: "none" };
   // A window that has reset since it was read says nothing about what comes next.
   const current = windows.filter(
     (window) => window.resetsAt === null || millis(window.resetsAt) > millis(input.now),
@@ -286,6 +289,7 @@ export function accountGlance(input: {
 
   return pools.map((pool) => {
     const members = [...poolAccounts(pool, fleet)].sort(byLabelThenKey);
+    const serverManaged = isServerManagedPool(pool, fleet);
     const moves = expectedPoolMoves(pool, fleet, readings, settings, now);
     const next =
       moves[0]?.toAccountKey ?? newThreadAccount(pool, fleet, readings, settings, null, now);
@@ -306,7 +310,10 @@ export function accountGlance(input: {
             .indexOf(pool) + 1,
       },
       switching: poolSwitchingState(pool, fleet, settings),
-      coverage: hasReading ? forecastSwitchingCoverage(pool, fleet, readings, settings, now) : null,
+      coverage:
+        !serverManaged && hasReading
+          ? forecastSwitchingCoverage(pool, fleet, readings, settings, now)
+          : null,
       rows: members.map((account) => {
         const reading = readings.find((entry) => entry.accountKey === account.key) ?? null;
         const windows = blockingWindows(reading?.windows ?? []);
@@ -334,6 +341,7 @@ export function accountGlance(input: {
             reading,
             move: moves.find((move) => move.fromAccountKey === account.key),
             poolSize: members.length,
+            serverManaged,
             now,
           }),
           signInTarget: signIn

@@ -247,6 +247,20 @@ describe("mergeAccountFleet", () => {
     ]);
   });
 
+  it("keeps each machine's pool flag in a mixed fleet", () => {
+    const disabled = EnvironmentId.make("devbox-work");
+    const fleet = mergeAccountFleet([
+      macBookSnapshot,
+      { ...devboxSnapshot, hasPools: true },
+      { ...devboxSnapshot, environmentId: disabled, hasPools: false },
+    ]);
+    expect(fleet.machines).toStrictEqual([
+      { environmentId: macBook, machineScope: "personal" },
+      { environmentId: devbox, machineScope: "any", hasPools: true },
+      { environmentId: disabled, machineScope: "any", hasPools: false },
+    ]);
+  });
+
   it("keeps a dated rename over an undated name and honors a later clear", () => {
     const undated = {
       ...macBookSnapshot,

@@ -94,6 +94,18 @@ function forecastMovesEnabled(settings: AccountSwitchingSettings): boolean {
 
 export type PoolSwitchingState = "automatic" | "oneAccount" | "off" | "providerNotSwitchable";
 
+export function isServerManagedPool(pool: AccountFleetPool, fleet: AccountFleet): boolean {
+  const machines = fleet.machines.filter((machine) => machine.hasPools === true);
+  if (machines.length === 0) return false;
+  return poolAccounts(pool, fleet).some((account) =>
+    account.signIns.some(
+      (signIn) =>
+        (signIn.status === "signedIn" || signIn.status === "expiring") &&
+        machines.some((machine) => machine.environmentId === signIn.environmentId),
+    ),
+  );
+}
+
 export function poolSwitchingState(
   pool: AccountFleetPool,
   fleet: AccountFleet,
@@ -575,6 +587,7 @@ export function expectedPoolMoves(
   settings: AccountSwitchingSettings,
   now: DateTime.Utc,
 ): ReadonlyArray<ExpectedPoolMove> {
+  if (isServerManagedPool(pool, fleet)) return [];
   if (poolSwitchingState(pool, fleet, settings) !== "automatic") return [];
   const nowMs = millis(now);
   const candidates = poolCandidates(pool, fleet, readings, null);
@@ -623,6 +636,7 @@ export function newThreadAccount(
   environmentId: EnvironmentId | null,
   now: DateTime.Utc,
 ): AccountKey | null {
+  if (isServerManagedPool(pool, fleet)) return null;
   if (poolSwitchingState(pool, fleet, settings) !== "automatic") return null;
   return (
     pickPoolAccount(poolCandidates(pool, fleet, readings, environmentId), settings, now)
@@ -677,7 +691,10 @@ export function forecastSwitchingCoverage(
   settings: AccountSwitchingSettings,
   now: DateTime.Utc,
 ): PoolCoverage {
-  if (poolSwitchingState(pool, fleet, settings) !== "automatic") {
+  if (
+    isServerManagedPool(pool, fleet) ||
+    poolSwitchingState(pool, fleet, settings) !== "automatic"
+  ) {
     return forecastPoolCoverage(pool, fleet, readings, now);
   }
   const nowMs = millis(now);
@@ -909,6 +926,9 @@ export function threadAccountChipData(input: {
   const pool = poolOf(fleet, bound);
   const members = poolAccounts(pool, fleet);
   const mode = input.mode ?? AUTOMATIC_MODE;
+  const hasPools = fleet.machines.some(
+    (machine) => machine.environmentId === environmentId && machine.hasPools === true,
+  );
   const draftKey = !input.isDraft
     ? null
     : mode._tag === "automatic"
@@ -927,19 +947,20 @@ export function threadAccountChipData(input: {
     poolName: pool.name,
     poolState: poolSwitchingState(pool, fleet, settings),
     mode,
-    announcement: input.isDraft
-      ? null
-      : announceSwitch({
-          provider: bound.provider,
-          currentAccountKey: bound.key,
-          mode: input.mode,
-          lastRunEndedAt: input.lastRunEndedAt,
-          midTurnLimit: false,
-          candidates: poolCandidates(pool, fleet, readings, environmentId),
-          settings,
-          now,
-          expectedTurnMinutes: input.expectedTurnMinutes ?? null,
-        }),
+    announcement:
+      input.isDraft || hasPools
+        ? null
+        : announceSwitch({
+            provider: bound.provider,
+            currentAccountKey: bound.key,
+            mode: input.mode,
+            lastRunEndedAt: input.lastRunEndedAt,
+            midTurnLimit: false,
+            candidates: poolCandidates(pool, fleet, readings, environmentId),
+            settings,
+            now,
+            expectedTurnMinutes: input.expectedTurnMinutes ?? null,
+          }),
     options: [...members].sort(byLabelThenKey).map((account) => {
       const reading = readings.find((entry) => entry.accountKey === account.key) ?? null;
       const tighter = tighterWindow(currentWindows(reading, nowMs));
