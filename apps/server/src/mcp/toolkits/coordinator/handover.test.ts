@@ -153,6 +153,17 @@ const automaticNote =
   "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding order: Check tests.";
 type Usage = Extract<Registry.RegistryChange, { kind: "coordinator-context" }>;
 
+const nativeAgent = (title: string, fields: object = {}) => ({
+  origin: "provider_native",
+  status: "running",
+  runId: "run:active",
+  providerThreadId: "provider-thread-child",
+  nativeTaskRef: { nativeId: title },
+  title,
+  prompt: "A long prompt",
+  ...fields,
+});
+
 const makeHarness = (
   options: {
     readonly window?: Window | null;
@@ -183,6 +194,7 @@ const makeHarness = (
       activeRunId: null as RunId | null,
       queuedRuns: [] as ReadonlyArray<{ readonly status: "queued"; readonly queueHeld?: boolean }>,
       tasks: [] as ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+      subagents: [] as ReadonlyArray<ReturnType<typeof nativeAgent>>,
     };
     const refusedRequests = new Set<string | undefined>();
     const coordinator = {
@@ -330,9 +342,15 @@ const makeHarness = (
               }
             : null,
         ),
-      getThreadRecords: () =>
+      getThreadRecords: (_: ThreadId, fields: ReadonlyArray<string>) =>
         Effect.succeed({
-          runs: current.queuedRuns,
+          runs: fields.includes("subagents")
+            ? [
+                { id: "run:old", providerThreadId: "provider-thread-old" },
+                { id: "run:active", providerThreadId: "provider-thread-active" },
+              ]
+            : current.queuedRuns,
+          subagents: current.subagents,
           providerThreads: [
             {
               id: "provider-thread-old",
@@ -1150,7 +1168,17 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
       Effect.gen(function* () {
         const limits = { maxTokens: 240000 };
         h.current.activeRunId = turn;
-        h.current.tasks = runningTasks;
+        h.current.tasks = [
+          { taskId: "Listed agent", kind: "subagent", description: "Listed agent" },
+          ...runningTasks,
+        ];
+        h.current.subagents = [
+          nativeAgent("Audit the release"),
+          nativeAgent("Listed agent"),
+          nativeAgent("Old session", { runId: "run:old" }),
+          nativeAgent("Finished", { status: "completed" }),
+          nativeAgent("Delegated", { origin: "app_owned" }),
+        ];
         yield* h.usage(180000, limits);
         yield* TestClock.adjust(30 * MINUTE);
         yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
@@ -1168,8 +1196,12 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
           "The last turn may have said more; read this thread's latest messages.",
         );
         expect(message).toContain("was running when this was written");
-        expect(message).toContain("- shell: Run checks (id task-10)\n- and 2 more");
-        expect(message).not.toContain("task-11");
+        expect(message.match(/^- (?:subagent|shell|and).*$/gm)).toEqual([
+          "- subagent: Audit the release",
+          "- subagent: Listed agent (id Listed agent)",
+          ...Array.from({ length: 8 }, (_, index) => `- shell: Run checks (id task-${index + 1})`),
+          "- and 4 more",
+        ]);
         expect(message).not.toContain("(id old)");
 
         yield* h.usage(210000, limits);

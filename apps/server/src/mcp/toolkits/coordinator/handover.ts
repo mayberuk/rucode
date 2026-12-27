@@ -3,8 +3,8 @@ import {
   IsoDateTime,
   MessageId,
   OrchestratorMcpFailure,
-  type OrchestrationV2PendingBackgroundTask,
   type OrchestratorMcpThreadTimelineItem,
+  isOrchestrationV2WorkActive,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -29,6 +29,7 @@ import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import type * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
 import {
+  compactLabel,
   MAX_NOTE_ENTRIES,
   rosterTaskWork,
 } from "../../../orchestration-v2/RestartBackgroundNote.ts";
@@ -111,14 +112,16 @@ export function renderHandoverMessage(parts: {
   readonly exchanges: ReadonlyArray<Exchange>;
   readonly now: Date;
   /** Set when the message is written before the old session's turn has ended. */
-  readonly midTurn?: { readonly running: ReadonlyArray<OrchestrationV2PendingBackgroundTask> };
+  readonly midTurn?: {
+    readonly running: ReadonlyArray<{ readonly kind: string; readonly label: string }>;
+  };
 }): string {
   const sections: Array<string> = [
     "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n" +
       "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.",
   ];
   if (parts.midTurn !== undefined) {
-    const work = parts.midTurn.running.map(rosterTaskWork);
+    const work = parts.midTurn.running;
     const omitted = work.length - MAX_NOTE_ENTRIES;
     sections.push(
       [
@@ -445,10 +448,29 @@ export const layer = Layer.effect(
     ) {
       const activeId = (yield* threads.getThreadShell(threadId))?.activeProviderThreadId ?? null;
       if (activeId === null) return [];
-      const { providerThreads } = yield* threads.getThreadRecords(threadId, ["providerThreads"], {
-        providerThreadIds: [activeId],
-      });
-      return providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
+      const { providerThreads, runs, subagents } = yield* threads.getThreadRecords(
+        threadId,
+        ["providerThreads", "runs", "subagents"],
+        { providerThreadIds: [activeId], omitSettledSubagents: true },
+      );
+      const tasks =
+        providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
+      const listed = new Set(tasks.map(({ taskId }) => taskId));
+      // Claude keeps its own background agents out of the task list.
+      const agents = subagents.filter(
+        ({ origin, status, runId, nativeTaskRef }) =>
+          origin === "provider_native" &&
+          isOrchestrationV2WorkActive(status) &&
+          runs.some((run) => run.id === runId && run.providerThreadId === activeId) &&
+          !listed.has(nativeTaskRef?.nativeId ?? ""),
+      );
+      return [
+        ...agents.map(({ title, prompt }) => ({
+          kind: "subagent",
+          label: compactLabel(title) ?? compactLabel(prompt) ?? "background agent",
+        })),
+        ...tasks.map(rosterTaskWork),
+      ];
     });
 
     /** `idleSince` is null when the message goes out in the middle of a turn. */
