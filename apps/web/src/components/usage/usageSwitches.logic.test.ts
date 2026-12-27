@@ -125,7 +125,7 @@ describe("switchMoveText", () => {
   it("names the accounts the thread moved from and to", () => {
     const names: Record<string, string> = { [main]: "Main", [spare]: "Spare" };
     expect(
-      switchMoveText(record("thu", "2026-12-17T10:41:00Z", spare, main), (key) => names[key]!),
+      switchMoveText(record("thu", "2026-12-17T10:41:00Z", spare, main), (key) => names[key!]!),
     ).toBe("Spare → Main");
   });
 });
