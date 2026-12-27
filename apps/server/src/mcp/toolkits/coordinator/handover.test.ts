@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import { ServerEnvironment } from "../../../environment/ServerEnvironment.ts";
 import * as CoordinatorService from "../../../coordinator/CoordinatorService.ts";
+import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
@@ -169,6 +170,7 @@ const makeHarness = (
     const failures = yield* Ref.make(options.failSends ?? 0);
     const attempts = yield* Queue.unbounded<SendCall>();
     const delivered: Array<SendCall> = [];
+    const idleSinces: Array<number | null> = [];
     const reads: Array<ReadCall> = [];
 
     const changes = yield* PubSub.unbounded<Registry.RegistryChange>();
@@ -241,6 +243,7 @@ const makeHarness = (
             mode: "queue",
             freshContext: true,
           });
+          const idleSince = yield* OnlyIfIdleSince;
           const call = { scope, input };
           yield* Queue.offer(attempts, call);
           const remaining = yield* Ref.get(failures);
@@ -254,6 +257,7 @@ const makeHarness = (
             } as never);
           }
           delivered.push(call);
+          idleSinces.push(idleSince === undefined ? null : DateTime.toEpochMillis(idleSince));
           return { messageId: sentMessageId, runId: handoverRun } as never;
         }),
     };
@@ -412,6 +416,7 @@ const makeHarness = (
       window,
       attempts,
       delivered,
+      idleSinces,
       reads,
       compassBytesRead,
       armed: handover.armed,
@@ -1127,6 +1132,7 @@ it.effect.each(["started", "queued"] as const)("waits for the end of a %s next r
       h.current.queuedRuns = [{ status: "queued", queueHeld: true }];
       yield* h.runChange("coordinator-run-ended", next);
       expect(h.delivered).toEqual([automaticSend]);
+      expect(h.idleSinces).toEqual([T0]);
     }),
   ),
 );
@@ -1156,6 +1162,7 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
         expect(yield* Queue.size(h.attempts)).toBe(0);
         yield* h.usage(cause === "60 minutes" ? 203999 : 204000, limits);
         expect(h.delivered).toHaveLength(1);
+        expect(h.idleSinces).toEqual([null]);
         const message = sentText(h.delivered[0]);
         expect(message).toContain(
           "The last turn may have said more; read this thread's latest messages.",

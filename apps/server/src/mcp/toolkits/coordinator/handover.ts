@@ -32,6 +32,7 @@ import {
   MAX_NOTE_ENTRIES,
   rosterTaskWork,
 } from "../../../orchestration-v2/RestartBackgroundNote.ts";
+import { OnlyIfIdleSince } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
@@ -450,23 +451,29 @@ export const layer = Layer.effect(
       return providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
     });
 
-    const send = Effect.fn("CoordinatorHandover.send")(function* (state: Armed, midTurn: boolean) {
+    /** `idleSince` is null when the message goes out in the middle of a turn. */
+    const send = Effect.fn("CoordinatorHandover.send")(function* (
+      state: Armed,
+      idleSince: DateTime.Utc | null,
+    ) {
       const exchanges = yield* readExchanges(state);
       const message = renderHandoverMessage({
         note: state.note,
         compass: state.compass,
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
-        ...(midTurn ? { midTurn: { running: yield* runningWork(state.threadId) } } : {}),
+        ...(idleSince === null ? { midTurn: { running: yield* runningWork(state.threadId) } } : {}),
       });
       if (!(yield* state.service.isCoordinatorThread(state.threadId))) return null;
-      return yield* orchestrator.sendToThread(state.scope, {
-        threadId: state.threadId,
-        message,
-        mode: "queue",
-        freshContext: true,
-        clientRequestId: `coordinator-handover-${state.token}`,
-      });
+      return yield* orchestrator
+        .sendToThread(state.scope, {
+          threadId: state.threadId,
+          message,
+          mode: "queue",
+          freshContext: true,
+          clientRequestId: `coordinator-handover-${state.token}`,
+        })
+        .pipe(Effect.provideService(OnlyIfIdleSince, idleSince ?? undefined));
     });
 
     /** `force` sends in the middle of a turn, which ends the session's background work. */
@@ -480,7 +487,8 @@ export const layer = Layer.effect(
       heldSince ??= now;
       const turn = yield* threadTurn(state.threadId);
       if (turn !== "none" && !(force && turn === "running")) return null;
-      const result = yield* send(held, turn === "running").pipe(Effect.result);
+      const idleSince = turn === "running" ? null : DateTime.makeUnsafe(now);
+      const result = yield* send(held, idleSince).pipe(Effect.result);
       if (result._tag === "Failure") {
         // The refusal is stored under this request id and would answer every later send of it.
         armed = { ...held, token: `${now}-${++sequence}` };

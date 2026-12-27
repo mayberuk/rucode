@@ -99,6 +99,10 @@ and treated as no entries so it can never stop a turn from starting.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
   turn ends the session's background work. A message the person sent meanwhile runs first in the old
   session.
+- The dispatch itself checks again, under the thread's lock, that the thread is idle and that no turn
+  has ended since the message was written. It refuses instead of queueing, because a queued fresh run
+  skips the background-work check when it starts. It first waits for the last turn's checkpoint
+  capture: a capture that fails reports nothing that could start another attempt.
 - An idle thread with background work refuses the swap, which then waits for a later turn to end. It
   is not retried on a timer, because a retry between the work finishing and the wake that reports it
   would lose the result.
