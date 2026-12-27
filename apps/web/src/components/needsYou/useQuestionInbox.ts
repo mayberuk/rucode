@@ -43,20 +43,26 @@ const inboxAtom = Atom.family((key: string) =>
     const unread = reads.filter(
       (read) => read.failed && read.state !== null && (read.state?.status ?? "ok") === "ok",
     );
+    const problems = [
+      ...view.problems,
+      ...unread.map(({ environmentId, state }) => ({
+        environmentId,
+        status: "failed" as const,
+        asOf: state?.asOf ?? null,
+      })),
+    ];
+    const failed = problems.some(({ status }) => status === "failed");
+    const loading = reads
+      .filter((read) => read.state === undefined && !read.failed)
+      .map((read) => read.environmentId);
     return {
       view,
       outdated: outdated.map((read) => read.environmentId),
-      problems: [
-        ...view.problems,
-        ...unread.map(({ environmentId, state }) => ({
-          environmentId,
-          status: "failed" as const,
-          asOf: state?.asOf ?? null,
-        })),
-      ],
-      loading: reads
-        .filter((read) => read.state === undefined && !read.failed)
-        .map((read) => read.environmentId),
+      problems,
+      loading,
+      /** A list is missing, so more may wait than is counted. */
+      incomplete: loading.length > 0 || failed,
+      failed,
       readable: reads.filter((read) => read.state != null).map((read) => read.environmentId),
       read: reads.some((read) => read.state?.status === "ok"),
       answered: reads.some((read) => read.state !== undefined || read.failed),

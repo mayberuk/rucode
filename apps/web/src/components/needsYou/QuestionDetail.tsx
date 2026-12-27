@@ -11,6 +11,7 @@ import { openNoteSource } from "~/components/notes/openNoteSource";
 import { Button, InlineButton } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
+import { Kbd } from "~/components/ui/kbd";
 import { toastManager } from "~/components/ui/toast";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -87,13 +88,9 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               {answer.busy && pressed === option.key ? (
                 <Spinner className="size-4 shrink-0" />
               ) : props.digits ? (
-                <span
-                  aria-hidden
-                  data-digit
-                  className="shrink-0 font-normal text-xs tabular-nums pointer-coarse:hidden"
-                >
+                <Kbd variant="inherit" aria-hidden className="shrink-0 pointer-coarse:hidden">
                   {index + 1}
-                </span>
+                </Kbd>
               ) : null}
             </Button>
           </li>

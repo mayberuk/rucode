@@ -145,7 +145,7 @@ const inbox = vi.hoisted(() => {
     loading: [],
     problems: [],
   };
-  return { empty, view: empty };
+  return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
 });
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("../pluginCards/live/liveAtoms", { spy: true });
@@ -3032,8 +3032,14 @@ describe("sidebar thread project name", () => {
 
 describe("sidebar needs you", () => {
   it.each([
-    { name: "with something ready to try", readyCount: 2 },
-    { name: "with nothing ready to try", readyCount: 0 },
+    { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
+    { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
+    {
+      name: "with a list it could not read",
+      readyCount: 0,
+      failed: true,
+      label: "Needs you 4+ Couldn't read every question",
+    },
   ])("counts questions and waiting chats in one row above the list, $name", async (view) => {
     const web = project("web");
     const asking = { ...threadShell(web.id, 0), hasPendingApprovals: true };
@@ -3041,8 +3047,10 @@ describe("sidebar needs you", () => {
     vi.mocked(useProjects).mockReturnValue([web]);
     vi.mocked(useQuietThreadShells).mockReturnValue([asking, threadShell(web.id, 1)]);
     inbox.view = { ...inbox.empty, needsYou: 3, readyCount: view.readyCount };
+    inbox.failed = inbox.incomplete = view.failed === true;
     stack.defer(() => {
       inbox.view = inbox.empty;
+      inbox.failed = inbox.incomplete = false;
       vi.mocked(useProjects).mockRestore();
       vi.mocked(useQuietThreadShells).mockRestore();
     });
@@ -3053,7 +3061,7 @@ describe("sidebar needs you", () => {
       </SidebarProvider>,
     );
 
-    const needsYou = screen.getByRole("link", { name: "Needs you 4", exact: true });
+    const needsYou = screen.getByRole("link", { name: view.label, exact: true });
     await expect.element(needsYou).toBeVisible();
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
     const first = screen.container.querySelector("[data-thread-item]")!;

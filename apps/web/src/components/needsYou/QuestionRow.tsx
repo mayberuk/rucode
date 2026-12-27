@@ -68,7 +68,7 @@ function Answered(props: {
           {pending
             ? gt`You answered “${{ answer: pending.label }}”`
             : answer.closing
-              ? gt`Closing...`
+              ? gt`Closing. Nothing is picked.`
               : gt`Saving your answer`}
         </span>
         {answer.problem ? (

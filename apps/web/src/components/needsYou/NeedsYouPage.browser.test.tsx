@@ -273,7 +273,7 @@ describe("answering", () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await userEvent.click(button("Close without answering"));
     await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
-    await expect.element(page.getByText("Closed. Nothing was picked.").first()).toBeVisible();
+    await expect.element(text("Closing. Nothing is picked.")).toBeVisible();
     await expect.element(text("Saving your answer")).not.toBeInTheDocument();
     expect(app.calls.answer).toEqual([]);
   });
@@ -603,7 +603,7 @@ describe("a question row", () => {
     await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
     expect(screen.container.textContent).not.toContain("Asked in");
-    expect(screen.container.querySelector("[data-digit]")).toBeNull();
+    expect(screen.container.querySelector("kbd")).toBeNull();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {
@@ -841,7 +841,7 @@ describe("states", () => {
         ),
       )
       .toBeVisible();
-    await expect.poll(() => pageRoot().querySelector("h1 + span")?.textContent).toBe("1");
+    await expect.poll(() => pageRoot().querySelector("h1 + span")?.textContent).toBe("1+");
     await expect.element(text("Should we merge q1?")).toBeVisible();
     const before = app.calls.subscribe;
 

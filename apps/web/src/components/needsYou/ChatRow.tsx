@@ -70,8 +70,8 @@ export function ChatRow({ chat }: { chat: WaitingChat }) {
 export function LaterWorkRow(props: { work: LaterWork; projectTitle: string | null }) {
   const gt = useGT();
   const { count, environmentId, initiative, threads } = props.work;
-  const first = initiative ?? props.projectTitle ?? gt`Other`;
-  const second = gt`${plural(
+  const second = initiative ?? props.projectTitle ?? gt`Other`;
+  const first = gt`${plural(
     { count },
     {
       one: part`${{ count }} step, nothing to do yet`,

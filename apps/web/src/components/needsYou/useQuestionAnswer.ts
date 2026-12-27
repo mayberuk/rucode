@@ -7,7 +7,6 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { toastManager } from "~/components/ui/toast";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -68,14 +67,6 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
     } else {
       setRequest({ kind: "refused", undoing, before, error: squashAtomCommandFailure(result) });
     }
-    return result._tag === "Success";
-  };
-
-  const drop = async () => {
-    setClosing(true);
-    if (await send(() => notNeeded({ environmentId, input: { id } }))) {
-      toastManager.add({ type: "success", title: gt`Closed. Nothing was picked.` });
-    }
   };
 
   const refused = request.kind === "refused" && isInboxError(request.error) ? request.error : null;
@@ -109,7 +100,10 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
       setClosing(false);
       void send(() => answer({ environmentId, input: { id, optionKey } }));
     },
-    drop: () => void drop(),
+    drop: () => {
+      setClosing(true);
+      void send(() => notNeeded({ environmentId, input: { id } }));
+    },
     undo: () => void send(() => undo({ environmentId, input: { id } }), true),
   };
 }

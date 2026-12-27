@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { CircleCheckIcon, CircleHelpIcon } from "lucide-react";
+import { CircleCheckIcon, CircleHelpIcon, TriangleAlertIcon } from "lucide-react";
 
 import { useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { useWaitingChats } from "../needsYou/useWaitingChats";
@@ -9,8 +9,10 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 /** Apart from the sidebar, so that a new count does not render the thread list again. */
 export function SidebarNeedsYou() {
   const gt = useGT();
-  const { view } = useQuestionInbox();
+  const { failed, incomplete, skeleton, view } = useQuestionInbox();
   const waiting = view.needsYou + useWaitingChats(view).length;
+  const count = waiting === 0 || skeleton ? null : incomplete ? `${waiting}+` : `${waiting}`;
+  const label = [gt`Needs you`, count, failed ? gt`Couldn't read every question` : null];
   const place = useLocation({
     select: ({ pathname, hash }) =>
       pathname !== "/needs-you" ? null : hash === "ready-to-try" ? "ready" : "needs-you",
@@ -20,14 +22,15 @@ export function SidebarNeedsYou() {
       <SidebarMenuItem>
         <SidebarMenuButton
           isActive={place === "needs-you"}
-          aria-label={waiting > 0 ? `${gt`Needs you`} ${waiting}` : undefined}
+          aria-label={label.filter((part) => part !== null).join(" ")}
           render={<Link to="/needs-you" />}
         >
           <CircleHelpIcon aria-hidden />
           <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{gt`Needs you`}</span>
-          {waiting > 0 ? (
-            <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">{waiting}</span>
-          ) : null}
+          {failed ? <TriangleAlertIcon aria-hidden className="size-3.5 text-warning" /> : null}
+          {count === null ? null : (
+            <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">{count}</span>
+          )}
         </SidebarMenuButton>
       </SidebarMenuItem>
       {view.readyCount > 0 ? (

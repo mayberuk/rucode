@@ -175,7 +175,7 @@ function Problems({ inbox }: { inbox: Inbox }) {
     <div
       key={`${line.environmentId}:${line.text}`}
       role="status"
-      className="flex flex-wrap items-center gap-2 pt-3 text-sm text-warning-foreground"
+      className="flex flex-wrap items-center gap-2 pt-3 text-sm text-warning-foreground last-of-type:pb-6"
     >
       <span className="min-w-0 wrap-anywhere">{line.text}</span>
       {line.retry ? (
@@ -317,7 +317,7 @@ export function NeedsYouPage() {
     view.questions.length === 0 &&
     inbox.read &&
     inbox.loading.length === 0 &&
-    !inbox.problems.some((problem) => problem.status === "failed");
+    !inbox.failed;
   const showsReady = ready.length > 0 || view.olderTotal > 0;
 
   return (
@@ -329,14 +329,18 @@ export function NeedsYouPage() {
       <WorkspacePageHeader electron={isElectron} reserveNativeControls={isElectron}>
         <div className="mx-auto flex w-full max-w-184 items-center gap-2 sm:px-6">
           <h1 className="truncate font-medium text-sm">{gt`Needs you`}</h1>
-          {waiting > 0 ? (
-            <span className="text-muted-foreground text-sm tabular-nums">{waiting}</span>
+          {waiting > 0 && !inbox.skeleton ? (
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {inbox.incomplete ? `${waiting}+` : waiting}
+            </span>
           ) : null}
         </div>
       </WorkspacePageHeader>
       <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-184 px-4 pt-2 pb-16 sm:px-6">
-          <Problems inbox={inbox} />
+          <div>
+            <Problems inbox={inbox} />
+          </div>
           {inbox.noEnvironment ? (
             <PageEmptyState
               className="py-16"
