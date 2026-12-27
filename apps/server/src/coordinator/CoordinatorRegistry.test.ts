@@ -347,6 +347,8 @@ describe("CoordinatorRegistry stage precedence", () => {
       assert.isTrue(Result.isFailure(stillRefused));
 
       yield* TestClock.adjust("2 seconds");
+      assert.strictEqual((yield* registry.record(worker)).stage.value, null);
+      assert.strictEqual(yield* registry.lastStage(worker), "building");
       const allowed = yield* registry.setStage(worker, { stage: "testing" });
       assert.strictEqual(allowed.claimRecorded, null);
       assert.deepStrictEqual(allowed.stage.value, {
@@ -877,8 +879,10 @@ describe("a reopened run", () => {
         const store = yield* CoordinatorStore.CoordinatorStore;
         yield* reportMergedDone(registry);
         assert.strictEqual((yield* stageOf(registry))?.stage, "done");
+        assert.strictEqual(yield* registry.lastStage(worker), "done");
 
         yield* settleAndReopen;
+        assert.strictEqual(yield* registry.lastStage(worker), null);
         if (when === "after the done report expired") yield* TestClock.adjust("46 minutes");
 
         const record = yield* registry.record(worker);

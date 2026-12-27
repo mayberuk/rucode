@@ -11,6 +11,10 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  backgroundWorkHoldsCompletion,
+  isPullRequestWatchTask,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -40,7 +44,9 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
+import { isInitiativeSlug } from "../pluginCards/live/dispatchLiveSummary.ts";
 import type { DpJsonRead } from "../pluginCards/runs/dpCommand.ts";
 import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -129,7 +135,6 @@ const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const label = (text: string) => truncate(text, LABEL_MAX_LENGTH);
 const fact = (text: string) => truncate(text, FACT_MAX_LENGTH);
-const nameOf = ({ initiative }: DpQuestion) => (initiative ? workName(initiative) : null);
 
 const whereAsked = (places: ReadonlyArray<ThreadId>, titles: Titles) => ({
   threads: places
@@ -167,6 +172,7 @@ const questionItem = (
   question: DpQuestion,
   titles: Titles,
   progress: Progress,
+  workNames: Titles,
 ): QuestionInboxItem => {
   const { pending, open, fallback } = question;
   const plain = plainQuestion(question);
@@ -178,7 +184,9 @@ const questionItem = (
     id: question.id,
     source: "question",
     question: truncate(plain.question, QUESTION_MAX_LENGTH),
-    initiative: nameOf(question),
+    initiative: question.initiative
+      ? label(workNames.get(question.initiative) ?? workName(question.initiative))
+      : null,
     ...(question.initiative ? { initiativeSlug: question.initiative } : {}),
     ...(plain.why === null ? {} : { why: fact(plain.why) }),
     ...(open === null || !/^https?:\/\//i.test(open.url)
@@ -276,6 +284,7 @@ const make = Effect.gen(function* () {
   const answers = yield* QuestionAnswers;
   const readyToTry = yield* ReadyToTry;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dpServices = (yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
@@ -289,7 +298,8 @@ const make = Effect.gen(function* () {
       HostProcess.Platform,
     ),
   );
-  const openFolder = path.join(yield* dispatchInitiativesRoot, ".questions", "open");
+  const initiativesRoot = yield* dispatchInitiativesRoot;
+  const openFolder = path.join(initiativesRoot, ".questions", "open");
   const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
   const pendingEnd = yield* FiberHandle.make<void>();
 
@@ -320,6 +330,41 @@ const make = Effect.gen(function* () {
     projections
       .getThreadTitles([...new Set(threadIds)])
       .pipe(Effect.map((titles): Titles => new Map(Object.entries(titles))));
+
+  const workNames = new Map<string, string>();
+  const readWorkNames = Effect.fnUntraced(function* (questions: ReadonlyArray<DpQuestion>) {
+    for (const slug of new Set(questions.map(({ initiative }) => initiative))) {
+      if (slug === null || workNames.has(slug) || !isInitiativeSlug(slug)) continue;
+      const ledger = yield* fs
+        .readFileString(path.join(initiativesRoot, slug, "ledger.jsonl"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      const { title } = readLedgerActivity(ledger);
+      if (title !== null) workNames.set(slug, title);
+    }
+  });
+
+  /** Between two wake-ups an agent's chat looks finished, although its work goes on. */
+  const goesOn = Effect.fnUntraced(function* (
+    { threadId, settled }: ReadyToTryItem,
+    chiefThreadId: ThreadId | null,
+  ) {
+    const shell = yield* projections.getThreadShell(threadId);
+    const tasks = shell?.pendingBackgroundTasks ?? [];
+    if (
+      (shell?.activeRunId ?? null) !== null ||
+      backgroundWorkHoldsCompletion(tasks) ||
+      tasks.some(isPullRequestWatchTask)
+    ) {
+      return true;
+    }
+    if (settled || shell?.status === "failed") return false;
+    if (threadId === chiefThreadId || threadId === (yield* registry.coordinatorThreadId)) {
+      return true;
+    }
+    if ((yield* registry.overseenReason(threadId)) === null) return false;
+    const stage = yield* registry.lastStage(threadId).pipe(Effect.orElseSucceed(() => null));
+    return stage !== "done";
+  });
 
   // `calls.list` stops at 100, which would make the total too low.
   const waitingCards = coordinatorStore
@@ -379,7 +424,11 @@ const make = Effect.gen(function* () {
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
-    const ready = yield* readyItems(shown);
+    const ready = yield* Effect.filter(yield* readyItems(shown), (item) =>
+      item.source === "night"
+        ? Effect.map(goesOn(item, chiefThreadId), (goes) => !goes)
+        : Effect.succeed(true),
+    );
 
     // Time running out does not close a question, but a typed "yes" passes over it, so it is last.
     const open = [
@@ -402,6 +451,10 @@ const make = Effect.gen(function* () {
         "call" in row ? (row.call.threadId ?? []) : placesOf(row),
       ),
     );
+    yield* readWorkNames([
+      ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
+      ...shownLater,
+    ]);
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
 
@@ -410,11 +463,13 @@ const make = Effect.gen(function* () {
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
       questions: shownOpen.map((row) =>
-        "call" in row ? callItem(row.call, titles, progress) : questionItem(row, titles, progress),
+        "call" in row
+          ? callItem(row.call, titles, progress)
+          : questionItem(row, titles, progress, workNames),
       ),
       questionTotal: open.length,
       parked: [],
-      later: shownLater.map((question) => questionItem(question, titles, progress)),
+      later: shownLater.map((question) => questionItem(question, titles, progress, workNames)),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

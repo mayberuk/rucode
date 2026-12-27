@@ -4,9 +4,12 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   type CoordinatorCall,
   CoordinatorCallId,
+  type CoordinatorStage,
   EventId,
+  MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
+  type OrchestrationV2Run,
   ProjectId,
   ProviderInstanceId,
   QuestionInboxState,
@@ -194,6 +197,8 @@ interface Options {
   readonly cards?: ReadonlyArray<CoordinatorCall>;
   readonly ready?: ReadonlyArray<StoredReady>;
   readonly overseen?: ReadonlyArray<ThreadId>;
+  readonly coordinator?: ThreadId;
+  readonly stages?: ReadonlyMap<ThreadId, CoordinatorStage>;
   readonly settings?: Partial<ServerSettings>;
   /** Folders under the scratch home that exist before the server starts. */
   readonly folder?: string;
@@ -240,6 +245,33 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       payload: thread,
     });
   yield* Effect.forEach(options.threads ?? [appThread(KITE)], putThread, { discard: true });
+  const putRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) => {
+    const id = RunId.make(`run:${threadId}`);
+    return projections.apply({
+      id: EventId.make(`${id}:${status}`),
+      type: "run.updated",
+      threadId,
+      runId: id,
+      occurredAt: createdAt,
+      payload: {
+        id,
+        threadId,
+        ordinal: 1,
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: "gpt-5.4" },
+        providerThreadId: null,
+        userMessageId: MessageId.make(`${id}:prompt`),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status,
+        requestedAt: createdAt,
+        startedAt: createdAt,
+        completedAt: status === "running" ? null : createdAt,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    });
+  };
 
   const world = {
     cards: options.cards ?? [],
@@ -318,10 +350,14 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
         } as unknown as CoordinatorStore["Service"]),
         Layer.succeed(CoordinatorRegistry, {
           overseenThreadIds: Effect.sync(() => world.overseen),
+          overseenReason: (threadId) =>
+            Effect.sync(() => (world.overseen.includes(threadId) ? "dispatch-driver" : null)),
+          coordinatorThreadId: Effect.succeed(options.coordinator ?? null),
+          lastStage: (threadId) => Effect.succeed(options.stages?.get(threadId) ?? null),
           changes: Stream.fromPubSub(registryChanges),
         } satisfies Pick<
           CoordinatorRegistry["Service"],
-          "overseenThreadIds" | "changes"
+          "overseenThreadIds" | "overseenReason" | "coordinatorThreadId" | "lastStage" | "changes"
         > as unknown as CoordinatorRegistry["Service"]),
         Layer.succeed(QuestionAnswers, {
           progress: Effect.sync(() => new Map(world.progress)),
@@ -364,6 +400,7 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     script,
     list,
     putThread,
+    putRun,
     dispatched,
     runs,
     runStarted,
@@ -1287,6 +1324,69 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
       { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
     ]);
   }),
+);
+
+it.effect("leaves out a night's finish of a chat that goes on by itself", () =>
+  Effect.gen(function* () {
+    const id = (name: string) => ThreadId.make(`thread-${name}`);
+    const own = id("own");
+    const chief = id("chief");
+    const coordinator = id("coordinator");
+    const testing = id("testing");
+    const noStage = id("no-stage");
+    const done = id("done");
+    const settled = id("settled");
+    const threads = [own, chief, coordinator, testing, noStage, done, settled];
+    const h = yield* harness({
+      threads: threads.map((thread) =>
+        appThread(thread, thread === settled ? { settledOverride: "settled" } : {}),
+      ),
+      ready: [...threads.map((thread) => ready(thread, START, night)), ready(testing, after(1))],
+      settings: { chiefThreadId: chief },
+      coordinator,
+      overseen: [testing, noStage, done, settled],
+      stages: new Map([
+        [testing, "testing"],
+        [done, "done"],
+        [settled, "building"],
+      ]),
+    });
+    const listed = Effect.map(h.reread, (state) =>
+      state.ready.map((item) => [item.threadId, item.source]),
+    );
+    expect(yield* listed).toEqual([
+      [testing, "report"],
+      [own, "night"],
+      [done, "night"],
+      [settled, "night"],
+    ]);
+
+    yield* h.putRun(own, "running");
+    yield* h.putRun(chief, "failed");
+    expect(yield* listed).toEqual([
+      [testing, "report"],
+      [chief, "night"],
+      [done, "night"],
+      [settled, "night"],
+    ]);
+  }),
+);
+
+it.effect("calls work by its initiative's title, and by its folder until there is one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const h = yield* harness({ questions: [question(Q1, { initiative: "kite-oss" })] });
+    const name = Effect.map(h.reread, (state) => state.questions[0]?.initiative);
+    expect(yield* name).toBe("Kite oss");
+
+    const folder = `${h.openFolder}/../../kite-oss`;
+    yield* fs.makeDirectory(folder);
+    yield* fs.writeFileString(
+      `${folder}/ledger.jsonl`,
+      '{"type":"initiative-created","at":"2026-03-09T11:00:00Z","slug":"kite-oss","title":"Kite as an open-source project"}\n',
+    );
+    expect(yield* name).toBe("Kite as an open-source project");
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("names a linked pull request that was never read until its state is known", () =>
