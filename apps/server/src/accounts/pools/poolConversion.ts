@@ -131,7 +131,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
   const accountNames = new Map<AccountKey, string>();
   const backupOrders = new Map<AccountPoolKey, number>();
 
-  function addPool(id: AccountPoolKey, provider: AccountProvider, name: string | null) {
+  function addPool(id: AccountPoolKey, provider: AccountProvider) {
     const existing = pools.get(id);
     if (existing) return existing;
     const owner = poolScopeOf(id) === "personal" ? "personal" : id.slice(`${provider}:`.length);
@@ -140,7 +140,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       provider,
       existence: { ...existence, replacedBy: null },
       settings: {
-        name,
+        name: registry.poolNames[id]?.name ?? null,
         owner,
         keep,
         switchAutomatically: settings.accountSwitching.automatic,
@@ -172,7 +172,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       settings: { name: label === null ? null : name, icon, color, stamp },
     });
     const poolId = effectivePoolKey(entry);
-    const pool = addPool(poolId, provider, registry.poolNames[poolId]?.name ?? null);
+    const pool = addPool(poolId, provider);
     const crossing = pool.settings.owner !== owner;
     const order = crossing ? (backupOrders.get(poolId) ?? 0) : 0;
     if (crossing) {
@@ -231,8 +231,9 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
     const primary = logins[0]!;
     if (!primary.binding && primary.home !== null) {
       const matches = new Set<AccountRegistryEntry>();
-      for (const { binding, home, entry } of logins) {
+      for (const { instanceId, binding, home, entry } of logins) {
         if (
+          settings.providerInstances[instanceId] &&
           binding?.origin === "adopted" &&
           home === primary.home &&
           entry?.provider === provider
@@ -243,7 +244,7 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       if (matches.size === 1) [primary.entry] = matches;
     }
     const mainPool = primary.entry ? effectivePoolKey(primary.entry) : null;
-    const poolId = mainPool ?? addPool(personalPool(provider), provider, null).id;
+    const poolId = mainPool ?? addPool(personalPool(provider), provider).id;
     machineDefaults.push({ environmentId, provider, poolId, stamp });
     const homes = new Map<string, PoolBookInstance>();
 
@@ -275,7 +276,8 @@ export function convertToPools(input: PoolConversionInput): PoolConversionResult
       if (
         provider === "claudeAgent" &&
         entry &&
-        binding?.origin === "addAccount" &&
+        (binding?.origin === "addAccount" ||
+          home?.replaceAll("\\", "/").endsWith(`/accounts/homes/${instanceId}`)) &&
         instanceId !== main &&
         copy.poolId !== mainPool
       ) {
