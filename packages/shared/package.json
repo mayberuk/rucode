@@ -157,6 +157,10 @@
       "types": "./src/accountSwitching.ts",
       "import": "./src/accountSwitching.ts"
     },
+    "./accountPools": {
+      "types": "./src/accountPools.ts",
+      "import": "./src/accountPools.ts"
+    },
     "./accountPoolBook": {
       "types": "./src/accountPoolBook.ts",
       "import": "./src/accountPoolBook.ts"
