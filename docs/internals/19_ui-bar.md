@@ -51,7 +51,7 @@ The required `Check` reads the **UI review** section of the PR text. It needs be
 
 The images are public. Keep the shape and length of the real records, and replace every name, prompt, path, address, credential and other private value.
 
-`Check` proves that a review was recorded, not that the screen is good, and it never sees a mock. It reads files and changed lines by their shape, so it can miss a screen changed from a plain `.ts` file, a condition computed elsewhere, or words that come from the server or another program, and it can ask for a new look after an edit nobody can see. Those rest on the steps above: when what a person sees changed, ask a new reader even if `Check` is green.
+`Check` proves that a review was recorded, not that the screen is good, and it never sees a mock. It reads files and changed lines by their shape, so it can miss a screen changed from a plain `.ts` file, a condition spread over several lines or computed elsewhere, or words that come from the server or another program, and it can ask for a new look after an edit nobody can see. Those rest on the steps above: when what a person sees changed, ask a new reader even if `Check` is green.
 
 ## Who wins
 

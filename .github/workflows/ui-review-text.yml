@@ -12,21 +12,27 @@ concurrency:
 jobs:
   recheck:
     name: Read the edited text
-    if: github.event.changes.body && github.event.pull_request.state == 'open'
+    if: >-
+      github.event.changes.body && github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
+      pull-requests: read
     steps:
       - name: Rerun Check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          read -r run status < <(gh run list --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
-            --limit 1 --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"') || true
-          if [ "${status:-}" != completed ]; then
+          # The current head: rerunning an older commit's CI would cancel the newer run.
+          head=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
+          latest=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
+            --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"')
+          read -r run status <<< "$latest"
+          if [ "$status" != completed ]; then
             echo "CI has not finished, so Check will read the new text itself."
             exit 0
           fi
