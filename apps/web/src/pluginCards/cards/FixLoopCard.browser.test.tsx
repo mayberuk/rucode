@@ -114,7 +114,7 @@ const question: QuestionInboxItem = {
   options: [
     { key: "try-again", label: labels[0] },
     { key: "take-over", label: labels[1] },
-    { key: "allow-outside", label: labels[2] },
+    { key: "widen", label: labels[2] },
   ],
   protected: true,
   estimateUsd: null,
@@ -602,7 +602,7 @@ it("leaves the choices available when Not needed is refused", async () => {
 it.each([
   ["try-again", "You picked “Try again”"],
   ["take-over", "You picked “The driver takes over”"],
-  ["allow-outside", "You picked “Let it change the other file”"],
+  ["widen", "You picked “Let it change the other file”"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
   using _view = setup();

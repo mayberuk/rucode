@@ -45,7 +45,7 @@ const TRY_PRESENTATION = {
 const PICK_LABELS = new Map<string, string>([
   ["try-again", msg("Try again")],
   ["take-over", msg("The driver takes over")],
-  ["allow-outside", msg("Let it change the other file")],
+  ["widen", msg("Let it change the other file")],
 ]);
 
 const MOMENT_LABELS = {
