@@ -3,7 +3,8 @@ import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { CommandBlock } from "~/components/CommandBlock";
@@ -145,6 +146,11 @@ export function QuestionDetail(props: {
   const now = Date.parse(`${useNowMinute()}:00Z`);
 
   const [early, setEarly] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const answerEarly = () => {
+    flushSync(() => setEarly(true));
+    root.current?.querySelector<HTMLElement>("ul button")?.focus();
+  };
   const answers =
     answer.readOnly || question.options.length === 0
       ? "none"
@@ -208,7 +214,7 @@ export function QuestionDetail(props: {
           : gt`Nothing is decided until you answer.`;
 
   return (
-    <div className="space-y-3 pb-3 pointer-coarse:pb-1">
+    <div ref={root} className="space-y-3 pb-3 pointer-coarse:pb-1">
       {later ? <p className="px-3 text-sm wrap-anywhere">{silence}</p> : null}
       {rest || question.why || question.changed || earlier || question.estimateUsd !== null ? (
         <div className="space-y-2 px-3 text-foreground/90 text-sm wrap-anywhere">
@@ -308,7 +314,7 @@ export function QuestionDetail(props: {
         {answer.readOnly ? null : (
           <span className="ms-auto flex flex-wrap items-center gap-x-4 pointer-coarse:gap-x-1">
             {answers === "folded" ? (
-              <InlineButton tone="muted" touchTarget="padded" onClick={() => setEarly(true)}>
+              <InlineButton tone="muted" touchTarget="padded" onClick={answerEarly}>
                 {gt`Answer it early`}
               </InlineButton>
             ) : null}

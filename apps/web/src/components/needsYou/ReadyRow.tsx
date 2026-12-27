@@ -127,7 +127,7 @@ export function ReadyRow(props: {
         ) : null
       }
     >
-      <div className="space-y-4 px-3 pt-1 pb-3">
+      <div className="flex flex-col gap-4 px-3 pt-1 pb-3">
         {isNight ? (
           <p
             className={
@@ -179,7 +179,7 @@ export function ReadyRow(props: {
           ) : (
             <>
               <Button
-                variant={page === null ? "default" : "secondary"}
+                variant="secondary"
                 className="max-sm:flex-1"
                 disabled={sending}
                 // The next item opens where this one stood, so a double click would answer both.
@@ -197,6 +197,9 @@ export function ReadyRow(props: {
           <p className="text-muted-foreground text-xs">
             {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
+        ) : null}
+        {canReport && isNight ? (
+          <p className="text-muted-foreground text-xs">{gt`“Done” takes it off the list.`}</p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0 empty:hidden">
           {isNight ? null : (

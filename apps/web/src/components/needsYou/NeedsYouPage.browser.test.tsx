@@ -632,7 +632,7 @@ describe("a question row", () => {
     await expect.element(button("No longer needed")).toBeVisible();
     await expect.element(button("Merge it")).not.toBeInTheDocument();
     await userEvent.click(button("Answer it early"));
-    await expect.element(button("Merge it")).toBeEnabled();
+    await expect.element(button("Merge it")).toHaveFocus();
   });
 
   it("names the work of steps written for agents, never the notes themselves", async () => {

@@ -75,6 +75,7 @@ vi.mock("@effect/atom-react", async (original) => ({
 vi.mock("./needsYou/useQuestionInbox", () => ({
   useQuestionInbox: () => ({ view: { needsYou: 0, readyCount: 0, questions: [], parked: [] } }),
 }));
+vi.mock("./needsYou/useWaitingChats", () => ({ useWaitingChats: () => [] }));
 vi.mock("./ProjectFavicon", async (original) => ({
   ...(await original<typeof import("./ProjectFavicon")>()),
   ProjectFavicon: () => null,

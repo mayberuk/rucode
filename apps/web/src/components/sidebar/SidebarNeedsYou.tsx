@@ -3,8 +3,7 @@ import { useGT } from "gt-react";
 import { CircleCheckIcon, CircleHelpIcon, TriangleAlertIcon } from "lucide-react";
 
 import { READY_HASH } from "../needsYou/readyHash";
-import { useQuestionInbox } from "../needsYou/useQuestionInbox";
-import { useWaitingChats } from "../needsYou/useWaitingChats";
+import { useNeedsYouCount } from "../needsYou/useNeedsYouCount";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 
 /** Apart from the sidebar, so that a new count does not render the thread list again. */
@@ -14,9 +13,10 @@ export function SidebarNeedsYou() {
   const uncoverPage = () => {
     if (isMobile) setOpenMobile(false);
   };
-  const { failed, incomplete, skeleton, view } = useQuestionInbox();
-  const waiting = view.needsYou + useWaitingChats(view).length;
-  const count = waiting === 0 || skeleton ? null : incomplete ? `${waiting}+` : `${waiting}`;
+  const {
+    count,
+    inbox: { failed, view },
+  } = useNeedsYouCount();
   const label = [gt`Needs you`, count, failed ? gt`Couldn't read every question` : null];
   const place = useLocation({
     select: ({ pathname, hash }) =>

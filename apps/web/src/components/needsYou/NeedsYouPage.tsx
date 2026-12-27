@@ -27,7 +27,8 @@ import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
 import type { AnswerListener } from "./useQuestionAnswer";
 import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
-import { useWaitingChats, type WaitingChat } from "./useWaitingChats";
+import { useNeedsYouCount } from "./useNeedsYouCount";
+import type { WaitingChat } from "./useWaitingChats";
 
 type Inbox = ReturnType<typeof useQuestionInbox>;
 
@@ -420,9 +421,8 @@ function ReadyView() {
 
 function QuestionsView() {
   const gt = useGT();
-  const inbox = useQuestionInbox();
+  const { chats, count, inbox, waiting } = useNeedsYouCount();
   const { view } = inbox;
-  const chats = useWaitingChats(view);
   const projectOf = useProjectOf();
   const now = Date.parse(`${useNowMinute()}:00Z`);
   // Undefined until the user opens or closes something; null keeps everything closed.
@@ -434,7 +434,6 @@ function QuestionsView() {
     list.some((question) => questionKey(question) === questionKey(given.question));
   const gone = isListed(view.questions) || isListed(view.later) ? null : given;
 
-  const waiting = view.needsYou + chats.length;
   const questions = soonestFirst(view.questions, now);
   const unanswered = questions.filter(
     ({ pending, progress }) => pending === null && progress?.status !== "recording",
@@ -483,12 +482,7 @@ function QuestionsView() {
   const nothingWaiting = waiting === 0 && view.questions.length === 0 && readEverything(inbox);
 
   return (
-    <InboxPage
-      inbox={inbox}
-      view="needs-you"
-      title={gt`Needs you`}
-      count={waiting === 0 ? null : inbox.incomplete ? `${waiting}+` : `${waiting}`}
-    >
+    <InboxPage inbox={inbox} view="needs-you" title={gt`Needs you`} count={count}>
       {view.lastRefusal ? (
         <div className="pt-3 text-sm wrap-anywhere">
           <p>{gt`The “yes” you typed in chat was not used.`}</p>

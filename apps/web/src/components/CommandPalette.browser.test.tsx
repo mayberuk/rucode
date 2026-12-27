@@ -49,7 +49,9 @@ const inbox = vi.hoisted(() => {
   };
   return { empty, view: empty };
 });
+const waitingChats = vi.hoisted((): Array<unknown> => []);
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
+vi.mock("./needsYou/useWaitingChats", () => ({ useWaitingChats: () => waitingChats }));
 vi.mock("./CommandPalette.logic", { spy: true });
 vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
   ...(await original<typeof import("./chat/rightPanelSurfacePreload")>()),
@@ -218,26 +220,29 @@ describe("CommandPalette open intents", () => {
   });
 
   it.each([
-    { needsYou: 4, name: "Needs you 4" },
-    { needsYou: 0, name: "Needs you" },
-  ])("offers $name and opens the page from it", async ({ needsYou, name }) => {
+    { needsYou: 4, chats: 1, count: "5" },
+    { needsYou: 0, chats: 1, count: "1" },
+    { needsYou: 0, chats: 0, count: "" },
+  ])("shows $count beside Needs you, as the sidebar does", async ({ needsYou, chats, count }) => {
     setup();
     inbox.view = { ...inbox.empty, needsYou, readyCount: 2 };
+    waitingChats.length = chats;
     using stack = new DisposableStack();
     stack.defer(() => {
       inbox.view = inbox.empty;
+      waitingChats.length = 0;
     });
     await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
     openCommandPalette({ query: "needs you" });
     const option = page.getByRole("option", { name: /Needs you/ });
     await expect.element(option).toBeVisible();
-    expect(option.element().textContent).toBe(name.replace(" 4", "4"));
+    expect(option.element().textContent).toBe(`Needs you${count && ` ${count}`}`);
     await option.click();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
 
     openCommandPalette({ query: "ready to try" });
-    await page.getByRole("option", { name: "Ready to try" }).click();
+    await page.getByRole("option", { name: "Ready to try 2" }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.hash).toBe("ready-to-try"));
   });
 
