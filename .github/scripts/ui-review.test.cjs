@@ -59,7 +59,7 @@ test("the way out needs a reason, no verdict beside it and no added text", () =>
   assert.equal(run(screen, "## UI review\nNo visible change: <Button> refactor").ok, true);
   assert.equal(run(wording, nothing).ok, false);
   assert.equal(run(catalog('-  "a": "Old",', '+  "z": "Old"'), nothing).ok, true);
-  assert.equal(run(screen, "## UI review\nNo visible change: <why>").ok, false);
+  assert.equal(run(screen, "## UI review\nNo visible change:\n\nBuilt by an agent.").ok, false);
   assert.equal(run(screen, `${nothing}\n- Before:\n- Verdict:\n\nBuilt by an agent.`).ok, true);
   assert.equal(run(screen, `${nothing}\n- Verdict: fail`).ok, false);
 });

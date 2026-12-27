@@ -28,7 +28,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # The current head: rerunning an older commit's CI would cancel the newer run.
-          head=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
+          current_head() { gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid; }
+          head=$(current_head)
           run=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
             --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || exit 0
@@ -41,4 +42,5 @@ jobs:
               *) echo "Check has not started, so it will read the new text itself." && exit 0 ;;
             esac
           fi
+          [ "$(current_head)" = "$head" ] || exit 0
           gh run rerun --job "$job"

@@ -90,7 +90,7 @@ function evaluate({ files, body, filesAt }) {
   const wording = addedWording(files);
   const field = readFields(reviewSection(body));
   const verdict = field("Verdict", 1).replace(/[*_`]/g, "");
-  const wayOut = field("No visible change")
+  const wayOut = field("No visible change", 1)
     .replace(/^<why>/, "")
     .match(/\w.*/)?.[0];
   if (wayOut && wording.length === 0 && !verdict)
