@@ -9,7 +9,6 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as DateTime from "effect/DateTime";
 import { type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -2602,31 +2601,17 @@ describe("confirm block", () => {
     const detail = (closedQuestions?: ReadonlyArray<{ text: string; runId: RunId }>) => ({
       projection: {
         thread: { openQuestions: [], closedQuestions },
-        runs: [
-          {
-            id: runId,
-            status: "completed",
-            completedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
-          },
-        ],
+        runs: [],
       },
     });
     const state = Atom.make(detail());
+    const asking = {
+      item: { type: "assistant_message", messageId: MESSAGE_ID, runId, text, streaming: false },
+    };
+    const items = Atom.make([asking]);
     using _items = vi
       .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
-      .mockReturnValue(
-        Atom.make([
-          {
-            item: {
-              type: "assistant_message",
-              messageId: MESSAGE_ID,
-              runId,
-              text,
-              streaming: false,
-            },
-          },
-        ]) as never,
-      );
+      .mockReturnValue(items as never);
     using _status = vi
       .spyOn(environmentThreadDetails, "statusAtom")
       .mockReturnValue(Atom.make("live") as never);
@@ -2651,6 +2636,11 @@ describe("confirm block", () => {
     const composed = () => screen.container.querySelector("output")!.textContent;
 
     await userEvent.click(optionsIn(screen, 1)[0]!);
+    expect(composed()).toBe("1. yes\n2. (no answer)");
+
+    // A long chat opens with only its newest rows, which can leave the asking reply out.
+    await act(() => appAtomRegistry.set(items, []));
+    await act(() => appAtomRegistry.set(items, [asking]));
     expect(composed()).toBe("1. yes\n2. (no answer)");
 
     const first = { text: "Deploy now?", runId };

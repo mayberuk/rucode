@@ -24,11 +24,11 @@ const confirmHistory = Atom.family((key: string) => {
   const parsedSections = new WeakMap<OrchestrationV2TurnItem, ConfirmSection | null>();
   return Atom.make((get) => {
     const sentQuestions = new Map<MessageId, ConfirmSection["questions"]>();
-    let pending: {
-      id: MessageId;
-      runId: RunId | null;
-      questions: ConfirmSection["questions"];
-    } | null = null;
+    // Undefined while the loaded history holds no questions: older pages may still hold some.
+    let pending:
+      | { id: MessageId; runId: RunId | null; questions: ConfirmSection["questions"] }
+      | null
+      | undefined;
     for (const { item } of get(
       environmentThreadDetails.timelineVisibleTurnItemsAtom(parseThreadKey(key)),
     )) {
@@ -41,7 +41,7 @@ const confirmHistory = Atom.family((key: string) => {
         if (section !== null) {
           pending = { id: item.messageId, runId: item.runId, questions: section.questions };
         }
-      } else if (item.type === "user_message" && pending !== null) {
+      } else if (item.type === "user_message" && pending) {
         const { answerText } = splitSentAnswerText(item.text);
         if (
           /^\d+\. /.test(answerText) &&
@@ -66,7 +66,7 @@ export const endedConfirmMessageIdAtom = Atom.family((key: string | null) =>
     ? noConfirmMessageId
     : Atom.make((get) => {
         const { answerable } = get(confirmHistory(key));
-        if (answerable === null) return null;
+        if (!answerable) return null;
         const thread = get(environmentThreadDetails.quietThreadAtom(parseThreadKey(key)))
           ?.projection.thread;
         return questionsEndedElsewhere(
@@ -85,8 +85,9 @@ export const answerableConfirmMessageIdAtom = Atom.family((key: string | null) =
     : Atom.make((get) => {
         if (get(environmentThreadDetails.statusAtom(parseThreadKey(key))) !== "live")
           return undefined;
-        const messageId = get(confirmHistory(key)).answerable?.id ?? null;
-        return messageId === get(endedConfirmMessageIdAtom(key)) ? null : messageId;
+        const { answerable } = get(confirmHistory(key));
+        if (!answerable) return answerable;
+        return answerable.id === get(endedConfirmMessageIdAtom(key)) ? null : answerable.id;
       }).pipe(Atom.setIdleTTL(0)),
 );
 

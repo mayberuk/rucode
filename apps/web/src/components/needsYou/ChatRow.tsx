@@ -6,7 +6,6 @@ import { plural, part, useGT } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { withoutCodeMarks } from "~/components/chat/confirmBlock/confirmBlock.logic";
 import { useAskWords } from "~/components/sidebar/profiles/AskLine";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -54,7 +53,7 @@ function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: Waiti
   const gt = useGT();
   // A failure's own text is the program's error, which its chat explains better.
   const words = useAskWords(ask.kind === "failed" ? { ...ask, text: null } : (unlistedAsk ?? ask));
-  const plainWords = ask.kind === "question" ? withoutCodeMarks(words) : words;
+  const plainWords = ask.kind === "question" ? words.replaceAll("`", "") : words;
   if (unlistedAsk === null) {
     return gt`${plural(
       { count },

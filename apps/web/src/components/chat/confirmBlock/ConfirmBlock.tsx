@@ -31,7 +31,6 @@ import {
   setHeldText,
   splitInlineCode,
   toggleHeldPick,
-  withoutCodeMarks,
   type ConfirmOption,
   type ConfirmQuestion,
   type ConfirmSection,
@@ -52,6 +51,12 @@ function InlineText({ text }: { text: string }) {
     // oxlint-disable-next-line react/no-array-index-key -- segments of one static string
     <Fragment key={index}>{segment.code ? <code>{segment.text}</code> : segment.text}</Fragment>
   ));
+}
+
+function plainText(text: string): string {
+  return splitInlineCode(text)
+    .map((segment) => segment.text)
+    .join("");
 }
 
 // Drawn like ComposerOptionRow's radio: ui/radio-group's Radio only checks inside a RadioGroup.
@@ -449,7 +454,7 @@ function AnswerableConfirmBlock({
           indicator={question.multiple ? "checkbox" : "radio"}
           selected={selected}
           disabled={false}
-          label={withoutCodeMarks(label)}
+          label={plainText(label)}
           description={marks.length > 0 ? marks.join(" · ") : undefined}
           shortcutDigit={active === question.number && index < MAX_DIGIT_OPTIONS ? index + 1 : null}
           className="text-start"

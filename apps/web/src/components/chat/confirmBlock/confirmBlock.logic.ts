@@ -486,11 +486,6 @@ export interface InlineSegment {
   readonly code: boolean;
 }
 
-export const withoutCodeMarks = (text: string) =>
-  splitInlineCode(text)
-    .map((segment) => segment.text)
-    .join("");
-
 /** Splits agent text on backtick spans; an unpaired backtick stays plain text. */
 export function splitInlineCode(text: string): ReadonlyArray<InlineSegment> {
   return text
