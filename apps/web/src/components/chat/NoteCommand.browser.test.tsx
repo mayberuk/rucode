@@ -108,8 +108,10 @@ function fakeNotes(
 
 async function openThread(thread: FakeThread) {
   await page.viewport(1400, 900);
-  const app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await using stack = new AsyncDisposableStack();
+  const app = stack.use(await openApp(`/${ENVIRONMENT_ID}/${thread.id}`));
   await expect.element(page.getByText(`${thread.id}: question 0`).first()).toBeVisible();
+  stack.move();
   return app;
 }
 
@@ -203,20 +205,21 @@ describe("while the server has not answered", () => {
   async function sendUnanswered(name: string) {
     const thread = threadWithHistory(name, 1);
     const answered = Promise.withResolvers<void>();
-    const notes = fakeNotes(thread, (input) =>
-      Effect.promise(() => answered.promise).pipe(Effect.as(savedNote(input))),
+    await using stack = new AsyncDisposableStack();
+    const notes = stack.use(
+      fakeNotes(thread, (input) =>
+        Effect.promise(() => answered.promise).pipe(Effect.as(savedNote(input))),
+      ),
     );
-    const app = await openThread(thread);
+    stack.use(await openThread(thread));
     await type("/note the sidebar flickers");
     await send();
     await vi.waitFor(() => expect(notes.added).toHaveLength(1));
+    const opened = stack.move();
     return {
       notes,
       answer: () => answered.resolve(),
-      [Symbol.asyncDispose]: async () => {
-        await app[Symbol.asyncDispose]();
-        notes[Symbol.dispose]();
-      },
+      [Symbol.asyncDispose]: () => opened.disposeAsync(),
     };
   }
 
