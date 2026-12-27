@@ -1,16 +1,19 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   splitQuestion,
   undoSecondsLeft,
   URGENT_MS,
 } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { textDirection } from "~/textDirection";
+import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import { QuestionDetail } from "./QuestionDetail";
@@ -78,9 +81,32 @@ function Answered(props: {
 export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: string | null }) {
   const { question, optionKey } = props;
   const gt = useGT();
+  const navigate = useNavigate();
+  const thread = question.threadCount === 1 ? question.threads[0] : undefined;
   const label = question.options.find(({ key }) => key === optionKey)?.label;
   return (
-    <Receipt title={splitQuestion(question.question).headline}>
+    <Receipt
+      title={splitQuestion(question.question).headline}
+      action={
+        thread ? (
+          <InlineButton
+            tone="muted"
+            touchTarget="padded"
+            className="shrink-0"
+            onClick={() =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(question.environmentId, thread.threadId),
+                ),
+              })
+            }
+          >
+            {gt`Open chat`}
+          </InlineButton>
+        ) : null
+      }
+    >
       {label === undefined
         ? gt`Closed. Nothing is picked.`
         : gt`You answered “${{ answer: label }}”`}
@@ -96,6 +122,7 @@ export function QuestionRow(props: {
   open: boolean;
   /** Whether the number keys answer it. */
   digits: boolean;
+  openedByItself: boolean;
   onOpenChange: (open: boolean) => void;
   onAnswer: AnswerListener;
 }) {
@@ -141,6 +168,7 @@ export function QuestionRow(props: {
         rest={rest}
         environmentName={props.environmentName}
         digits={props.digits}
+        openedByItself={props.openedByItself}
         later={props.laterIn !== undefined}
       />
     </InboxItem>

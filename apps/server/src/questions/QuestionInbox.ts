@@ -227,14 +227,14 @@ const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): Qu
     source: "call",
     question: call.question,
     initiative: null,
-    options: call.options.map((option) => {
-      const reason =
-        option.key === call.recommended
-          ? call.why[0]
-          : call.rejected.find((entry) => entry.option === option.key);
-      return reason === undefined ? option : { ...option, effect: fact(reason.text) };
-    }),
-    ...(call.reverse.reversible ? { changeLater: fact(call.reverse.how) } : { final: true }),
+    // Its other reasons say why not, which would read as what the answer does.
+    options: call.options.map((option) =>
+      option.key === call.recommended && call.why[0] !== undefined
+        ? { ...option, effect: fact(call.why[0].text) }
+        : option,
+    ),
+    // The coordinator acts on the answer at once.
+    final: true,
     protected: false,
     estimateUsd: null,
     raisedAt: call.createdAt,

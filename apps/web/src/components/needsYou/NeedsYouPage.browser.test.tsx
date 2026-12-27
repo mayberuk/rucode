@@ -242,8 +242,9 @@ describe("answering", () => {
     await expect.element(text("Nothing needs you right now")).toBeVisible();
   });
 
-  it("keeps an answered question's place, and the rest of a double click answers nothing else", async () => {
-    const [q1, q2, q3] = [question("q1"), question("q2"), question("q3")];
+  it("keeps an answered question's place, and a second tap answers nothing else", async () => {
+    const oneChat = { threads: [{ threadId: WORK, title: "Fix retries" }], threadCount: 1 };
+    const [q1, q2, q3] = [question("q1"), question("q2"), question("q3", oneChat)];
     await using app = await openPage(inbox({ questions: [q1, q2, q3] }));
     await userEvent.click(row("Should we merge q2?"));
     await expect.poll(() => button("Wait").elements().length).toBe(1);
@@ -258,14 +259,44 @@ describe("answering", () => {
 
     await expect.element(row("Should we merge q3?")).toHaveAttribute("aria-expanded", "true");
     await expect.poll(() => button("Wait").elements().length).toBe(1);
-    (button("Wait").element() as HTMLElement).dispatchEvent(
-      new MouseEvent("click", { bubbles: true, detail: 2 }),
-    );
-    await userEvent.click(button("Close without answering"));
-    await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q3" }]);
+    for (const name of ["Wait", "Close without answering"]) {
+      const secondTap = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(secondTap, "timeStamp", { value: 1 });
+      (button(name).element() as HTMLElement).dispatchEvent(secondTap);
+    }
+    expect(app.calls.notNeeded).toEqual([]);
+    await expect
+      .poll(
+        async () => {
+          await userEvent.click(button("Close without answering"));
+          return app.calls.notNeeded;
+        },
+        { timeout: 5_000 },
+      )
+      .toEqual([{ id: "q3" }]);
     expect(app.calls.answer).toHaveLength(1);
     await app.push(inbox({ questions: [q1] }));
     await expect.element(text("Closed. Nothing is picked.")).toBeVisible();
+    await expect.element(button("Open chat")).toBeVisible();
+  });
+
+  it("says once what happens without an answer, and where to say more to a coordinator", async () => {
+    await using _app = await openPage(
+      inbox({
+        questions: [
+          question("q1", {
+            source: "call",
+            question: "Install it tonight? If you do nothing, it waits for Monday.",
+            final: true,
+          }),
+        ],
+      }),
+    );
+    await expect.element(text("If you do nothing, it waits for Monday.")).toBeVisible();
+    await expect
+      .element(text("An answer can't be undone. To say more, write in its chat."))
+      .toBeVisible();
+    await expect.element(page.getByText(/until you answer/)).not.toBeInTheDocument();
   });
 
   it("shows the options before the host says what this client may do, and sends a press after", async () => {

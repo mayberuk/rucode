@@ -42,8 +42,8 @@ const readyKey = (item: InboxReadyItem) =>
 /** The key of the one open item, and what a row needs to open or close itself. */
 interface Opener {
   readonly isOpen: (key: string) => boolean;
-  /** Whether number keys answer it: not once it opened by itself, or a key pressed twice would. */
-  readonly takesNumbers: (key: string) => boolean;
+  /** Whether it opened because the one before it was answered, so that a repeated press hits it. */
+  readonly openedByItself: (key: string) => boolean;
   readonly set: (key: string, open: boolean) => void;
 }
 
@@ -292,7 +292,8 @@ function Questions(props: {
               }
             : {})}
           open={opener.isOpen(key)}
-          digits={opener.takesNumbers(key)}
+          digits={opener.isOpen(key) && !opener.openedByItself(key)}
+          openedByItself={opener.openedByItself(key)}
           onOpenChange={(open) => opener.set(key, open)}
           onAnswer={(event) => props.onAnswer(question, event)}
         />
@@ -380,7 +381,7 @@ function ReadyView() {
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
   const opener: Opener = {
     isOpen: (key) => key === openKey,
-    takesNumbers: () => false,
+    openedByItself: () => false,
     set: (key, open) => setChosen(open ? key : null),
   };
 
@@ -461,7 +462,7 @@ function QuestionsView() {
   const [advancedTo, setAdvancedTo] = useState<string | null>(null);
   const opener: Opener = {
     isOpen: (key) => key === chosen,
-    takesNumbers: (key) => key === chosen && key !== advancedTo,
+    openedByItself: (key) => key === advancedTo,
     set: (key, open) => {
       setAdvancedTo(null);
       setChosen(open ? key : null);

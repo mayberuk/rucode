@@ -701,19 +701,10 @@ it.effect("shows a card and a question about the same decision once", () =>
             { text: "Rain is due on Friday.", source: { kind: "repo", ref: "a", label: "a" } },
             { text: "The tin is open.", source: { kind: "repo", ref: "b", label: "b" } },
           ],
-          rejected: [
-            { option: null, text: "Asking a neighbour." },
-            { option: "no", text: "The wood would rot by spring." },
-          ],
+          rejected: [{ option: "no", text: "Nothing speaks against painting it." }],
         }),
         card("call_other_id", {
           dispatchDecision: { dir: decision.dir, id: "for-others" },
-          reverse: {
-            reversible: false,
-            how: "Buy a new fence",
-            cost: "A week",
-            undoEstimate: null,
-          },
           createdAt: "2026-03-09T09:00:00.000Z",
         }),
         card("call_plain", { threadId: null, createdAt: "2026-03-09T11:30:00.000Z" }),
@@ -734,9 +725,9 @@ it.effect("shows a card and a question about the same decision once", () =>
       initiative: null,
       options: [
         { key: "yes", label: "Paint it", effect: "Rain is due on Friday." },
-        { key: "no", label: "Leave it", effect: "The wood would rot by spring." },
+        { key: "no", label: "Leave it" },
       ],
-      changeLater: "Paint it back",
+      final: true,
       protected: false,
       estimateUsd: null,
       raisedAt: "2026-03-09T10:00:00.000Z",
@@ -750,8 +741,6 @@ it.effect("shows a card and a question about the same decision once", () =>
       pending: null,
       progress: null,
     });
-    expect(state.questions[3]).toMatchObject({ final: true });
-    expect(state.questions[3]).not.toHaveProperty("changeLater");
 
     h.world.cards = [];
     yield* h.cardsChanged;

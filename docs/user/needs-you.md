@@ -42,7 +42,7 @@ itself, and takes numbers once you open it yourself, so a key pressed twice answ
 with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left. A question whose answer can't be undone says so before you choose.
-A coordinator acts on your answer at once, so its question says how to change the decision later. Your last answer stays in
+A coordinator acts on your answer at once. To say more than the answer does, write in the question's chat. Your last answer stays in
 its place until you leave the page.
 
 If the question was already closed with another answer, a short correction follows yours in the

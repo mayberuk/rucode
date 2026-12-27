@@ -3,7 +3,7 @@ import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -23,6 +23,10 @@ import { formatUpcomingTimestamp } from "~/timestampFormat";
 
 import type { QuestionAnswer } from "./useQuestionAnswer";
 import type { InboxQuestion } from "./useQuestionInbox";
+
+/** A second tap meant for the last question lands on the one that opened in its place. */
+const STRAY_TAP_MS = 1_000;
+const SAYS_WHAT_SILENCE_DOES = /\bif you (?:do nothing|don['’]t answer)\b/i;
 
 const TYPES_OR_CHOOSES =
   "input, textarea, select, [contenteditable='true'], [role=menu], [role=dialog], [role=listbox]";
@@ -51,7 +55,12 @@ function useDigits(
   }, [list, count, press]);
 }
 
-function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digits: boolean }) {
+function Answers(props: {
+  question: InboxQuestion;
+  answer: QuestionAnswer;
+  digits: boolean;
+  isStray: (event: MouseEvent) => boolean;
+}) {
   const { question, answer } = props;
   const { options } = question;
   const gt = useGT();
@@ -83,8 +92,7 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               disabled={answer.busy}
               aria-keyshortcuts={props.digits ? String(index + 1) : undefined}
               aria-expanded={option.command === undefined ? undefined : pressed === option.key}
-              // The next question opens where this one stood, so a double click would answer both.
-              onClick={(event) => (event.detail > 1 ? undefined : press(index))}
+              onClick={(event) => (props.isStray(event) ? undefined : press(index))}
             >
               <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
                 <span dir={textDirection(option.label)}>{option.label}</span>
@@ -142,6 +150,8 @@ export function QuestionDetail(props: {
   showSource?: boolean;
   /** Whether the number keys answer it. */
   digits?: boolean;
+  /** Whether it opened because the one before it was answered. */
+  openedByItself?: boolean;
   /** Nobody can act on it yet, so its answers stay out of sight until asked for. */
   later?: boolean;
 }) {
@@ -154,6 +164,10 @@ export function QuestionDetail(props: {
   const openLink = useOpenLink(null);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute()}:00Z`);
+
+  const [shownAt] = useState(() => performance.now());
+  const isStray = (event: MouseEvent) =>
+    props.openedByItself === true && event.timeStamp - shownAt < STRAY_TAP_MS;
 
   const [early, setEarly] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -228,6 +242,16 @@ export function QuestionDetail(props: {
         : later
           ? gt`Nothing to do yet. This comes after the build.`
           : gt`Nothing is decided until you answer.`;
+
+  const closing = [
+    later || (fallback === undefined && SAYS_WHAT_SILENCE_DOES.test(question.question))
+      ? null
+      : silence,
+    question.final && answers === "shown" ? gt`An answer can't be undone.` : null,
+    question.source === "call" && thread && answers === "shown"
+      ? gt`To say more, write in its chat.`
+      : null,
+  ].filter((line) => line !== null);
 
   return (
     <div ref={root} className="space-y-3 pb-3 pointer-coarse:pb-1">
@@ -304,7 +328,9 @@ export function QuestionDetail(props: {
           </Button>
         </div>
       ) : null}
-      {answers === "shown" ? <Answers question={question} answer={answer} digits={digits} /> : null}
+      {answers === "shown" ? (
+        <Answers question={question} answer={answer} digits={digits} isStray={isStray} />
+      ) : null}
       {answer.problem ? (
         <p
           role="alert"
@@ -313,16 +339,9 @@ export function QuestionDetail(props: {
           {answer.problem}
         </p>
       ) : null}
-      {later ? null : (
-        <p className="px-3 text-muted-foreground text-xs wrap-anywhere">
-          {silence}
-          {answers !== "shown" ? null : question.final ? (
-            <> {gt`An answer can't be undone.`}</>
-          ) : question.changeLater ? (
-            <> {gt`This can be changed later. ${{ how: question.changeLater }}`}</>
-          ) : null}
-        </p>
-      )}
+      {closing.length > 0 ? (
+        <p className="px-3 text-muted-foreground text-xs wrap-anywhere">{closing.join(" ")}</p>
+      ) : null}
       <div
         className={cn(
           "flex items-center gap-x-4 px-3 text-muted-foreground text-xs pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5",
@@ -344,7 +363,7 @@ export function QuestionDetail(props: {
               tone="muted"
               touchTarget="padded"
               disabled={answer.busy}
-              onClick={answer.drop}
+              onClick={(event) => (isStray(event) ? undefined : answer.drop())}
             >
               {later ? gt`No longer needed` : gt`Close without answering`}
             </InlineButton>
