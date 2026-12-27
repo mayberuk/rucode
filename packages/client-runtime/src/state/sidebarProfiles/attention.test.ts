@@ -368,7 +368,10 @@ describe("askBesidesListed", () => {
       "one of two listed, without its Markdown",
       {
         ...recorded,
-        openQuestions: [question("a", "Ship `it` today?", "09:00"), recorded.openQuestions[1]],
+        openQuestions: [
+          question("a", "Ship `it` today?", "09:00"),
+          question("b", "Which name?", "09:30"),
+        ],
       },
       "input",
       [listedQuestion("Ship it today?")],
@@ -395,7 +398,7 @@ describe("askBesidesListed", () => {
       "a card and a question of its own",
       {
         ...recorded,
-        openQuestions: [cards.openQuestions[0], question("b", "Which name?", "09:30")],
+        openQuestions: [...cards.openQuestions, question("b", "Which name?", "09:30")],
       },
       "input",
       [card],
