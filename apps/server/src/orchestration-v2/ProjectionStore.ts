@@ -147,7 +147,11 @@ import {
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
 import { cjkSearchPairs, readableSearchText } from "./messageSearchIndex.ts";
-import { pendingQuestionRequest, shellQuestions } from "./needsYouQuestions.ts";
+import {
+  pendingQuestionRequest,
+  SHELL_QUESTION_MAX_CHARS,
+  shellQuestions,
+} from "./needsYouQuestions.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 import { QUESTION_ANSWER_MESSAGE_ID_PREFIX } from "./SettlementHolds.ts";
 import {
@@ -2516,8 +2520,6 @@ function buildVisibleTurnItems(input: {
     input.inheritedRowCount ?? 0,
   );
 }
-
-const SHELL_QUESTION_MAX_CHARS = 200;
 
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,

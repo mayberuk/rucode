@@ -10,6 +10,7 @@ import {
   RuntimeRequestId,
 } from "@t3tools/contracts";
 import { CALL_KEY, isCallKey } from "@t3tools/shared/coordinator";
+import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
 export interface DetectedQuestion {
@@ -36,6 +37,8 @@ const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
 const REQUEST_PREFIX = "question:";
+/** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
+export const SHELL_QUESTION_MAX_CHARS = 200;
 
 function summarizeQuestion(text: string): string {
   if (text.length <= SUMMARY_LENGTH) return text;
@@ -251,12 +254,15 @@ export function dismissQuestion(previous: QuestionState, key: string): QuestionS
 
 export function shellQuestions(state: QuestionState) {
   return {
-    openQuestions: state.openQuestions.slice(0, 3).map(({ key, summary, kind, firstAskedAt }) => ({
-      key,
-      summary,
-      kind,
-      firstAskedAt,
-    })),
+    openQuestions: state.openQuestions
+      .slice(0, 3)
+      .map(({ key, summary, text, kind, firstAskedAt }) => ({
+        key,
+        summary,
+        ...(text === summary ? {} : { text: truncate(text, SHELL_QUESTION_MAX_CHARS) }),
+        kind,
+        firstAskedAt,
+      })),
     openQuestionCount: state.openQuestions.length,
     possibleQuestionAt: state.possibleQuestionAt,
   };

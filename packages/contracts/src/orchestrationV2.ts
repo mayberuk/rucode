@@ -629,6 +629,8 @@ export type ThreadGroup = typeof ThreadGroup.Type;
 const OrchestrationV2OpenQuestionSummary = Schema.Struct({
   key: Schema.String.check(Schema.isMaxLength(16)),
   summary: Schema.String.check(Schema.isMaxLength(64)),
+  /** The question's own words where `summary` cuts them. Absent from older servers. */
+  text: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   kind: Schema.Literals(["just-confirm", "needs-your-call"]),
   firstAskedAt: Schema.DateTimeUtc,
 });

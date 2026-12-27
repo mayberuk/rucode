@@ -420,13 +420,18 @@ describe("the pending request", () => {
 });
 
 describe("shellQuestions", () => {
-  it("returns only the three oldest summaries and counts every open question", () => {
+  it("returns only the three oldest questions, in full where the summary cuts them, and counts all", () => {
     expect(
       shellQuestions({
         openQuestions: [
           { ...deploy, firstAskedAt: earlier, runId: nextRun },
-          { ...preview, firstAskedAt: later, runId: nextRun },
-          { ...watching, firstAskedAt: later, runId: nextRun },
+          {
+            ...preview,
+            text: "Use the preview for all shops?",
+            firstAskedAt: later,
+            runId: nextRun,
+          },
+          { ...watching, text: "?".repeat(300), firstAskedAt: later, runId: nextRun },
           { ...shipping, firstAskedAt: later, runId: nextRun },
         ],
         dismissedQuestionKeys: [],
@@ -438,10 +443,17 @@ describe("shellQuestions", () => {
         {
           key: preview.key,
           summary: "Use the preview?",
+          text: "Use the preview for all shops?",
           kind: "needs-your-call",
           firstAskedAt: later,
         },
-        { key: watching.key, summary: "Keep watching?", kind: "just-confirm", firstAskedAt: later },
+        {
+          key: watching.key,
+          summary: "Keep watching?",
+          text: `${"?".repeat(200)}...`,
+          kind: "just-confirm",
+          firstAskedAt: later,
+        },
       ],
       openQuestionCount: 4,
       possibleQuestionAt: null,

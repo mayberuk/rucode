@@ -110,7 +110,7 @@ function oldestOf(first: OpenQuestion, others: ReadonlyArray<OpenQuestion>) {
         : held,
     first,
   );
-  return { text: oldest.summary, askedAt: DateTime.formatIso(oldest.firstAskedAt) };
+  return { text: oldest.text ?? oldest.summary, askedAt: DateTime.formatIso(oldest.firstAskedAt) };
 }
 
 function approvalAsk({ pendingRuntimeRequest: request }: ThreadSource): ThreadAsk {
