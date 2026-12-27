@@ -161,30 +161,42 @@ export function splitQuestion(text: string): { readonly headline: string; readon
 export function chatsNotListed<
   Chat extends {
     readonly thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId };
-    readonly ask: Pick<ThreadAsk, "kind" | "more">;
+    readonly ask: ThreadAsk;
   },
 >(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox): ReadonlyArray<Chat> {
   const unlisted = new Set([
     ...inbox.loading,
     ...inbox.problems.map(({ environmentId }) => environmentId),
   ]);
-  return chats.filter(({ thread, ask }) => {
+  return chats.flatMap((chat) => {
+    const { thread, ask } = chat;
     switch (ask.kind) {
       case "possible-question":
-        return false;
+        return [];
       case "approval":
       case "failed":
-        return true;
+        return [chat];
       case "decision":
         // dispatch lists its decisions as questions wherever its list can be read.
-        return unlisted.has(thread.environmentId);
+        return unlisted.has(thread.environmentId) ? [chat] : [];
       default: {
-        const listed = inbox.questions.filter(
-          (question) =>
-            question.environmentId === thread.environmentId &&
-            question.threads.some(({ threadId }) => threadId === thread.id),
+        const inEnvironment = inbox.questions.filter(
+          (question) => question.environmentId === thread.environmentId,
         );
-        return listed.length <= ask.more;
+        // A coordinator's cards ask in its own chat too, whichever chat they are about.
+        const cards = Math.min(
+          ask.cards?.count ?? 0,
+          inEnvironment.filter(({ source }) => source === "call").length,
+        );
+        const others = inEnvironment.filter(
+          ({ source, threads }) =>
+            (cards === 0 || source !== "call") &&
+            threads.some(({ threadId }) => threadId === thread.id),
+        );
+        if (cards + others.length > ask.more) return [];
+        if (cards === 0) return [chat];
+        const own = ask.cards?.own ?? { text: null, askedAt: null };
+        return [{ ...chat, ask: { ...ask, ...own, more: ask.more - cards } }];
       }
     }
   });

@@ -106,6 +106,21 @@ describe("resolveThreadAsk", () => {
       { kind: "question", text: "Ship it today?", more: 1, askedAt: "2026-06-20T09:00:00.000Z" },
     ],
     [
+      "which of the recorded questions are a coordinator's cards",
+      {
+        ...recorded,
+        openQuestions: [question("call-1", "Merge it?", "08:00"), ...recorded.openQuestions],
+        openQuestionCount: 5,
+      },
+      {
+        kind: "question",
+        text: "Merge it?",
+        more: 4,
+        askedAt: "2026-06-20T08:00:00.000Z",
+        cards: { count: 3, own: { text: "Ship it today?", askedAt: "2026-06-20T09:00:00.000Z" } },
+      },
+    ],
+    [
       "a live question card by its own time, not the words of an earlier recorded question",
       { ...recorded, pendingRuntimeRequest: request("request-1", "user_input", "10:00") },
       { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },

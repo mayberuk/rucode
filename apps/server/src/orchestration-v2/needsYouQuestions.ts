@@ -9,6 +9,7 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
+import { CALL_KEY, isCallKey } from "@t3tools/shared/coordinator";
 import type * as DateTime from "effect/DateTime";
 
 export interface DetectedQuestion {
@@ -34,7 +35,6 @@ const QUESTION_NUMBER = /^\d+\.[ \t]+/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
-export const CALL_KEY = "call-";
 const REQUEST_PREFIX = "question:";
 
 function summarizeQuestion(text: string): string {
@@ -104,8 +104,6 @@ export function detectRunAsks(turnItems: ReadonlyArray<OrchestrationV2TurnItem>)
     messages.findLast((item) => item.delivery !== "async");
   return { ...detectAsks(answer?.text ?? ""), noReply: !answer?.text.trim() };
 }
-
-const isCallKey = (key: string) => key.startsWith(CALL_KEY);
 
 const oldestFirst = (questions: ReadonlyArray<OrchestrationV2OpenQuestion>) =>
   questions.toSorted((a, b) => a.firstAskedAt.epochMilliseconds - b.firstAskedAt.epochMilliseconds);

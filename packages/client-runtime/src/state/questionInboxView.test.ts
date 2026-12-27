@@ -303,7 +303,10 @@ describe("chatsNotListed", () => {
     id: string,
     kind: "question" | "decision" | "approval" | "possible-question",
     more = 0,
-  ) => ({ thread: { environmentId, id: ThreadId.make(id) }, ask: { kind, more } });
+  ) => ({
+    thread: { environmentId, id: ThreadId.make(id) },
+    ask: { kind, more, text: null, askedAt: null },
+  });
   const kept = (chats: ReadonlyArray<ReturnType<typeof chat>>, home_: QuestionInboxState) =>
     chatsNotListed(
       chats,
@@ -318,6 +321,37 @@ describe("chatsNotListed", () => {
     expect(kept([chat(home, "thread-1", "question")], listed)).toEqual([]);
     expect(kept([chat(home, "thread-1", "question", 1)], listed)).toEqual(["thread-1"]);
     expect(kept([chat(home, "thread-2", "question")], listed)).toEqual(["thread-2"]);
+  });
+
+  it("leaves a coordinator's cards to the question list, and names only what its chat asks itself", () => {
+    const listed = state({
+      questions: [
+        question("call:a", "2026-12-26T10:00:00.000Z", { source: "call" }),
+        question("call:b", "2026-12-26T11:00:00.000Z", { source: "call", threads: [] }),
+      ],
+    });
+    const inbox = combineQuestionInboxes([{ environmentId: home, state: listed }]);
+    const asks = (total: number, own: { text: string; askedAt: string } | null) =>
+      chatsNotListed(
+        [
+          {
+            thread: { environmentId: home, id: ThreadId.make("coordinator") },
+            ask: {
+              kind: "question" as const,
+              text: "The first card",
+              askedAt: "2026-12-26T10:00:00.000Z",
+              more: total - 1,
+              cards: { count: own === null ? total : total - 1, own },
+            },
+          },
+        ],
+        inbox,
+      ).map(({ ask }) => [ask.text, ask.more]);
+    const own = { text: "May I start?", askedAt: "2026-12-26T12:00:00.000Z" };
+    expect(asks(2, null)).toEqual([]);
+    expect(asks(3, own)).toEqual([["May I start?", 0]]);
+    // One card more than the list holds, so something still waits only there.
+    expect(asks(3, null)).toEqual([[null, 0]]);
   });
 
   it("always shows an approval, never a guess", () => {

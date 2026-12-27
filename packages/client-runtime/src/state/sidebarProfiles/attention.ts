@@ -1,4 +1,5 @@
 import type { CoordinatorThreadRecord } from "@t3tools/contracts";
+import { isCallKey } from "@t3tools/shared/coordinator";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
@@ -22,6 +23,12 @@ export interface ThreadAsk {
   readonly more: number;
   /** Null when the shell does not carry the time. */
   readonly askedAt: string | null;
+  /** Set when some are a coordinator's cards, which the question list holds too. */
+  readonly cards?: {
+    readonly count: number;
+    /** The thread's own oldest question, null when the shell carries none. */
+    readonly own: Pick<ThreadAsk, "text" | "askedAt"> | null;
+  };
 }
 
 export interface ThreadAskInput {
@@ -72,6 +79,27 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
     };
   }
+  const total = Math.max(questions.length, source.openQuestionCount ?? 0);
+  const own = questions.filter(({ key }) => !isCallKey(key));
+  const [firstOwn, ...otherOwn] = own;
+  return {
+    kind: "question",
+    ...oldestOf(first, others),
+    more: total - 1,
+    ...(own.length === questions.length
+      ? {}
+      : {
+          cards: {
+            count: total - own.length,
+            own: firstOwn === undefined ? null : oldestOf(firstOwn, otherOwn),
+          },
+        }),
+  };
+}
+
+type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
+
+function oldestOf(first: OpenQuestion, others: ReadonlyArray<OpenQuestion>) {
   const oldest = others.reduce(
     (held, question) =>
       DateTime.toEpochMillis(question.firstAskedAt) < DateTime.toEpochMillis(held.firstAskedAt)
@@ -79,12 +107,7 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
         : held,
     first,
   );
-  return {
-    kind: "question",
-    text: oldest.summary,
-    more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
-    askedAt: DateTime.formatIso(oldest.firstAskedAt),
-  };
+  return { text: oldest.summary, askedAt: DateTime.formatIso(oldest.firstAskedAt) };
 }
 
 function approvalAsk({ pendingRuntimeRequest: request }: ThreadSource): ThreadAsk {
