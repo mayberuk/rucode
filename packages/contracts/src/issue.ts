@@ -500,6 +500,8 @@ export const IssueSnapshotResult = Schema.Struct({
   repository: Schema.NullOr(IssueRepository),
   body: Schema.String,
   attachments: Schema.Array(IssueSnapshotAttachment),
+  /** Absent from older servers. */
+  url: Schema.optional(TrimmedNonEmptyString),
   /** Absent from servers that copy every file. */
   skipped: Schema.optional(Schema.Array(IssueSnapshotSkippedFile)),
 });

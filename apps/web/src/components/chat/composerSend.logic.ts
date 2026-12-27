@@ -75,7 +75,7 @@ export interface SentNote {
 /** A note read as text alone, without copying its files. */
 export interface NoteText extends Pick<
   IssueSnapshotResult,
-  "title" | "state" | "repository" | "body"
+  "title" | "state" | "repository" | "body" | "url"
 > {
   /** Null when the note's files could not be listed. */
   readonly fileNames: ReadonlyArray<string> | null;

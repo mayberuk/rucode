@@ -214,7 +214,6 @@ it.effect("without a running server each command prints one line and writes no f
       ["list", "--json", "--since", "2026-12-20T00:00:00Z"],
       ["read", KEY],
       ["edit", KEY, "--title", "New"],
-      ["comment", KEY],
       ["reopen", KEY],
     ]) {
       const errorCount = (yield* TestConsole.errorLines).length;
@@ -246,7 +245,6 @@ it.effect("a refused call exits non-zero with the server's one line and prints n
       ["list", "--since", "2026-12-20T00:00:00Z"],
       ["read", KEY],
       ["edit", KEY, "--title", "New"],
-      ["comment", KEY],
       ["reopen", KEY],
     ]) {
       const errorCount = (yield* TestConsole.errorLines).length;
@@ -425,12 +423,6 @@ it.effect("--machine takes a name in any case or an id, and every command acts o
         sent: { ...laptop, key: KEY, body: "All of it.\n" },
       },
       {
-        args: ["comment", KEY, "--machine", "devbox"],
-        stdin: "Seen again.",
-        tool: "comment_on_issue",
-        sent: { environmentId: "env-devbox", key: KEY, body: "Seen again." },
-      },
-      {
         args: [...close, "--machine", "Laptop"],
         tool: "set_issue_state",
         sent: { ...laptop, key: KEY, state: "Closed", fixedBy: "4f2a9c1" },
@@ -485,7 +477,6 @@ it.effect("a machine that is not one linked name prints the choices and sends no
       ["add"],
       ["read", KEY],
       ["edit", KEY, "--title", "New"],
-      ["comment", KEY],
       ["close", KEY, "--fixed-by", "4f2a9c1"],
       ["reopen", KEY],
       ["list", "--since", "2026-12-20T00:00:00Z"],
@@ -541,7 +532,6 @@ it.effect(
         ["add"],
         ["read", KEY],
         ["edit", KEY, "--title", "New"],
-        ["comment", KEY],
         ["close", KEY, "--fixed-by", "4f2a9c1"],
         ["reopen", KEY],
       ]) {
@@ -661,6 +651,11 @@ it.effect("a named machine that was not searched prints no array and changes not
     for (const { args, tools, line, machine = "Laptop" } of [
       { args: list, tools: missed, line: "Laptop was not searched: Its link expired." },
       {
+        args: list,
+        tools: answer({ linksNotListed: "The links could not be read." }),
+        line: "Laptop was not searched: The links could not be read.",
+      },
+      {
         args: ["close", "my-idea", "--fixed-by", "4f2a9c1"],
         tools: missed,
         line: "Laptop was not searched: Its link expired.",
@@ -722,7 +717,6 @@ it.effect("a hand-named key is found among the named machine's notes, or else th
 
     for (const { command, flags = [], tool, sent = {} } of [
       { command: "read", tool: "read_issue" },
-      { command: "comment", tool: "comment_on_issue", sent: { body: "words" } },
       {
         command: "close",
         flags: ["--fixed-by", "4f2a9c1"],
@@ -762,7 +756,6 @@ it.effect("without --machine the new commands name notes as close does", () =>
     assert.strictEqual(yield* lastLine, "The body.");
     yield* run(["read", KEY, "--json"], { tools });
     assert.deepStrictEqual(JSON.parse(yield* lastLine), note);
-    yield* run(["comment", KEY], { stdin: "Seen.", tools });
     yield* run(["reopen", KEY], { tools });
     // `edit_note` only knows notes, so even a hand-named key goes as typed.
     yield* run(["edit", "my-idea", "--title", "New"], { stdin: unreadStdin, tools });
@@ -771,20 +764,18 @@ it.effect("without --machine the new commands name notes as close does", () =>
     assert.deepStrictEqual(calls, [
       { tool: "read_issue", args: target },
       { tool: "read_issue", args: target },
-      { tool: "comment_on_issue", args: { ...target, body: "Seen." } },
       { tool: "set_issue_state", args: { ...target, state: "Open" } },
       { tool: "edit_note", args: { key: "my-idea", title: "New" } },
     ]);
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
-it.effect("edit and comment refuse missing words without reaching the server", () =>
+it.effect("edit refuses missing words without reaching the server", () =>
   Effect.gen(function* () {
     const { run, sessions } = yield* setup();
     for (const { args, stdin, line } of [
       { args: ["edit", KEY], stdin: unreadStdin, line: "Pass --title or --body." },
       { args: ["edit", KEY, "--body"], stdin: " \n", line: "The new body is empty." },
-      { args: ["comment", KEY], stdin: "\n\t", line: "The comment is empty." },
     ]) {
       const error = yield* run(args, { stdin }).pipe(Effect.flip);
       assert.strictEqual(error.message, line);

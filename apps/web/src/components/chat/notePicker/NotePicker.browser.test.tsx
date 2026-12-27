@@ -955,6 +955,7 @@ it("reads another machine's note afresh for sending, naming its files", async ()
     state: { category: "open", name: "Open" },
     repository: "acme/widgets",
     body: "after the edit",
+    url: laptopChecklist.url,
     fileNames: ["battery.png"],
   });
   attachments = undefined;

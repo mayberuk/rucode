@@ -65,7 +65,6 @@ it.effect("`t3 note <command> --help` needs no server and names its flags", () =
       ["add", "--thread", "--flag"],
       ["read"],
       ["edit", "--title", "--body"],
-      ["comment"],
       ["close", "--fixed-by"],
       ["reopen"],
       ["list", "--since"],

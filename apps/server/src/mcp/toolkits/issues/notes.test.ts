@@ -1423,6 +1423,23 @@ describe("note tools", () => {
       ),
     );
 
+    it.effect("says no linked machine was searched when the links cannot be listed", () =>
+      scoped(
+        Effect.gen(function* () {
+          const { peers } = makePeers(failure("The links could not be read."), () =>
+            Effect.die("called another machine"),
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const { key } = yield* harness.call("create_note", { said: "kept here" });
+
+          const listed = yield* harness.call("list_notes", {});
+
+          expect(listed.linksNotListed).toBe("The links could not be read.");
+          expect(listed.issues.map((note) => note.key)).toEqual([key]);
+        }),
+      ),
+    );
+
     it.effect.each([
       { between: "the listed ones are closed", change: "close" },
       { between: "new ones are saved", change: "save" },
@@ -1527,6 +1544,40 @@ describe("note tools", () => {
             [`${key}.md`, `${created.key}.md`].toSorted(),
           );
           yield* expectUnchangedHere;
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["create_note", { said: "written there" }],
+      ["edit_note", { key: "note", title: "Changed there" }],
+      ["set_issue_state", { key: "note", state: "Closed" }],
+      ["comment_on_issue", { key: "note", body: "Said there" }],
+      ["read_issue", { key: "note" }],
+    ] as const)("refuses %s on another machine to a client refused it here", ([tool, params]) =>
+      scoped(
+        Effect.gen(function* () {
+          const { peers, calls } = makePeers([linkTo("Laptop")], () =>
+            Effect.die("called another machine"),
+          );
+          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const approvalClient: McpInvocationContext.McpInvocationScope = {
+            ...invocation(["orchestration"]),
+            thread: undefined,
+            client: { sessionId: "session", label: "Outside", access: "approval-required" },
+          };
+
+          const failed = yield* harness
+            .call(
+              tool,
+              { environmentId: LAPTOP, ...params } as never,
+              ["orchestration"],
+              approvalClient,
+            )
+            .pipe(Effect.flip);
+
+          expect(failed).toMatchObject({ code: "capability_denied" });
+          expect(calls).toEqual([]);
         }),
       ),
     );

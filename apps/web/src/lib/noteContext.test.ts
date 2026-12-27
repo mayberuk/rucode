@@ -98,6 +98,32 @@ describe("noteSnapshotRecords", () => {
     );
   });
 
+  it.each([
+    {
+      key: "7",
+      url: "file:///notes/7.md",
+      read: '{"url":"file:///notes/7.md","projectId":"project-1"}',
+    },
+    { key: "7", url: undefined, read: '{"key":"7","projectId":"project-1"}' },
+    {
+      key: "2026-12-01-abc12345",
+      url: "file:///notes/2026-12-01-abc12345.md",
+      read: '{"key":"2026-12-01-abc12345","projectId":"project-1"}',
+    },
+  ])("tells the agent to read note $key by what only a note answers to", ({ key, url, read }) => {
+    const { note: record } = noteSnapshotRecords(
+      note(key, "Chip title"),
+      snapshot(url === undefined ? {} : { url }),
+    );
+
+    expect(payloadOf(record).instruction).toContain(`read_issue(${read})`);
+  });
+
+  it("keeps another machine's note unlike any link a client without machines could match", () => {
+    expect(payloadOf(noteSnapshotRecords(ref, snapshot(), "Devbox").note).scope).not.toBe("notes");
+    expect(payloadOf(noteSnapshotRecords(ref, snapshot()).note).scope).toBe("notes");
+  });
+
   it("answers the chip's inline reference, so the provider sees it beside the token", () => {
     const { note: record } = noteSnapshotRecords(ref, snapshot());
     const [token] = collectComposerContextReferences(

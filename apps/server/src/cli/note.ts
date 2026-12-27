@@ -65,6 +65,7 @@ const NotesPage = Schema.Struct({
   notSearched: Schema.optionalKey(
     Schema.Array(Schema.Struct({ environmentId: EnvironmentId, reason: Schema.String })),
   ),
+  linksNotListed: Schema.optionalKey(Schema.String),
 });
 
 const machineFlag = Flag.String("machine").pipe(
@@ -111,6 +112,7 @@ const anyProjectId = Effect.fn("cli.note.anyProjectId")(function* (tools: Thread
 interface Machine {
   readonly environmentId: EnvironmentId;
   readonly name: string;
+  readonly linked: boolean;
   /** `list_notes` names a linked machine's cursors and errors, and leaves this one's bare. */
   readonly ownsCursor: (key: string) => boolean;
   readonly ownError: (error: (typeof NotesPage.Type)["errors"][number]) => string | undefined;
@@ -160,12 +162,14 @@ const resolveMachine = Effect.fn("cli.note.resolveMachine")(function* (
       ? {
           environmentId,
           name: "This machine",
+          linked: false,
           ownsCursor: (key) => !links.some((other) => key.startsWith(`${other.environmentId}/`)),
           ownError: (error) => (error.environmentId === undefined ? error.message : undefined),
         }
       : {
           environmentId,
           name: link.label.trim(),
+          linked: true,
           ownsCursor: (key) => key.startsWith(`${environmentId}/`),
           ownError: (error) =>
             error.environmentId === environmentId
@@ -201,10 +205,11 @@ const listAllNotes = Effect.fn("cli.note.listAllNotes")(function* (
     const missed = page.notSearched?.find(
       (entry) => entry.environmentId === machine?.environmentId,
     );
-    if (machine !== undefined && missed !== undefined) {
+    const reason = missed?.reason ?? (machine?.linked ? page.linksNotListed : undefined);
+    if (machine !== undefined && reason !== undefined) {
       return yield* new ThreadToolFailedError({
         tool: "list_notes",
-        detail: `${machine.name} was not searched: ${missed.reason}`,
+        detail: `${machine.name} was not searched: ${reason}`,
       });
     }
     // A note saved while paging shifts the pages, which repeats the one at the boundary.
@@ -230,7 +235,7 @@ const listAllNotes = Effect.fn("cli.note.listAllNotes")(function* (
   return { notes: [...notes.values()], errors };
 });
 
-/** What names an existing note to `read_issue`, `comment_on_issue` and `set_issue_state`. */
+/** What names an existing note to `read_issue` and `set_issue_state`. */
 const noteTarget = Effect.fn("cli.note.noteTarget")(function* (
   tools: ThreadTools,
   key: string,
@@ -380,27 +385,6 @@ const noteEditCommand = Command.make("edit", {
   ),
 );
 
-const noteCommentCommand = Command.make("comment", existingNoteFlags).pipe(
-  Command.withDescription("Add the words on standard input to a note as a comment."),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      const body = yield* readStdin;
-      if (body.trim() === "") {
-        return yield* new ThreadUsageError({ detail: "The comment is empty." });
-      }
-      yield* withNoteTools(
-        flags,
-        Effect.fn("cli.note.comment")(function* (tools) {
-          const machine = yield* resolveMachine(tools, flags.machine);
-          const target = yield* noteTarget(tools, flags.key, machine);
-          yield* tools.call("comment_on_issue", { ...target, body }, Saved);
-          yield* Console.log(flags.key);
-        }),
-      );
-    }).pipe(reportThreadErrors),
-  ),
-);
-
 const noteCloseCommand = Command.make("close", {
   ...existingNoteFlags,
   fixedBy: Flag.String("fixed-by").pipe(Flag.withDescription("Address or commit that fixed it.")),
@@ -489,7 +473,6 @@ export const noteCliCommand = Command.make("note").pipe(
     noteAddCommand,
     noteReadCommand,
     noteEditCommand,
-    noteCommentCommand,
     noteCloseCommand,
     noteReopenCommand,
     noteListCommand,

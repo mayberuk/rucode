@@ -26,12 +26,7 @@ import {
 } from "../../ui/command";
 import { Kbd } from "../../ui/kbd";
 import { ComposerBanner } from "../ComposerBanner";
-import {
-  notePickerAttachCount,
-  notePickerSections,
-  orderedPickerNotes,
-  togglePickerNote,
-} from "./notePicker.logic";
+import { notePickerAttachCount, notePickerSections, togglePickerNote } from "./notePicker.logic";
 
 interface NotePickerProps {
   environmentId: EnvironmentId;
@@ -70,7 +65,7 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
   const failed = useFailedIssueLists(otherTargets);
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<ComposerContextId>();
-  const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
+  const [selection, setSelection] = useState<ReadonlyMap<string, NoteChipRef>>(() => new Map());
   const searchRef = useRef<HTMLInputElement>(null);
   const closed = useRef(false);
 
@@ -112,10 +107,13 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
       ? highlightedId
       : visibleIds[0];
   const highlighted = activeId === undefined ? undefined : available.get(activeId);
-  const selected = orderedPickerNotes(selection, available);
+  const selected = [...selection.values()];
   const count = notePickerAttachCount(selected, highlighted);
 
-  const toggle = (id: string) => setSelection((current) => togglePickerNote(current, id));
+  const toggle = (id: ComposerContextId) => {
+    const note = available.get(id);
+    if (note !== undefined) setSelection((current) => togglePickerNote(current, id, note));
+  };
   const close = (notes?: ReadonlyArray<NoteChipRef>) => {
     if (closed.current) return;
     closed.current = true;

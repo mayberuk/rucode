@@ -128,12 +128,13 @@ export async function fetchNoteText(note: NoteChipRef, signal: AbortSignal): Pro
     { refresh: true, reportFailure: false, signal },
   );
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  const { title, state, repository, body, attachments } = result.value;
+  const { title, state, repository, body, url, attachments } = result.value;
   return {
     title,
     state,
     repository: repository ?? null,
     body,
+    url,
     // Notes list their files even when there are none, so a missing list is one that failed.
     fileNames: attachments?.map((attachment) => attachment.name) ?? null,
   };

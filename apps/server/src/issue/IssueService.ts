@@ -1034,6 +1034,7 @@ const make = Effect.gen(function* () {
         state: issue.state,
         repository: issue.repository ?? null,
         body: issue.body,
+        url: issue.url,
         attachments,
         ...(skipped.length > 0 ? { skipped } : {}),
       };

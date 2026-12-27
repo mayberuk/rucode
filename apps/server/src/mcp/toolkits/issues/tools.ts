@@ -211,6 +211,8 @@ const ListNotesResult = Schema.Struct({
       }),
     ),
   ),
+  /** Why no linked machine was searched: the links could not be listed, so none can be named. */
+  linksNotListed: Schema.optionalKey(Schema.String),
 });
 
 export const ReadIssueResult = Schema.Struct({

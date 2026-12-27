@@ -515,6 +515,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
   toolkit: Toolkit.Toolkit<Tools>,
   declarations: Handlers<Tools>,
   checked: Toolkit.HandlersFrom<Tools>,
+  capability: McpInvocationContext.McpCapability | undefined,
 ) {
   // Optional so toolkits that never leave this environment build without it.
   const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
@@ -556,6 +557,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        // The target checks the link's capabilities, not this caller's.
+        if (capability !== undefined && !scope.capabilities.has(capability))
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: `This MCP client was not approved for the ${capability} tools.`,
+          });
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {
@@ -591,10 +598,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
 export const toLayer = <Tools extends Record<string, Tool.Any>, EX = never, RX = never>(
   toolkit: Toolkit.Toolkit<Tools>,
   build: Handlers<Tools> | Effect.Effect<Handlers<Tools>, EX, RX>,
+  /** `capability` is one every tool here needs, held by fewer callers than a link has. */
+  { capability }: { readonly capability?: McpInvocationContext.McpCapability } = {},
 ): HandlersLayer<Tools, EX, Exclude<RX, Scope.Scope>> => {
   // Checked as soon as they are given, so a forged declaration fails here.
   const withDeclarations = (declarations: Handlers<Tools>) =>
-    routed(toolkit, declarations, checkedHandlers(declarations));
+    routed(toolkit, declarations, checkedHandlers(declarations), capability);
   return handlersLayer(
     toolkit.toLayer(
       Effect.isEffect(build) ? Effect.flatMap(build, withDeclarations) : withDeclarations(build),

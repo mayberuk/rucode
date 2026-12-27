@@ -572,7 +572,8 @@ const make = Effect.gen(function* () {
     const peers = forwarding.value;
     const listed = yield* peers.links(scope).pipe(Effect.result);
     if (Result.isFailure(listed)) {
-      return [...(asked ?? [])].map(([environmentId, cursors]) =>
+      if (asked === undefined) return [{ ...noNotes, linksNotListed: listed.failure.message }];
+      return [...asked].map(([environmentId, cursors]) =>
         notSearched({ environmentId, label: environmentId }, listed.failure.message, cursors),
       );
     }
@@ -601,8 +602,13 @@ const make = Effect.gen(function* () {
       asked !== undefined && after === undefined
         ? noNotes
         : yield* notesHere(input, scope.environmentId, after);
-    const answers = [here, ...(yield* notesElsewhere(input, scope, asked?.elsewhere))];
+    const answers: ReadonlyArray<MachineNotes> = [
+      here,
+      ...(yield* notesElsewhere(input, scope, asked?.elsewhere)),
+    ];
+    const unlisted = answers.find((answer) => answer.linksNotListed !== undefined);
     return {
+      ...(unlisted === undefined ? {} : { linksNotListed: unlisted.linksNotListed }),
       issues: answers
         .flatMap((answer) => answer.issues)
         .toSorted((a, b) => updatedTime(b) - updatedTime(a)),
@@ -742,4 +748,4 @@ const make = Effect.gen(function* () {
   } satisfies McpToolAccess.Handlers<typeof IssuesToolkit.tools>;
 });
 
-export const layer = McpToolAccess.toLayer(IssuesToolkit, make);
+export const layer = McpToolAccess.toLayer(IssuesToolkit, make, { capability: "issues" });
