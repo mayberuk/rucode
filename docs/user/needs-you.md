@@ -28,7 +28,7 @@ first. A question the coordinator passed on counts from that moment.
 Each question says what happens if you leave it. A question whose time ran out still counts, because
 your answer still does.
 
-**For later** at the end of the page holds steps that are planned but not due. They are not counted.
+**Steps for later** at the end of the page holds steps that are planned but not due. They are not counted.
 A step moves up by itself when it becomes due. **Answer it early** shows its answers.
 
 Steps recorded by an older dispatch are not written for you to read, so the page shows only the work
@@ -37,7 +37,8 @@ finish a piece of work.
 
 ## Answer
 
-Choose an answer, or press its number. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
+Choose an answer, or press its number. The next question opens by itself, and takes numbers once you
+open it yourself, so a key pressed twice answers only one. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
 with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left. Your last answer stays in
@@ -69,7 +70,7 @@ the thread that asked. If your yes can't be used, the list says why, and you can
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-**Installed on** means the version was checked. **Should be on** means only the thread's word.
+**Is installed on** means the version was checked. **Should already be on** means only the thread's word.
 
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.

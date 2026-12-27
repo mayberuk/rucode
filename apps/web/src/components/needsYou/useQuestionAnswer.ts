@@ -91,7 +91,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
         return gt`This can't be saved from here, and no chat is listed for it.`;
       }
       return closing
-        ? gt`This can't be closed from here. Say so in its chat.`
+        ? gt`This can't be closed from here. Tell the agent in its chat.`
         : gt`This can't be saved from here. Answer in its chat.`;
     }
     if (refused?.detail) return refused.detail;

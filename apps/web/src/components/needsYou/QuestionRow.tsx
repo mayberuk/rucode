@@ -94,6 +94,8 @@ export function QuestionRow(props: {
   /** For a step that is not due, which stands apart from its project. */
   laterIn?: string | null;
   open: boolean;
+  /** Whether the number keys answer it. */
+  digits: boolean;
   onOpenChange: (open: boolean) => void;
   onAnswer: AnswerListener;
 }) {
@@ -116,7 +118,9 @@ export function QuestionRow(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
       meta={
-        minutes > 0 ? (
+        answer.problem !== null && !props.open ? (
+          <RowMeta urgent>{gt`Not saved`}</RowMeta>
+        ) : minutes > 0 ? (
           <RowMeta urgent={minutes * 60_000 < URGENT_MS}>
             {minutes >= 60
               ? gt`${{ hours: Math.floor(minutes / 60) }} h left`
@@ -136,7 +140,7 @@ export function QuestionRow(props: {
         answer={answer}
         rest={rest}
         environmentName={props.environmentName}
-        digits={props.open}
+        digits={props.digits}
         later={props.laterIn !== undefined}
       />
     </InboxItem>

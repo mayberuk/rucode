@@ -2,7 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
-import { ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -55,13 +55,13 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
     if (option.command === undefined) answer.answer(option.key);
   };
   useDigits(props.digits ? options.length : 0, press);
-  const command = options.find(({ key }) => key === pressed)?.command;
+  const chosen = options.find(({ key, command }) => key === pressed && command !== undefined);
 
   return (
     <>
       {options.some((option) => option.command !== undefined) ? (
         <p className="px-3 text-muted-foreground text-sm">
-          {gt`Only you can answer this, so it takes a terminal. Choose an answer to get its command.`}
+          {gt`For safety, this answer is given in a terminal. Choose one to get its command.`}
         </p>
       ) : null}
       <ul className="space-y-2 px-3">
@@ -93,6 +93,8 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               </span>
               {answer.busy && pressed === option.key ? (
                 <Spinner className="size-4 shrink-0" />
+              ) : chosen === option ? (
+                <CheckIcon aria-hidden className="size-4 shrink-0" />
               ) : props.digits ? (
                 <Kbd variant="inherit" aria-hidden className="shrink-0 pointer-coarse:hidden">
                   {index + 1}
@@ -102,11 +104,11 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
           </li>
         ))}
       </ul>
-      {command === undefined ? null : (
+      {chosen?.command === undefined ? null : (
         <div role="status" className="space-y-2 px-3">
-          <p className="text-sm">{gt`Run this in a terminal`}</p>
+          <p className="text-sm">{gt`To answer “${{ answer: chosen.label }}”, run this in a terminal:`}</p>
           <CommandBlock
-            command={command}
+            command={chosen.command}
             className="[&>span]:wrap-anywhere [&>span]:whitespace-normal"
           />
         </div>

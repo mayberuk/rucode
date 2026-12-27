@@ -40,6 +40,8 @@ const readyKey = (item: InboxReadyItem) =>
 /** The key of the one open item, and what a row needs to open or close itself. */
 interface Opener {
   readonly isOpen: (key: string) => boolean;
+  /** Whether number keys answer it: not once it opened by itself, or a key pressed twice would. */
+  readonly takesNumbers: (key: string) => boolean;
   readonly set: (key: string, open: boolean) => void;
 }
 
@@ -283,6 +285,7 @@ function Questions(props: {
               }
             : {})}
           open={opener.isOpen(key)}
+          digits={opener.takesNumbers(key)}
           onOpenChange={(open) => opener.set(key, open)}
           onAnswer={(event) => props.onAnswer(question, event)}
         />
@@ -368,6 +371,7 @@ function ReadyView() {
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
   const opener: Opener = {
     isOpen: (key) => key === openKey,
+    takesNumbers: () => false,
     set: (key, open) => setChosen(open ? key : null),
   };
 
@@ -399,7 +403,7 @@ function ReadyView() {
       ) : null}
       {ready.length === 0 && readEverything(inbox) ? (
         <PageEmptyState
-          className="py-24"
+          className="py-16"
           icon={<CircleCheckIcon />}
           title={gt`Nothing to try right now`}
           description={gt`Finished work shows up here once you can try it.`}
@@ -436,10 +440,16 @@ function QuestionsView() {
     ({ pending, progress }) => pending === null && progress?.status !== "recording",
   );
   const [first] = unanswered;
-  const openKey = chosen === undefined ? first && questionKey(first) : chosen;
+  // Kept from here on, so that a question that arrives never opens under the person's hand.
+  if (chosen === undefined && first !== undefined) setChosen(questionKey(first));
+  const [advancedTo, setAdvancedTo] = useState<string | null>(null);
   const opener: Opener = {
-    isOpen: (key) => key === openKey,
-    set: (key, open) => setChosen(open ? key : null),
+    isOpen: (key) => key === chosen,
+    takesNumbers: (key) => key === chosen && key !== advancedTo,
+    set: (key, open) => {
+      setAdvancedTo(null);
+      setChosen(open ? key : null);
+    },
   };
   const answered = (
     question: InboxQuestion,
@@ -457,9 +467,9 @@ function QuestionsView() {
     const next = unanswered.find((question) => questionKey(question) !== key);
     flushSync(() => {
       setGiven({ question, optionKey: event.optionKey, index, later });
-      setChosen((current) =>
-        current !== undefined && current !== key ? current : next && questionKey(next),
-      );
+      const nextKey = questionKey(next ?? question);
+      setAdvancedTo(nextKey);
+      setChosen((current) => (current === key ? nextKey : current));
     });
     if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
   };
@@ -515,7 +525,7 @@ function QuestionsView() {
       ))}
       {nothingWaiting ? (
         <PageEmptyState
-          className="py-24"
+          className="py-16"
           icon={<CircleCheckIcon />}
           title={gt`Nothing needs you right now`}
           description={gt`Questions from your agents show up here once you can answer them.`}
@@ -529,7 +539,7 @@ function QuestionsView() {
       ) : null}
       {later.length + view.laterWork.length > 0 ? (
         <div className="pt-8">
-          <Fold label={gt`For later: nothing to do yet`}>
+          <Fold label={gt`Steps for later`}>
             <ul>
               <Questions
                 inbox={inbox}

@@ -43,7 +43,7 @@ export function Receipt(props: {
       <span className="min-w-0 flex-1">
         <span
           dir={textDirection(props.title)}
-          className="line-clamp-1 text-muted-foreground wrap-anywhere"
+          className="line-clamp-2 text-muted-foreground wrap-anywhere"
         >
           {props.title}
         </span>

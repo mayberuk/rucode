@@ -418,6 +418,9 @@ describe("answering", () => {
     await expect.element(text("Run dp decision answer in a terminal.")).toBeVisible();
     await expect.element(button("Merge it")).toBeEnabled();
     await expect.element(text("Saving your answer")).not.toBeInTheDocument();
+
+    await userEvent.click(row("Should we merge q1?"));
+    await expect.element(text("Not saved")).toBeVisible();
   });
 
   it("shows a refused call in the row and gives the buttons back", async () => {
@@ -550,6 +553,23 @@ describe("a question row", () => {
     await expect.element(row("Should we merge q1?")).toHaveAttribute("aria-expanded", "true");
     await expect.element(row("Should we merge q1?")).toHaveFocus();
     await expect.element(row("Should we merge q2?")).toHaveAttribute("aria-expanded", "false");
+
+    // It opened by itself, so the same key pressed again must not answer it.
+    await userEvent.keyboard("2");
+    expect(app.calls.answer).toHaveLength(1);
+    await userEvent.click(row("Should we merge q2?"));
+    await userEvent.keyboard("2");
+    await expect.poll(() => app.calls.answer.at(-1)).toEqual({ id: "q2", optionKey: "wait" });
+  });
+
+  it("keeps its open question when a more urgent one arrives", async () => {
+    const waiting = question("q1");
+    await using app = await openPage(inbox({ questions: [waiting] }));
+    await expect.element(row("Should we merge q1?")).toHaveAttribute("aria-expanded", "true");
+    const soon = question("soon", { fallback: { label: "Wait", at: fromNow(HOUR) } });
+    await app.push(inbox({ questions: [soon, waiting] }));
+    await expect.element(row("Should we merge soon?")).toHaveAttribute("aria-expanded", "false");
+    await expect.element(row("Should we merge q1?")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens what the person has to judge", async () => {
@@ -579,7 +599,7 @@ describe("a question row", () => {
         questions: [question("q1", { options: [{ key: "yes", label: "Allow it", command }] })],
       }),
     );
-    await expect.element(page.getByText(/so it takes a terminal/)).toBeVisible();
+    await expect.element(page.getByText(/this answer is given in a terminal/)).toBeVisible();
     await userEvent.click(button("Allow it"));
     await expect
       .element(
@@ -589,6 +609,7 @@ describe("a question row", () => {
           .first(),
       )
       .toBeVisible();
+    await expect.element(text("To answer “Allow it”, run this in a terminal:")).toBeVisible();
     expect(pageRoot().textContent).toContain(command);
     expect(app.calls.answer).toEqual([]);
   });
@@ -603,7 +624,7 @@ describe("a question row", () => {
     await expect.poll(() => pageRoot().querySelector("h1 + span")?.textContent).toBe("1");
     await expect.element(text("Should we merge q9?")).not.toBeInTheDocument();
 
-    await userEvent.click(button("For later: nothing to do yet"));
+    await userEvent.click(button("Steps for later"));
     await userEvent.click(row("Should we merge q9?"));
     await expect
       .element(text("Nothing to do yet. This comes after the next release."))
@@ -627,7 +648,7 @@ describe("a question row", () => {
     await using app = await openPage(
       inbox({ questions: [question("q1")], later: [note("q8"), note("q9")] }),
     );
-    await userEvent.click(button("For later: nothing to do yet"));
+    await userEvent.click(button("Steps for later"));
     expect(pageRoot().textContent).not.toContain("purge-old");
     await userEvent.click(
       page.getByRole("link", { name: "Kites 2 steps will need you later", exact: true }),
@@ -716,18 +737,22 @@ describe("ready to try", () => {
     expect(app.calls.done).toEqual([]);
   });
 
-  it("links only web addresses", async () => {
+  it("links only web addresses, and never a pull request as the way to try it", async () => {
     await using _app = await openReady(
       inbox({
         ready: [
           ready("thread-work", { link: "https://example.test/preview" }),
           ready("thread-other", { link: "javascript:alert(1)" }),
+          ready("thread-code", { link: "https://github.com/acme/kites/pull/47" }),
         ],
       }),
     );
     await expect.element(button("Open the page")).toBeVisible();
     await userEvent.click(row("Change from thread-other"));
     await expect.element(button("It works")).toBeVisible();
+    await expect.element(button("Open the page")).not.toBeInTheDocument();
+    await userEvent.click(row("Change from thread-code"));
+    await expect.element(button("See the code change")).toBeVisible();
     await expect.element(button("Open the page")).not.toBeInTheDocument();
   });
 
@@ -759,9 +784,13 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(text("Installed on devbox: dispatch 2.1")).toBeVisible();
-    await expect.element(text("Should be on laptop, but not checked: dispatch 2.1")).toBeVisible();
-    await expect.element(text("Should be on laptop, but not checked: gitty")).toBeVisible();
+    await expect.element(text("dispatch 2.1 is installed on devbox.")).toBeVisible();
+    await expect
+      .element(text("dispatch 2.1 should already be on laptop. Nobody has checked."))
+      .toBeVisible();
+    await expect
+      .element(text("gitty should already be on laptop. Nobody has checked."))
+      .toBeVisible();
   });
 
   it("lists night entries and unread pull requests", async () => {

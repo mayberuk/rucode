@@ -4,6 +4,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
@@ -88,6 +89,12 @@ export function ReadyRow(props: {
   const isNight = item.source === "night";
   const settled = item.settled && shell?.settledOverride !== "active";
   const link = item.link !== null && /^https?:\/\//i.test(item.link) ? item.link : null;
+  // A pull request shows the code, which is no way to try the work.
+  const page = link !== null && parsePullRequestReference(link) === null ? link : null;
+  const openIt = (url: string) =>
+    void openLink(url).catch(() =>
+      toastManager.add({ type: "error", title: gt`Could not open the link` }),
+    );
   const canReport = canOperate && !props.older;
 
   if (item.doneAt !== null && !props.older) {
@@ -144,8 +151,8 @@ export function ReadyRow(props: {
               return (
                 <li key={`${place}:${name}`} className="wrap-anywhere">
                   {checked
-                    ? gt`Installed on ${{ place }}: ${{ copy }}`
-                    : gt`Should be on ${{ place }}, but not checked: ${{ copy }}`}
+                    ? gt`${{ copy }} is installed on ${{ place }}.`
+                    : gt`${{ copy }} should already be on ${{ place }}. Nobody has checked.`}
                 </li>
               );
             })}
@@ -157,15 +164,8 @@ export function ReadyRow(props: {
           </p>
         ))}
         <div className="flex flex-wrap items-center gap-2">
-          {link ? (
-            <Button
-              className="max-sm:w-full"
-              onClick={() =>
-                void openLink(link).catch(() =>
-                  toastManager.add({ type: "error", title: gt`Could not open the link` }),
-                )
-              }
-            >
+          {page !== null ? (
+            <Button className="max-sm:w-full" onClick={() => openIt(page)}>
               <ExternalLinkIcon aria-hidden />
               {gt`Open the page`}
             </Button>
@@ -179,10 +179,11 @@ export function ReadyRow(props: {
           ) : (
             <>
               <Button
-                variant={link ? "secondary" : "default"}
+                variant={page === null ? "default" : "secondary"}
                 className="max-sm:flex-1"
                 disabled={sending}
-                onClick={() => void done()}
+                // The next item opens where this one stood, so a double click would answer both.
+                onClick={(event) => (event.detail > 1 ? undefined : void done())}
               >
                 {gt`It works`}
               </Button>
@@ -204,6 +205,12 @@ export function ReadyRow(props: {
               <span className="truncate">{gt`Open chat: ${{ name: item.threadTitle }}`}</span>
             </InlineButton>
           )}
+          {link !== null && page === null ? (
+            <InlineButton tone="muted" touchTarget="padded" onClick={() => openIt(link)}>
+              <ExternalLinkIcon aria-hidden className="me-1 size-3.5" />
+              {gt`See the code change`}
+            </InlineButton>
+          ) : null}
           {props.environmentName ? <span>{props.environmentName}</span> : null}
           {settled ? (
             <span className="flex items-center gap-2">
