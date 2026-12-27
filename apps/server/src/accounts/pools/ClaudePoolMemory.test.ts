@@ -18,6 +18,7 @@ import * as PlatformError from "effect/PlatformError";
 
 import { verifyClaudeMemory } from "../../../scripts/verify-claude-memory-live.ts";
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as Memory from "./ClaudePoolMemory.ts";
 
 const environmentId = EnvironmentId.make("here");
@@ -176,7 +177,44 @@ it.layer(NodeServices.layer)("Claude pool memory", (it) => {
     }).pipe(fixture),
   );
 
-  it.effect("shares project memory between a repository, its subdirectories and worktrees", () =>
+  it.effect("resolves a sensitive config directory to its real folder", () =>
+    Effect.gen(function* () {
+      const { fs, third, input, open, launch } = yield* setup();
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const directory = { name: "CLAUDE_CONFIG_DIR", sensitive: true };
+      const settings = (value: { value: string; valueRedacted?: boolean }) => ({
+        providerInstances: {
+          [spare]: { driver: provider, environment: [{ ...directory, ...value }] },
+        },
+      });
+      yield* fs.writeFileString(
+        settingsPath,
+        JSON.stringify(settings({ value: "", valueRedacted: true })),
+      );
+      const service = yield* open().pipe(
+        Effect.provide(ServerSettings.layerTest(settings({ value: third }))),
+      );
+
+      expect(
+        yield* service.prepare({
+          ...input,
+          poolId: next,
+          book: { ...book, memberships: [member(next, first)] },
+        }),
+      ).toEqual(launch(third));
+    }).pipe(fixture),
+  );
+
+  it.effect("leaves no new memory folder behind a refused launch", () =>
+    Effect.gen(function* () {
+      const { fs, accounts, prepare } = yield* setup();
+      const error = yield* Effect.flip(prepare({ poolId: next, executable: "absent" }));
+      expect(error.reason).toBe("program");
+      expect(yield* fs.readDirectory(accounts)).toEqual([]);
+    }).pipe(fixture),
+  );
+
+  it.effect("shares project memory across subdirectories, worktrees and symlinks", () =>
     Effect.gen(function* () {
       const { fs, path, prepare } = yield* setup();
       const { baseDir } = yield* ServerConfig.ServerConfig;
@@ -195,6 +233,9 @@ it.layer(NodeServices.layer)("Claude pool memory", (it) => {
       expect(shared).not.toBeNull();
       expect(yield* prepare({ cwd: worktree })).toEqual(shared);
       expect(yield* prepare({ cwd: subdirectory })).toEqual(shared);
+      const alias = path.join(baseDir, "alias");
+      yield* fs.symlink(repository, alias);
+      expect(yield* prepare({ cwd: alias })).toEqual(shared);
     }).pipe(fixture),
   );
 

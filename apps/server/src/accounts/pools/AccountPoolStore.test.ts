@@ -84,6 +84,14 @@ const binding = {
   boundaryOverride: false,
   boundAt: DateTime.makeUnsafe(100),
 } as const;
+const account = {
+  key: accountKey,
+  owner: "personal",
+  provider: "codex",
+  kind: "plan",
+  existence: { removed: false, stamp },
+  settings: { name: "Home", icon: "leaf", color: "#123abc", stamp },
+} as const;
 const seedRegistry = Effect.fn("test.seedRegistry")(function* (bound: boolean) {
   const store = yield* AccountRegistryStore.open();
   const registry = {
@@ -148,16 +156,7 @@ it.effect("lets an account an older server signed out be removed", () =>
       file,
       JSON.stringify({
         ...empty,
-        accounts: [
-          {
-            key: accountKey,
-            owner: "personal",
-            provider: "codex",
-            kind: "plan",
-            existence: { removed: false, stamp },
-            settings: { name: "Home", icon: "leaf", color: "#123abc", stamp },
-          },
-        ],
+        accounts: [account],
         instances: [
           {
             environmentId,
@@ -195,6 +194,70 @@ it.effect("keeps a rename made before the pool file exists over an older unedite
       })),
     });
     expect((yield* store.read).book.accounts.map((row) => row.settings.name)).toEqual(["Main"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("creates an organization's first pool under its derived key", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    yield* fs.writeFileString(file, JSON.stringify(empty));
+    const registry = (yield* AccountRegistryStore.open()).initial;
+    const store = yield* open();
+    const company = AccountPoolKey.make("codex:org:acme");
+    const confirm = yield* store.prepare(
+      {
+        ...registry,
+        accounts: {
+          [accountKey]: {
+            ...entry,
+            planKind: "organization",
+            organizationId: "acme",
+            scope: "work",
+          },
+        },
+        bindings: { [instanceId]: binding },
+      },
+      { kind: "bind", instanceId, poolKey: company },
+    );
+    yield* confirm;
+    expect((yield* store.read).book.pools.map((row) => [row.id, row.settings.owner])).toEqual([
+      [company, "org:acme"],
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a Backup membership when its pool is sent again with a new label", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    const registry = yield* seedRegistry(false);
+    const company = AccountPoolKey.make("codex:org:acme");
+    const member = {
+      poolId: company,
+      accountKey,
+      existence: { removed: false, crossingAcceptedAt: 100, stamp },
+      settings: { backup: true, order: 1, keep: { _tag: "percent", left: 30 }, stamp },
+    } as const;
+    yield* fs.writeFileString(
+      file,
+      JSON.stringify({
+        ...empty,
+        accounts: [account],
+        pools: [{ ...pool, id: company, settings: { ...pool.settings, owner: "org:acme" } }],
+        memberships: [member],
+      }),
+    );
+    const store = yield* open();
+    const update = yield* store.prepare(
+      {
+        ...registry,
+        accounts: { [accountKey]: { ...entry, label: "Main", poolOverride: company } },
+      },
+      { kind: "update", accountKey, poolKey: company },
+    );
+    yield* update;
+    const { book } = yield* store.read;
+    expect(book.accounts.map((row) => row.settings.name)).toEqual(["Main"]);
+    expect(book.memberships).toEqual([member]);
   }).pipe(Effect.provide(layer)),
 );
 

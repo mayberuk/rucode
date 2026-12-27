@@ -251,7 +251,21 @@ it("gives a company pool holding only moved accounts to its organization", () =>
   expect(book.pools.find((pool) => pool.id === company)?.settings.owner).toBe("org:studio");
 });
 
-it("sends an unidentified main login to Personal even when a company account is listed first", () => {
+it("sends an unidentified main login to Personal even when only company accounts exist", () => {
+  const input = machine("Desk");
+  const { book } = convertToPools({
+    ...input,
+    registry: {
+      ...input.registry,
+      accounts: { [work.key]: work },
+      bindings: { [ProviderInstanceId.make("studio")]: binding(work, "addAccount") },
+    },
+  });
+  expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(personal);
+  expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.poolId).toBe(personal);
+});
+
+it("identifies the main login from a bound launch-only copy sharing its home", () => {
   const input = machine("Desk");
   const { book } = convertToPools({
     ...input,
@@ -259,13 +273,22 @@ it("sends an unidentified main login to Personal even when a company account is 
       ...input.registry,
       accounts: { [work.key]: work, [first.key]: first },
       bindings: {
-        [ProviderInstanceId.make("studio")]: binding(work, "addAccount"),
+        [ProviderInstanceId.make("fast")]: binding(work),
         [ProviderInstanceId.make("spare")]: binding(first, "addAccount"),
       },
     },
   });
-  expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(personal);
-  expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.poolId).toBe(personal);
+  expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(company);
+  expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.accountKey).toBe(work.key);
+});
+
+it("names the machine readably in the setup note, never by its UUID", () => {
+  const input = machine("3f2b8c1e-9a4d-4f6b-8e21-7c5d9a0b1e42");
+  const settings = { ...input.settings, environmentName: "Desk Mini" };
+  expect(convertToPools({ ...input, settings }).report.notes).toEqual([
+    "Studio on Desk Mini will use your plugins, rules and settings",
+  ]);
+  expect(convertToPools(input).report.notes.join()).not.toContain(input.environmentId);
 });
 
 it("distinguishes API keys, separate homes and shared launch settings on both drivers", () => {

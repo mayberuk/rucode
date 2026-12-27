@@ -5373,6 +5373,8 @@ const switchListRpcs = pickWsRpcs([WS_METHODS.switchingListSwitches]);
 const poolRpcs = pickWsRpcs([
   WS_METHODS.accountsConfirm,
   WS_METHODS.accountsUpdate,
+  WS_METHODS.accountsReadBack,
+  WS_METHODS.accountsResolveMismatch,
   WS_METHODS.accountsSubscribe,
   WS_METHODS.accountsPoolsSubscribe,
   WS_METHODS.accountsPoolsMerge,
@@ -5585,6 +5587,153 @@ it.effect.each([false, true])(
       }
       assert.deepEqual(handled, manage ? ["edit", "merge", "undo", "again", "dismiss"] : []);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.effect("account RPCs report no pool override for an account in its derived pool", () =>
+  Effect.gen(function* () {
+    const scopes = [AuthOrchestrationReadScope, AuthProvidersManageScope];
+    const environmentId = EnvironmentId.make("desk");
+    const key = AccountKey.make("plan");
+    const instanceId = ProviderInstanceId.make("codex");
+    const poolId = AccountPoolKey.make("codex:personal");
+    const stamp = { at: 100, by: environmentId };
+    const existence = { removed: false, stamp };
+    const at = DateTime.makeUnsafe(100);
+    const entry = {
+      key,
+      provider: "codex" as const,
+      plan: "plus",
+      planKind: "individual" as const,
+      organizationId: null,
+      scope: "personal" as const,
+      label: "Main",
+      icon: "house" as const,
+      color: "#112233",
+      // A move the registry still remembers but the pools no longer show.
+      poolOverride: AccountPoolKey.make("codex:org:acme"),
+      createdAt: at,
+      updatedAt: at,
+    };
+    const snapshot: AccountPoolSnapshot = {
+      state: "ready",
+      conversion: null,
+      book: {
+        version: 1,
+        instances: [],
+        machineDefaults: [],
+        accounts: [
+          {
+            key,
+            provider: "codex",
+            kind: "plan",
+            owner: "personal",
+            existence,
+            settings: { name: "Main", icon: "house", color: "#112233", stamp },
+          },
+        ],
+        pools: [
+          {
+            id: poolId,
+            provider: "codex",
+            existence: { ...existence, replacedBy: null },
+            settings: {
+              name: null,
+              owner: "personal",
+              switchAutomatically: true,
+              keep: { _tag: "percent", left: 2 },
+              stamp,
+            },
+          },
+        ],
+        memberships: [
+          {
+            poolId,
+            accountKey: key,
+            existence: { ...existence, crossingAcceptedAt: null },
+            settings: { backup: false, order: 0, keep: null, stamp },
+          },
+        ],
+      },
+    };
+    const services = Layer.mergeAll(
+      overrideService(AccountRegistry.AccountRegistry, {
+        subscribe: () =>
+          Stream.succeed({
+            environmentId,
+            machineScope: "any" as const,
+            signIns: [],
+            pools: [],
+            accounts: [entry],
+          }),
+        confirm: () => Effect.succeed(entry),
+        update: () => Effect.succeed(entry),
+        resolveMismatch: () => Effect.succeed(entry),
+        readBack: () =>
+          Effect.succeed({
+            instanceId,
+            identity: {
+              provider: "codex",
+              accountKey: key,
+              organizationId: null,
+              planKind: "individual",
+              plan: "plus",
+              loginExpiresAt: null,
+            },
+            registered: entry,
+            derivedPoolKey: poolId,
+            machineVerdict: "allowed",
+          }),
+      }),
+      overrideService(AccountPoolStore.AccountPoolStore, {
+        subscribe: () => Stream.succeed(snapshot),
+        read: Effect.succeed(snapshot),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(poolRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("derived-pool"),
+            subject: "derived-pool",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+
+    const subscribed = yield* client[WS_METHODS.accountsSubscribe]({}).pipe(
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    const confirmed = yield* client[WS_METHODS.accountsConfirm]({
+      instanceId,
+      accountKey: key,
+      label: "Main",
+      icon: "house",
+      color: "#112233",
+      poolKey: poolId,
+      poolOverride: false,
+      boundaryOverride: false,
+    });
+    const updated = yield* client[WS_METHODS.accountsUpdate]({ accountKey: key });
+    const readBack = yield* client[WS_METHODS.accountsReadBack]({ instanceId });
+    const resolved = yield* client[WS_METHODS.accountsResolveMismatch]({
+      instanceId,
+      resolution: "registerAsNew",
+    });
+
+    assert.deepEqual(
+      [subscribed.accounts[0], confirmed, updated, readBack.registered, resolved].map(
+        (account) => account?.poolOverride,
+      ),
+      [null, null, null, null, null],
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
 const switchLogFailure = new AccountSwitchingError({
