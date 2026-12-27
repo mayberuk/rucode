@@ -471,7 +471,9 @@ it("replaces email labels and excludes adopted homes from the new setup", () => 
   const name = nameOf(result.book);
   expect(name).toMatch(/^Account \d{1,4}$/);
   expect(result.setupHomes).toEqual(["studio"]);
-  expect(result.report.notes).toEqual([`${name} on Laptop will use your plugins, rules and settings`]);
+  expect(result.report.notes).toEqual([
+    `${name} on Laptop will use your plugins, rules and settings`,
+  ]);
   expect(JSON.stringify(result.report)).not.toContain("@");
 
   const alone = machine("Desk");
