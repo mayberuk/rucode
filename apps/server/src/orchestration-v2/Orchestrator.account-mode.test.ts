@@ -404,6 +404,38 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lets an agent choose a pool only where no person chose one", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const chosen = AccountPoolKey.make("pool:chosen");
+    yield* orchestrator.dispatch({ ...create(), poolId: chosen });
+    const openId = ThreadId.make("thread:no-pool");
+    yield* orchestrator.dispatch({
+      ...create(),
+      commandId: CommandId.make("create:no-pool"),
+      threadId: openId,
+    });
+
+    const error = yield* Effect.flip(
+      orchestrator.dispatch({ ...setChoice, poolId, createdBy: "agent" }),
+    );
+    yield* orchestrator.dispatch({
+      ...setChoice,
+      commandId: CommandId.make("set:no-pool"),
+      threadId: openId,
+      poolId,
+      createdBy: "agent",
+    });
+
+    assert.include(error, { _tag: "OrchestratorDispatchError", cause: "personRequired" });
+    assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.accountPool, {
+      poolId: chosen,
+      from: "thread",
+    });
+    assert.strictEqual((yield* orchestrator.getThreadShell(openId))?.accountPool?.poolId, poolId);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("refuses a crossing on an agent launch before creating a thread", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

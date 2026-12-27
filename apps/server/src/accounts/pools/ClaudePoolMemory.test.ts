@@ -176,6 +176,28 @@ it.layer(NodeServices.layer)("Claude pool memory", (it) => {
     }).pipe(fixture),
   );
 
+  it.effect("shares project memory between a repository, its subdirectories and worktrees", () =>
+    Effect.gen(function* () {
+      const { fs, path, prepare } = yield* setup();
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      const repository = path.join(baseDir, "repository");
+      const subdirectory = path.join(repository, "packages", "app");
+      const worktree = path.join(baseDir, "worktree");
+      const admin = path.join(repository, ".git", "worktrees", "worktree");
+      for (const dir of [subdirectory, worktree, admin]) {
+        yield* fs.makeDirectory(dir, { recursive: true });
+      }
+      yield* fs.writeFileString(path.join(repository, ".git", "HEAD"), "ref: refs/heads/main\n");
+      yield* fs.writeFileString(path.join(admin, "commondir"), "../..\n");
+      yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${admin}\n`);
+
+      const shared = yield* prepare({ cwd: repository });
+      expect(shared).not.toBeNull();
+      expect(yield* prepare({ cwd: worktree })).toEqual(shared);
+      expect(yield* prepare({ cwd: subdirectory })).toEqual(shared);
+    }).pipe(fixture),
+  );
+
   it.effect.each([true, false])(
     "prefers the default, then smallest local active member (default eligible %s)",
     (eligible) =>

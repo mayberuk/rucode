@@ -237,6 +237,37 @@ it("follows the default company login even with a second home and no personal po
   expect(setupHomes).toEqual([]);
 });
 
+it("gives a company pool holding only moved accounts to its organization", () => {
+  const input = machine("Desk");
+  const moved = { ...first, poolOverride: company };
+  const { book } = convertToPools({
+    ...input,
+    registry: {
+      ...input.registry,
+      accounts: { [moved.key]: moved },
+      bindings: { [ProviderInstanceId.make("claudeAgent")]: binding(moved) },
+    },
+  });
+  expect(book.pools.find((pool) => pool.id === company)?.settings.owner).toBe("org:studio");
+});
+
+it("sends an unidentified main login to Personal even when a company account is listed first", () => {
+  const input = machine("Desk");
+  const { book } = convertToPools({
+    ...input,
+    registry: {
+      ...input.registry,
+      accounts: { [work.key]: work, [first.key]: first },
+      bindings: {
+        [ProviderInstanceId.make("studio")]: binding(work, "addAccount"),
+        [ProviderInstanceId.make("spare")]: binding(first, "addAccount"),
+      },
+    },
+  });
+  expect(book.machineDefaults.find((row) => row.provider === "claudeAgent")?.poolId).toBe(personal);
+  expect(book.instances.find((row) => row.instanceId === "claudeAgent")?.poolId).toBe(personal);
+});
+
 it("distinguishes API keys, separate homes and shared launch settings on both drivers", () => {
   const input = machine("Desk");
   const settings = decodeSettings({

@@ -5721,7 +5721,7 @@ it.effect.each(identityConfigTags)("requires orchestration read scope for %s", (
 
 const launchThreadRpcs = pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.launchThread]);
 
-it.effect("launchThread hands the launch service a new thread's initial account mode", () =>
+it.effect("launchThread hands the launch service a new thread's initial account settings", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
     const services = Layer.mergeAll(
@@ -5780,14 +5780,24 @@ it.effect("launchThread hands the launch service a new thread's initial account 
       accountKey: AccountKey.make("account:main"),
       at: DateTime.makeUnsafe("2026-12-22T18:00:00.000Z"),
     };
+    const account = {
+      choice: { _tag: "picked" as const, accountKey: AccountKey.make("account:spare") },
+      poolId: AccountPoolKey.make("pool:work"),
+      crossing: {
+        target: { _tag: "pool" as const, poolId: AccountPoolKey.make("pool:work") },
+        fromOwner: "personal" as const,
+        toOwner: "org:work" as const,
+      },
+    };
 
     yield* Effect.flip(
-      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, accountMode }),
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({ ...launch, ...account, accountMode }),
     );
     yield* Effect.flip(client[ORCHESTRATION_V2_WS_METHODS.launchThread](launch));
 
     assert.lengthOf(launched, 2);
     assert.deepEqual(launched[0]?.accountMode, accountMode);
+    assert.deepInclude(launched[0], account);
     assert.notProperty(launched[1], "accountMode");
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );

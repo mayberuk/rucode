@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { AccountPoolKey, EnvironmentId } from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -59,7 +60,39 @@ const open = Effect.fn("test.open")(function* () {
         }),
       ),
   });
-  return pools.service;
+  return { ...pools.service, prepare: pools.prepare };
+});
+const accountKey = AccountKey.make("account:main");
+const instanceId = ProviderInstanceId.make("codex");
+const entry = {
+  key: accountKey,
+  label: "Home",
+  icon: "leaf",
+  color: "#123abc",
+  provider: "codex",
+  planKind: "individual",
+  organizationId: null,
+  plan: "pro",
+  scope: "personal",
+  poolOverride: null,
+  createdAt: DateTime.makeUnsafe(100),
+  updatedAt: DateTime.makeUnsafe(100),
+} as const;
+const binding = {
+  accountKey,
+  origin: "addAccount",
+  boundaryOverride: false,
+  boundAt: DateTime.makeUnsafe(100),
+} as const;
+const seedRegistry = Effect.fn("test.seedRegistry")(function* (bound: boolean) {
+  const store = yield* AccountRegistryStore.open();
+  const registry = {
+    ...store.initial,
+    accounts: { [accountKey]: entry },
+    bindings: bound ? { [instanceId]: binding } : {},
+  };
+  yield* store.write(registry);
+  return registry;
 });
 const files = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -103,6 +136,65 @@ it.effect("merges and publishes once, skipping identical and stale copies on dis
     };
     expect(yield* Queue.take(stream)).toEqual({ ...saved, book: { ...remote, pools: [renamed] } });
     expect(JSON.parse(yield* fs.readFileString(file))).toEqual({ ...remote, pools: [renamed] });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("lets an account an older server signed out be removed", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* files;
+    yield* seedRegistry(false);
+    // An older server removes the registry binding and leaves the pool file as it was.
+    yield* fs.writeFileString(
+      file,
+      JSON.stringify({
+        ...empty,
+        accounts: [
+          {
+            key: accountKey,
+            owner: "personal",
+            provider: "codex",
+            kind: "plan",
+            existence: { removed: false, stamp },
+            settings: { name: "Home", icon: "leaf", color: "#123abc", stamp },
+          },
+        ],
+        instances: [
+          {
+            environmentId,
+            instanceId,
+            accountKey,
+            poolId: null,
+            sharesLoginOf: null,
+            stamp,
+          },
+        ],
+      }),
+    );
+    const store = yield* open();
+    yield* store.edit({ _tag: "removeAccount", accountKey }, "person");
+    expect((yield* store.read).book.accounts.map((row) => row.existence.removed)).toEqual([true]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a rename made before the pool file exists over an older unedited copy", () =>
+  Effect.gen(function* () {
+    const registry = yield* seedRegistry(true);
+    const store = yield* open();
+    const before = (yield* store.read).book;
+    const rename = yield* store.prepare(
+      { ...registry, accounts: { [accountKey]: { ...entry, label: "Main" } } },
+      { kind: "bind", instanceId },
+    );
+    yield* rename;
+    // "there" sorts after "here", so it wins unless the rename carries a newer time.
+    yield* store.merge({
+      ...before,
+      accounts: before.accounts.map((row) => ({
+        ...row,
+        settings: { ...row.settings, stamp: { at: 0, by: stamp.by } },
+      })),
+    });
+    expect((yield* store.read).book.accounts.map((row) => row.settings.name)).toEqual(["Main"]);
   }).pipe(Effect.provide(layer)),
 );
 
