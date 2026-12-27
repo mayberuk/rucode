@@ -647,8 +647,9 @@ const make = Effect.gen(function* () {
         : null) ??
       null;
     const parentPoolId = input.parentPoolId ?? null;
+    const knownProjectPool = projectPoolId && book.pools.some((p) => p.id === projectPoolId);
     const copyPool =
-      !person && !parentPoolId && bound.poolId
+      !person && !parentPoolId && !knownProjectPool && bound.poolId
         ? { poolId: bound.poolId, from: "account" as const }
         : undefined;
     const base = {
@@ -709,10 +710,12 @@ const make = Effect.gen(function* () {
       const error = checkTarget(snapshot, provider, choice.accountKey, input.isInstanceDisabled);
       if (error) return yield* error;
     }
+    // Left out, the plan meets a deleted project pool on the way and asks before changing owner.
+    const turnPool = !person && accountPool.from === "machine" ? undefined : accountPool;
     const turn: PoolTurnInput = {
       ...available,
       ...base,
-      thread: { accountChoice, accountMode, acceptedCrossings, accountPool },
+      thread: { accountChoice, accountMode, acceptedCrossings, accountPool: turnPool },
       currentAccountKey: choice._tag === "returnAtReset" ? (bound.account?.key ?? null) : null,
       lastRunEndedAt: null,
       backgroundWork: false,

@@ -2040,6 +2040,108 @@ it.effect("a project pool takes precedence over a person's default provider copy
   );
 });
 
+const personalLoginBook = (changes: Partial<AccountPoolBook> = {}): AccountPoolBook => ({
+  ...bookOf(),
+  instances: [
+    {
+      environmentId,
+      instanceId: mainInstance,
+      accountKey: mainKey,
+      poolId: poolKey,
+      sharesLoginOf: null,
+      stamp,
+    },
+  ],
+  ...changes,
+});
+const inWorkProject = { ...createInput, person: false, projectPoolId: otherPoolKey };
+const workProjectPool = { poolId: otherPoolKey, from: "project" } as const;
+
+it.effect("a thread an agent creates on a personal login runs on the work project's account", () =>
+  withPlanner(layerFor({ book: personalLoginBook(), readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* planner.planThreadCreate(inWorkProject), {
+        modelSelection: selection(workInstance),
+        accountMode: undefined,
+        accountPool: workProjectPool,
+      });
+    }),
+  ),
+);
+
+it.effect("a thread an agent creates waits when the work project's account is used up", () =>
+  withPlanner(
+    layerFor({ book: personalLoginBook(), readings: [...mainLowWeek, reading(workKey, 100, 10)] }),
+    (planner) =>
+      Effect.gen(function* () {
+        const planned = yield* planner.planThreadCreate(inWorkProject);
+        assert.deepEqual(planned.accountPool, workProjectPool);
+        assert.equal(planned.wait?.reason, "limit");
+        const turn = yield* planner.planTurnStart(turnWith({ accountPool: planned.accountPool }));
+        assert.equal(turn._tag === "wait" ? turn.wait.reason : turn._tag, "limit");
+      }),
+  ),
+);
+
+it.effect("with switching off, an agent's thread on a personal login needs a yes for work", () =>
+  withPlanner(
+    layerFor({ book: personalLoginBook(), readings: mainLowWeek, machineSwitchOff: true }),
+    (planner) =>
+      Effect.gen(function* () {
+        const { accountPool } = yield* planner.planThreadCreate(inWorkProject);
+        assert.deepEqual(accountPool, workProjectPool);
+        const turn = yield* planner.planTurnStart(turnWith({ accountPool }));
+        assert.equal(turn._tag === "refuse" ? turn.error.reason : turn._tag, "crossingNotAccepted");
+      }),
+  ),
+);
+
+it.effect("an agent's thread asks before leaving a deleted project pool for another owner", () => {
+  const book = personalLoginBook({
+    pools: bookOf().pools.map((pool) =>
+      pool.id === otherPoolKey
+        ? { ...pool, existence: { ...pool.existence, removed: true } }
+        : pool,
+    ),
+    machineDefaults: [{ environmentId, provider: "codex", poolId: poolKey, stamp }],
+  });
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(planner.planThreadCreate(inWorkProject));
+      assert.equal(error.reason, "crossingNotAccepted");
+    }),
+  );
+});
+
+it.effect.each([
+  { name: "the project has no pool", projectId: ProjectId.make("project"), projectPoolId: null },
+  { name: "there is no project", projectId: undefined, projectPoolId: undefined },
+  {
+    name: "this machine does not know the project's pool",
+    projectId: undefined,
+    projectPoolId: AccountPoolKey.make("codex:elsewhere"),
+  },
+])(
+  "an agent's thread starts in its login's own pool when $name",
+  ({ projectId, projectPoolId }) => {
+    const book = personalLoginBook({
+      machineDefaults: [{ environmentId, provider: "codex", poolId: otherPoolKey, stamp }],
+    });
+    return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+      Effect.gen(function* () {
+        assert.deepEqual(
+          yield* planner.planThreadCreate({ ...inWorkProject, projectId, projectPoolId }),
+          {
+            modelSelection: selection(spareInstance),
+            accountMode: undefined,
+            accountPool: { poolId: poolKey, from: "account" },
+          },
+        );
+      }),
+    );
+  },
+);
+
 it.effect("the yes for a deleted pool's replacement is taken from the deleted pool's owner", () => {
   const base = bookOf();
   const book = {

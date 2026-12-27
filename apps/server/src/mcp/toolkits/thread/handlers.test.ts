@@ -820,6 +820,52 @@ it.effect("a named copy starts in its own pool, not the calling thread's", () =>
   }),
 );
 
+it.effect.each([
+  { parent: "a thread with no pool", parentPool: null, target: {}, work: workCodex },
+  {
+    parent: "a thread of the other provider",
+    parentPool: poolId,
+    target: { driverKind: "claudeAgent" },
+    work: workClaude,
+  },
+])("a task delegated from $parent follows the project's pool", ({ parentPool, target, work }) =>
+  Effect.gen(function* () {
+    const serverLayer = McpHttpServer.layerOrchestratorToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(yield* accountPlanning(50)),
+    );
+    const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      yield* startParent(threads, slot, parentPool);
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        projectSettingsOverrides: {
+          [liveThreadShell(threadId).projectId]: {
+            accountPools: { [work.provider]: work.poolId },
+          },
+        },
+      });
+      const result = yield* server.callTool({
+        name: "delegate_task",
+        arguments: { task: "Research", target: { model: "gpt-5", ...target } },
+      });
+      expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+      const { childThreadId } = decodeDelegation(result.structuredContent);
+      expect(yield* threads.getThreadShell(childThreadId!)).toMatchObject({
+        createdBy: "agent",
+        providerInstanceId: work.instanceId,
+        accountPool: { poolId: work.poolId, from: "project" },
+      });
+    }).pipe(
+      Effect.provide(serverLayer),
+      Effect.provideService(AccountTurnPlannerSlot, slot),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),
+    );
+  }),
+);
+
 const launchLayer = Effect.fnUntraced(function* () {
   const sessionId = AuthSessionId.make("terminal-session");
   const dependencies = Layer.mergeAll(
@@ -943,6 +989,47 @@ it.effect("a person's plain terminal start follows the project's pool", () =>
         ...agentScope,
         thread: undefined,
         client: { sessionId, label: "t3 thread cli", access: "full-access" },
+      }),
+    );
+  }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
+);
+
+it.effect("a thread an agent launches on a personal login follows the project's pool", () =>
+  Effect.gen(function* () {
+    const { layer } = yield* launchLayer();
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const projectId = yield* seedProject();
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        projectSettingsOverrides: {
+          [projectId]: {
+            accountPools: { codex: workCodex.poolId },
+            defaultModelSelection: { instanceId: copyId, model: "gpt-5" },
+          },
+        },
+      });
+      expect(yield* threads.getThreadShell(yield* launchThread(projectId, {}))).toMatchObject({
+        createdBy: "agent",
+        providerInstanceId: workCodex.instanceId,
+        accountPool: { poolId: workCodex.poolId, from: "project" },
+      });
+      const [named] = yield* (yield* ProjectToolkit)
+        .handle("t3_thread_launch", {
+          projectId,
+          title: "Named",
+          modelSelection: { instanceId: copyId, model: "gpt-5" },
+          workspaceStrategy: { type: "root" },
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(named?.result).toMatchObject({
+        message: expect.stringContaining("crossingNotAccepted"),
+      });
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...agentScope,
+        thread: undefined,
+        client: { sessionId: "agent-session", label: "Claude Code", access: "full-access" },
       }),
     );
   }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
