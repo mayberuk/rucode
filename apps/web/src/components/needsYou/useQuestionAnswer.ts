@@ -50,6 +50,13 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
   const [request, setRequest] = useState<Request>(IDLE);
   const [closing, setClosing] = useState(false);
 
+  // A server that restarted has forgotten an answer it took but had not recorded.
+  const [wasOffline, setWasOffline] = useState(offline);
+  if (offline !== wasOffline) {
+    setWasOffline(offline);
+    if (!offline && request.kind === "sent") setRequest(IDLE);
+  }
+
   // The list has moved past the request, so neither it nor its refusal holds any more.
   if (
     (request.kind === "sent" || request.kind === "refused") &&

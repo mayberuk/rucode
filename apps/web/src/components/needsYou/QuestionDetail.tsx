@@ -242,8 +242,12 @@ export function QuestionDetail(props: {
           ? gt`Nothing to do yet. This comes after the build.`
           : gt`Nothing is decided until you answer.`;
 
+  // Offline, the answer may have been picked by now without this page hearing of it.
+  const mayBeDecided = answer.offline && fallback !== undefined && Date.parse(fallback.at) <= now;
   const closing = [
-    later || (fallback === undefined && SAYS_WHAT_SILENCE_DOES.test(question.question))
+    later ||
+    mayBeDecided ||
+    (fallback === undefined && SAYS_WHAT_SILENCE_DOES.test(question.question))
       ? null
       : silence,
     question.final && answers === "shown" ? gt`An answer can't be undone.` : null,

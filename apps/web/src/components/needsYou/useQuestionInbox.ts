@@ -58,6 +58,9 @@ const inboxAtom = Atom.family((key: string) =>
       failed,
       shown: reads.length,
       readable: reads.filter((read) => read.state != null).map((read) => read.environmentId),
+      withOlder: reads
+        .filter((read) => (read.state?.olderTotal ?? 0) > 0)
+        .map((read) => read.environmentId),
       read: reads.some((read) => read.state?.status === "ok"),
       answered: reads.some((read) => read.state !== undefined || read.failed),
     };

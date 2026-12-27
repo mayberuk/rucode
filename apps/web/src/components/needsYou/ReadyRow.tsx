@@ -196,7 +196,12 @@ export function ReadyRow(props: {
               >
                 {gt`It works`}
               </Button>
-              <Button variant="secondary" className="max-sm:flex-1" onClick={sayWhatIsWrong}>
+              <Button
+                variant="secondary"
+                className="max-sm:flex-1"
+                disabled={offline}
+                onClick={sayWhatIsWrong}
+              >
                 {gt`It doesn't work`}
               </Button>
             </>

@@ -92,7 +92,7 @@ function Older({
   const load = async () => {
     setOlder(({ items }) => ({ status: "loading", items }));
     const reads = await Promise.all(
-      inbox.readable.map(async (environmentId: EnvironmentId) => {
+      inbox.withOlder.map(async (environmentId: EnvironmentId) => {
         const result = await readyOlder({ environmentId, input: {} });
         return { environmentId, items: result._tag === "Success" ? result.value.items : null };
       }),
@@ -172,6 +172,7 @@ function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
     })),
     ...inbox.view.problems.flatMap(({ environmentId, status, asOf }) => {
       if (!dispatch && status !== "failed") return [];
+      if (inbox.offline.some((machine) => machine.environmentId === environmentId)) return [];
       const name = inbox.name(environmentId);
       if (status === "dp-missing") {
         return { environmentId, text: gt`dispatch is not installed on ${{ name }}`, retry: false };

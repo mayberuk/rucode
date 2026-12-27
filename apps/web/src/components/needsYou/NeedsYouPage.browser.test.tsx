@@ -1152,16 +1152,21 @@ describe("states", () => {
     /** This machine asks one question; a laptop asks two and has work to try. */
     const openWithLaptop = async () => {
       let list = inbox({
-        questions: [question("remote"), question("second")],
+        questions: [
+          question("remote", { fallback: { label: "Wait", at: fromNow(-MINUTE) } }),
+          question("second"),
+        ],
         ready: [ready("thread-remote")],
       });
       let second!: Awaited<ReturnType<typeof addSecondEnvironment>>;
       const app = await openPage(null, {
+        older: [ready("thread-old", { agedOutAt: fromNow(-MINUTE) })],
         beforeOpen: async () =>
           (second = await addSecondEnvironment([], {
             environmentId: LAPTOP_ID,
             label: "laptop",
             answers: {
+              [WS_METHODS.questionInboxAnswer]: () => Effect.void,
               [WS_METHODS.questionInboxSubscribe]: () =>
                 Stream.concat(
                   Stream.sync(() => list),
@@ -1172,7 +1177,7 @@ describe("states", () => {
       });
       // The first list to arrive opens its first question, so the laptop's comes first.
       await expect.element(text("Should we merge remote?")).toBeVisible();
-      await app.push(inbox({ questions: [question("local")] }));
+      await app.push(inbox({ questions: [question("local")], olderTotal: 1 }));
       await expect.element(button("Merge it")).toBeEnabled();
       await expect.element(page.getByRole("link", { name: "Needs you 3" })).toBeVisible();
       return {
@@ -1201,6 +1206,10 @@ describe("states", () => {
       await expect.element(button("Close without answering")).toBeDisabled();
       await expect.element(page.getByText(NO_ANSWER, { exact: false })).toBeVisible();
 
+      await expect
+        .element(page.getByText("Nothing is decided", { exact: false }))
+        .not.toBeInTheDocument();
+
       await userEvent.click(row("Should we merge local?"));
       await expect.element(button("Merge it")).toBeEnabled();
 
@@ -1208,7 +1217,37 @@ describe("states", () => {
       await expect.element(text(LAST_SEEN)).toBeVisible();
       await expect.element(text("Change from thread-remote")).toBeVisible();
       await expect.element(button("It works")).toBeDisabled();
+      await expect.element(button("It doesn't work")).toBeDisabled();
       await expect.element(page.getByText(NO_ANSWER, { exact: false })).toBeVisible();
+
+      await userEvent.click(button("Older 1"));
+      await expect.element(text("Change from thread-old")).toBeVisible();
+      await expect.element(text("Couldn't read the older entries")).not.toBeInTheDocument();
+    });
+
+    it("offers the answers again when the server forgot the one it took", async () => {
+      const { app, drop, reconnect } = await openWithLaptop();
+      await using _app = app;
+      await userEvent.click(button("Merge it"));
+      await expect.element(text("Saving your answer")).toBeVisible();
+      await drop();
+      await expect.element(text(LAST_SEEN)).toBeVisible();
+
+      await reconnect(inbox({ questions: [question("remote")] }));
+      await expect.element(text(LAST_SEEN)).not.toBeInTheDocument();
+      await expect.element(text("Saving your answer")).not.toBeInTheDocument();
+      await expect.element(row("Should we merge remote?")).toBeVisible();
+    });
+
+    it("says only that it is offline when its last read had failed", async () => {
+      let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
+      await using _app = await openPage(inbox(), {
+        beforeOpen: async () => (second = await laptop(inbox({ status: "failed" }))()),
+      });
+      await expect.element(button("Retry")).toBeVisible();
+      await act(() => second.drop());
+      await expect.element(text(LAST_SEEN)).toBeVisible();
+      await expect.element(button("Retry")).not.toBeInTheDocument();
     });
 
     it("shows the fresh list once it is back, with the open question still open", async () => {
