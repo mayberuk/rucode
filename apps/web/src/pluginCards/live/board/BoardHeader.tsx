@@ -10,8 +10,10 @@ import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { useAgentModelCatalog } from "../agentModels.logic";
 import {
+  currentStage,
   headlineWithoutDecisions,
   partTitle,
+  runStartsNext,
   spendValue,
   stageAwaitingApproval,
 } from "./board.logic";
@@ -57,12 +59,13 @@ function headlineText(
         : gt`${{ running }} ${{ next: partTitle(board, headline.nextPart) }} is next.`;
     }
     case "waiting": {
+      const stage = stageAwaitingApproval(board);
+      if (stage !== null) return gt`Approve stage ${{ stage }} in the initiative's chat.`;
       if (headline.nextPart === null) return gt`Waiting for the next stage to open.`;
       const part = partTitle(board, headline.nextPart);
-      const stage = stageAwaitingApproval(board, headline.nextPart);
-      return stage === null
+      return runStartsNext(board, headline.nextPart)
         ? gt`${{ part }} starts next.`
-        : gt`Approve stage ${{ stage }} in the initiative's chat so ${{ part }} can start.`;
+        : gt`${{ part }} is next.`;
     }
     case "done":
       return gt`Every branch is settled.`;
@@ -92,14 +95,18 @@ export function BoardHeader({
     board.startedAt === null ? "" : formatElapsedDurationLabel(board.startedAt, nowMs, m);
   const updated = formatElapsedDurationLabel(board.asOf, nowMs, m);
   const justNow = gt`just now`;
-  const waveCount = board.waves.length;
+  const stage = currentStage(board);
   const merged = board.waves.reduce(
     (count, { parts }) => count + parts.filter(({ status }) => status === "merged").length,
     0,
   );
   const spend = spendValue(board.spend) ?? gt`Spend unknown`;
   const beforeSpend = [
-    waveCount > 0 ? gt`Stage ${{ current: board.currentWave }} of ${{ total: waveCount }}` : null,
+    stage === null
+      ? null
+      : stage.total === null
+        ? gt`Stage ${{ current: stage.number }}`
+        : gt`Stage ${{ current: stage.number }} of ${{ total: stage.total }}`,
     gt`${{ merged }} of ${{ total: board.parts.total }} merged`,
   ]
     .filter(Boolean)

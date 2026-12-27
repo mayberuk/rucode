@@ -209,7 +209,7 @@ function InitiativeChooser({
               </span>
             ) : null}
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {gt`${{ merged }} of ${{ total }} branches merged`}
+              {gt`${{ merged }} of ${plural({ total }, { one: part`${{ total }} branch`, other: part`${{ total }} branches` })} merged`}
             </span>
           </Link>
         </li>

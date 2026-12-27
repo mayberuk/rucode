@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId, PluginBoardState } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, part, plural } from "gt-react";
 import { ArchiveIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
@@ -80,7 +80,7 @@ function ReviewRow({
       </TableCell>
       <TableCell>
         <span className="tabular-nums text-muted-foreground">
-          {gt`${{ merged: card.partsMerged }} of ${{ total: card.partsTotal }} branches merged`}
+          {gt`${{ merged: card.partsMerged }} of ${plural({ total: card.partsTotal }, { one: part`${{ total: card.partsTotal }} branch`, other: part`${{ total: card.partsTotal }} branches` })} merged`}
         </span>
       </TableCell>
       <TableCell>

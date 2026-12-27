@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  lowestStageAwaitingReview,
   PluginCardError,
   type PluginBoardColumn,
   type PluginBoardEdit,
@@ -12,6 +13,7 @@ import {
   type PluginInitiativeGate,
   type PluginInitiativeHeadline,
   type PluginInitiativeMergeRequest,
+  type PluginInitiativePart,
   type PluginInitiativePhase,
   type PluginInitiativeWave,
   type PluginLiveState,
@@ -170,14 +172,42 @@ export function previousWave(
 const SETTLED_STATUSES: ReadonlySet<string> = new Set(["gate-pass", "mr-open", "merged"]);
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["planned", "briefed", "specced", "queued"]);
 
-export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
-  return parts.every(({ status }) => WAITING_STATUSES.has(status));
+/** A stopped run leaves its branch waiting again, so the status alone doesn't prove nothing ran. */
+function branchUnstarted({ status, startedAt, gate, cost, phases }: PluginInitiativePart): boolean {
+  return (
+    WAITING_STATUSES.has(status) &&
+    startedAt === null &&
+    gate === null &&
+    cost.usd === null &&
+    phases.every(({ state }) => state === "pending")
+  );
 }
 
-/** The stage a person must approve before this branch starts. Every other stage starts by itself. */
-export function stageAwaitingApproval(board: PluginInitiativeBoard, partId: string): number | null {
-  const wave = board.waves.find(({ parts }) => parts.some(({ id }) => id === partId));
-  return wave?.stage?.state === "review" && wave.stage.needsPerson ? wave.number : null;
+export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
+  return parts.every(branchUnstarted);
+}
+
+/** "queued" means the run has opened the branch's stage, so nothing but the run starts it. */
+export function runStartsNext(board: PluginInitiativeBoard, partId: string): boolean {
+  const part = board.waves.flatMap(({ parts }) => parts).find(({ id }) => id === partId);
+  return part?.status === "queued" && branchUnstarted(part);
+}
+
+export function stageAwaitingApproval({ waves }: PluginInitiativeBoard): number | null {
+  return lowestStageAwaitingReview(
+    waves.flatMap(({ number, stage }) => (stage === undefined ? [] : [{ number, ...stage }])),
+  );
+}
+
+/** `currentWave` counts rows, while a row's number comes from the plan and can skip. */
+export function currentStage({
+  waves,
+  currentWave,
+}: PluginInitiativeBoard): { readonly number: number; readonly total: number | null } | null {
+  const row = waves[currentWave - 1];
+  if (row === undefined) return null;
+  const counted = waves.every(({ number }, index) => number === index + 1);
+  return { number: row.number, total: counted ? waves.length : null };
 }
 
 /** The headline the server picks once no decision is open, in the server's priority order. */

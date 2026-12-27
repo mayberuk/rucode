@@ -274,7 +274,7 @@ describe("updating while work is running", () => {
     const text = dialog()!.textContent;
     expect(text).toContain("Restart while work is running?");
     expect(text).toContain("1 thread is working");
-    expect(text).toContain("2 parts are running in dispatch");
+    expect(text).toContain("2 branches are running in dispatch");
     expect(text).toContain(
       "Restarting stops them. Threads continue after the restart where they can, and dispatch checks its runs before starting more work.",
     );
@@ -306,7 +306,7 @@ describe("updating while work is running", () => {
 
   it.each([
     { threads: 2, parts: 0, shown: "2 threads are working", absent: "in dispatch" },
-    { threads: 0, parts: 1, shown: "1 part is running in dispatch", absent: "thread is working" },
+    { threads: 0, parts: 1, shown: "1 branch is running in dispatch", absent: "thread is working" },
   ])("names only what is working: $shown", async ({ threads, parts, shown, absent }) => {
     using _state = setup();
     testState.updateServer.mockResolvedValue(refusal(threads, parts));

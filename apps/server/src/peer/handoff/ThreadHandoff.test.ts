@@ -2652,7 +2652,7 @@ it.live.each(["a dispatch wave run", "an open initiative"] as const)(
           .pipe(Effect.flip);
         expect(refused).toMatchObject({ reason: "refused" });
         expect(refused.message).toContain(
-          running === "a dispatch wave run" ? "dispatch wave is running" : "big-refactor",
+          running === "a dispatch wave run" ? "dispatch step is running" : "big-refactor",
         );
         expect(
           (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
@@ -2730,7 +2730,7 @@ it.live("a move waiting for its turn is released when a wave run appears in the 
       expect(after.thread.handoff).toMatchObject({ state: "failed" });
       expect(
         after.thread.handoff?.state === "failed" ? after.thread.handoff.lastError : "",
-      ).toContain("dispatch wave is running");
+      ).toContain("dispatch step is running");
 
       // Released: its agent hears of the failure, and the thread takes turns here again.
       yield* releaseTurn;

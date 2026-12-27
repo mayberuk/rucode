@@ -1026,7 +1026,7 @@ it.each([
     "Account access is on task 2 of 3. Payment retries is next.",
   ],
   [{ kind: "running", part: "part-a", phase: null, nextPart: null }, "Account access is running."],
-  [{ kind: "waiting", nextPart: "part-a" }, "Account access starts next."],
+  [{ kind: "waiting", nextPart: "part-a" }, "Account access is next."],
   [{ kind: "waiting", nextPart: null }, "Waiting for the next stage to open."],
   [{ kind: "done" }, "Every branch is settled."],
 ] satisfies ReadonlyArray<readonly [PluginInitiativeBoard["headline"], string]>)(
@@ -1049,44 +1049,104 @@ it.each([
   },
 );
 
-it("says who starts an opened stage that has no started branch, and does not call it in progress", async () => {
-  const waitingOn = (needsPerson: boolean) =>
+const reviewed = (
+  approval: NonNullable<PluginInitiativeWave["stage"]>["approval"] = null,
+): PluginInitiativeWave["stage"] => ({
+  state: "review",
+  plans: { written: 1, total: 1 },
+  needsPerson: true,
+  approval,
+});
+
+it.each<{
+  name: string;
+  stages: ReadonlyArray<{
+    number: number;
+    part?: Partial<PluginInitiativePart>;
+    stage?: PluginInitiativeWave["stage"];
+  }>;
+  sentence: string;
+  summary: string;
+  row: string;
+}>([
+  {
+    name: "an approval nobody gave",
+    stages: [{ number: 1, stage: reviewed() }],
+    sentence: "Approve stage 1 in the initiative's chat.",
+    summary: "Stage 1 of 1 · 0 of 1 merged",
+    row: "Stage 1 in the initiative · up next 0 of 1 settled",
+  },
+  {
+    name: "an approval a person already gave",
+    stages: [{ number: 1, stage: reviewed({ actor: "person", at: null, summary: null }) }],
+    sentence: "Branch 1 starts next.",
+    summary: "Stage 1 of 1 · 0 of 1 merged",
+    row: "Stage 1 in the initiative · up next 0 of 1 settled",
+  },
+  {
+    name: "the lowest of several approvals, with a gap in the stage numbers",
+    stages: [
+      { number: 1, stage: reviewed() },
+      { number: 3, stage: reviewed() },
+    ],
+    sentence: "Approve stage 1 in the initiative's chat.",
+    summary: "Stage 3 · 0 of 2 merged",
+    row: "Stage 3 in the initiative · up next 0 of 1 settled",
+  },
+  {
+    name: "a branch whose run stopped",
+    stages: [
+      {
+        number: 1,
+        part: {
+          startedAt: "2026-11-21T09:00:00Z",
+          phases: [{ id: "1", name: "Schema", state: "failed", attempt: null }],
+        },
+      },
+    ],
+    sentence: "Branch 1 is next.",
+    summary: "Stage 1 of 1 · 0 of 1 merged",
+    row: "Stage 1 in the initiative · in progress 0 of 1 settled",
+  },
+  {
+    name: "a branch whose stage the run has not opened",
+    stages: [{ number: 1, part: { status: "planned" } }],
+    sentence: "Branch 1 is next.",
+    summary: "Stage 1 of 1 · 0 of 1 merged",
+    row: "Stage 1 in the initiative · up next 0 of 1 settled",
+  },
+])("promises no more than the records show for $name", async ({ stages, sentence, ...shown }) => {
+  const last = stages.at(-1)!;
+  await using screen = await render(
     screenFor(
       board({
-        headline: { kind: "waiting", nextPart: "part-b" },
-        waves: [
+        headline: { kind: "waiting", nextPart: `part-${last.number}` },
+        currentWave: stages.length,
+        startedAt: null,
+        spend: { usd: null, state: "unknown", ceilingUsd: null },
+        parts: { settled: 0, total: stages.length },
+        waves: stages.map(({ number, part: overrides, stage }, index) =>
           wave(
-            2,
-            "Payment retries",
+            number,
+            "",
             "active",
-            [part("part-b", { title: "Payment retries", wave: 2, status: "queued" })],
-            {
-              stage: {
-                state: "review",
-                plans: { written: 1, total: 1 },
-                needsPerson,
-                approval: null,
-              },
-            },
+            [
+              part(`part-${number}`, {
+                title: `Branch ${number}`,
+                wave: index + 1,
+                status: "queued",
+                ...overrides,
+              }),
+            ],
+            stage === undefined ? {} : { stage },
           ),
-        ],
+        ),
       }),
-    );
-  await using screen = await render(waitingOn(true));
-  await expect
-    .element(
-      screen.getByText("Approve stage 2 in the initiative's chat so Payment retries can start.", {
-        exact: true,
-      }),
-    )
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: /^Stage 2 in the initiative/ }))
-    .toHaveAccessibleName("Stage 2 in the initiative · Payment retries · up next 0 of 1 settled");
-  await screen.rerender(waitingOn(false));
-  await expect
-    .element(screen.getByText("Payment retries starts next.", { exact: true }))
-    .toBeVisible();
+    ),
+  );
+  await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(`${shown.summary} · Spend unknown`)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: shown.row, exact: true })).toBeVisible();
 });
 
 it("settles loading on a ready board, then keeps rows during a failure and clears the note on recovery", async () => {

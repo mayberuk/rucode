@@ -1,5 +1,5 @@
 import type { DpInitiativeView as InitiativeViewModel } from "@t3tools/shared/commandViews/types";
-import { useGT } from "gt-react";
+import { useGT, part, plural } from "gt-react";
 import type { ComponentProps } from "react";
 
 import { Badge } from "../../ui/badge";
@@ -43,20 +43,20 @@ export function DpInitiativeView({ view }: { readonly view: InitiativeViewModel 
         ) : null}
         {view.partCount > 0 ? (
           <span>
-            {gt`${{ merged: view.mergedPartCount }} of ${{ total: view.partCount }} branches merged`}
+            {gt`${{ merged: view.mergedPartCount }} of ${plural({ total: view.partCount }, { one: part`${{ total: view.partCount }} branch`, other: part`${{ total: view.partCount }} branches` })} merged`}
           </span>
         ) : null}
       </div>
       {view.parts.length > 0 ? (
         <ul className="flex flex-col pt-1">
-          {view.parts.map((part) => (
-            <li key={part.id} className="flex min-h-7 min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-foreground/90">{part.title}</span>
+          {view.parts.map(({ id, title, wave, status }) => (
+            <li key={id} className="flex min-h-7 min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-foreground/90">{title}</span>
               <span className="w-14 shrink-0 text-muted-foreground">
-                {gt`Stage ${{ stage: part.wave }}`}
+                {gt`Stage ${{ stage: wave }}`}
               </span>
               <span className="flex w-20 shrink-0 justify-end">
-                <Badge variant={partStatusVariant(part.status)}>{part.status}</Badge>
+                <Badge variant={partStatusVariant(status)}>{status}</Badge>
               </span>
             </li>
           ))}

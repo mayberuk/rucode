@@ -202,13 +202,13 @@ export function commandChipText(gt: Gt, chip: OrchestrationV2CommandSummaryChip)
         ? null
         : total === undefined
           ? gt`${plural({ count }, { one: part`${{ count }} stage`, other: part`${{ count }} stages` })}`
-          : gt`${{ count }} of ${{ total }} stages`;
+          : gt`${{ count }} of ${plural({ total }, { one: part`${{ total }} stage`, other: part`${{ total }} stages` })}`;
     case "approvals":
       return count === undefined
         ? null
         : total === undefined
           ? gt`${plural({ count }, { one: part`${{ count }} approval`, other: part`${{ count }} approvals` })}`
-          : gt`${{ count }} of ${{ total }} approvals`;
+          : gt`${{ count }} of ${plural({ total }, { one: part`${{ total }} approval`, other: part`${{ total }} approvals` })}`;
     case "mergedParts":
       return count === undefined
         ? null
