@@ -418,6 +418,22 @@ it("says an older machine is not updated yet, and still saves an edit on the oth
   expect(edits).toEqual([{ _tag: "setPoolSwitch", poolId: team, switchAutomatically: false }]);
 });
 
+it("still signs out of an older machine while another machine has pools", async () => {
+  const signedOut: unknown[] = [];
+  await using live = await openAccounts({
+    laptopAnswers: {
+      ...olderVersion,
+      [WS_METHODS.accountsSignOut]: (input) => Effect.sync(() => void signedOut.push(input)),
+    },
+  });
+  live.studio.sendPools(readyPools());
+  await expect.element(button("Work")).toBeVisible();
+  const older = page.getByRole("listitem").filter({ hasText: "Update Laptop" });
+  await older.getByRole("button", { name: "Sign out" }).first().click();
+  await older.getByRole("group").getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => signedOut).toEqual([{ instanceId: main }]);
+});
+
 it("says what each machine needs when none has pools, and still signs accounts out", async () => {
   const signedOut: unknown[] = [];
   await using live = await openAccounts({

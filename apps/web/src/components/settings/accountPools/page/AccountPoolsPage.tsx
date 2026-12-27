@@ -350,7 +350,7 @@ export function AccountPoolsPage(props: PageProps) {
           {noPools.map((machine) => (
             <li key={machine.environmentId} className="grid gap-2">
               <NoPools machine={machine} display={display} />
-              {!hasData && <SignOutRows machine={machine} display={display} />}
+              <SignOutRows machine={machine} display={display} />
             </li>
           ))}
         </ul>

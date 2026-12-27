@@ -1704,6 +1704,22 @@ it("says which account of a pool runs first and marks the Backup one", async () 
     .toBeVisible();
 });
 
+it.each([
+  [false, "Not signed in on devbox · biruk and devbox · work"],
+  [true, "Not signed in on any machine"],
+])("claims no sign-in anywhere only when every machine was read: %s", async (allRead, text) => {
+  setupSharedPools({ name: "Reserve Claude" });
+  if (!allRead) {
+    const fleet = state.accountFleet as { readonly enabled: ReadonlyArray<unknown> };
+    state.accountFleet = {
+      ...fleet,
+      enabled: [...fleet.enabled, { environmentId: macbook, label: LABELS[macbook] }],
+    };
+  }
+  await using screen = await renderView();
+  await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+});
+
 it("still lists an account that was removed from its only pool", async () => {
   setupSharedPools({ name: "Reserve Claude" });
   const book = state.book!;

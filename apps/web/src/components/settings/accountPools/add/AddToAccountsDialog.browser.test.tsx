@@ -185,7 +185,7 @@ function fakeMachine(environmentId: EnvironmentId, progress: EnvironmentId[]) {
         icon: back.registered?.icon ?? expect.any(String),
         color: back.registered?.color ?? expect.any(String),
         poolOverride: false,
-        boundaryOverride: false,
+        boundaryOverride: back.machineVerdict === "outsideBoundary",
       });
       const entry = { ...(back.registered ?? entryFor(back.identity.accountKey)), label };
       pending = false;
@@ -517,7 +517,7 @@ it("makes the observed owner crossing explicit after the pre-sign-in warning", a
   ]);
 });
 
-it("respects the machine's account boundary and discards the refused login", async () => {
+it("adds an account outside the machine's boundary only after the risk is accepted", async () => {
   await using test = await setup();
   await using _screen = await render(
     <AppAtomRegistryProvider>
@@ -528,9 +528,24 @@ it("respects the machine's account boundary and discards the refused login", asy
   await expect.element(codeField()).toBeVisible();
   await act(() => test.first.signedIn(personal, "outsideBoundary"));
   await expect
-    .element(dialog().getByText("This account cannot run on this machine."))
+    .element(dialog().getByText("Its login would sit on work machines", { exact: false }))
     .toBeVisible();
-  await expect.element(action("Add anyway")).not.toBeInTheDocument();
+  expect(test.first.confirmations).toEqual([]);
+  await userEvent.click(action("Add anyway"));
+  await expect.element(action("Done")).toBeVisible();
+  expect(test.first.confirmations.map(({ key }) => key)).toEqual([personal]);
+});
+
+it("discards a login outside the machine's boundary when it is skipped", async () => {
+  await using test = await setup();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.first.signedIn(personal, "outsideBoundary"));
   await userEvent.click(action("Skip"));
   await test.first.discarded;
   expect(test.first.confirmations).toEqual([]);

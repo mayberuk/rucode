@@ -12629,6 +12629,7 @@
   "da240aea90636e95": "No se pudo comprobar",
   "9052ec822facbcc8": "Sesión caducada",
   "c0805785fc913f83": "Sin sesión en ninguna máquina",
+  "f9c3e4319d0ece15": ["Sin sesión en ", ["machines"]],
   "cf69e6aa254d5e70": [["count", "plural", { "one": [["count"], " problema de sesión"], "other": [["count"], " problemas de sesión"] }]],
   "cc3ca0c6619d8bc9": "Cuentas personales",
   "d66086d9134cb0be": "Organización de trabajo",

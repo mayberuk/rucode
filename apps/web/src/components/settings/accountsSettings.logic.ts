@@ -139,9 +139,17 @@ export function accountRowStatus(
   account: AccountFleetAccount,
   now: DateTime.Utc,
   resolve: MessageResolver = mSource,
+  /** The machines that were read, as a list; null when every machine was. */
+  readMachines: string | null = null,
 ): AccountRowStatus | null {
   if (account.signIns.length === 0) {
-    return { attention: false, text: resolve(msg("Not signed in on any machine")) };
+    const text =
+      readMachines === null
+        ? msg("Not signed in on any machine")
+        : readMachines === ""
+          ? msg("Couldn't check")
+          : msg`Not signed in on ${{ machines: readMachines }}`;
+    return { attention: false, text: resolve(text) };
   }
   const problems = account.signIns.flatMap((signIn) => {
     const problem = signInProblem(signIn, now, resolve);

@@ -12587,6 +12587,7 @@
   "da240aea90636e95": "Não foi possível verificar",
   "9052ec822facbcc8": "Login expirado",
   "c0805785fc913f83": "Sem login em nenhuma máquina",
+  "f9c3e4319d0ece15": ["Sem login em ", ["machines"]],
   "cf69e6aa254d5e70": [["count", "plural", { "one": [["count"], " problema de login"], "other": [["count"], " problemas de login"] }]],
   "cc3ca0c6619d8bc9": "Contas pessoais",
   "d66086d9134cb0be": "Organização de trabalho",

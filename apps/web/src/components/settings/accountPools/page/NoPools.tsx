@@ -40,7 +40,7 @@ export function NoPools({ machine, display }: { machine: Machine; display: Displ
   );
 }
 
-/** For when no machine has pools, so there is no account panel to sign out from. */
+/** A machine without pools has no account panel to sign out from. */
 export function SignOutRows({ machine, display }: { machine: Machine; display: Display }) {
   return display.signInsOn?.(machine.environmentId).map(({ name, signIn }) => (
     <div key={signIn.instanceId} className="flex flex-wrap items-center justify-between gap-2">

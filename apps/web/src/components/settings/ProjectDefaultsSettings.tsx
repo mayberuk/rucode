@@ -11,6 +11,7 @@ import {
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import { resolveThreadPool } from "@t3tools/shared/accountPools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
@@ -28,7 +29,7 @@ import {
 } from "../../state/environments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { accountPools } from "../../state/accountPools";
-import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
+import { environmentPoolBook, hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
@@ -713,6 +714,10 @@ function ProjectPoolSettings() {
           key={JSON.stringify([key, provider])}
           provider={provider}
           book={sync.knownBook ?? NO_POOL_BOOK}
+          machineBooks={machines.map(({ environmentId }) => ({
+            environmentId,
+            book: environmentPoolBook(sync, environmentId) ?? NO_POOL_BOOK,
+          }))}
           saved={saved.map((entry) => entry[provider])}
           environmentIds={scope.environmentIds}
           offline={offline}
@@ -727,6 +732,7 @@ function ProjectPoolSettings() {
 function ProjectPoolRow({
   provider,
   book,
+  machineBooks,
   saved,
   environmentIds,
   offline,
@@ -735,6 +741,10 @@ function ProjectPoolRow({
 }: {
   readonly provider: AccountProvider;
   readonly book: typeof NO_POOL_BOOK;
+  readonly machineBooks: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly book: typeof NO_POOL_BOOK;
+  }[];
   readonly saved: readonly (AccountPoolKey | undefined)[];
   readonly environmentIds: readonly EnvironmentId[];
   readonly offline: boolean;
@@ -745,6 +755,19 @@ function ProjectPoolRow({
   const update = useUpdateScopedSettings();
   const [failedToSave, setFailedToSave] = useState(false);
   const { value, options } = projectPoolOptions(book, provider, saved);
+  // A machine skips a project pool it does not have and runs on its own default.
+  const offered = options.filter((option) =>
+    machineBooks.every(
+      (machine) =>
+        resolveThreadPool({
+          ...machine,
+          provider,
+          thread: {},
+          parentPoolId: null,
+          projectPoolId: option.value,
+        })?.from === "project",
+    ),
+  );
   const copy = accountPoolCopy.projectSettings;
   const title = m(provider === "claudeAgent" ? copy.claudePool : copy.codexPool);
   const inherit = m(copy.sameAsMachine);
@@ -840,7 +863,7 @@ function ProjectPoolRow({
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               <SelectItem value="inherit">{inherit}</SelectItem>
-              {options.map((option) => (
+              {offered.map((option) => (
                 <SelectItem key={option.value} value={`pool:${option.value}`}>
                   <span dir="auto" className="min-w-0 whitespace-normal wrap-anywhere">
                     {optionLabel(option)}

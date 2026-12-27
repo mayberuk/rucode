@@ -11,9 +11,9 @@ Pools are created and changed in the web or desktop app, including from a browse
 ## Add an account
 
 1. In **Settings → Accounts**, choose **Add**, then **Account**.
-2. Pick Claude or Codex, then the machine to sign in on. Each machine signs in on its own, into a new folder, so the new login never mixes with your existing ones.
+2. Pick Claude or Codex, type a name and tick the machines to sign in on. You can also choose a pool for the account. Then choose **Sign in**. Each machine signs in on its own, one after another, into a new folder, so the new login never mixes with your existing ones.
 3. Sign in on the page that opens in your browser. For Claude, if the page shows a code, paste it into RuCode. For Codex on another machine, RuCode shows a code instead: enter it on the sign-in page. If the browser ends on a page that does not load (its address starts with `localhost`), copy that address from the address bar and paste it into RuCode.
-4. Give the account a name, icon and colour, then confirm.
+4. RuCode saves the account as soon as the sign-in finishes. It asks first if the machine does not accept that account, if the account and the chosen pool have different owners, or if a later machine signs in to a different account. To change the name, icon or colour afterwards, open the account in one of its pools and choose **Edit name**.
 
 You can add an account from the web or desktop app on another computer, or from a browser on your phone. The native mobile app starts it from **Usage → Accounts**; it has no **Settings → Accounts** page. The sign-in itself runs on the machine you chose, so that machine must be connected. RuCode only accepts a pasted address that belongs to this sign-in and refuses anything else.
 

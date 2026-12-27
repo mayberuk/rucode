@@ -13332,6 +13332,7 @@
   "da240aea90636e95": "Nie udało się sprawdzić",
   "9052ec822facbcc8": "Logowanie wygasło",
   "c0805785fc913f83": "Niezalogowane na żadnym komputerze",
+  "f9c3e4319d0ece15": ["Niezalogowane na: ", ["machines"]],
   "cf69e6aa254d5e70": [["count", "plural", { "one": [["count"], " problem z logowaniem"], "few": [["count"], " problemy z logowaniem"], "many": [["count"], " problemów z logowaniem"], "other": [["count"], " problemu z logowaniem"] }]],
   "cc3ca0c6619d8bc9": "Konta prywatne",
   "d66086d9134cb0be": "Organizacja służbowa",

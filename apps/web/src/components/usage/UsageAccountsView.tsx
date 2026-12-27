@@ -304,7 +304,7 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { fleet: wholeFleet, load, labelOf, manageable } = useAccountFleet();
+  const { fleet: wholeFleet, enabled, load, labelOf, manageable } = useAccountFleet();
   const search = useUsageSearch();
   const sync = useAtomValue(accountPools.fleetAtom);
   const book = sync.knownBook;
@@ -502,7 +502,11 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
   const missingMachines = new Map<EnvironmentId, UsageMachine>(
     accounts.missingMachines.map((machine) => [machine.environmentId, machine]),
   );
+  const read = registryLoad.snapshots.map(({ environmentId }) => environmentId);
   const rowContext: AccountRowContext = {
+    readMachines: enabled.every(({ environmentId }) => read.includes(environmentId))
+      ? null
+      : new Intl.ListFormat(locale, { type: "conjunction" }).format(read.map(labelOf)),
     environmentIds: frame.environmentIds,
     clock,
     now,

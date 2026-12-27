@@ -57,6 +57,8 @@ export interface AccountRowContext {
   readonly clock: ClockContext;
   readonly now: DateTime.Utc;
   readonly labelOfEnvironment: (environmentId: EnvironmentId) => string;
+  /** The machines whose sign-ins were read, as a list; null when every machine was. */
+  readonly readMachines: string | null;
   /** Machines in the fleet read that did not answer, by id. */
   readonly missingMachines: ReadonlyMap<EnvironmentId, UsageMachine>;
   readonly forecastsUnavailable: boolean;
@@ -195,7 +197,7 @@ export function UsageAccountRow({
   const meterWindow = !sharedPool && "window" in state ? state.window : null;
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
-      ? accountRowStatus(account, context.now, m)
+      ? accountRowStatus(account, context.now, m, context.readMachines)
       : null;
   const contributorsWindow =
     reading?.windows.find((window) => window.kind === "session") ?? meterWindow;

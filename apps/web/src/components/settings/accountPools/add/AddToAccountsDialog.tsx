@@ -21,7 +21,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { msg, T, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { CircleCheckIcon } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -131,6 +131,7 @@ function AddToAccountsWizard({
   provider: initialProvider,
   onPoolCreated,
 }: Props) {
+  const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const { enabled, fleet, manageable } = useAccountFleet();
@@ -217,6 +218,13 @@ function AddToAccountsWizard({
       event,
       fleet,
     });
+  }
+
+  // The sequence finishes an outside-boundary login only once it carries the override.
+  function allowOutsideBoundary(current: Run): Run {
+    const shown = { ...current, sequence: transition(current, { _tag: "revealOverride" }) };
+    const event = { _tag: "setBoundaryOverride", boundaryOverride: true } as const;
+    return { ...shown, sequence: transition(shown, event) };
   }
 
   function showFailure(
@@ -440,7 +448,8 @@ function AddToAccountsWizard({
       current.sequence._tag === "running" && current.sequence.step._tag === "confirm"
         ? current.sequence.step
         : null;
-    if (attempt === null || back.machineVerdict === "outsideBoundary") return;
+    if (attempt === null) return;
+    if (back.machineVerdict === "outsideBoundary" && !attempt.boundaryOverride) return;
     if (login.savedName !== null && login.savedName !== draftName) {
       current = { ...current, keptName: login.savedName };
     }
@@ -456,7 +465,7 @@ function AddToAccountsWizard({
         color: attempt.defaults.color,
         poolKey: chosenPool && warning === null ? chosenPool.id : back.derivedPoolKey,
         poolOverride: false,
-        boundaryOverride: false,
+        boundaryOverride: attempt.boundaryOverride,
       },
     });
     work.current.busy = false;
@@ -787,7 +796,11 @@ function AddToAccountsWizard({
                         </p>
                       )}
                       {outside ? (
-                        <Warning>{m(copy.accountDetails.blocks.notAllowedHere)}</Warning>
+                        <Warning>
+                          {signInOwner(review.login.back.identity) === "personal"
+                            ? gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
+                            : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
+                        </Warning>
                       ) : null}
                       {observedWarning ? <Warning>{m(observedWarning)}</Warning> : null}
                     </div>
@@ -922,11 +935,17 @@ function AddToAccountsWizard({
                     {m(msg("Skip"))}
                   </Button>
                 ) : null}
-                {review && target && !outside && !mismatch ? (
+                {review && target && !mismatch ? (
                   <Button
                     variant="secondary"
                     onClick={() =>
-                      void register(run, target, review.login, false, pool?.settings.owner ?? null)
+                      void register(
+                        outside ? allowOutsideBoundary(run) : run,
+                        target,
+                        review.login,
+                        false,
+                        pool?.settings.owner ?? null,
+                      )
                     }
                   >
                     <T>Add anyway</T>

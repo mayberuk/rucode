@@ -6,6 +6,7 @@ import {
   AccountPoolKey,
   DEFAULT_KEEP,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   ServerSettingsError,
   WS_METHODS,
   type AccountPoolSnapshot,
@@ -21,6 +22,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 
 import {
+  addSecondEnvironment,
   answerRpc,
   dropConnection,
   ENVIRONMENT_ID,
@@ -235,6 +237,36 @@ it("settles a loading value into an error with Retry, then shows the confirmed p
     .element(app.getByRole("combobox", { name: "Claude pool" }))
     .toHaveTextContent("Personal Claude");
   expect(reads).toBe(2);
+});
+
+it("offers no pool that only another machine's read-only copy has", async () => {
+  using _environment = start();
+  using _pools = pools();
+  await using app = await openApp(projectPath);
+  const other = EnvironmentId.make("environment-work");
+  await using _second = await addSecondEnvironment([], {
+    environmentId: other,
+    label: "Work laptop",
+    answers: {
+      [WS_METHODS.accountsPoolsSubscribe]: () =>
+        snapshot({
+          ...ready,
+          state: "readOnly",
+          book: {
+            ...emptyPoolBook(),
+            pools: [makePool(AccountPoolKey.make("w4tc"), "claudeAgent", "Work team")],
+          },
+        }),
+    },
+  });
+  await vi.waitUntil(() =>
+    appAtomRegistry
+      .get(accountPools.fleetAtom)
+      .knownBook?.pools.some(({ settings }) => settings.name === "Work team"),
+  );
+  await app.getByRole("combobox", { name: "Claude pool" }).click();
+  await expect.element(page.getByRole("option", { name: longName, exact: true })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: "Work team" })).not.toBeInTheDocument();
 });
 
 it("links an empty pool list to Accounts", async () => {
