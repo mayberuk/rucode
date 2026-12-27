@@ -265,15 +265,16 @@ const make = Effect.gen(function* () {
         ),
       );
     const left = yield* orUnreadable(helperLeft(id, threadId));
-    const asked = ask({ id, threadId }, left, input).pipe(
-      Effect.timeoutOption(TRY_LIMIT),
-      Effect.map(Option.getOrNull),
-    );
+    const asked = ask({ id, threadId }, left, input);
     // An interrupt here is the server stopping. The helper is left as it is, because its turn goes
     // on after the restart and the next run of this key then finds its answer.
     const found = yield* left.run === undefined
-      ? asked.pipe(Effect.catchCause(logged("Could not try whether a reported fault shows")))
-      : orUnreadable(asked);
+      ? asked.pipe(
+          Effect.timeout(TRY_LIMIT),
+          Effect.catchCause(logged("Could not try whether a reported fault shows")),
+        )
+      : // Longer than the wait itself, which reads the answer once more when its own time is up.
+        orUnreadable(asked.pipe(Effect.timeout(Duration.times(TRY_LIMIT, 2))));
 
     yield* Effect.gen(function* () {
       const helper = yield* threads.getThreadShell(threadId);

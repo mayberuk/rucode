@@ -292,6 +292,21 @@ it.layer(layer)("NoteRepeatTry", (it) => {
     }),
   );
 
+  it.effect("fails when a helper left before a restart gives no answer in time", () =>
+    Effect.gen(function* () {
+      const app = yield* setup();
+      const interrupted = yield* Effect.forkChild(app.run());
+      yield* app.waiting;
+      yield* Fiber.interrupt(interrupted);
+
+      const running = yield* Effect.forkChild(Effect.flip(app.run()), { startImmediately: true });
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* Fiber.join(running)).toMatchObject({ reason: "failed" });
+      app.helper.ending = "times out";
+      expect(yield* app.run()).toBe("could-not-try");
+    }),
+  );
+
   it.effect("fences what to look for and the report as data, whatever they contain", () =>
     Effect.gen(function* () {
       const app = yield* setup({ ending: answers("seen") });
