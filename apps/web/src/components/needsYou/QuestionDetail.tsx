@@ -59,6 +59,11 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
 
   return (
     <>
+      {options.some((option) => option.command !== undefined) ? (
+        <p className="px-3 text-muted-foreground text-sm">
+          {gt`Only you can answer this, so it takes a terminal. Choose an answer to get its command.`}
+        </p>
+      ) : null}
       <ul className="space-y-2 px-3">
         {options.map((option, index) => (
           <li key={option.key}>
@@ -69,7 +74,8 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               disabled={answer.busy}
               aria-keyshortcuts={props.digits ? String(index + 1) : undefined}
               aria-expanded={option.command === undefined ? undefined : pressed === option.key}
-              onClick={() => press(index)}
+              // The next question opens where this one stood, so a double click would answer both.
+              onClick={(event) => (event.detail > 1 ? undefined : press(index))}
             >
               <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
                 <span dir={textDirection(option.label)}>{option.label}</span>
@@ -98,10 +104,11 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
       </ul>
       {command === undefined ? null : (
         <div role="status" className="space-y-2 px-3">
-          <p className="text-sm">
-            {gt`Only you can give this answer. Run this in a terminal to give it:`}
-          </p>
-          <CommandBlock command={command} />
+          <p className="text-sm">{gt`Run this in a terminal`}</p>
+          <CommandBlock
+            command={command}
+            className="[&>span]:wrap-anywhere [&>span]:whitespace-normal"
+          />
         </div>
       )}
     </>

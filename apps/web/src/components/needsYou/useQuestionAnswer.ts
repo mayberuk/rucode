@@ -29,8 +29,14 @@ type Request =
 const IDLE: Request = { kind: "idle" };
 const isInboxError = Schema.is(QuestionInboxError);
 
-/** `onAnswered` runs once the server took an answer, before it is recorded. */
-export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => void) {
+/** Hears of what the server took, before it is recorded. A null option closed the question. */
+export type AnswerListener = (
+  event:
+    | { readonly kind: "given"; readonly optionKey: string | null }
+    | { readonly kind: "undone" },
+) => void;
+
+export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerListener) {
   const { environmentId, id, pending, progress } = question;
   const gt = useGT();
   // The list can arrive before the host says what this client may do. The buttons stay until it
@@ -57,13 +63,17 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
       (request.kind === "sent" && (progress === null || progress === request.before.progress)));
   const busy = recording || (request.kind === "sending" && !request.undoing);
 
-  const send = async (run: () => Promise<AtomCommandResult<unknown, unknown>>, undoing = false) => {
+  const send = async (
+    run: () => Promise<AtomCommandResult<unknown, unknown>>,
+    event: Parameters<AnswerListener>[0],
+  ) => {
+    const undoing = event.kind === "undone";
     setRequest({ kind: "sending", undoing });
     const result = await run();
     const before = { pending, progress };
     if (result._tag === "Success") {
       setRequest({ kind: "sent", undoing, before });
-      if (!undoing) onAnswered?.();
+      onAnswer?.(event);
     } else {
       setRequest({ kind: "refused", undoing, before, error: squashAtomCommandFailure(result) });
     }
@@ -76,7 +86,14 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
       if (pending !== null || progress?.status !== "failed") return null;
       return progress.detail ?? gt`The answer wasn't recorded. Try again.`;
     }
-    if (refused?.reason === "nowhere-to-answer") return gt`Open the thread to answer`;
+    if (refused?.reason === "nowhere-to-answer") {
+      if (question.threads.length === 0) {
+        return gt`This can't be saved from here, and no chat is listed for it.`;
+      }
+      return closing
+        ? gt`This can't be closed from here. Say so in its chat.`
+        : gt`This can't be saved from here. Answer in its chat.`;
+    }
     if (refused?.detail) return refused.detail;
     if (refused?.reason === "closed") return gt`This question is already closed`;
     if (refused?.reason === "too-late") return gt`Too late to undo`;
@@ -98,13 +115,19 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
     mustOpenThread: !busy && refused?.reason === "nowhere-to-answer",
     answer: (optionKey: string) => {
       setClosing(false);
-      void send(() => answer({ environmentId, input: { id, optionKey } }));
+      void send(() => answer({ environmentId, input: { id, optionKey } }), {
+        kind: "given",
+        optionKey,
+      });
     },
     drop: () => {
       setClosing(true);
-      void send(() => notNeeded({ environmentId, input: { id } }));
+      void send(() => notNeeded({ environmentId, input: { id } }), {
+        kind: "given",
+        optionKey: null,
+      });
     },
-    undo: () => void send(() => undo({ environmentId, input: { id } }), true),
+    undo: () => void send(() => undo({ environmentId, input: { id } }), { kind: "undone" }),
   };
 }
 

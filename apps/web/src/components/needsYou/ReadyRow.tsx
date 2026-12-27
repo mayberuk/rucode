@@ -21,7 +21,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { InboxItem, RowMeta } from "./InboxItem";
+import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import type { InboxReadyItem } from "./useQuestionInbox";
 
 export function ReadyRow(props: {
@@ -30,6 +30,8 @@ export function ReadyRow(props: {
   environmentName: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Runs once the server has taken it off the list. */
+  onDone?: () => void;
   older?: boolean;
 }) {
   const { item } = props;
@@ -59,24 +61,17 @@ export function ReadyRow(props: {
 
   const done = async () => {
     setSending(true);
-    const input = { environmentId, input: { threadId } };
-    const marked = report(await readyDone(input), gt`Couldn't take it off the list`);
+    const result = await readyDone({ environmentId, input: { threadId } });
+    const marked = report(result, gt`Couldn't take it off the list`);
     setSending(false);
     if (!marked) return;
-    const toastId = toastManager.add({
-      type: "success",
-      title: gt`Taken off the list`,
-      actionProps: {
-        children: gt`Undo`,
-        onClick: () => {
-          toastManager.close(toastId);
-          void readyUndoDone(input).then((result) =>
-            report(result, gt`Couldn't put it back on the list`),
-          );
-        },
-      },
-      data: { actionVariant: "outline" },
-    });
+    props.onDone?.();
+  };
+  const undo = async () => {
+    setSending(true);
+    const result = await readyUndoDone({ environmentId, input: { threadId } });
+    report(result, gt`Couldn't put it back on the list`);
+    setSending(false);
   };
 
   const title = item.what ?? item.threadTitle;
@@ -94,6 +89,21 @@ export function ReadyRow(props: {
   const settled = item.settled && shell?.settledOverride !== "active";
   const link = item.link !== null && /^https?:\/\//i.test(item.link) ? item.link : null;
   const canReport = canOperate && !props.older;
+
+  if (item.doneAt !== null && !props.older) {
+    return (
+      <Receipt
+        title={title}
+        action={
+          <Button size="sm-touch" variant="outline" disabled={sending} onClick={() => void undo()}>
+            {gt`Undo`}
+          </Button>
+        }
+      >
+        {isNight ? gt`Taken off the list` : gt`You said it works`}
+      </Receipt>
+    );
+  }
 
   return (
     <InboxItem
@@ -119,7 +129,7 @@ export function ReadyRow(props: {
           >
             {item.failed
               ? gt`This stopped with an error overnight.`
-              : gt`This finished overnight. Its thread says what changed.`}
+              : gt`This finished overnight. Its chat says what changed.`}
           </p>
         ) : null}
         {item.how ? (
@@ -135,7 +145,7 @@ export function ReadyRow(props: {
                 <li key={`${place}:${name}`} className="wrap-anywhere">
                   {checked
                     ? gt`Installed on ${{ place }}: ${{ copy }}`
-                    : gt`Not confirmed on ${{ place }}: ${{ copy }}`}
+                    : gt`Should be on ${{ place }}, but not checked: ${{ copy }}`}
                 </li>
               );
             })}
@@ -160,7 +170,7 @@ export function ReadyRow(props: {
               {gt`Open the page`}
             </Button>
           ) : isNight ? (
-            <Button onClick={openThread}>{gt`Open thread`}</Button>
+            <Button onClick={openThread}>{gt`Open chat`}</Button>
           ) : null}
           {!canReport ? null : isNight ? (
             <Button variant="secondary" disabled={sending} onClick={() => void done()}>
@@ -187,7 +197,7 @@ export function ReadyRow(props: {
             {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0 empty:hidden">
           {isNight ? null : (
             <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
               <MessageSquareIcon aria-hidden className="me-1 size-3.5" />

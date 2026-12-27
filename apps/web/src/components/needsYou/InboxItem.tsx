@@ -1,7 +1,8 @@
-import { ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
@@ -19,6 +20,44 @@ export function RowMeta({ urgent = false, children }: { urgent?: boolean; childr
     >
       {children}
     </span>
+  );
+}
+
+/** What the person just did with an item, in the place where it stood. */
+export function Receipt(props: {
+  title: string;
+  saving?: boolean;
+  problem?: string | null;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn(ROW_CLASS, "items-center")}>
+      <span className="flex size-4 shrink-0 text-success">
+        {props.saving ? (
+          <Spinner className="size-4" />
+        ) : (
+          <CheckIcon aria-hidden className="size-4" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span
+          dir={textDirection(props.title)}
+          className="line-clamp-1 text-muted-foreground wrap-anywhere"
+        >
+          {props.title}
+        </span>
+        <span role="status" className="block wrap-anywhere">
+          {props.children}
+        </span>
+        {props.problem ? (
+          <span role="alert" className="block text-destructive-foreground wrap-anywhere">
+            {props.problem}
+          </span>
+        ) : null}
+      </span>
+      {props.action}
+    </div>
   );
 }
 

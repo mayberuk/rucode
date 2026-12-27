@@ -6,18 +6,15 @@ import {
 } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
-import { InboxItem, ROW_CLASS, RowMeta } from "./InboxItem";
+import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import { QuestionDetail } from "./QuestionDetail";
-import { useQuestionAnswer } from "./useQuestionAnswer";
+import { type AnswerListener, useQuestionAnswer } from "./useQuestionAnswer";
 import type { InboxQuestion } from "./useQuestionInbox";
 
 const everySecond = (onChange: () => void) => {
@@ -53,39 +50,41 @@ function Answered(props: {
   const { pending } = question;
   const gt = useGT();
   return (
-    <div className={cn(ROW_CLASS, "items-center")}>
-      <span className="flex size-4 shrink-0 text-success">
-        {pending ? <CheckIcon aria-hidden className="size-4" /> : <Spinner className="size-4" />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span
-          dir={textDirection(props.headline)}
-          className="line-clamp-1 text-muted-foreground wrap-anywhere"
-        >
-          {props.headline}
-        </span>
-        <span role="status" className="block wrap-anywhere">
-          {pending
-            ? gt`You answered “${{ answer: pending.label }}”`
-            : answer.closing
-              ? gt`Closing. Nothing is picked.`
-              : gt`Saving your answer`}
-        </span>
-        {answer.problem ? (
-          <span role="alert" className="block text-destructive-foreground wrap-anywhere">
-            {answer.problem}
-          </span>
-        ) : null}
-      </span>
-      {pending && !answer.readOnly ? (
-        <UndoButton
-          environmentId={question.environmentId}
-          until={pending.until}
-          disabled={answer.undoing}
-          onUndo={answer.undo}
-        />
-      ) : null}
-    </div>
+    <Receipt
+      title={props.headline}
+      saving={pending === null}
+      problem={answer.problem}
+      action={
+        pending && !answer.readOnly ? (
+          <UndoButton
+            environmentId={question.environmentId}
+            until={pending.until}
+            disabled={answer.undoing}
+            onUndo={answer.undo}
+          />
+        ) : null
+      }
+    >
+      {pending
+        ? gt`You answered “${{ answer: pending.label }}”`
+        : answer.closing
+          ? gt`Closing. Nothing is picked.`
+          : gt`Saving your answer`}
+    </Receipt>
+  );
+}
+
+/** A question that has left the list since the person answered or closed it here. */
+export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: string | null }) {
+  const { question, optionKey } = props;
+  const gt = useGT();
+  const label = question.options.find(({ key }) => key === optionKey)?.label;
+  return (
+    <Receipt title={splitQuestion(question.question).headline}>
+      {label === undefined
+        ? gt`Closed. Nothing is picked.`
+        : gt`You answered “${{ answer: label }}”`}
+    </Receipt>
   );
 }
 
@@ -96,12 +95,12 @@ export function QuestionRow(props: {
   laterIn?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAnswered: () => void;
+  onAnswer: AnswerListener;
 }) {
   const { question } = props;
   const gt = useGT();
   const now = Date.parse(`${useNowMinute()}:00Z`);
-  const answer = useQuestionAnswer(question, props.onAnswered);
+  const answer = useQuestionAnswer(question, props.onAnswer);
   const { headline, rest } = splitQuestion(question.question);
   if (question.pending !== null || answer.recording) {
     return <Answered headline={headline} question={question} answer={answer} />;

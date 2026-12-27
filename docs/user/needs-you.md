@@ -40,7 +40,8 @@ finish a piece of work.
 Choose an answer, or press its number. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
 with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
-chat and passed on. While an answer is held, **Undo** shows the seconds left.
+chat and passed on. While an answer is held, **Undo** shows the seconds left. Your last answer stays in
+its place until you leave the page.
 
 If the question was already closed with another answer, a short correction follows yours in the
 chat.
@@ -49,8 +50,10 @@ chat.
 
 Some questions, such as spending or a release, need your own decision. A chat message never approves
 one: press its button. Your answer is recorded first, and the thread that asked hears of it after
-that. If it is refused, nothing is posted, and the question shows why. A few of these can be
-answered only in a terminal, and the question then shows the command to run.
+that. If it is refused, nothing is posted, and the question shows why.
+
+dispatch takes some of these answers only from a terminal. The question says so above its answers, and
+choosing one shows the command to run.
 
 ### Type yes
 
@@ -66,7 +69,7 @@ the thread that asked. If your yes can't be used, the list says why, and you can
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-**Installed on** means the version was checked. **Not confirmed on** means only the thread's word.
+**Installed on** means the version was checked. **Should be on** means only the thread's word.
 
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.

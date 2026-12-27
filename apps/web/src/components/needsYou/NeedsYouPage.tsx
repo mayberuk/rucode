@@ -22,9 +22,10 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
 import { ChatRow, LaterWorkRow } from "./ChatRow";
-import { QuestionRow } from "./QuestionRow";
+import { AnsweredEarlier, QuestionRow } from "./QuestionRow";
 import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
+import type { AnswerListener } from "./useQuestionAnswer";
 import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
 import { useWaitingChats, type WaitingChat } from "./useWaitingChats";
 
@@ -161,7 +162,10 @@ function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
       if (status === "dp-too-old") {
         return { environmentId, text: gt`dispatch on ${{ name }} is too old`, retry: false };
       }
-      const failure = gt`Couldn't read the questions on ${{ name }}`;
+      const failure =
+        asOf === null
+          ? gt`Couldn't read the questions on ${{ name }}`
+          : gt`Couldn't refresh the questions on ${{ name }}`;
       return {
         environmentId,
         text:
@@ -240,16 +244,34 @@ function groupByProject(
   return [...groups.values()];
 }
 
+/** The last question answered or closed on this visit. */
+interface Given {
+  readonly question: InboxQuestion;
+  readonly optionKey: string | null;
+  /** Where it stood in its list. */
+  readonly index: number;
+  readonly later: boolean;
+}
+
 function Questions(props: {
   inbox: Inbox;
   opener: Opener;
-  onAnswered: (key: string) => void;
+  onAnswer: (question: InboxQuestion, event: Parameters<AnswerListener>[0]) => void;
+  /** Set once it has left the list, where it then stands as answered. */
+  given: Given | null;
   items: ReadonlyArray<InboxQuestion>;
   laterIn?: ProjectOf;
 }) {
   const { inbox, opener } = props;
   return props.items.map((question) => {
     const key = questionKey(question);
+    if (question === props.given?.question) {
+      return (
+        <li key={key}>
+          <AnsweredEarlier question={question} optionKey={props.given.optionKey} />
+        </li>
+      );
+    }
     return (
       <li key={key} data-question={question.id} data-inbox-item={key}>
         <QuestionRow
@@ -262,7 +284,7 @@ function Questions(props: {
             : {})}
           open={opener.isOpen(key)}
           onOpenChange={(open) => opener.set(key, open)}
-          onAnswered={() => props.onAnswered(key)}
+          onAnswer={(event) => props.onAnswer(question, event)}
         />
       </li>
     );
@@ -338,7 +360,10 @@ function ReadyView() {
   // Undefined until the user opens or closes something; null keeps everything closed.
   const [chosen, setChosen] = useState<string | null>();
 
+  const [marked, setMarked] = useState<string | null>(null);
+
   const ready = view.ready.filter((item) => item.doneAt === null);
+  const shown = view.ready.filter((item) => item.doneAt === null || readyKey(item) === marked);
   const [first] = ready;
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
   const opener: Opener = {
@@ -353,9 +378,9 @@ function ReadyView() {
       title={gt`Ready to try`}
       count={ready.length > 0 ? `${ready.length}` : null}
     >
-      {ready.length > 0 ? (
+      {shown.length > 0 ? (
         <ul className="pt-2">
-          {ready.map((item) => {
+          {shown.map((item) => {
             const key = readyKey(item);
             return (
               <li key={key}>
@@ -365,17 +390,19 @@ function ReadyView() {
                   environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
                   open={opener.isOpen(key)}
                   onOpenChange={(open) => opener.set(key, open)}
+                  onDone={() => setMarked(key)}
                 />
               </li>
             );
           })}
         </ul>
-      ) : readEverything(inbox) ? (
+      ) : null}
+      {ready.length === 0 && readEverything(inbox) ? (
         <PageEmptyState
           className="py-24"
           icon={<CircleCheckIcon />}
           title={gt`Nothing to try right now`}
-          description={gt`Finished work shows up here once you can try it, and says how.`}
+          description={gt`Finished work shows up here once you can try it.`}
         />
       ) : null}
       {view.olderTotal > 0 ? (
@@ -397,6 +424,12 @@ function QuestionsView() {
   // Undefined until the user opens or closes something; null keeps everything closed.
   const [chosen, setChosen] = useState<string | null>();
 
+  const [given, setGiven] = useState<Given | null>(null);
+  const isListed = (list: ReadonlyArray<InboxQuestion>) =>
+    given !== null &&
+    list.some((question) => questionKey(question) === questionKey(given.question));
+  const gone = isListed(view.questions) || isListed(view.later) ? null : given;
+
   const waiting = view.needsYou + chats.length;
   const questions = soonestFirst(view.questions, now);
   const unanswered = questions.filter(
@@ -408,21 +441,35 @@ function QuestionsView() {
     isOpen: (key) => key === openKey,
     set: (key, open) => setChosen(open ? key : null),
   };
-  const answered = (key: string) => {
+  const answered = (
+    question: InboxQuestion,
+    event: Parameters<AnswerListener>[0],
+    later = false,
+  ) => {
+    if (event.kind === "undone") return setGiven(null);
+    const key = questionKey(question);
+    const index = (later ? view.later : questions).findIndex((item) => questionKey(item) === key);
     const column = document.querySelector('[data-page="needs-you"]');
     const item = column?.querySelector(`[data-inbox-item="${CSS.escape(key)}"]`);
     const focused = document.activeElement;
     // The browser drops the focus of a pressed answer once its button is disabled.
     const hadFocus = focused === document.body || (item?.contains(focused) ?? false);
     const next = unanswered.find((question) => questionKey(question) !== key);
-    flushSync(() =>
+    flushSync(() => {
+      setGiven({ question, optionKey: event.optionKey, index, later });
       setChosen((current) =>
         current !== undefined && current !== key ? current : next && questionKey(next),
-      ),
-    );
+      );
+    });
     if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
   };
 
+  const withGone = (list: ReadonlyArray<InboxQuestion>, inLater: boolean) =>
+    gone === null || gone.later !== inLater
+      ? list
+      : list.toSpliced(Math.max(0, gone.index), 0, gone.question);
+  const shown = withGone(questions, false);
+  const later = withGone(view.later, true);
   const nothingWaiting = waiting === 0 && view.questions.length === 0 && readEverything(inbox);
 
   return (
@@ -438,7 +485,7 @@ function QuestionsView() {
           <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
         </div>
       ) : null}
-      {groupByProject(questions, chats, projectOf).map((group) => (
+      {groupByProject(shown, chats, projectOf).map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
           <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
             {group.project ? (
@@ -454,7 +501,8 @@ function QuestionsView() {
             <Questions
               inbox={inbox}
               opener={opener}
-              onAnswered={answered}
+              onAnswer={answered}
+              given={gone}
               items={group.questions}
             />
             {group.chats.map((chat) => (
@@ -479,15 +527,16 @@ function QuestionsView() {
           ) : null}
         </PageEmptyState>
       ) : null}
-      {view.later.length + view.laterWork.length > 0 ? (
+      {later.length + view.laterWork.length > 0 ? (
         <div className="pt-8">
-          <Fold label={gt`For later`}>
+          <Fold label={gt`For later: nothing to do yet`}>
             <ul>
               <Questions
                 inbox={inbox}
                 opener={opener}
-                onAnswered={answered}
-                items={view.later}
+                onAnswer={(question, event) => answered(question, event, true)}
+                given={gone}
+                items={later}
                 laterIn={projectOf}
               />
               {view.laterWork.map((work) => (
