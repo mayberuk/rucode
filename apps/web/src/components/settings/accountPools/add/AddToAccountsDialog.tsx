@@ -345,7 +345,7 @@ function AddToAccountsWizard({
       ...current,
       firstKey: current.firstKey ?? entry.key,
       sequence: transition(current, { _tag: "confirmed", entry }),
-      logins: new Map(current.logins).set(target.environmentId, login.name),
+      logins: new Map(current.logins).set(target.environmentId, entry.label ?? login.name),
     });
   }
 
@@ -361,7 +361,7 @@ function AddToAccountsWizard({
     current = {
       ...current,
       firstKey: current.firstKey ?? entry.key,
-      logins: new Map(current.logins).set(target.environmentId, login.name),
+      logins: new Map(current.logins).set(target.environmentId, entry.label ?? login.name),
     };
     const liveBook = registry.get(accountPools.fleetAtom).book;
     const livePool = chosenPool

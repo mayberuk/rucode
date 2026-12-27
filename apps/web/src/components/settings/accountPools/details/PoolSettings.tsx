@@ -24,10 +24,17 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
-import { reorder, type Display, type Member, type Pool } from "../page/presentation";
+import {
+  hasUnknownSignIns,
+  reorder,
+  type Display,
+  type Member,
+  type Pool,
+} from "../page/presentation";
 import { KeepAmount, SettingSwitch } from "./Controls";
 
 function Forecast({ display, pool }: { display: Display; pool: Pool }) {
+  const m = useMessages();
   const { model, machines } = display;
   const { facts } = model;
   if (!facts) return null;
@@ -35,18 +42,22 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
   const followers = machines.filter((machine) =>
     machine.defaults.some((d) => d.poolId === pool.id),
   );
-  const targets = followers.length
+  const concerned = followers.length
     ? followers
-    : machines.filter((machine) =>
-        facts.signIns.some(
-          (s) =>
-            s.environmentId === machine.environmentId &&
-            (s.status === "signedIn" || s.status === "expiring") &&
-            pool.rows.some((row) => row.accountKey === s.accountKey),
-        ),
+    : machines.filter(
+        (machine) =>
+          hasUnknownSignIns(machine) ||
+          facts.signIns.some(
+            (s) =>
+              s.environmentId === machine.environmentId &&
+              (s.status === "signedIn" || s.status === "expiring") &&
+              pool.rows.some((row) => row.accountKey === s.accountKey),
+          ),
       );
+  const notUpdated = concerned.filter(hasUnknownSignIns);
+  const known = concerned.filter((machine) => !hasUnknownSignIns(machine));
   const groups = new Map<string, { labels: string[]; runs: Runs }>();
-  for (const machine of targets.length ? targets : [null]) {
+  for (const machine of concerned.length ? known : [null]) {
     // A thread only moves to an account signed in on its own machine.
     const signIns = facts.signIns.filter((s) => s.environmentId === machine?.environmentId);
     const forecast = poolForecast({ ...model, facts: { ...facts, signIns } }, pool.id);
@@ -63,7 +74,7 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
     <div className="grid gap-3">
       {[...groups].map(([key, { labels, runs }]) => (
         <div key={key}>
-          {groups.size > 1 && (
+          {(groups.size > 1 || notUpdated.length > 0) && (
             <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
               {labels.join(", ")}
             </h4>
@@ -77,6 +88,16 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
           />
         </div>
       ))}
+      {notUpdated.length > 0 && (
+        <div>
+          {groups.size > 0 && (
+            <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
+              {notUpdated.map((machine) => machine.label).join(", ")}
+            </h4>
+          )}
+          <p className="text-foreground/80">{m(copy.page.notUpdatedYet)}</p>
+        </div>
+      )}
     </div>
   );
 }

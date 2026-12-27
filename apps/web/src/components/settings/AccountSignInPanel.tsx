@@ -310,7 +310,7 @@ export function AccountSignInPanel({
           {m(accountPoolCopy.errors.editOutcomeUnknown)}
         </p>
         {allowStart ? (
-          <Button size="sm" variant="outline" disabled={query.isPending} onClick={checked}>
+          <Button size="sm" variant="outline" onClick={checked}>
             <T>Check again</T>
           </Button>
         ) : null}

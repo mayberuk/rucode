@@ -187,8 +187,11 @@ export function MemberRow({
         >
           {accountLabel(account)}
         </span>
-        {current && !problem && (
+        {current && !problem && !row.signInUnknown && (
           <span className="block text-xs text-foreground/85">{m(copy.menu.nextTurn)}</span>
+        )}
+        {row.signInUnknown && (
+          <span className="block text-xs text-foreground/85">{m(copy.page.notUpdatedYet)}</span>
         )}
         {problem && (
           <span className="block text-xs text-warning-foreground">

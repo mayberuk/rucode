@@ -17,7 +17,7 @@ import { useState } from "react";
 
 export type PageModel = ReturnType<typeof accountPoolPageModel>;
 export type Pool = PageModel["pools"][number];
-export type Member = Pool["rows"][number];
+export type Member = Pool["rows"][number] & { signInUnknown?: boolean };
 export type Account = PageModel["accounts"][number];
 export type Selection = AccountPoolSelection;
 export type Machine = PageModel["machines"][number] & {
@@ -71,6 +71,14 @@ export type Display = PageProps & {
   openDialog: (target: DialogTarget) => void;
 };
 
+/** Offline, loading, failed or too old: what this client knows about the machine is not current. */
+export const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) =>
+  typeof snapshot === "string";
+
+/** Its sign-ins are unknown until its accounts arrive, which is also the only source of `scope`. */
+export const hasUnknownSignIns = (machine: Pick<Machine, "snapshot" | "scope">) =>
+  isNotUpdated(machine) || machine.scope === null;
+
 export const providerName = (provider: AccountProvider) =>
   provider === "codex" ? "Codex" : "Claude";
 
@@ -100,20 +108,25 @@ function machineDefaults(
 }
 
 export function usePageMachines(model: PageModel, info: PageProps["machineInfo"]) {
-  const [last, setLast] = useState<{ model: PageModel; machines: ReadonlyArray<Machine> } | null>(
-    null,
-  );
+  const [last, setLast] = useState<{
+    model: PageModel;
+    seen: ReadonlyMap<EnvironmentId, Machine["defaults"]>;
+  } | null>(null);
+  const seen = new Map(last?.seen);
   const machines = model.machines.map((machine) => {
-    const { environmentId, snapshot } = machine;
-    const previous = last?.machines.find((m) => m.environmentId === environmentId);
+    const { environmentId } = machine;
+    const notUpdated = isNotUpdated(machine);
+    // An offline machine's sign-ins are gone, so its line can only come from when it was connected.
     const defaults =
-      (typeof snapshot === "string" || last?.model === model) && previous
-        ? previous.defaults
-        : machineDefaults(model, environmentId);
-    return { ...machine, ...info(environmentId), defaults };
+      (notUpdated ? last?.seen.get(environmentId) : undefined) ??
+      machineDefaults(model, environmentId);
+    const about = info(environmentId);
+    if (!hasUnknownSignIns({ ...machine, ...about }) && model.facts) {
+      seen.set(environmentId, defaults);
+    }
+    return { ...machine, ...about, manageable: about.manageable && !notUpdated, defaults };
   });
-  // A live peer can change defaults and usage while this machine is disconnected.
-  if (last?.model !== model) setLast({ model, machines });
+  if (last?.model !== model) setLast({ model, seen });
   return machines;
 }
 

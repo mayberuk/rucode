@@ -472,6 +472,23 @@ it.each(["Use as a new account", "Skip", "Finish later"] as const)(
   },
 );
 
+it("names a just-added account by its saved name when the next machine differs", async () => {
+  await using test = await setup({ second: "connected" });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios", "Work box"]);
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.first.signedIn(personal, "allowed", false));
+  await expect.element(codeField()).toBeVisible();
+  await act(() => test.second.signedIn(company, "allowed", false));
+  await expect
+    .element(dialog().getByRole("alert"))
+    .toHaveTextContent("Signed in asWork org · TeamExpectedMy account");
+});
+
 it("makes the observed owner crossing explicit after the pre-sign-in warning", async () => {
   await page.viewport(390, 844);
   await using test = await setup({ companyPool: true });
@@ -622,6 +639,26 @@ it("starts the sign-in again after a lost answer to starting it", async () => {
   await userEvent.click(action("Check again"));
   await expect.element(codeField()).toBeVisible();
   expect(attempts).toBe(2);
+});
+
+it("reads the sign-in again after a lost answer to submitting the code", async () => {
+  await using test = await setup();
+  using _lost = answerRpc(WS_METHODS.providerAuthComplete, () =>
+    Effect.die(new Error("Connection lost.")),
+  );
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+  );
+  await start(["Render scenarios"]);
+  await userEvent.fill(codeField(), inventedCode);
+  await userEvent.click(action("Continue"));
+  await expect.element(dialog().getByText("The change may not have been saved.")).toBeVisible();
+  const before = test.first.authSubscriptions();
+  await userEvent.click(action("Check again"));
+  await expect.element(codeField()).toBeVisible();
+  expect(test.first.authSubscriptions()).toBe(before + 1);
 });
 
 it("continues when checking a registration whose answer was lost finds it saved", async () => {

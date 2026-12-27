@@ -14,6 +14,7 @@ import { PoolDialogs } from "../details/PoolDialogs";
 import { PoolCanvas } from "./PoolCanvas";
 import { PoolsList } from "./PoolRows";
 import {
+  hasUnknownSignIns,
   providerName,
   usePageMachines,
   type Display,
@@ -202,9 +203,15 @@ export function AccountPoolsPage(props: PageProps) {
   useEffect(() => {
     if (gone) closeSheet();
   }, [gone]);
+  const someSignInsUnknown = machines.some(hasUnknownSignIns);
   const pools = model.pools.map((pool) => {
-    const rows = pool.rows;
-    if (!rows.some((row) => !row.backup && row.block !== null)) return pool;
+    // A machine with unknown sign-ins may hold this one, so its absence proves nothing.
+    const rows = pool.rows.map((row) =>
+      someSignInsUnknown && row.block === "signedOut"
+        ? { ...row, block: null, signInUnknown: true }
+        : row,
+    );
+    if (!rows.some((row) => !row.backup && row.block !== null)) return { ...pool, rows };
     return {
       ...pool,
       rows: [
@@ -213,17 +220,15 @@ export function AccountPoolsPage(props: PageProps) {
       ],
     };
   });
+  const unsettled =
+    editState?._tag === "pending" || editState?._tag === "loading" || editState?._tag === "unknown";
   const display: Display = {
     ...props,
     model: { ...model, pools },
     machines,
     onSelect: select,
     openDialog: setDialog,
-    disabled:
-      model.readOnly ||
-      editState?._tag === "pending" ||
-      editState?._tag === "loading" ||
-      model.state._tag === "loading",
+    disabled: model.readOnly || unsettled || model.state._tag === "loading",
     accountLabel: (a) =>
       a.settings.name ??
       props.accountName?.(a.key) ??
@@ -310,11 +315,14 @@ export function AccountPoolsPage(props: PageProps) {
           {m(copy.firstOpen.converting)}
         </p>
       ) : !hasData && undone ? (
-        <Empty>
-          <Button onClick={() => props.onConversion("convertAgain")}>
-            {m(copy.firstOpen.convertAgain)}
-          </Button>
-        </Empty>
+        <>
+          {editState && editState._tag !== "saved" && status}
+          <Empty>
+            <Button disabled={unsettled} onClick={() => props.onConversion("convertAgain")}>
+              {m(copy.firstOpen.convertAgain)}
+            </Button>
+          </Empty>
+        </>
       ) : (
         status
       )}

@@ -7,7 +7,14 @@ import { SignOutControls } from "../../SignInInspectorPanel";
 import { machineScopeText } from "../../accountsInspector.logic";
 import { fiveHourMeter } from "../../accountsCanvas.logic";
 import { Meter } from "../page/PoolRows";
-import type { Account, Display, Machine, Member, Pool } from "../page/presentation";
+import {
+  hasUnknownSignIns,
+  type Account,
+  type Display,
+  type Machine,
+  type Member,
+  type Pool,
+} from "../page/presentation";
 import { Choice, KeepAmount, SettingSwitch } from "./Controls";
 
 function SignInRow({
@@ -22,14 +29,14 @@ function SignInRow({
   byMachine?: boolean;
 }) {
   const m = useMessages();
-  const { environmentId, label, manageable, snapshot } = machine;
+  const { environmentId, label, manageable } = machine;
   const { model, disabled, accountLabel, onAddAccount } = display;
   const signIns =
     model.facts?.signIns.filter(
       (s) => s.accountKey === account.key && s.environmentId === environmentId,
     ) ?? [];
   const name = accountLabel(account);
-  const enabled = !disabled && manageable && typeof snapshot !== "string";
+  const enabled = !disabled && manageable;
   const heading = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       {byMachine ? (
@@ -40,7 +47,7 @@ function SignInRow({
       <span dir="auto">{byMachine ? name : label}</span>
     </span>
   );
-  if (typeof snapshot === "string")
+  if (hasUnknownSignIns(machine))
     return (
       <div className="flex min-h-11 items-center gap-2">
         {heading}
