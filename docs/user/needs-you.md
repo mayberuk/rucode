@@ -31,12 +31,12 @@ your answer still does.
 
 **For later** at the end of the page holds steps that are planned but not due. They are not counted.
 A step moves up by itself when it becomes due. One recorded by an older dispatch can't tell when it
-is due, so look there when you finish a piece of work.
+is due, so look there when you finish a piece of work. **Answer it early** shows its answers.
 
 ## Answer
 
 Choose an answer, or press its number. If the question asks you to judge something, open that first
-with the button above the answers. Choose **Drop this question** if it no longer matters. An answer
+with the button above the answers. Choose **Close without answering** if it no longer matters. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left.
 

@@ -74,14 +74,12 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
                 <span dir={textDirection(option.label)}>{option.label}</span>
                 {question.wouldPick === option.key ? (
-                  <span className="ms-2 font-normal text-muted-foreground text-xs">
-                    {gt`Suggested`}
-                  </span>
+                  <span className="ms-2 font-normal text-xs">{gt`Suggested`}</span>
                 ) : null}
                 {option.effect ? (
                   <span
                     dir={textDirection(option.effect)}
-                    className="block font-normal text-muted-foreground text-xs leading-5"
+                    className="block font-normal text-xs leading-5"
                   >
                     {option.effect}
                   </span>
@@ -124,7 +122,7 @@ export function QuestionDetail(props: {
   showSource?: boolean;
   /** Whether the number keys answer it. */
   digits?: boolean;
-  /** Nobody can act on it yet. */
+  /** Nobody can act on it yet, so its answers stay out of sight until asked for. */
   later?: boolean;
 }) {
   const { question, answer, rest = "", showSource = true, digits = false, later = false } = props;
@@ -136,6 +134,14 @@ export function QuestionDetail(props: {
   const openLink = useOpenLink(null);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const now = Date.parse(`${useNowMinute()}:00Z`);
+
+  const [early, setEarly] = useState(false);
+  const answers =
+    answer.readOnly || question.options.length === 0
+      ? "none"
+      : later && !early
+        ? "folded"
+        : "shown";
 
   const openThread = (threadId: ThreadId) =>
     void navigate({
@@ -269,9 +275,7 @@ export function QuestionDetail(props: {
           </Button>
         </div>
       ) : null}
-      {!answer.readOnly && question.options.length > 0 ? (
-        <Answers question={question} answer={answer} digits={digits} />
-      ) : null}
+      {answers === "shown" ? <Answers question={question} answer={answer} digits={digits} /> : null}
       {answer.problem ? (
         <p
           role="alert"
@@ -295,15 +299,21 @@ export function QuestionDetail(props: {
         {source}
         {props.environmentName ? <span>{props.environmentName}</span> : null}
         {answer.readOnly ? null : (
-          <InlineButton
-            tone="muted"
-            touchTarget="padded"
-            className="ms-auto"
-            disabled={answer.busy}
-            onClick={answer.drop}
-          >
-            {later ? gt`No longer needed` : gt`Drop this question`}
-          </InlineButton>
+          <span className="ms-auto flex flex-wrap items-center gap-x-4 pointer-coarse:gap-x-1">
+            {answers === "folded" ? (
+              <InlineButton tone="muted" touchTarget="padded" onClick={() => setEarly(true)}>
+                {gt`Answer it early`}
+              </InlineButton>
+            ) : null}
+            <InlineButton
+              tone="muted"
+              touchTarget="padded"
+              disabled={answer.busy}
+              onClick={answer.drop}
+            >
+              {later ? gt`No longer needed` : gt`Close without answering`}
+            </InlineButton>
+          </span>
         )}
       </div>
     </div>

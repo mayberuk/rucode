@@ -149,6 +149,7 @@ export function ReadyRow(props: {
         <div className="flex flex-wrap items-center gap-2">
           {link ? (
             <Button
+              className="max-sm:w-full"
               onClick={() =>
                 void openLink(link).catch(() =>
                   toastManager.add({ type: "error", title: gt`Could not open the link` }),
@@ -182,7 +183,7 @@ export function ReadyRow(props: {
         </div>
         {canReport && !isNight ? (
           <p className="text-muted-foreground text-xs">
-            {gt`It stays here until you answer. “It doesn't work” opens its chat, so you can say what is wrong.`}
+            {gt`“It works” takes it off the list. “It doesn't work” opens its chat, so you can say what is wrong.`}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">

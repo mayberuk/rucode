@@ -229,7 +229,7 @@ describe("answering", () => {
 
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
     await expect.element(text("Saving your answer")).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Drop this question"]) {
+    for (const name of ["Merge it", "Wait", "Close without answering"]) {
       await expect.element(button(name)).not.toBeInTheDocument();
     }
 
@@ -257,7 +257,7 @@ describe("answering", () => {
       },
     });
     await expect.element(text("Should we merge q1?")).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Drop this question"]) {
+    for (const name of ["Merge it", "Wait", "Close without answering"]) {
       expect(button(name).elements()).toHaveLength(1);
     }
 
@@ -271,7 +271,7 @@ describe("answering", () => {
 
   it("drops a question with no option", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
-    await userEvent.click(button("Drop this question"));
+    await userEvent.click(button("Close without answering"));
     await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
     expect(app.calls.answer).toEqual([]);
   });
@@ -576,6 +576,9 @@ describe("a question row", () => {
       .element(text("Nothing to do yet. This comes after the next release."))
       .toBeVisible();
     await expect.element(button("No longer needed")).toBeVisible();
+    await expect.element(button("Merge it")).not.toBeInTheDocument();
+    await userEvent.click(button("Answer it early"));
+    await expect.element(button("Merge it")).toBeEnabled();
   });
 
   it("stands in another card without its source or number keys", async () => {
@@ -616,7 +619,7 @@ describe("a question row", () => {
     });
     await expect.element(text("Should we merge remote?")).toBeVisible();
     await expect.element(text("laptop").first()).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Drop this question", "It works", "Unsettle"]) {
+    for (const name of ["Merge it", "Wait", "Close without answering", "It works", "Unsettle"]) {
       await expect.element(button(name)).not.toBeInTheDocument();
     }
   });
