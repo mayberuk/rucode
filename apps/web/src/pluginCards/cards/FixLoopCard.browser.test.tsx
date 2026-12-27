@@ -135,7 +135,7 @@ const question: QuestionInboxItem = {
 
 const widenOption = {
   key: "widen",
-  label: "give the task the file and try once more; first run: dp wave widen 3",
+  label: `give the task the file and try once more; first run: dp wave widen 3 --phase ticket --path ${"long/directory/".repeat(12)}watcher.ts --reason 'the fix of a review finding needs it' --part ui`,
 } as const;
 
 const inbox = (questions: ReadonlyArray<QuestionInboxItem> = [question]): QuestionInboxState => ({
@@ -419,6 +419,17 @@ it.each([
   const fault = getComputedStyle(region.getByText(faultText, { exact: true }).element());
   expect(parseFloat(task.fontSize)).toBeLessThan(parseFloat(fault.fontSize));
   expect(task.color).not.toBe(fault.color);
+  const currentLabel = region.getByRole("listitem").last().element().querySelector("strong");
+  if (state === "fixing" || state === "checking" || state === "reviewing") {
+    expect(currentLabel?.textContent).toBe(`Try 2, ${label}`);
+    const previous = region.getByText("Try 1, still there · 5 min", { exact: true }).element();
+    const previousStyle = getComputedStyle(previous);
+    const currentStyle = getComputedStyle(currentLabel!);
+    expect(Number(currentStyle.fontWeight)).toBeGreaterThan(Number(previousStyle.fontWeight));
+    expect(currentStyle.color).not.toBe(previousStyle.color);
+  } else {
+    expect(currentLabel).toBeNull();
+  }
   expect(screen.getByRole("list").element().textContent).toBe(
     `Try 1, still there · 5 minTry 2, ${label} · ${state === "fixed" || state === "failed" ? "under a minute" : "just started"}`,
   );
@@ -504,6 +515,7 @@ it.each(["light", "dark"])(
     container.classList.toggle("dark", theme === "dark");
     const value = {
       ...asked,
+      asked: { ...asked.asked!, widenFiles: ["watcher.ts", "owner's notes.ts", "rename.ts"] },
       faults: [
         { ...asked.faults[0]!, text: "Closing a ticket leaves the list hidden" },
         {
@@ -547,12 +559,14 @@ it.each(["light", "dark"])(
     await expect
       .element(
         screen.getByText(
-          "You can choose “one more try”, “the driver goes on by hand”, or “give the task the file and try once more”.",
+          "You can choose “one more try”, “the driver goes on by hand”, or “give the task the files watcher.ts, owner's notes.ts, and rename.ts and try once more”.",
           { exact: false },
         ),
       )
       .toBeVisible();
     expect(region.textContent).not.toContain("dp wave widen");
+    expect(region.textContent).not.toContain("long/directory/");
+    checkFits(screen);
 
     await view.push(inbox([]));
     await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
@@ -605,6 +619,7 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
   using _view = setup(inbox([{ ...question, options: [...question.options, widenOption] }]));
   const value = {
     ...asked,
+    asked: { ...asked.asked!, widenFiles: ["watcher.ts"] },
     faults: [
       { ...asked.faults[0]!, tries: [attempt({ number: 1, state: "failed", endedAt: askedAt })] },
       {
@@ -619,7 +634,7 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
   await expect
     .element(
       screen.getByText(
-        "Un intento no bastó. Puedes elegir «one more try», «the driver goes on by hand» o «give the task the file and try once more».",
+        "Un intento no bastó. Puedes elegir «one more try», «the driver goes on by hand» o «dale a la tarea el archivo watcher.ts y vuelve a intentarlo».",
         { exact: true },
       ),
     )
@@ -629,7 +644,7 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
 it.each([
   ["try-again", "You picked “one more try”"],
   ["take-over", "You picked “the driver goes on by hand”"],
-  ["widen", "You picked “give the task the file and try once more”"],
+  ["widen", "You picked “give the task the file watcher.ts and try once more”"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
   using _view = setup();
@@ -637,6 +652,7 @@ it.each([
     asked: {
       at: askedAt,
       decision,
+      ...(choice === "widen" ? { widenFiles: ["watcher.ts"] } : {}),
       answer: { at: "2026-12-05T09:59:30Z", choice, byPerson: true },
     },
     faults: [

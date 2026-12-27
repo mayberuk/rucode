@@ -228,6 +228,30 @@ describe("tries", () => {
     });
   });
 
+  it.each([
+    ["Phase 4 — The choosing rule", "The choosing rule"],
+    [
+      "Step 8 — The /babysit command, its papers and the release",
+      "The /babysit command, its papers and the release",
+    ],
+    ["Show Phase 4 — The choosing rule", "Show Phase 4 — The choosing rule"],
+  ])("uses the display name for %s in the fault and both title paths", (name, displayName) => {
+    const input = {
+      phases: [{ id: "list", name, wave: 3, tier: "standard" }],
+      step: 3,
+      liveness: "running",
+      nowMs: Date.parse(at(6)),
+    } as const;
+    expect(fixLoopOf({ ...input, rows: [opened(5, "list", FAULT)] })).toMatchObject({
+      title: displayName,
+      faults: [{ task: displayName }],
+    });
+    expect(fixLoopOf({ ...input, rows: [opened(5, "unknown", FAULT)] })).toMatchObject({
+      title: displayName,
+      faults: [{ task: "" }],
+    });
+  });
+
   it("takes the title from the first task with a fault that the plan names", () => {
     const rows = [
       opened(5, "T-99", FAULT),

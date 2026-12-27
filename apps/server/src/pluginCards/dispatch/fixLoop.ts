@@ -179,8 +179,11 @@ export function fixLoopOf(input: {
     gateFailedAt = gate.ts;
   }
 
-  const nameOf = (taskId: string) => input.phases.find((phase) => phase.id === taskId)?.name;
-  const firstOfStep = input.phases.find((phase) => phase.wave === input.step)?.name;
+  const displayName = (name: string | undefined) =>
+    name?.replace(/^(?:Phase|Step)\s+\d+\s+—\s+/, "");
+  const nameOf = (taskId: string) =>
+    displayName(input.phases.find((phase) => phase.id === taskId)?.name);
+  const firstOfStep = displayName(input.phases.find((phase) => phase.wave === input.step)?.name);
   return {
     ...loop,
     step: input.step,

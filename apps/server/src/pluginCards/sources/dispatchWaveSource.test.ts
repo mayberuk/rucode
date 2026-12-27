@@ -1941,6 +1941,78 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
       }),
     );
 
+    it.effect("keeps only the widen file names before and after a person chooses it", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const fs = yield* FileSystem.FileSystem;
+        const decisionDir = `${h.work}/decisions`;
+        yield* fs.makeDirectory(decisionDir);
+        const id = "d-widen";
+        const kind = "fix-loop";
+        const askedAt = "2026-11-21T10:30:00Z";
+        const reason = "--reason 'the fix of a review finding needs it' --part ui";
+        const commands = [
+          `dp wave widen 2 --phase 3 --path ${"long/directory/".repeat(12)}watcher.ts ${reason}`,
+          `dp wave widen 2 --phase 3 --path 'tests/owner'"'"'s notes.ts' ${reason}`,
+          `dp wave widen 2 --phase 3 --path 'test/data && cases/rename.ts' ${reason}`,
+        ];
+        yield* fs.writeFileString(
+          `${decisionDir}/${id}.json`,
+          JSON.stringify({
+            schema: "decision/1",
+            id,
+            kind,
+            part: "ui",
+            wave: 2,
+            phase: "3",
+            question: "Try once more?",
+            options: [
+              {
+                key: "widen",
+                label: `give the task the file and try once more; first run: ${commands.join(" && ")}`,
+                command: "",
+              },
+            ],
+            default: "",
+            defaultReason: "",
+            raisedAt: askedAt,
+            applyAfter: "0001-01-01T00:00:00Z",
+            state: "open",
+            choice: "",
+            chosenBy: "",
+            resolvedAt: "",
+          }),
+        );
+        yield* h.appendFeed(
+          loopOpened(h.root) +
+            openedRow(h.root, { id, kind, event: "decision-raised", ts: askedAt }) +
+            loopRow(h.root, "fixloop-settled", askedAt, {
+              state: "stuck",
+              reason: "outside",
+              decision: id,
+            }),
+        );
+        const widenFiles = ["watcher.ts", "owner's notes.ts", "rename.ts"];
+        expect((yield* h.runData()).fixLoop?.asked).toMatchObject({ widenFiles, answer: null });
+
+        yield* h.appendFeed(
+          openedRow(h.root, {
+            id,
+            kind,
+            event: "decision-resolved",
+            ts: "2026-11-21T10:40:00Z",
+            state: "answered",
+            choice: "widen",
+            chosen_by: "person",
+          }),
+        );
+        expect((yield* h.runData()).fixLoop?.asked).toMatchObject({
+          widenFiles,
+          answer: { choice: "widen", byPerson: true },
+        });
+      }),
+    );
+
     it.effect("keeps the current decision and answer when the trail fills", () =>
       Effect.gen(function* () {
         const h = yield* loopSetup();

@@ -19,6 +19,7 @@ import type {
 } from "../core/PluginCardSource.ts";
 import { procStatStartTime } from "../../cliSessions/registryEntry.ts";
 import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
+import { readFixLoopWidenFiles } from "../dispatch/decisionRecord.ts";
 import {
   endedClean,
   type FixLoopTrailRow,
@@ -409,9 +410,19 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     const entry = snapshot === null ? null : findPart(snapshot, part, wave);
     const trail = trails.get(trailKey({ dir, part, wave }));
     const ownEntry = entry?.runId === trail?.run ? entry : null;
-    const fixLoop = trail === undefined ? null : yield* loopOf(trail, ownEntry);
+    let fixLoop = trail === undefined ? null : yield* loopOf(trail, ownEntry);
     const run = snapshot === null ? null : toRunProgressData(snapshot, part, wave, dir);
     if (run === null) return null;
+    const asked = fixLoop?.asked;
+    if (
+      fixLoop !== null &&
+      ownEntry !== null &&
+      asked?.decision != null &&
+      (asked.answer === null || (asked.answer.byPerson && asked.answer.choice === "widen"))
+    ) {
+      const widenFiles = yield* readFixLoopWidenFiles(asked.decision);
+      if (widenFiles.length > 0) fixLoop = { ...fixLoop, asked: { ...asked, widenFiles } };
+    }
     const gateFailedAt = fixLoop?.gateFailedAt;
     const gate =
       gateFailedAt == null

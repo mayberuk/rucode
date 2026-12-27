@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/fix-loop";
 import type { DispatchFixLoop, DispatchFixTry, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, part, plural, useLocale, useMessages } from "gt-react";
+import { msg, part, plural, T, useLocale, useMessages, Var } from "gt-react";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -49,6 +49,20 @@ const PICK_LABELS = new Map<string, string>([
   ["take-over", "the driver goes on by hand"],
   ["widen", "give the task the file and try once more"],
 ]);
+
+function pickLabel(
+  key: string,
+  loop: DispatchFixLoop,
+  locale: string,
+  resolve: MessageResolver,
+): string | undefined {
+  const files = loop.asked?.widenFiles ?? [];
+  if (key !== "widen" || files.length === 0) return PICK_LABELS.get(key);
+  const names = new Intl.ListFormat(locale).format(files);
+  return files.length === 1
+    ? resolve(msg`give the task the file ${{ files: names }} and try once more`)
+    : resolve(msg`give the task the files ${{ files: names }} and try once more`);
+}
 
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
@@ -242,7 +256,19 @@ function TryRow({
         <Icon aria-hidden className="size-3.5" />
       </span>
       <span className="min-w-0 pt-0.5 text-muted-foreground wrap-anywhere">
-        {stopped ? label : resolve(msg`${{ label }} · ${{ elapsed }}`)}
+        {stopped ? (
+          label
+        ) : live ? (
+          <T>
+            <strong className="font-semibold text-info-foreground">
+              <Var>{label}</Var>
+            </strong>
+            {" · "}
+            <Var>{elapsed}</Var>
+          </T>
+        ) : (
+          resolve(msg`${{ label }} · ${{ elapsed }}`)
+        )}
       </span>
     </li>
   );
@@ -258,7 +284,8 @@ function FixLoopTrail({
   resolve: MessageResolver;
 }) {
   const { loop, personPicked } = view;
-  const choice = personPicked === null ? undefined : PICK_LABELS.get(personPicked);
+  const locale = useLocale();
+  const choice = personPicked === null ? undefined : pickLabel(personPicked, loop, locale, resolve);
   const picked =
     personPicked === null
       ? null
@@ -331,7 +358,7 @@ function NeedsYou({
     : resolve(msg("The fixer couldn’t finish."));
   const options = view.question?.options ?? [];
   const choices = options.flatMap(({ key }) => {
-    const choice = PICK_LABELS.get(key);
+    const choice = pickLabel(key, view.loop, locale, resolve);
     return choice === undefined ? [] : [resolve(msg`“${{ text: choice }}”`)];
   });
   const next =

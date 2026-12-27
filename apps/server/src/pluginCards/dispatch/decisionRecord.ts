@@ -78,6 +78,41 @@ export const listDecisionRecords = Effect.fn("DispatchReader.listDecisionRecords
   return records as ReadonlyArray<DispatchDecisionRecord>;
 });
 
+const WIDEN_WORD = `(?:[A-Za-z0-9/._-]+|'[^']*'(?:"'"'[^']*')*)`;
+const WIDEN_COMMAND = new RegExp(
+  `(?:^| && )dp wave widen \\d+ --phase ${WIDEN_WORD} --path (${WIDEN_WORD}) --reason ${WIDEN_WORD}(?: --part ${WIDEN_WORD})?(?: --dir ${WIDEN_WORD})?(?: --spec ${WIDEN_WORD})?(?= && |$)`,
+  "g",
+);
+
+export const readFixLoopWidenFiles = Effect.fn("DispatchReader.readFixLoopWidenFiles")(function* ({
+  dir,
+  id,
+}: {
+  readonly dir: string;
+  readonly id: string;
+}) {
+  if (id === "" || id === "." || id === ".." || /[^A-Za-z0-9._-]/.test(id)) return [];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs
+    .readFileString(path.join(dir, ".claude", "work", "decisions", `${id}.json`))
+    .pipe(Effect.option);
+  if (Option.isNone(text)) return [];
+  const record = decodeRecord(text.value);
+  if (Option.isNone(record) || record.value.id !== id || record.value.kind !== "fix-loop")
+    return [];
+  const option = record.value.options.find(({ key }) => key === "widen");
+  if (option === undefined) return [];
+  const marker = "; first run: ";
+  const start = option.label.indexOf(marker);
+  const command = option.command || (start === -1 ? "" : option.label.slice(start + marker.length));
+  return [...command.matchAll(WIDEN_COMMAND)].flatMap(([, word]) => {
+    if (!word) return [];
+    const file = word.startsWith("'") ? word.slice(1, -1).replaceAll(`'"'"'`, "'") : word;
+    return file ? [path.basename(file)] : [];
+  });
+});
+
 const nonEmpty = (value: string | undefined) =>
   value === undefined || value === "" ? null : value;
 

@@ -341,6 +341,7 @@ export const DispatchFixLoop = Schema.Struct({
     Schema.Struct({
       at: IsoDateTime,
       decision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
+      widenFiles: Schema.optionalKey(Schema.Array(Schema.String)),
       answer: Schema.NullOr(
         Schema.Struct({ choice: Schema.String, byPerson: Schema.Boolean, at: IsoDateTime }),
       ),
