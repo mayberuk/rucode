@@ -55,6 +55,7 @@ import { UsageService } from "../usage/UsageService.ts";
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import { CoordinatorDirectory, type Resolution } from "./CoordinatorDirectory.ts";
 import { autoLink } from "./autoOversee.ts";
+import { CoordinatorRunThreadsSlot, isCoordinatorRunThread } from "./CoordinatorRunThreads.ts";
 import { runDomainEventIngest, type IngestHost } from "./DomainEventIngest.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 
@@ -901,6 +902,19 @@ const make = Effect.gen(function* () {
     }
     yield* emit({ kind: "record-changed", threadId });
   });
+
+  const runThreads = yield* CoordinatorRunThreadsSlot;
+  const previousRunThreads = runThreads.current;
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      runThreads.current = (thread) =>
+        isCoordinatorRunThread(thread, coordinatorThreadId, links.get(thread.id));
+    }),
+    () =>
+      Effect.sync(() => {
+        runThreads.current = previousRunThreads;
+      }),
+  );
 
   const host: IngestHost = {
     coordinatorThreadId: () => coordinatorThreadId,
