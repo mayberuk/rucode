@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { useEnvironmentConnected } from "~/state/environments";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -42,6 +43,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
   // The list can arrive before the host says what this client may do. The buttons stay until it
   // refuses, and a press made before then waits for its word.
   const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const offline = !useEnvironmentConnected(environmentId);
   const answer = useAtomCommand(questionInboxEnvironment.answer, { reportFailure: false });
   const notNeeded = useAtomCommand(questionInboxEnvironment.notNeeded, { reportFailure: false });
   const undo = useAtomCommand(questionInboxEnvironment.undo, { reportFailure: false });
@@ -105,6 +107,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
 
   return {
     readOnly,
+    offline,
     /** An answer is on its way, so no other may be given. */
     busy,
     recording,

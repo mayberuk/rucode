@@ -66,7 +66,7 @@ function Answers(props: {
   const [pressed, setPressed] = useState<string | null>(null);
   const press = (index: number) => {
     const option = options[index];
-    if (option === undefined || answer.busy) return;
+    if (option === undefined || answer.busy || answer.offline) return;
     setPressed(option.key);
     if (option.command === undefined) answer.answer(option.key);
   };
@@ -88,7 +88,7 @@ function Answers(props: {
               variant="secondary"
               size="multiline"
               className="w-full"
-              disabled={answer.busy}
+              disabled={answer.busy || answer.offline}
               aria-keyshortcuts={props.digits ? String(index + 1) : undefined}
               aria-expanded={option.command === undefined ? undefined : pressed === option.key}
               onClick={(event) => (props.isStray(event) ? undefined : press(index))}
@@ -250,6 +250,9 @@ export function QuestionDetail(props: {
     question.source === "call" && thread && answers === "shown"
       ? gt`To say more, write in its chat.`
       : null,
+    answer.offline && !answer.readOnly
+      ? gt`You can answer once this machine is back online.`
+      : null,
   ].filter((line) => line !== null);
 
   return (
@@ -355,14 +358,16 @@ export function QuestionDetail(props: {
                 {gt`Answer it early`}
               </InlineButton>
             ) : null}
-            <InlineButton
-              tone="muted"
-              touchTarget="padded"
-              disabled={answer.busy}
-              onClick={(event) => (isStray(event) ? undefined : answer.drop())}
-            >
-              {later ? gt`No longer needed` : gt`Close without answering`}
-            </InlineButton>
+            {question.cannotClose ? null : (
+              <InlineButton
+                tone="muted"
+                touchTarget="padded"
+                disabled={answer.busy || answer.offline}
+                onClick={(event) => (isStray(event) ? undefined : answer.drop())}
+              >
+                {later ? gt`No longer needed` : gt`Close without answering`}
+              </InlineButton>
+            )}
           </span>
         )}
       </div>

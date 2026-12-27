@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  type ListedQuestion,
+  undoSecondsLeft,
+} from "@t3tools/client-runtime/state/question-inbox-view";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -9,7 +12,6 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type QuestionInboxItem,
   type ReadyToTryItem,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -182,7 +184,7 @@ export interface RowNotice {
 }
 
 export function QuestionRow(
-  props: RowPlace & { readonly item: QuestionInboxItem; readonly now: number },
+  props: RowPlace & { readonly item: ListedQuestion; readonly now: number },
 ) {
   const { item, environmentId } = props;
   const gt = useGT();
@@ -307,13 +309,15 @@ export function QuestionRow(
               </View>
             ))}
           </View>
-          <Button
-            tone="text"
-            size="compact"
-            label={gt`Not needed`}
-            disabled={disabled}
-            onPress={() => void send(() => notNeeded(target))}
-          />
+          {item.cannotClose ? null : (
+            <Button
+              tone="text"
+              size="compact"
+              label={gt`Not needed`}
+              disabled={disabled}
+              onPress={() => void send(() => notNeeded(target))}
+            />
+          )}
         </>
       ) : null}
       {recording ? (

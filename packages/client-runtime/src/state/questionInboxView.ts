@@ -10,6 +10,11 @@ import {
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 
+export type ListedQuestion = InEnvironment<QuestionInboxItem> & {
+  /** The server closes a question by quoting a message, and no chat could take one. */
+  readonly cannotClose?: true;
+};
+
 /** Steps for later that have no wording for a person, counted by the work they belong to. */
 export interface LaterWork {
   readonly environmentId: EnvironmentId;
@@ -20,9 +25,9 @@ export interface LaterWork {
 }
 
 export interface CombinedQuestionInbox {
-  readonly questions: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
-  readonly parked: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
-  readonly later: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
+  readonly questions: ReadonlyArray<ListedQuestion>;
+  readonly parked: ReadonlyArray<ListedQuestion>;
+  readonly later: ReadonlyArray<ListedQuestion>;
   readonly laterWork: ReadonlyArray<LaterWork>;
   readonly ready: ReadonlyArray<InEnvironment<ReadyToTryItem>>;
   readonly notCounted: QuestionInboxState["notCounted"];
@@ -67,7 +72,7 @@ function byWork(steps: ReadonlyArray<InEnvironment<QuestionInboxItem>>): Readonl
 }
 
 /**
- * One list over every connected environment; a null `state` has sent nothing yet. An environment
+ * One list over the given environments; a null `state` has sent nothing yet. An environment
  * with a problem still contributes the lists it last read, also when its subscription `failed`.
  */
 export function combineQuestionInboxes(
@@ -84,12 +89,22 @@ export function combineQuestionInboxes(
     sent.flatMap(({ environmentId, state }) =>
       pick(state).map((item) => ({ ...item, environmentId })),
     );
+  const joinQuestions = (pick: (state: QuestionInboxState) => ReadonlyArray<QuestionInboxItem>) =>
+    byReached(
+      join((state) =>
+        pick(state).map((item) =>
+          item.source === "question" && item.threadCount === 0 && state.chiefThreadId === null
+            ? { ...item, cannotClose: true as const }
+            : item,
+        ),
+      ),
+    );
   const sum = (pick: (state: QuestionInboxState) => number) =>
     sent.reduce((total, { state }) => total + pick(state), 0);
 
-  const questions = byReached(join((state) => state.questions));
-  const parked = byReached(join((state) => state.parked));
-  const later = byReached(join((state) => state.later ?? []));
+  const questions = joinQuestions((state) => state.questions);
+  const parked = joinQuestions((state) => state.parked);
+  const later = joinQuestions((state) => state.later ?? []);
   const ready = newestFirst(
     join((state) => state.ready.filter(isReport)),
     (item) => item.reportedAt,

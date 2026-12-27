@@ -160,7 +160,9 @@ function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
   const lines = [
     ...inbox.offline.map(({ environmentId, label: name }) => ({
       environmentId,
-      text: gt`${{ name }} is offline`,
+      text: inbox.readable.includes(environmentId)
+        ? gt`${{ name }} is offline. This is what was last seen there.`
+        : gt`${{ name }} is offline, so its list can't be shown.`,
       retry: false,
     })),
     ...inbox.outdated.map((environmentId) => ({

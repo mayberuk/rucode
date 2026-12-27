@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { olderAfterRead, undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  type ListedQuestion,
+  olderAfterRead,
+  undoSecondsLeft,
+} from "@t3tools/client-runtime/state/question-inbox-view";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
@@ -11,7 +15,6 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type QuestionInboxItem,
   type ReadyToTryItem,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -196,7 +199,7 @@ interface RowPlace {
   readonly connected: boolean;
 }
 
-function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; readonly now: number }) {
+function QuestionRow(props: RowPlace & { readonly item: ListedQuestion; readonly now: number }) {
   const { item, environmentId } = props;
   const theme = useTheme();
   const m = useMessages();
@@ -333,22 +336,24 @@ function QuestionRow(props: RowPlace & { readonly item: QuestionInboxItem; reado
                 </View>
               ))}
             </View>
-            <Button
-              compact
-              tone="text"
-              label={m(msg("Not needed"))}
-              disabled={disabled}
-              onPress={() =>
-                void send(() =>
-                  runAtomCommand(
-                    appAtomRegistry,
-                    questionInboxEnvironment.notNeeded,
-                    target,
-                    quiet,
-                  ),
-                )
-              }
-            />
+            {item.cannotClose ? null : (
+              <Button
+                compact
+                tone="text"
+                label={m(msg("Not needed"))}
+                disabled={disabled}
+                onPress={() =>
+                  void send(() =>
+                    runAtomCommand(
+                      appAtomRegistry,
+                      questionInboxEnvironment.notNeeded,
+                      target,
+                      quiet,
+                    ),
+                  )
+                }
+              />
+            )}
           </>
         ) : null}
         {recording ? <Body>{m(msg("Recording"))}</Body> : null}

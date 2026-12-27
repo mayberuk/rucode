@@ -21,14 +21,15 @@ const stateAtom = (environmentId: EnvironmentId) =>
 // Combined inside an atom so that rows keep their identity until a list changes.
 const inboxAtom = Atom.family((key: string) =>
   Atom.make((get) => {
-    const reads = (JSON.parse(key) as ReadonlyArray<EnvironmentId>).map((environmentId) => {
-      const result = get(stateAtom(environmentId));
-      return {
-        environmentId,
-        state: Option.getOrUndefined(AsyncResult.value(result)),
-        failed: result._tag === "Failure",
-      };
-    });
+    const reads = (JSON.parse(key) as ReadonlyArray<readonly [EnvironmentId, boolean]>).flatMap(
+      ([environmentId, connected]) => {
+        const result = get(stateAtom(environmentId));
+        const state = Option.getOrUndefined(AsyncResult.value(result));
+        // Offline, only a list read before counts: nothing is loading, and nothing new can fail.
+        if (!connected && state == null) return [];
+        return [{ environmentId, state, failed: connected && result._tag === "Failure" }];
+      },
+    );
     const combined = combineQuestionInboxes(
       reads.map(({ environmentId, state, failed }) => ({
         environmentId,
@@ -55,6 +56,7 @@ const inboxAtom = Atom.family((key: string) =>
       /** A list is missing, so more may wait than is counted. */
       incomplete: loading.length > 0 || failed,
       failed,
+      shown: reads.length,
       readable: reads.filter((read) => read.state != null).map((read) => read.environmentId),
       read: reads.some((read) => read.state?.status === "ok"),
       answered: reads.some((read) => read.state !== undefined || read.failed),
@@ -66,9 +68,14 @@ export function useQuestionInbox() {
   const registry = useContext(RegistryContext);
   const { isReady, environments: saved } = useEnvironments();
   const environments = saved.filter(({ entry }) => entry.enabled);
-  const connected = environments.filter(({ connection }) => connection.phase === "connected");
   const inbox = useAtomValue(
-    inboxAtom(JSON.stringify(connected.map((environment) => environment.environmentId).sort())),
+    inboxAtom(
+      JSON.stringify(
+        environments
+          .map(({ environmentId, connection }) => [environmentId, connection.phase === "connected"])
+          .sort(),
+      ),
+    ),
   );
   const names = new Map<EnvironmentId, string>(
     environments.map((environment) => [environment.environmentId, environment.label]),
@@ -87,7 +94,7 @@ export function useQuestionInbox() {
         environments.some(
           ({ connection }) => connection.phase === "connected" || connection.phase === "connecting",
         )),
-    multiple: connected.length > 1,
+    multiple: inbox.shown > 1,
     name: (environmentId: EnvironmentId) => names.get(environmentId) ?? environmentId,
     // The server reads again for a subscription that starts after a failed read.
     retry: (environmentId: EnvironmentId) => registry.refresh(stateAtom(environmentId)),

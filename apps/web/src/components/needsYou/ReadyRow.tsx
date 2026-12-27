@@ -17,6 +17,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useThreadShell } from "~/state/entities";
+import { useEnvironmentConnected } from "~/state/environments";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
@@ -64,6 +65,7 @@ export function ReadyRow(props: {
   const readyUndoDone = useAtomCommand(questionInboxEnvironment.readyUndoDone, {
     reportFailure: false,
   });
+  const offline = !useEnvironmentConnected(environmentId);
   const [sending, setSending] = useState(false);
 
   const report = (result: AtomCommandResult<unknown, unknown>, title: string) => {
@@ -117,7 +119,12 @@ export function ReadyRow(props: {
       <Receipt
         title={title}
         action={
-          <Button size="sm-touch" variant="outline" disabled={sending} onClick={() => void undo()}>
+          <Button
+            size="sm-touch"
+            variant="outline"
+            disabled={sending || offline}
+            onClick={() => void undo()}
+          >
             {gt`Undo`}
           </Button>
         }
@@ -183,7 +190,7 @@ export function ReadyRow(props: {
               <Button
                 variant="secondary"
                 className="max-sm:flex-1"
-                disabled={sending}
+                disabled={sending || offline}
                 // The next item opens where this one stood, so a double click would answer both.
                 onClick={(event) => (event.detail > 1 ? undefined : void done())}
               >
@@ -197,7 +204,9 @@ export function ReadyRow(props: {
         </div>
         {canReport ? (
           <p className="text-muted-foreground text-xs">
-            {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
+            {offline
+              ? gt`You can answer once this machine is back online.`
+              : gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:-my-2 pointer-coarse:gap-y-0">

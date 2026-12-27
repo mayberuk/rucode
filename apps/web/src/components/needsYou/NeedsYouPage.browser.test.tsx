@@ -361,6 +361,19 @@ describe("answering", () => {
     expect(app.calls.answer).toEqual([]);
   });
 
+  it("offers to close a question only when a chat can say so", async () => {
+    const alone = { threads: [], threadCount: 0 };
+    await using app = await openPage(inbox({ questions: [question("q1", alone)] }));
+    await expect.element(button("Merge it")).toBeEnabled();
+    await expect.element(button("Close without answering")).not.toBeInTheDocument();
+
+    await app.push(inbox({ questions: [question("q1", alone)], chiefThreadId: OTHER }));
+    await expect.element(button("Close without answering")).toBeEnabled();
+
+    await app.push(inbox({ questions: [question("q1", { ...alone, source: "call" })] }));
+    await expect.element(button("Close without answering")).toBeEnabled();
+  });
+
   it("shows a pending answer with the seconds left, and Undo brings the buttons back", async () => {
     const pending = { label: "Merge it", until: fromNow(42_000) };
     await using app = await openPage(inbox({ questions: [question("q1", { pending })] }));
@@ -450,7 +463,7 @@ describe("answering", () => {
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
 
     await act(() => second.drop());
-    await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
+    await expect.element(page.getByText("laptop is offline", { exact: false })).toBeVisible();
 
     await expect.element(button("Merge it")).not.toBeInTheDocument();
     await expect.element(text("Saving your answer")).toBeVisible();
@@ -1111,7 +1124,9 @@ describe("states", () => {
 
     await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
     await expect.element(text("Nothing needs you right now")).toBeVisible();
-    await expect.element(text("laptop is offline")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("laptop is offline", { exact: false }))
+      .not.toBeInTheDocument();
   });
 
   it("says that no environment is connected when every one is turned off", async () => {
@@ -1130,20 +1145,85 @@ describe("states", () => {
     await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
   });
 
-  it("names an environment as offline until it reconnects", async () => {
-    let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
-    await using _app = await openPage(inbox(), {
-      beforeOpen: async () => (second = await laptop(inbox({ questions: [question("remote")] }))()),
+  describe("when the connection to a machine drops", () => {
+    const LAST_SEEN = "laptop is offline. This is what was last seen there.";
+    const NO_ANSWER = "You can answer once this machine is back online.";
+
+    /** This machine asks one question; a laptop asks two and has work to try. */
+    const openWithLaptop = async () => {
+      let list = inbox({
+        questions: [question("remote"), question("second")],
+        ready: [ready("thread-remote")],
+      });
+      let second!: Awaited<ReturnType<typeof addSecondEnvironment>>;
+      const app = await openPage(null, {
+        beforeOpen: async () =>
+          (second = await addSecondEnvironment([], {
+            environmentId: LAPTOP_ID,
+            label: "laptop",
+            answers: {
+              [WS_METHODS.questionInboxSubscribe]: () =>
+                Stream.concat(
+                  Stream.sync(() => list),
+                  Stream.never,
+                ),
+            },
+          })),
+      });
+      // The first list to arrive opens its first question, so the laptop's comes first.
+      await expect.element(text("Should we merge remote?")).toBeVisible();
+      await app.push(inbox({ questions: [question("local")] }));
+      await expect.element(button("Merge it")).toBeEnabled();
+      await expect.element(page.getByRole("link", { name: "Needs you 3" })).toBeVisible();
+      return {
+        app,
+        drop: () => act(() => second.drop()),
+        reconnect: async (next: QuestionInboxState) => {
+          list = next;
+          second.allowReconnect();
+          await act(() => runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, LAPTOP_ID));
+        },
+      };
+    };
+
+    it("keeps its rows, its open question and the counts, and takes no answer", async () => {
+      const { app, drop } = await openWithLaptop();
+      await using _app = app;
+      await drop();
+
+      await expect.element(text(LAST_SEEN)).toBeVisible();
+      for (const id of ["remote", "second", "local"]) {
+        await expect.element(text(`Should we merge ${id}?`)).toBeVisible();
+      }
+      expect(pageRoot().querySelector("h1")?.nextElementSibling?.textContent).toBe("3");
+      await expect.element(page.getByRole("link", { name: "Needs you 3" })).toBeVisible();
+      await expect.element(button("Merge it")).toBeDisabled();
+      await expect.element(button("Close without answering")).toBeDisabled();
+      await expect.element(page.getByText(NO_ANSWER, { exact: false })).toBeVisible();
+
+      await userEvent.click(row("Should we merge local?"));
+      await expect.element(button("Merge it")).toBeEnabled();
+
+      await userEvent.click(page.getByRole("link", { name: "Ready to try 1" }));
+      await expect.element(text(LAST_SEEN)).toBeVisible();
+      await expect.element(text("Change from thread-remote")).toBeVisible();
+      await expect.element(button("It works")).toBeDisabled();
+      await expect.element(page.getByText(NO_ANSWER, { exact: false })).toBeVisible();
     });
-    await expect.element(text("Should we merge remote?")).toBeVisible();
 
-    await act(() => second.drop());
-    await expect.element(text("laptop is offline")).toBeVisible();
-    await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
+    it("shows the fresh list once it is back, with the open question still open", async () => {
+      const { app, drop, reconnect } = await openWithLaptop();
+      await using _app = app;
+      await drop();
+      await expect.element(text(LAST_SEEN)).toBeVisible();
 
-    second.allowReconnect();
-    await act(() => runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, LAPTOP_ID));
-    await expect.element(text("Should we merge remote?")).toBeVisible();
-    await expect.element(text("laptop is offline")).not.toBeInTheDocument();
+      await reconnect(inbox({ questions: [question("remote")] }));
+      await expect.element(text(LAST_SEEN)).not.toBeInTheDocument();
+      await expect.element(text("Should we merge second?")).not.toBeInTheDocument();
+      await expect.element(page.getByRole("link", { name: "Needs you 2" })).toBeVisible();
+      await expect.element(row("Should we merge remote?")).toHaveAttribute("aria-expanded", "true");
+      await expect.element(button("Merge it")).toBeEnabled();
+      await expect.element(page.getByText(NO_ANSWER, { exact: false })).not.toBeInTheDocument();
+    });
   });
 });

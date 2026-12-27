@@ -40,11 +40,15 @@ Steps recorded by an older dispatch are not written for you to read, so the page
 they belong to and leads to its chat or board. They can't tell when they are due, so look there when you
 finish a piece of work.
 
+When a machine goes offline, what was last seen there stays on both lists and in the counts. You can
+answer again once it is back.
+
 ## Answer
 
 Choose an answer, or press its number while the question has the focus. The next question opens by
 itself, and takes numbers once you open it yourself, so a key pressed twice answers only one. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
-with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
+with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. The button is missing when the question has no chat and you
+have no Chief, because closing needs a chat to say so in. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
 chat and passed on. While an answer is held, **Undo** shows the seconds left. A question whose answer can't be undone says so before you choose.
 A coordinator acts on your answer at once. To say more than the answer does, write in the question's chat. Your last answer stays in

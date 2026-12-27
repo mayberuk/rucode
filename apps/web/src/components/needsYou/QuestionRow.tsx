@@ -62,7 +62,7 @@ function Answered(props: {
           <UndoButton
             environmentId={question.environmentId}
             until={pending.until}
-            disabled={answer.undoing}
+            disabled={answer.undoing || answer.offline}
             onUndo={answer.undo}
           />
         ) : null
