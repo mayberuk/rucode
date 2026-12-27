@@ -21,6 +21,8 @@ import {
   type OrchestrationV2ThreadProjection,
   ProviderInstanceId,
   RunId,
+  threadAccountChoice,
+  type ThreadAccountMode,
   ThreadId,
 } from "@t3tools/contracts";
 
@@ -31,7 +33,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as Option from "effect/Option";
+import { McpSchema, McpServer, Tool } from "effect/ai";
 
 import {
   makeMcpTestBaseLayer,
@@ -57,7 +60,16 @@ import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testk
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "../project/handlers.ts";
 import { ProjectToolkit } from "../project/tools.ts";
+import { AttachmentToolkit } from "../attachment/tools.ts";
+import { EnvironmentToolkit } from "../environment/tools.ts";
+import { OrchestratorToolkit } from "../orchestrator/tools.ts";
+import { PullRequestsToolkit } from "../pullRequests/tools.ts";
+import { WorktreeToolkit } from "../worktree/tools.ts";
+import { ThreadToolkit } from "./tools.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as PeerLinks from "../../../peer/PeerLinks.ts";
+import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -567,6 +579,8 @@ const startParent = Effect.fnUntraced(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
   slot: { current: AccountTurnPlanner["Service"] | null },
   pool: AccountPoolKey | null = poolId,
+  instanceId = primaryId,
+  running = true,
 ) {
   const model = "gpt-5";
   const { projectId } = liveThreadShell(threadId);
@@ -578,7 +592,7 @@ const startParent = Effect.fnUntraced(function* (
     threadId,
     projectId,
     title: "Parent",
-    modelSelection: { instanceId: primaryId, model },
+    modelSelection: { instanceId, model },
     ...(pool && { poolId: pool }),
     branch: null,
     worktreePath: "/fixture",
@@ -587,6 +601,7 @@ const startParent = Effect.fnUntraced(function* (
     createdBy: "user",
     creationSource: "web",
   });
+  if (running)
   yield* threads.dispatch({
     type: "message.dispatch",
     commandId: CommandId.make("send-parent"),
@@ -879,6 +894,7 @@ const launchLayer = Effect.fnUntraced(function* () {
   );
   return {
     sessionId,
+    dependencies,
     layer: Layer.mergeAll(
       McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer),
       Layer.mergeAll(McpHttpServer.layerThreadToolkit, McpHttpServer.layerOrchestratorToolkit).pipe(
@@ -1283,3 +1299,377 @@ it.effect.each([
     );
   }),
 );
+
+// The pin rule: an agent may not move work off an account a person pinned, and a pinned thread
+// keeps its pool until a person unpins it. Every expected answer below is read off that rule.
+const REFUSED = "refused: a person must choose";
+/** The tool has no parameter for it. */
+const ABSENT = "no such parameter";
+const KEEPS_PIN = "stays on the pinned account";
+const AUTOMATIC = "automatic";
+const NOTHING_SENT = "sent with nothing named";
+const NAMED = [`on ${earlierAccount}`, `in ${focusedPool}`, `on ${earlierAccount}`];
+const SENT = [`sent naming ${earlierAccount}`, "sent naming Focused", `sent naming ${copyId}`];
+
+const box = EnvironmentId.make("box");
+type Named = { readonly account?: string; readonly pool?: string; readonly signIn?: string };
+const namings: ReadonlyArray<Named> = [
+  { account: earlierAccount },
+  { pool: "Focused" },
+  { signIn: copyId },
+  {},
+];
+const columns = ["an account", "a pool", "only a sign-in id", "nothing"];
+
+interface PinCaller {
+  readonly name: string;
+  readonly instanceId: ProviderInstanceId;
+  /** Null when no person chose one. */
+  readonly pool: AccountPoolKey | null;
+  readonly pin?: ThreadAccountMode;
+}
+const pinCallers = {
+  same: {
+    name: "pinned to the provider it names",
+    instanceId: primaryId,
+    pool: poolId,
+    pin: { _tag: "pinned", accountKey },
+  },
+  other: {
+    name: "pinned to another provider",
+    instanceId: personalClaude.instanceId,
+    pool: personalClaude.poolId,
+    pin: { _tag: "pinned", accountKey: personalClaude.key },
+  },
+  automatic: { name: "on Automatic", instanceId: primaryId, pool: null },
+} satisfies Record<string, PinCaller>;
+
+const model = "gpt-5";
+/** A task names Codex by its driver, so it can name an account, a pool or nothing there. */
+const taskTarget = ({ signIn, ...named }: Named) => ({
+  model,
+  driverKind: "codex",
+  ...named,
+  ...(signIn && { providerInstanceId: signIn }),
+});
+/** Inside a thread a launch must name a model, so naming nothing is naming the caller's own. */
+const launchTarget = ({ signIn, ...named }: Named, caller: PinCaller) => ({
+  ...named,
+  modelSelection: {
+    instanceId: signIn ?? (named.account || named.pool ? primaryId : caller.instanceId),
+    model,
+  },
+});
+
+const pinRoutes: ReadonlyArray<{
+  readonly name: string;
+  readonly tool: string;
+  readonly args: (named: Named, caller: PinCaller, file: string) => Record<string, unknown>;
+  readonly expected: Record<keyof typeof pinCallers, ReadonlyArray<string>>;
+}> = [
+  {
+    name: "delegate here",
+    tool: "delegate_task",
+    args: (named) => ({ task: "Research", target: taskTarget(named) }),
+    expected: {
+      same: [REFUSED, REFUSED, REFUSED, KEEPS_PIN],
+      other: [...NAMED, AUTOMATIC],
+      automatic: [...NAMED, AUTOMATIC],
+    },
+  },
+  {
+    name: "delegate to another machine",
+    tool: "delegate_task",
+    args: (named) => ({
+      task: "Research",
+      target: { ...taskTarget(named), environmentId: box, projectId: "project:box" },
+    }),
+    expected: {
+      same: [REFUSED, REFUSED, REFUSED, NOTHING_SENT],
+      other: [...SENT, NOTHING_SENT],
+      automatic: [...SENT, NOTHING_SENT],
+    },
+  },
+  {
+    name: "create_threads",
+    tool: "create_threads",
+    args: (named) => ({ threads: [{ title: "Research", target: taskTarget(named) }] }),
+    expected: {
+      // A new thread nobody chose an account for is not the pinned thread's work.
+      same: [REFUSED, REFUSED, REFUSED, AUTOMATIC],
+      other: [...NAMED, AUTOMATIC],
+      automatic: [...NAMED, AUTOMATIC],
+    },
+  },
+  {
+    name: "t3_thread_launch here",
+    tool: "t3_thread_launch",
+    args: (named, caller) => ({ title: "Research", ...launchTarget(named, caller) }),
+    expected: {
+      same: [REFUSED, REFUSED, REFUSED, `on ${accountKey}`],
+      other: [...NAMED, `on ${personalClaude.key}`],
+      automatic: [...NAMED, `on ${accountKey}`],
+    },
+  },
+  {
+    name: "t3_thread_launch on another machine",
+    tool: "t3_thread_launch",
+    args: (named, caller) => ({
+      title: "Research",
+      environmentId: box,
+      projectId: "project:box",
+      ...launchTarget(named, caller),
+    }),
+    expected: {
+      same: [REFUSED, REFUSED, REFUSED, NOTHING_SENT],
+      other: [...SENT, NOTHING_SENT],
+      automatic: [...SENT, NOTHING_SENT],
+    },
+  },
+  {
+    // It runs on the source thread's provider, so any name takes the work off the pinned account.
+    name: "fresh hand-off here",
+    tool: "t3_thread_fresh_handoff",
+    args: ({ signIn: _, ...named }, _caller, file) => ({ file, ...named }),
+    expected: {
+      same: [REFUSED, REFUSED, ABSENT, KEEPS_PIN],
+      other: [REFUSED, REFUSED, ABSENT, KEEPS_PIN],
+      automatic: [NAMED[0]!, NAMED[1]!, ABSENT, AUTOMATIC],
+    },
+  },
+  {
+    name: "fresh hand-off to another machine",
+    tool: "t3_thread_fresh_handoff",
+    args: ({ signIn: _, ...named }, _caller, file) => ({
+      file,
+      targetEnvironmentId: box,
+      targetProjectId: "project:box",
+      ...named,
+    }),
+    expected: {
+      same: [REFUSED, REFUSED, ABSENT, NOTHING_SENT],
+      other: [REFUSED, REFUSED, ABSENT, NOTHING_SENT],
+      automatic: [SENT[0]!, SENT[1]!, ABSENT, NOTHING_SENT],
+    },
+  },
+  {
+    // It moves the thread itself, so leaving for another provider leaves the pinned account too.
+    name: "t3_thread_configure",
+    tool: "t3_thread_configure",
+    args: (named, caller) => ({ threadId, ...launchTarget(named, caller) }),
+    expected: {
+      same: [REFUSED, REFUSED, REFUSED, KEEPS_PIN],
+      other: [REFUSED, REFUSED, REFUSED, KEEPS_PIN],
+      automatic: [...NAMED, AUTOMATIC],
+    },
+  },
+  {
+    // The person accepts the move; ThreadHandoff.test.ts proves the pin travels with it.
+    name: "move to another machine",
+    tool: "t3_thread_handoff",
+    args: () => ({ environmentId: box }),
+    expected: {
+      same: [ABSENT, ABSENT, ABSENT, KEEPS_PIN],
+      other: [ABSENT, ABSENT, ABSENT, KEEPS_PIN],
+      automatic: [ABSENT, ABSENT, ABSENT, AUTOMATIC],
+    },
+  },
+];
+
+type SentCall = { readonly tool: string; readonly params: Record<string, any> };
+
+/** The laptop's real toolkits, planner and orchestrator; what goes to the box is only recorded. */
+const pinLayer = Effect.fnUntraced(function* (sent: Array<SentCall>) {
+  const { layer: _, dependencies } = yield* launchLayer();
+  const linked = Layer.mergeAll(
+    Layer.effect(
+      PeerForwarding.PeerForwarding,
+      Effect.map(PeerForwarding.PeerForwarding, (real) => ({
+        ...real,
+        call: ((_scope, tool, _environmentId, params) =>
+          Effect.sync(() => {
+            if (tool.name === "orchestrator_capabilities")
+              return {
+                providers: [
+                  { providerInstanceId: copyId, driverKind: "codex", canRunChildTask: true },
+                ],
+              };
+            sent.push({ tool: tool.name, params: params as Record<string, unknown> });
+            return {
+              threadId: ThreadId.make("box-thread"),
+              link: "[Research](thread:box-thread)",
+              projectId: "project:box",
+              modelSelection: { instanceId: copyId, model },
+              runId: null,
+              status: null,
+            };
+          })) as PeerForwarding.PeerForwarding["Service"]["call"],
+        waitForThread: () => Effect.never,
+        readThread: () => Effect.never,
+      })),
+    ),
+    Layer.effect(
+      PeerLinks.PeerLinks,
+      Effect.map(PeerLinks.PeerLinks, (real) => ({
+        ...real,
+        get: () =>
+          Effect.succeed(
+            Option.some({ environmentId: box, label: "Box", access: "full-access" }),
+          ) as unknown as ReturnType<typeof real.get>,
+        resolve: () =>
+          Effect.succeed({
+            capabilities: { threadAccountChoice: true },
+          }) as unknown as ReturnType<typeof real.resolve>,
+      })),
+    ),
+  ).pipe(Layer.provideMerge(dependencies));
+  return Layer.mergeAll(
+    McpHttpServer.layerProjectRegistration,
+    McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerOrchestratorToolkit,
+  ).pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provideMerge(RemoteDelegation.layer.pipe(Layer.provideMerge(linked))),
+  );
+});
+
+const parameterNames = (tool: string) => {
+  const found = [ProjectToolkit, ThreadToolkit, OrchestratorToolkit]
+    .flatMap(({ tools }) => Object.values<Tool.Any>(tools))
+    .find(({ name }) => name === tool)!;
+  return accountParameters(found);
+};
+
+/** The parameters, at any depth, that can name an account, a pool or a sign-in. */
+const accountParameters = (tool: Tool.Any) =>
+  new Set(
+    [
+      ...JSON.stringify(Tool.getJsonSchema(tool)).matchAll(
+        /"(account|pool|instanceId|providerInstanceId)":\{/g,
+      ),
+    ].map(([, name]) => name!),
+  );
+
+it.effect.each(
+  pinRoutes.flatMap((route) =>
+    (["same", "other", "automatic"] as const).map((caller) => ({
+      title: `${route.name}, from a thread ${pinCallers[caller].name}`,
+      route,
+      caller: pinCallers[caller] as PinCaller,
+      expected: route.expected[caller],
+    })),
+  ),
+)("the pin rule: $title", ({ route, caller, expected }) =>
+  Effect.gen(function* () {
+    const answers: Array<string> = [];
+    // A thread changes provider only between turns, so another agent asks for the change.
+    const changesThread = route.tool === "t3_thread_configure";
+    for (const named of namings) {
+      const absent = (["account", "pool"] as const).some(
+        (name) => named[name] && !parameterNames(route.tool).has(name),
+      );
+      const signIns = ["instanceId", "providerInstanceId"];
+      if (absent || (named.signIn && !signIns.some((id) => parameterNames(route.tool).has(id)))) {
+        answers.push(ABSENT);
+        continue;
+      }
+      const sent: Array<SentCall> = [];
+      const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+      answers.push(
+        yield* Effect.gen(function* () {
+          const server = yield* McpServer.McpServer;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const fs = yield* FileSystem.FileSystem;
+          const file = yield* fs.makeTempFileScoped({ suffix: ".md" });
+          yield* fs.writeFileString(file, "Continue the work.");
+          yield* seedProject();
+          yield* startParent(threads, slot, caller.pool, caller.instanceId, !changesThread);
+          if (caller.pin)
+            yield* threads.dispatch({
+              type: "thread.account-choice.set",
+              commandId: CommandId.make("person-pins"),
+              threadId,
+              choice: caller.pin,
+              createdBy: "user",
+            });
+          const result = yield* server.callTool({
+            name: route.tool,
+            arguments: route.args(named, caller, file),
+          });
+          const text = JSON.stringify(result.content);
+          if (result.isError) {
+            expect(sent).toEqual([]);
+            return text.includes("personRequired") ? REFUSED : text;
+          }
+          if (sent.length > 0) {
+            const { account, pool, modelSelection, delegatedFrom } = sent[0]!.params;
+            const signIn = delegatedFrom ? undefined : modelSelection?.instanceId;
+            const name = account ?? pool ?? (signIn === caller.instanceId ? undefined : signIn);
+            return name === undefined ? NOTHING_SENT : `sent naming ${name}`;
+          }
+          const content = result.structuredContent as Record<string, any>;
+          const runs =
+            route.tool === "t3_thread_handoff"
+              ? threadId
+              : (content.childThreadId ?? content.threads?.[0]?.threadId ?? content.threadId);
+          const shell = (yield* threads.getThreadShell(runs))!;
+          const choice = threadAccountChoice(shell);
+          if (choice._tag === "pinned")
+            return choice.accountKey === (caller.pin as { accountKey?: string }).accountKey
+              ? KEEPS_PIN
+              : `pinned to ${choice.accountKey}`;
+          if (choice._tag !== "automatic") return `on ${choice.accountKey}`;
+          return shell.accountPool?.poolId === focusedPool ? `in ${focusedPool}` : AUTOMATIC;
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(yield* pinLayer(sent)),
+          Effect.provideService(AccountTurnPlannerSlot, slot),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...agentScope,
+            thread: changesThread
+              ? undefined
+              : { ...agentScope.thread, providerInstanceId: caller.instanceId },
+            client: changesThread
+              ? { sessionId: "agent-session", label: "Claude Code", access: "full-access" }
+              : undefined,
+          }),
+        ),
+      );
+    }
+    expect(Object.fromEntries(columns.map((name, at) => [name, answers[at]]))).toEqual(
+      Object.fromEntries(columns.map((name, at) => [name, expected[at]])),
+    );
+  }),
+);
+
+/** Why a forwarded tool that can name an account needs no pin check on this machine. */
+const pinCheckedElsewhere: Record<string, string> = {
+  t3_thread_configure: "the thread it changes is over there, and that machine checks its pin",
+  t3_project_create: "a project's default model moves no thread",
+  t3_project_update: "a project's default model moves no thread",
+};
+
+it("every forwarded tool that can name an account is in the pin rule's table", () => {
+  const forwarded = [
+    AttachmentToolkit,
+    EnvironmentToolkit,
+    OrchestratorToolkit,
+    ProjectToolkit,
+    PullRequestsToolkit,
+    ThreadToolkit,
+    WorktreeToolkit,
+  ]
+    .flatMap(({ tools }) => Object.values<Tool.Any>(tools))
+    .filter((tool) => McpToolAccess.takesLinkedEnvironment(tool));
+  const naming = forwarded
+    .filter((tool) => accountParameters(tool).size > 0)
+    .map(({ name }) => name);
+  const inTable = pinRoutes
+    .filter(({ args }) => "environmentId" in args({}, pinCallers.same, ""))
+    .map(({ tool }) => tool);
+  expect(naming).toContain("t3_thread_launch");
+  expect(
+    naming.filter((name) => !inTable.includes(name) && !(name in pinCheckedElsewhere)),
+  ).toEqual([]);
+});
