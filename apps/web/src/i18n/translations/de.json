@@ -323,6 +323,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "one": ["Versucht, ", ["count"], " Issue zu kommentieren"], "other": ["Versucht, ", ["count"], " Issues zu kommentieren"] }]],
   "fe624e918c303c7f": [["count", "plural", { "one": ["Status von ", ["count"], " Issue geändert"], "other": ["Status von ", ["count"], " Issues geändert"] }]],
   "fe82450b252e9336": [["count", "plural", { "one": ["Versucht, den Status von ", ["count"], " Issue zu ändern"], "other": ["Versucht, den Status von ", ["count"], " Issues zu ändern"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "one": [["count"], " Notiz bearbeitet"], "other": [["count"], " Notizen bearbeitet"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "one": ["Versucht, ", ["count"], " Notiz zu bearbeiten"], "other": ["Versucht, ", ["count"], " Notizen zu bearbeiten"] }]],
   "20f346f2c784002c": [["count", "plural", { "one": [["count"], " Issue verknüpft"], "other": [["count"], " Issues verknüpft"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "one": ["Versucht, ", ["count"], " Issue zu verknüpfen"], "other": ["Versucht, ", ["count"], " Issues zu verknüpfen"] }]],
   "7422c8df2867398d": [["count", "plural", { "one": ["Verknüpfung von ", ["count"], " Issue aufgehoben"], "other": ["Verknüpfung von ", ["count"], " Issues aufgehoben"] }]],

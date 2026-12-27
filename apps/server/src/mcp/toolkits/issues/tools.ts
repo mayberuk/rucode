@@ -362,7 +362,7 @@ const CreateIssueTool = Tool.make("create_issue", {
 
 const CreateNoteTool = Tool.make("create_note", {
   description:
-    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. Repeats are handled.',
+    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. Repeats are handled. If the named machine fails, say so; don\'t save it elsewhere.',
   parameters: Schema.Struct({
     ...EnvironmentInput,
     ...ProjectInput,

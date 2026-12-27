@@ -316,6 +316,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "other": ["尝试评论 ", ["count"], " 个 issue"] }]],
   "fe624e918c303c7f": [["count", "plural", { "other": ["已更改 ", ["count"], " 个 issue 的状态"] }]],
   "fe82450b252e9336": [["count", "plural", { "other": ["尝试更改 ", ["count"], " 个 issue 的状态"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "other": ["已编辑 ", ["count"], " 条笔记"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "other": ["尝试编辑 ", ["count"], " 条笔记"] }]],
   "20f346f2c784002c": [["count", "plural", { "other": ["已关联 ", ["count"], " 个 issue"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "other": ["尝试关联 ", ["count"], " 个 issue"] }]],
   "7422c8df2867398d": [["count", "plural", { "other": ["已取消关联 ", ["count"], " 个 issue"] }]],

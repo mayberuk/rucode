@@ -317,6 +317,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "one": ["Tried to comment on ", ["count"], " issue"], "other": ["Tried to comment on ", ["count"], " issues"] }]],
   "fe624e918c303c7f": [["count", "plural", { "one": ["Changed the state of ", ["count"], " issue"], "other": ["Changed the state of ", ["count"], " issues"] }]],
   "fe82450b252e9336": [["count", "plural", { "one": ["Tried to change the state of ", ["count"], " issue"], "other": ["Tried to change the state of ", ["count"], " issues"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "one": ["Edited ", ["count"], " note"], "other": ["Edited ", ["count"], " notes"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "one": ["Tried to edit ", ["count"], " note"], "other": ["Tried to edit ", ["count"], " notes"] }]],
   "20f346f2c784002c": [["count", "plural", { "one": ["Linked ", ["count"], " issue"], "other": ["Linked ", ["count"], " issues"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "one": ["Tried to link ", ["count"], " issue"], "other": ["Tried to link ", ["count"], " issues"] }]],
   "7422c8df2867398d": [["count", "plural", { "one": ["Unlinked ", ["count"], " issue"], "other": ["Unlinked ", ["count"], " issues"] }]],

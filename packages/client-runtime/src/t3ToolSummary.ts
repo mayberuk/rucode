@@ -1015,6 +1015,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "edit-note": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Edited ${{ count }} note`,
+                other: part`Edited ${{ count }} notes`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to edit ${{ count }} note`,
+                other: part`Tried to edit ${{ count }} notes`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "link-issue": {
       const count = selected.length;
       label = done

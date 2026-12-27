@@ -323,6 +323,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "one": ["Intentó comentar en ", ["count"], " issue"], "other": ["Intentó comentar en ", ["count"], " issues"] }]],
   "fe624e918c303c7f": [["count", "plural", { "one": ["Cambió el estado de ", ["count"], " issue"], "other": ["Cambió el estado de ", ["count"], " issues"] }]],
   "fe82450b252e9336": [["count", "plural", { "one": ["Intentó cambiar el estado de ", ["count"], " issue"], "other": ["Intentó cambiar el estado de ", ["count"], " issues"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "one": ["Editó ", ["count"], " nota"], "other": ["Editó ", ["count"], " notas"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "one": ["Intentó editar ", ["count"], " nota"], "other": ["Intentó editar ", ["count"], " notas"] }]],
   "20f346f2c784002c": [["count", "plural", { "one": ["Vinculó ", ["count"], " issue"], "other": ["Vinculó ", ["count"], " issues"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "one": ["Intentó vincular ", ["count"], " issue"], "other": ["Intentó vincular ", ["count"], " issues"] }]],
   "7422c8df2867398d": [["count", "plural", { "one": ["Desvinculó ", ["count"], " issue"], "other": ["Desvinculó ", ["count"], " issues"] }]],

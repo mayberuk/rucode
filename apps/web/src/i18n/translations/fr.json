@@ -323,6 +323,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "one": ["Tentative de commenter ", ["count"], " ticket"], "other": ["Tentative de commenter ", ["count"], " tickets"] }]],
   "fe624e918c303c7f": [["count", "plural", { "one": ["État de ", ["count"], " ticket modifié"], "other": ["État de ", ["count"], " tickets modifié"] }]],
   "fe82450b252e9336": [["count", "plural", { "one": ["Tentative de modifier l’état de ", ["count"], " ticket"], "other": ["Tentative de modifier l’état de ", ["count"], " tickets"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "one": [["count"], " note modifiée"], "other": [["count"], " notes modifiées"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "one": ["Tentative de modifier ", ["count"], " note"], "other": ["Tentative de modifier ", ["count"], " notes"] }]],
   "20f346f2c784002c": [["count", "plural", { "one": [["count"], " ticket associé"], "other": [["count"], " tickets associés"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "one": ["Tentative d’association de ", ["count"], " ticket"], "other": ["Tentative d’association de ", ["count"], " tickets"] }]],
   "7422c8df2867398d": [["count", "plural", { "one": [["count"], " ticket dissocié"], "other": [["count"], " tickets dissociés"] }]],

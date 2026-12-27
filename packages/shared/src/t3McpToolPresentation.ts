@@ -78,6 +78,7 @@ export type T3McpToolSummaryAction =
   | "create-issue"
   | "comment-issue"
   | "set-issue-state"
+  | "edit-note"
   | "link-issue"
   | "unlink-issue"
   | "list-thread-issues"
@@ -189,7 +190,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   create_issue: tool(["File", "Filing", "Filed", "an issue"], "create-issue"),
   list_notes: tool(["List", "Listing", "Listed", "notes"], "list-issues"),
   create_note: tool(["Save", "Saving", "Saved", "a note"], "create-issue"),
-  edit_note: tool(["Edit", "Editing", "Edited", "a note"], "set-issue-state"),
+  edit_note: tool(["Edit", "Editing", "Edited", "a note"], "edit-note"),
   comment_on_issue: tool(
     ["Comment on", "Commenting on", "Commented on", "an issue"],
     "comment-issue",
