@@ -793,6 +793,15 @@ describe("ready to try", () => {
     await expect.element(heading("Ready to try")).toBeVisible();
   });
 
+  it("uncovers the page when its row is pressed in the sidebar of a phone", async () => {
+    await using _app = await openPage(inbox({ ready: [ready("thread-work")] }), { width: 390 });
+    await userEvent.click(page.getByRole("button", { name: /sidebar/i }).first());
+    const readyRow = page.getByRole("link", { name: "Ready to try 1", exact: true });
+    await userEvent.click(readyRow);
+    await expect.element(button("It works")).toBeVisible();
+    await expect.element(readyRow).not.toBeInTheDocument();
+  });
+
   it("asks for the older entries when Older is opened", async () => {
     await using app = await openReady(inbox({ olderTotal: 1 }), {
       older: [ready("thread-old", { agedOutAt: fromNow(-HOUR) })],

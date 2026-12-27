@@ -170,12 +170,13 @@ export function ReadyRow(props: {
             <>
               <Button
                 variant={link ? "secondary" : "default"}
+                className="max-sm:flex-1"
                 disabled={sending}
                 onClick={() => void done()}
               >
                 {gt`It works`}
               </Button>
-              <Button variant="secondary" onClick={sayWhatIsWrong}>
+              <Button variant="secondary" className="max-sm:flex-1" onClick={sayWhatIsWrong}>
                 {gt`It doesn't work`}
               </Button>
             </>

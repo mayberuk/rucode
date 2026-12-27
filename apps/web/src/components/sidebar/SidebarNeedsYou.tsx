@@ -5,11 +5,15 @@ import { CircleCheckIcon, CircleHelpIcon, TriangleAlertIcon } from "lucide-react
 import { READY_HASH } from "../needsYou/readyHash";
 import { useQuestionInbox } from "../needsYou/useQuestionInbox";
 import { useWaitingChats } from "../needsYou/useWaitingChats";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 
 /** Apart from the sidebar, so that a new count does not render the thread list again. */
 export function SidebarNeedsYou() {
   const gt = useGT();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const uncoverPage = () => {
+    if (isMobile) setOpenMobile(false);
+  };
   const { failed, incomplete, skeleton, view } = useQuestionInbox();
   const waiting = view.needsYou + useWaitingChats(view).length;
   const count = waiting === 0 || skeleton ? null : incomplete ? `${waiting}+` : `${waiting}`;
@@ -25,6 +29,7 @@ export function SidebarNeedsYou() {
           isActive={place === "needs-you"}
           aria-label={label.filter((part) => part !== null).join(" ")}
           render={<Link to="/needs-you" />}
+          onClick={uncoverPage}
         >
           <CircleHelpIcon aria-hidden />
           <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{gt`Needs you`}</span>
@@ -38,12 +43,13 @@ export function SidebarNeedsYou() {
           )}
         </SidebarMenuButton>
       </SidebarMenuItem>
-      {view.readyCount + view.olderTotal > 0 ? (
+      {place === "ready" || view.readyCount + view.olderTotal > 0 ? (
         <SidebarMenuItem>
           <SidebarMenuButton
             isActive={place === "ready"}
             aria-label={[gt`Ready to try`, view.readyCount || null].filter(Boolean).join(" ")}
             render={<Link to="/needs-you" hash={READY_HASH} />}
+            onClick={uncoverPage}
           >
             <CircleCheckIcon aria-hidden />
             <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
