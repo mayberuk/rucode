@@ -34,6 +34,7 @@ const run = (now, body, then = now) =>
   evaluate({
     files: changedLines(now),
     body,
+    head: latest,
     filesAt: (commit) => ({ [seen]: changedLines(then), [latest]: changedLines(now) })[commit],
     contains: (tip, commit) => tip === commit || tip === latest,
   });
@@ -100,23 +101,31 @@ test("a serious fault is open until a later fix was checked against a picture", 
   const fixed = `Fixed in ${latest}, checked by a second agent against the After picture.`;
   const after = catalog('+  "b": "Merge the page?",');
   const now = (...lines) => run(after, withFaults(...lines), screen);
-  assert.equal(now(`1. The question is cut off. ${fixed}`).ok, true);
-  assert.equal(
-    now("1. The question is cut off.", `   ${fixed}`, "", `2. No Close. ${fixed}`).ok,
-    true,
-  );
+  const url = `https://github.com/o/r/commit/${latest}`;
+  const linked = `Fixed in [${latest}](${url}), checked by B against ${image}`;
+  assert.equal(now(`1. The question is cut off. ${fixed}`, "", `2. No Close. ${linked}`).ok, true);
   for (const open of [
     "1. The question is cut off.",
     `1. The question is cut off. Fixed in ${latest}.`,
     `1. The question is cut off. Fixed in ${latest}, not checked by anyone against a picture.`,
     `1. The question is cut off. ${fixed.replace(latest, seen)}`,
+    `1. The question is cut off. Fixed in ${latest}, not yet checked by B against a picture.`,
+    `1. The question is cut off. Fixed in ${latest}, to be checked by B against new pictures.`,
+    `1. No Close. ${fixed} 2. The question is cut off.`,
+    "(2) The question is cut off.",
+    "| The question is cut off | open |",
+    "2. Five seconds: the question is cut off.",
     "- none, but the question is cut off",
   ]) {
     assert.equal(now(open).ok, false, open);
-    assert.match(now(`1. No Close. ${fixed}`, open).message, /cut off.* is open until/, open);
+    assert.match(now(`1. No Close. ${fixed}`, open).message, /is open until/, open);
   }
   assert.equal(
     run(screen, `${withFaults("1. The question is cut off.")}\n- Verdict: pass`).ok,
+    false,
+  );
+  assert.equal(
+    run(screen, `${verdictOnly}\n- Serious faults (1): the question is cut off`).ok,
     false,
   );
   assert.equal(run(screen, `${nothing}\n- Serious faults: the question is cut off`).ok, false);
@@ -161,6 +170,7 @@ test("in a repository: pictures count, and only commits from upstream's main are
       );
     assert.equal(check(replaced, checked(replaced)), true);
     assert.equal(check(picture, checked(base)), false);
+    assert.equal(check(picture, checked(replaced)), false);
 
     const ledger = ".agents/skills/upstream-sync/ledger/2026-12-30.md";
     const sync = commit(ledger, `- Upstream: x main at ${replaced}\n`);
