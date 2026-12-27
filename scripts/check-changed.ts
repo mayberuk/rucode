@@ -10,6 +10,7 @@
 //   vp run check:changed                  compare against the closest merge base with any remote main
 //   vp run check:changed <ref>            compare against the merge base with <ref>
 //   vp run check:changed --compact        only print failing/timed-out step output plus summary
+//   vp run check:changed --static         lint, types and unused code only; a later full run reuses the pass
 //   vp run check:changed --format         format changed files before running checks (opt-in)
 //   vp run check:changed --concurrency 1  run the steps one at a time
 //
@@ -344,6 +345,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly concurrency: Option.Option<number>;
   readonly timeout: Option.Option<number>;
   readonly compact: boolean;
+  readonly static: boolean;
   readonly format: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -449,9 +451,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   let snapshot = yield* inputSnapshot;
   const cachePath = inRoot("node_modules/.cache/check-changed.json");
   // A missing or unreadable cache is a miss, never a failure.
-  const cached = yield* fs
-    .readFileString(cachePath)
-    .pipe(Effect.flatMap(decodeCacheEntry), Effect.option);
+  const readCache = (file: string) =>
+    fs.readFileString(file).pipe(Effect.flatMap(decodeCacheEntry), Effect.option);
+  const cached = yield* readCache(cachePath);
   if (Option.isSome(cached) && cached.value.key === snapshot.key) {
     yield* Console.log("Nothing changed since the last passing run.\n");
     for (const line of cached.value.summary) yield* Console.log(line);
@@ -663,7 +665,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         ];
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
-  const steps: Array<Step<never>> = [
+  const staticSteps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
     ...(preResults.length === 0 && present.length > 0
       ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
@@ -696,6 +698,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(affected.includes("@t3tools/marketing")
       ? [command("astro check", ["run", "--filter", "@t3tools/marketing", "typecheck"])]
       : []),
+  ];
+  const testSteps: Array<Step<never>> = [
     // From the repo root, the root vite.config.ts hands each file to its package's config.
     ...(vitestTests.length > 0
       ? [
@@ -736,6 +740,15 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       : []),
   ];
 
+  const staticCachePath = inRoot("node_modules/.cache/check-changed-static.json");
+  const staticCached = yield* readCache(staticCachePath);
+  const staticPassed =
+    preResults.length === 0 &&
+    Option.isSome(staticCached) &&
+    staticCached.value.key === snapshot.key;
+  if (staticPassed) yield* Console.log("Lint already passed on these files; not run again.\n");
+  const steps = [...(staticPassed ? [] : staticSteps), ...(input.static ? [] : testSteps)];
+
   const results = [
     ...preResults,
     ...(yield* runSteps(steps, { concurrency, timeoutSeconds, compact: input.compact })),
@@ -761,6 +774,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
   if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (staticPassed) summary.push("  lint, types and unused code: passed earlier on these files");
+  if (input.static) summary.push("  tests not run: --static");
   yield* Console.log(`\n${summary.join("\n")}`);
 
   if (results.some((result) => result.outcome !== "pass")) return false;
@@ -772,11 +787,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     return true;
   }
   // Write then rename, so a concurrent run never reads half a file.
-  const temp = `${cachePath}.${process.pid}`;
+  const target = input.static ? staticCachePath : cachePath;
+  const temp = `${target}.${process.pid}`;
   const cachedOk = yield* Effect.gen(function* () {
-    yield* fs.makeDirectory(path.dirname(cachePath), { recursive: true });
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
     yield* fs.writeFileString(temp, yield* encodeCacheEntry({ key: snapshot.key, summary }));
-    yield* fs.rename(temp, cachePath);
+    yield* fs.rename(temp, target);
     return true;
   }).pipe(
     Effect.catch((error) =>
@@ -809,6 +825,12 @@ export const checkChangedCommand = Command.make(
     compact: Flag.Boolean("compact").pipe(
       Flag.withDescription(
         "Print step output only for failing or timed-out steps, plus the summary and cache status.",
+      ),
+      Flag.withDefault(false),
+    ),
+    static: Flag.Boolean("static").pipe(
+      Flag.withDescription(
+        "Run only the checks that execute no tests. A later full run on the same files reuses the pass.",
       ),
       Flag.withDefault(false),
     ),
