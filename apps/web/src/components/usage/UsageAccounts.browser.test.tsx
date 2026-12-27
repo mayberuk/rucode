@@ -2,6 +2,7 @@ import {
   AccountKey,
   AccountPoolKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_KEEP,
   type AccountPoolBook,
   EnvironmentId,
@@ -31,11 +32,12 @@ import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { accountPools } from "../../state/accountPools";
 import { accountEnvironment } from "../../state/accounts";
@@ -1745,6 +1747,16 @@ it("still lists an account that was removed from its only pool", async () => {
       .element()
       .textContent?.includes("Reserve Claude"),
   ).toBe(false);
+});
+
+it("shows a pooled account's limit as used when usage consumed is on", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, usageLimitsShowUsed: true });
+  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  setupSharedPools(null);
+  await using screen = await renderView();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect.element(daily.getByText(/88% used/)).toBeVisible();
+  await expect.element(daily.getByText(/12% left/)).not.toBeInTheDocument();
 });
 
 it("shows a shared account and its limits in both named pools", async () => {

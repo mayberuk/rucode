@@ -2290,3 +2290,130 @@ it.effect("with the switch off, work created on a personal login is refused unti
     ),
   ),
 );
+
+const teamPool = AccountPoolKey.make("codex:team");
+const unpinFirst = "Spare is pinned to this thread and is not in that pool. Unpin it first.";
+
+it.effect.each([
+  { name: "a pool that holds it", owner: "personal", members: [mainKey, spareKey], refused: null },
+  { name: "a pool without it", owner: "personal", members: [mainKey], refused: unpinFirst },
+  {
+    name: "another owner's pool without it",
+    owner: "org:work",
+    members: [workKey],
+    refused: unpinFirst,
+  },
+  {
+    name: "another owner's pool that holds it, without a yes",
+    owner: "org:work",
+    members: [workKey, spareKey],
+    refused: "crossingNotAccepted",
+  },
+  {
+    name: "another owner's pool that holds it, with a yes",
+    owner: "org:work",
+    members: [workKey, spareKey],
+    refused: null,
+    yes: true,
+  },
+])("moving a pinned thread to $name keeps the pin", ({ owner, members, refused, yes }) => {
+  const base = bookOf();
+  const book: AccountPoolBook = {
+    ...base,
+    pools: [
+      ...base.pools,
+      {
+        id: teamPool,
+        provider: "codex",
+        existence: { ...existence, replacedBy: null },
+        settings: { ...base.pools[0]!.settings, owner },
+      },
+    ],
+    memberships: [
+      ...base.memberships,
+      ...members.map((accountKey) => ({
+        accountKey,
+        poolId: teamPool,
+        existence: { ...existence, crossingAcceptedAt: 0 },
+        settings: { order: 0, backup: false, keep: null, stamp },
+      })),
+    ],
+  };
+  const readings = [reading(mainKey, 10, 10), reading(spareKey, 100, 10)];
+  return withPlanner(layerFor({ book, readings }), () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Pinned",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("pin"),
+        choice: { _tag: "pinned", accountKey: spareKey },
+      });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "message.dispatch",
+        commandId: CommandId.make("send"),
+        messageId: MessageId.make("send"),
+        text: "Start",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const result = yield* orchestrator
+        .dispatch({
+          ...by,
+          type: "thread.account-choice.set",
+          commandId: CommandId.make("move"),
+          poolId: teamPool,
+          ...(yes && {
+            crossings: [
+              {
+                target: { _tag: "pool" as const, poolId: teamPool },
+                fromOwner: "personal",
+                toOwner: "org:work",
+              },
+            ],
+          }),
+        })
+        .pipe(Effect.result);
+      const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(result._tag, refused ? "Failure" : "Success");
+      if (result._tag === "Failure") {
+        assert.include(String((result.failure as { cause?: unknown }).cause), refused!);
+      }
+      assert.deepEqual(thread.accountChoice, { _tag: "pinned", accountKey: spareKey });
+      assert.equal(
+        thread.accountPool?.poolId,
+        refused ? before.thread.accountPool?.poolId : teamPool,
+      );
+      assert.deepEqual(
+        runs.map((run) => [run.status, run.accountWait?.reason]),
+        [["queued", "pinnedLimit"]],
+      );
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-turn-planner" },
+          ProviderAdapterRegistry.layerFromAdapters([
+            adapterFor(mainInstance),
+            adapterFor(spareInstance),
+          ]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+        ),
+      ),
+    ),
+  );
+});

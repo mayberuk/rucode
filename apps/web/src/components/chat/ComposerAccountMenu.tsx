@@ -195,6 +195,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       ...input,
       thread: {
         ...thread,
+        ...(!input.draft && !menu.pin?.checked && { accountChoice: { _tag: "automatic" } }),
         accountPool: { poolId, from: "thread" },
         acceptedCrossings: [
           ...(thread.acceptedCrossings ?? []),
@@ -347,6 +348,8 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
               row.reason === null || row.reason === "limited" || row.reason === "keepReached"
                 ? accountLimitText(row, time, m)
                 : m(copy.accountDetails.blocks[row.reason]);
+            const spends =
+              !selected && row.reason === "keepReached" && Math.round(row.percent ?? 0);
             return (
               <div key={row.accountKey} className="flex items-center gap-1">
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -379,6 +382,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                         {row.selectable ? (
                           <span className="text-xs font-normal text-foreground/85 tabular-nums">
                             {note}
+                            {spends ? ` · ${m(copy.menu.spendKept(label, spends))}` : null}
                           </span>
                         ) : null}
                       </span>

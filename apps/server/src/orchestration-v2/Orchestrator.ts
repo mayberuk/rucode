@@ -5521,11 +5521,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     thread?: OrchestrationV2AppThread,
   ) {
     const { poolId, crossings = [] } = command;
+    const previous = thread && threadAccountChoice(thread);
     const choice =
       command.choice ??
       (command.type === "thread.create" ? command.accountMode : undefined) ??
-      (poolId === undefined ? undefined : { _tag: "automatic" as const });
-    const previous = thread && threadAccountChoice(thread);
+      (poolId && (previous?._tag === "pinned" ? previous : { _tag: "automatic" as const }));
     const personChose = thread !== undefined && personChoseThreadAccount(thread);
     const refuse = (cause: string) =>
       new OrchestratorDispatchError({
@@ -5555,11 +5555,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           choice: choice ?? previous,
           poolId: poolId ?? thread?.accountPool?.poolId,
           crossings,
+          ...(command.choice === undefined && { keepsPin: true }),
           ...((thread?.accountPool || thread?.acceptedCrossings) && { thread }),
           ...(thread &&
             command.createdBy !== undefined && { person: command.createdBy === "user" }),
         })
-        .pipe(Effect.mapError((error) => refuse(error.reason)));
+        .pipe(Effect.mapError((error) => refuse(error.message)));
     }
     const fields = choice && accountChoiceFields(choice);
     const fieldsForThread = {

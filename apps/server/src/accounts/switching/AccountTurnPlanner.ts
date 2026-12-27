@@ -33,6 +33,7 @@ import {
   CODEX_ACCOUNT_SWITCH_NATIVE,
 } from "@t3tools/shared/accountSwitching";
 import {
+  activeMembership,
   crossingAccepted,
   crossesOwner,
   planPoolTurn,
@@ -197,6 +198,7 @@ export class AccountTurnPlanner extends Context.Service<
       readonly crossings?: ReadonlyArray<CrossingAnswer> | undefined;
       readonly thread?: PoolThread;
       readonly person?: boolean;
+      readonly keepsPin?: boolean;
     }) => Effect.Effect<void, AccountPoolError>;
     readonly planTurnStart: (input: TurnStartInput) => Effect.Effect<TurnStartDecision>;
     readonly validateAccountMode: (
@@ -468,7 +470,7 @@ const make = Effect.gen(function* () {
 
   const checkCrossing: NonNullable<AccountTurnPlanner["Service"]["checkCrossing"]> = Effect.fn(
     "AccountTurnPlanner.checkCrossing",
-  )(function* ({ modelSelection, choice, poolId, crossings = [], thread, person }) {
+  )(function* ({ modelSelection, choice, poolId, crossings = [], thread, person, keepsPin }) {
     const snapshot = yield* state.snapshot;
     const { book } = snapshot;
     const { primary } = binding(snapshot, modelSelection.instanceId);
@@ -487,6 +489,12 @@ const make = Effect.gen(function* () {
       return yield* new AccountPoolError({ reason: "poolNotFound", message: "poolNotFound" });
     const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
     const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
+    const moved = keepsPin && choice?._tag === "pinned" && poolId !== recorded;
+    if (moved && pool && !activeMembership(book, pool.id, choice.accountKey))
+      return yield* new AccountPoolError({
+        reason: "accountNotFound",
+        message: `${account?.settings.name} is pinned to this thread and is not in that pool. Unpin it first.`,
+      });
     for (const { target, fromOwner, toOwner } of crossings) {
       if (target._tag === "account") {
         if (

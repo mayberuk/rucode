@@ -337,7 +337,7 @@ it.effect.each([
   { name: "pick", choice: picked, mode: automatic },
   { name: "pin", choice: pinnedToSpare, mode: pinnedToSpare },
 ])(
-  "stores a $name and crossing together, then clears the choice on a pool change",
+  "stores a $name and crossing together, then keeps only a pin on a pool change",
   ({ choice, mode }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -360,8 +360,8 @@ it.effect.each([
       }
       yield* orchestrator.dispatch({ ...setChoice, commandId: CommandId.make("set:pool"), poolId });
       const shell = yield* orchestrator.getThreadShell(threadId);
-      assert.deepEqual(shell?.accountMode, automatic);
-      assert.deepEqual(shell?.accountChoice, automatic);
+      assert.deepEqual(shell?.accountMode, mode);
+      assert.deepEqual(shell?.accountChoice, mode);
       assert.deepEqual(shell?.accountPool, { poolId, from: "thread" });
       assert.deepEqual(shell?.acceptedCrossings, accepted);
 
@@ -613,7 +613,10 @@ it.effect.each(["native import", "update"] as const)(
             crossings: [crossing],
           });
           return Effect.fail(
-            new AccountPoolError({ reason: "crossingNotAccepted", message: "Owners changed" }),
+            new AccountPoolError({
+              reason: "crossingNotAccepted",
+              message: "crossingNotAccepted",
+            }),
           );
         },
       };

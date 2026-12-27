@@ -301,7 +301,7 @@ function membershipRows(book: AccountPoolBook, poolId: AccountPoolKey) {
     );
 }
 
-const activeMembership = (book: AccountPoolBook, poolId: AccountPoolKey, key: AccountKey) =>
+export const activeMembership = (book: AccountPoolBook, poolId: AccountPoolKey, key: AccountKey) =>
   membershipRows(book, poolId).find((row) => row.accountKey === key && !row.existence.removed);
 
 const ownersDiffer = (left: string | null | undefined, right: string | null | undefined) =>
@@ -364,7 +364,7 @@ export function crossingAccepted(
 }
 
 export function poolCandidates(
-  input: PoolAccountFacts & { readonly poolId: AccountPoolKey },
+  input: PoolAccountFacts & { readonly poolId: AccountPoolKey; readonly keep?: AccountKeepAmount },
 ): ReadonlyArray<PoolCandidate> {
   const { book } = input;
   const pool = poolResolver(book)(input.poolId);
@@ -377,7 +377,7 @@ export function poolCandidates(
     const candidate = accountCandidate(input, account, {
       backup,
       order,
-      keep: keep ?? pool.settings.keep,
+      keep: input.keep ?? keep ?? pool.settings.keep,
     });
     // Two machines can each add the first account of an empty pool; the merge then keeps one
     // owner, and nobody was asked about the other's account.

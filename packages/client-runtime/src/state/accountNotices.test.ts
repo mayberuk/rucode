@@ -250,6 +250,32 @@ describe("threadAccountNotice", () => {
     });
   });
 
+  it("names the limit a pin can hit, not the amount the pool keeps back", () => {
+    const window = reading.windows[0]!;
+    const pinnedReading: UsageAccountReading = {
+      ...reading,
+      accountKey: spare,
+      providerInstanceIds: [toInstanceId],
+      windows: [
+        { ...window, usedPercent: 100 },
+        {
+          ...window,
+          windowId: "seven_day",
+          kind: "weekly",
+          label: "Week",
+          usedPercent: 99,
+          resetsAt: DateTime.add(now, { days: 1 }),
+          windowDurationMins: 10080,
+        },
+      ],
+    };
+    expect(
+      threadAccountNotice({ ...long, readings: [reading, pinnedReading], thread }),
+    ).toMatchObject({
+      banner: { blocked: { backAt: until, limit: { kind: "session" } } },
+    });
+  });
+
   it("offers the remaining reserve when the entire pool must wait", () => {
     const wait = { reason: "limit", accountKey: home, until, canSpendKept: true };
     expect(threadAccountNotice({ ...long, signIns: input.signIns.slice(0, 1) })).toEqual({

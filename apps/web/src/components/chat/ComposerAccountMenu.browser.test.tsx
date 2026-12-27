@@ -421,6 +421,9 @@ it("says that picking an account at its kept amount uses the rest, and sends tha
   await expect
     .element(page.getByText(/^The pool keeps the last 2% of the week, back /))
     .toBeVisible();
+  await expect
+    .element(button(/^Home/).getByText(/Uses Home's last 2%, then Automatic/))
+    .toBeVisible();
   await button(/^Home/).click();
   expect(send.mock.calls).toEqual([
     [
@@ -973,4 +976,28 @@ it("launches a draft with both yeses, and with none of another provider's choice
   await expect.poll(launched).toEqual({});
   await button(/^Pro/).click();
   await expect.poll(launched).toEqual({ choice: { _tag: "picked", accountKey: codexSpare } });
+});
+
+const namedPool = (id: AccountPoolKey, name: string) => ({
+  ...book.pools[0]!,
+  id,
+  settings: { ...book.pools[0]!.settings, name },
+});
+
+it("previews another pool as Automatic for a picked thread, and keeps a draft's pick", async () => {
+  const { view } = setup();
+  const facts = {
+    thread: { accountChoice: picked, accountPool: { poolId, from: "thread" } },
+    book: {
+      ...book,
+      pools: [book.pools[0]!, namedPool(office, "Office")],
+      memberships: [...book.memberships, { ...member(home), poolId: office }],
+    },
+  } satisfies Partial<ComposerAccount["input"]>;
+  await using screen = await render(view(facts));
+  await button(/Spare/).click();
+  await button(/Pool.*Personal/).click();
+  await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Home");
+  await screen.rerender(view({ ...facts, draft: true }));
+  await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Spare");
 });

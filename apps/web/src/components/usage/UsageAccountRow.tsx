@@ -231,7 +231,10 @@ export function UsageAccountRow({
       clock.timeZone,
       m,
     );
-  const limitSentence = accountLimitText({ limit, backAt }, time, m);
+  const limitSentence =
+    showUsed && limit?.state === "open" && meterWindow
+      ? `${meterWindow.label} · ${percentText(meterWindow, true, gt)}`
+      : accountLimitText({ limit, backAt }, time, m);
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
       ? accountRowStatus(account, context.now, m, context.readMachines)
@@ -296,7 +299,7 @@ export function UsageAccountRow({
           faded={meterWindow.stale}
           nowMs={nowMs}
           showPace={!inPools}
-          showUsed={showUsed && !inPools}
+          showUsed={showUsed}
         />
       </UsageWindowContributors>
     );
@@ -330,7 +333,7 @@ export function UsageAccountRow({
                 { kind: "stale", window: state.window },
                 context.now,
                 clock,
-                showUsed && !inPools,
+                showUsed,
                 m,
               )}
             </span>
@@ -361,7 +364,7 @@ export function UsageAccountRow({
         state,
         context.now,
         clock,
-        showUsed && !inPools,
+        showUsed,
         m,
         switching.next,
         inPools,

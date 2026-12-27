@@ -67,7 +67,7 @@ function unpinTarget(input: PoolTurnInput, pinned: AccountKey | null) {
 /** The pinned account's candidate when the readings show the limit it waits on. */
 function pinnedBlock(input: PoolTurnInput, wait: AccountRunWait, poolId: AccountPoolKey | null) {
   if (wait.reason !== "pinnedLimit" || poolId === null) return null;
-  const row = poolCandidates({ ...input, poolId }).find(
+  const row = poolCandidates({ ...input, poolId, keep: { _tag: "percent", left: 0 } }).find(
     (candidate) => candidate.accountKey === wait.accountKey,
   );
   return row?.limit && row.limit.state !== "open" ? row : null;
