@@ -345,7 +345,6 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
-import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { ConfirmedLimitsSlot, clearedWindows } from "./usage/ledger/ConfirmedLimits.ts";
 import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
@@ -2608,41 +2607,27 @@ export const layerServerConfigWsRpc = (options: {
               previous !== automatic &&
               Option.isSome(poolStore) &&
               Option.isSome(registry) &&
-              currentSession.subject !== "mcp-client"
+              currentSession.subject !== "mcp-client" &&
+              (yield* poolStore.value.read).state === "ready"
             ) {
-              const { book, state } = yield* poolStore.value.read;
-              if (state === "ready") {
-                const current = yield* Stream.runHead(registry.value.subscribe());
-                const signed = new Set(
-                  Option.getOrUndefined(current)
-                    ?.signIns.filter((s) => s.status === "signedIn" || s.status === "expiring")
-                    .map((s) => s.accountKey),
+              const current = yield* Stream.runHead(registry.value.subscribe());
+              if (Option.isSome(current)) {
+                yield* poolStore.value.setLocalSwitch(current.value.signIns, automatic).pipe(
+                  Effect.tapError(() =>
+                    serverSettings.updateSettings(
+                      { accountSwitching: { ...settings.accountSwitching, automatic: previous } },
+                      (latest) => Equal.equals(latest.accountSwitching, settings.accountSwitching),
+                    ),
+                  ),
+                  Effect.mapError(
+                    (cause) =>
+                      new ServerSettingsError({
+                        operation: "write-file",
+                        settingsPath: config.settingsPath,
+                        cause,
+                      }),
+                  ),
                 );
-                const resolve = poolResolver(book);
-                const ids = new Set(
-                  book.memberships.flatMap((row) => {
-                    const pool = resolve(row.poolId);
-                    return pool && !row.existence.removed && signed.has(row.accountKey)
-                      ? [pool.id]
-                      : [];
-                  }),
-                );
-                for (const poolId of ids)
-                  yield* poolStore.value
-                    .edit(
-                      { _tag: "setPoolSwitch", poolId, switchAutomatically: automatic },
-                      "person",
-                    )
-                    .pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new ServerSettingsError({
-                            operation: "write-file",
-                            settingsPath: config.settingsPath,
-                            cause,
-                          }),
-                      ),
-                    );
               }
             }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);

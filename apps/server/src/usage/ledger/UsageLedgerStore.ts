@@ -843,8 +843,13 @@ const make = Effect.gen(function* () {
     return yield* withSql("saveMidTurnWait", (sql) =>
       Effect.gen(function* () {
         const value = yield* encodeWait(wait);
-        yield* sql`DELETE FROM meta WHERE key GLOB 'midTurnWait:*' AND json_extract(value,'$.expires') <= ${DateTime.formatIso(yield* DateTime.now)}`;
-        yield* sql`INSERT OR IGNORE INTO meta (key,value) VALUES (${"midTurnWait:" + id},json_set(${value},'$.expires',${expires ? DateTime.formatIso(expires) : null}))`;
+        const now = yield* DateTime.now;
+        const fallback = DateTime.add(now, { days: 7 });
+        yield* sql`UPDATE meta SET value = json_set(value, '$.expires', max(${DateTime.formatIso(fallback)}, coalesce(json_extract(value, '$.until'), '')))
+          WHERE key GLOB 'midTurnWait:*' AND json_extract(value, '$.expires') IS NULL`;
+        yield* sql`DELETE FROM meta WHERE key GLOB 'midTurnWait:*' AND json_extract(value, '$.expires') <= ${DateTime.formatIso(now)}`;
+        const expiry = expires ?? DateTime.max(fallback, wait.until ?? now);
+        yield* sql`INSERT OR IGNORE INTO meta (key, value) VALUES (${"midTurnWait:" + id}, json_set(${value}, '$.expires', ${DateTime.formatIso(expiry)}))`;
       }),
     );
   });

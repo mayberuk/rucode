@@ -1,5 +1,6 @@
 import { AccountPoolError, PoolConversionNotice } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -44,11 +45,8 @@ export const open = Effect.fn("PoolConversionRun.open")(function* () {
     ),
     Effect.mapError(() => unavailable),
   );
-  let contents = yield* read;
-  let journal =
-    contents === null
-      ? null
-      : yield* Schema.decodeEffect(file)(contents).pipe(Effect.mapError(() => unavailable));
+  let contents: string | null = null;
+  let journal: Journal | null = null;
   const save = Effect.fn("PoolConversionRun.save")(function* (next: Journal) {
     const encoded = yield* Schema.encodeEffect(file)(next).pipe(Effect.mapError(() => unavailable));
     yield* writeFileStringAtomically({
@@ -139,25 +137,50 @@ export const open = Effect.fn("PoolConversionRun.open")(function* () {
   });
 
   let initial = store.initial;
-  if (journal?.step === "undoing") {
-    yield* undo((registry) =>
-      Effect.sync(() => {
-        initial = registry;
+  const recoveryNotice = yield* Effect.gen(function* () {
+    contents = yield* read;
+    if (contents === null) return null;
+    journal = yield* Schema.decodeEffect(file)(contents).pipe(Effect.mapError(() => unavailable));
+    if (journal.step === "undoing") {
+      yield* undo((registry) =>
+        Effect.sync(() => {
+          initial = registry;
+        }),
+      );
+    } else if (
+      journal.step === "converting" &&
+      (yield* fs.exists(pools).pipe(Effect.mapError(() => unavailable)))
+    ) {
+      yield* finish();
+    }
+    if (
+      journal.notice.canUndo &&
+      !(yield* fs.exists(path.join(dir, journal.backup)).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      journal = { ...journal, notice: { ...journal.notice, canUndo: false } };
+    }
+    return null;
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        yield* Effect.logWarning("Account pool recovery failed. Writes are disabled.", {
+          reason: error.reason,
+        });
+        return {
+          at: yield* Clock.currentTimeMillis,
+          dismissed: false,
+          canUndo: false,
+          setupHomes: journal?.notice.setupHomes ?? [],
+          notes: [
+            error.reason === "nothingToUndo"
+              ? "Could not finish Undo because the account backup is missing."
+              : error.message,
+          ],
+        };
       }),
-    );
-  } else if (
-    journal?.step === "converting" &&
-    (yield* fs.exists(pools).pipe(Effect.mapError(() => unavailable)))
-  ) {
-    yield* finish();
-  }
-  if (
-    journal?.notice.canUndo &&
-    !(yield* fs.exists(path.join(dir, journal.backup)).pipe(Effect.orElseSucceed(() => false)))
-  ) {
-    journal = { ...journal, notice: { ...journal.notice, canUndo: false } };
-  }
-  return { initial, store, journal: () => journal, begin, finish, undo, dismiss };
+    ),
+  );
+  return { initial, store, recoveryNotice, journal: () => journal, begin, finish, undo, dismiss };
 });
 
 export class Storage extends Context.Service<Storage, Effect.Success<ReturnType<typeof open>>>()(

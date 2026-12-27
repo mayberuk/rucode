@@ -1991,6 +1991,31 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("Undo keeps a pending sign-in and refuses pool moves until reconversion", () =>
+  Effect.gen(function* () {
+    const t = yield* start([], {}, undefined, true);
+    yield* ready(t);
+    yield* t.prepare;
+    yield* t.pools.undoConversion();
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
+    expect((yield* t.pools.read).conversion?.notes).toContain("Kept 1 new sign-in.");
+    const refused = yield* Effect.flip(t.registry.confirm({ ...confirm, poolKey: workPool }));
+    expect(refused.reason).toBe("probeFailed");
+    yield* t.registry.confirm(confirm);
+    const saved = yield* t.disk;
+    expect(saved.bindings[instanceId]?.origin).toBe("addAccount");
+    expect(saved.pending).toEqual({});
+    expect(
+      (yield* Effect.flip(t.registry.update({ accountKey, poolKey: workPool, poolOverride: true })))
+        .reason,
+    ).toBe("probeFailed");
+    expect(yield* t.disk).toEqual(saved);
+    expect((yield* t.pools.read).state).toBe("undone");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "Undo publishes the restored registry, keeps new sign-ins and accepts another immediately",
   () =>

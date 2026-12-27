@@ -100,9 +100,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
@@ -241,6 +243,7 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
+import * as PoolConversionRun from "./accounts/pools/poolConversionRun.ts";
 import * as AccountPoolStore from "./accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -5938,7 +5941,6 @@ it.effect.each(["ready", "converting", "notConverted", "undone", "readOnly"] as 
     Effect.gen(function* () {
       const stamp = { at: 1, by: desk };
       const ids = ["first", "second", "remote", "removed"].map((id) => AccountPoolKey.make(id));
-      const changes: unknown[] = [];
       const snapshot: AccountPoolSnapshot = {
         state,
         conversion: null,
@@ -5967,6 +5969,36 @@ it.effect.each(["ready", "converting", "notConverted", "undone", "readOnly"] as 
           })),
         },
       };
+      const storage = yield* PoolConversionRun.open();
+      const fs = yield* FileSystem.FileSystem;
+      let writes = 0;
+      const { service } = yield* AccountPoolStore.open({
+        environmentId: desk,
+        changes: yield* Semaphore.make(1),
+        storage,
+        registry: () => storage.initial,
+        saveRegistry: storage.store.write,
+        onRestore: () => Effect.void,
+      }).pipe(
+        Effect.provideService(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.of({
+            ...fs,
+            rename: (from, to) =>
+              ++writes === 2
+                ? Effect.fail(
+                    PlatformError.systemError({
+                      _tag: "Unknown",
+                      module: "FileSystem",
+                      method: "rename",
+                      description: "Interrupted write",
+                    }),
+                  )
+                : fs.rename(from, to),
+          }),
+        ),
+      );
+      yield* service.merge(snapshot.book);
       const client = yield* accountClient.pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -5974,31 +6006,37 @@ it.effect.each(["ready", "converting", "notConverted", "undone", "readOnly"] as 
             overrideService(AccountRegistry.AccountRegistry, {
               subscribe: () => Stream.succeed(localAccounts),
             }),
-            overrideService(AccountPoolStore.AccountPoolStore, {
+            Layer.succeed(AccountPoolStore.AccountPoolStore, {
+              ...service,
               read: Effect.succeed(snapshot),
-              edit: (edit, author) =>
-                Effect.sync(() => {
-                  changes.push([edit, author]);
-                }),
             }),
           ),
         ),
       );
-      for (const automatic of [true, false, false, true])
-        yield* client[WS_METHODS.serverUpdateSettings]({
+      const update = (automatic: boolean) =>
+        client[WS_METHODS.serverUpdateSettings]({
           patch: { accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic } },
         });
-      assert.deepEqual(
-        changes,
-        state === "ready"
-          ? [
-              [{ _tag: "setPoolSwitch", poolId: "first", switchAutomatically: false }, "person"],
-              [{ _tag: "setPoolSwitch", poolId: "second", switchAutomatically: false }, "person"],
-              [{ _tag: "setPoolSwitch", poolId: "first", switchAutomatically: true }, "person"],
-              [{ _tag: "setPoolSwitch", poolId: "second", switchAutomatically: true }, "person"],
-            ]
-          : [],
+      const switches = service.read.pipe(
+        Effect.map(({ book }) =>
+          Object.fromEntries(book.pools.map((p) => [p.id, p.settings.switchAutomatically])),
+        ),
       );
+      const before = { first: true, second: true, remote: true, removed: true };
+      yield* update(true);
+      if (state === "ready") {
+        assert.equal((yield* Effect.flip(update(false)))._tag, "ServerSettingsError");
+        assert.deepEqual(yield* switches, before);
+      }
+      yield* update(false);
+      yield* update(false);
+      assert.deepEqual(
+        yield* switches,
+        state === "ready" ? { ...before, first: false, second: false } : before,
+      );
+      yield* update(true);
+      assert.deepEqual(yield* switches, before);
+      assert.equal(writes, state === "ready" ? 4 : 1);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 

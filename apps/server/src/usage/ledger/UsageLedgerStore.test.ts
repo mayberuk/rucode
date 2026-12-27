@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type UsageLedgerQuery,
   type UsageLedgerResult,
@@ -1271,6 +1272,23 @@ ledgerTest("re-pricing a multi-call record with unchanged rates keeps the first 
     assert.strictEqual(yield* store.repriceModels({ models: ["tiered"], rates }), 0);
     // 75k per call stays under the 100k tier: 150k input at $1/M plus 1k output at $4/M.
     assert.closeTo((yield* readRecords)[0]?.cost_usd ?? 0, 0.154, 1e-12);
+  }),
+);
+
+ledgerTest("reclaims waits with no reset time without dropping longer confirmed waits", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(T0);
+    const store = yield* openStore;
+    const unknown = RunId.make("no-reset");
+    const known = RunId.make("known-reset");
+    const wait = { until: null, blockedAccountKeys: [main] };
+    yield* store.saveMidTurnWait(unknown, wait, null);
+    yield* store.saveMidTurnWait(known, wait, utc(T0 + 10 * DAY));
+    assert.deepStrictEqual(yield* store.midTurnWait(unknown), wait);
+    yield* TestClock.adjust("8 days");
+    yield* store.saveMidTurnWait(RunId.make("new"), wait, null);
+    assert.isNull(yield* store.midTurnWait(unknown));
+    assert.deepStrictEqual(yield* store.midTurnWait(known), wait);
   }),
 );
 

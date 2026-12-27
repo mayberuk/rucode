@@ -184,6 +184,7 @@ export class AccountTurnPlanner extends Context.Service<
       },
       AccountSwitchRefusedError
     >;
+    readonly waitSnapshot?: Effect.Effect<AccountSwitchingState.AccountSwitchingSnapshot>;
     readonly crossesOwner?: (
       from: ProviderInstanceId,
       to: ProviderInstanceId,
@@ -666,7 +667,10 @@ const make = Effect.gen(function* () {
         choice,
         poolId,
         crossing: input.crossing,
-        thread: { acceptedCrossings: input.acceptedCrossings },
+        thread: {
+          accountPool: resolveThreadPool({ ...base, thread: {} }) ?? undefined,
+          acceptedCrossings: input.acceptedCrossings,
+        },
         ...(person !== undefined && { person }),
       }).pipe(Effect.result);
       if (checked._tag === "Failure")
@@ -1011,6 +1015,7 @@ const make = Effect.gen(function* () {
 
   const service = AccountTurnPlanner.of({
     planThreadCreate,
+    waitSnapshot: state.snapshot,
     planTurnStart,
     validateAccountMode,
     checkCrossing,

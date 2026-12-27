@@ -10,6 +10,7 @@ import {
   type AccountPoolSnapshot,
   type AccountRegistryEntry,
   type AccountRegistryError,
+  type AccountSignIn,
   type EnvironmentId,
   type PoolBookAccount,
   type PoolBookPool,
@@ -54,6 +55,7 @@ export class AccountPoolStore extends Context.Service<
     readonly read: Effect.Effect<AccountPoolSnapshot>;
     readonly merge: (book: AccountPoolBook) => Operation;
     readonly edit: (edit: AccountPoolEdit, author: Author) => Operation;
+    readonly setLocalSwitch: (signIns: readonly AccountSignIn[], automatic: boolean) => Operation;
     readonly undoConversion: () => Operation;
     readonly convertAgain: () => Operation;
     readonly dismissNotice: () => Operation;
@@ -263,19 +265,22 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       Effect.logWarning("Account pools are unreadable. Writes are disabled.").pipe(Effect.as(null)),
     ),
   );
-  let lastContents = loaded?.contents;
+  let lastContents = storage.recoveryNotice ? undefined : loaded?.contents;
   const journal = storage.journal();
   const undone = journal?.step === "undone";
   const snapshots = yield* SubscriptionRef.make<AccountPoolSnapshot>({
     book: loaded?.book ?? fromRegistry(registry(), environmentId),
-    state: !loaded
-      ? "readOnly"
-      : undone
-        ? "undone"
-        : loaded.contents === null
-          ? "notConverted"
-          : "ready",
-    conversion: undone || (loaded?.contents && journal?.step === "done") ? journal.notice : null,
+    state:
+      storage.recoveryNotice || !loaded
+        ? "readOnly"
+        : undone
+          ? "undone"
+          : loaded.contents === null
+            ? "notConverted"
+            : "ready",
+    conversion:
+      storage.recoveryNotice ??
+      (undone || (loaded?.contents && journal?.step === "done") ? journal.notice : null),
   });
   const read = SubscriptionRef.get(snapshots);
   const subscribe = () => SubscriptionRef.changes(snapshots);
@@ -353,6 +358,33 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       const current = yield* read;
       if (!editable(current.state)) return yield* readOnly;
       yield* persist(yield* apply(current.book, edit, author));
+    },
+    Effect.uninterruptible,
+    changes.withPermit,
+    Effect.tapError(report),
+  );
+
+  const setLocalSwitch = Effect.fn("AccountPoolStore.setLocalSwitch")(
+    function* (signIns: readonly AccountSignIn[], switchAutomatically: boolean) {
+      const current = yield* read;
+      if (current.state !== "ready") return yield* readOnly;
+      const signed = new Set(
+        signIns
+          .filter((s) => s.status === "signedIn" || s.status === "expiring")
+          .map((s) => s.accountKey),
+      );
+      const resolve = poolResolver(current.book);
+      const ids = new Set<AccountPoolKey>();
+      for (const member of current.book.memberships) {
+        if (member.existence.removed || !signed.has(member.accountKey)) continue;
+        const pool = resolve(member.poolId);
+        if (pool) ids.add(pool.id);
+      }
+      let book = current.book;
+      for (const poolId of ids) {
+        book = yield* apply(book, { _tag: "setPoolSwitch", poolId, switchAutomatically }, "person");
+      }
+      if (ids.size) yield* write(book);
     },
     Effect.uninterruptible,
     changes.withPermit,
@@ -462,7 +494,9 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       if (
         old?.accountKey === null &&
         shared !== null &&
-        next.bindings[shared]?.accountKey === accountKey
+        (next.bindings[shared]?.accountKey ??
+          instances.find((row) => row.environmentId === environmentId && row.instanceId === shared)
+            ?.accountKey) === accountKey
       )
         continue;
       const poolId = accountKey ? (selected.get(accountKey)?.id ?? null) : null;
@@ -547,6 +581,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
 
   if (
     !undone &&
+    !storage.recoveryNotice &&
     loaded &&
     loaded.contents !== null &&
     (yield* Effect.isSuccess(registryWritable))
@@ -618,6 +653,13 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
             priorEntry.icon === entry.icon &&
             priorEntry.color === entry.color)));
     if (!editable(current.state) || (current.state === "notConverted" && canDerive)) {
+      if (
+        change &&
+        change.kind !== "signOut" &&
+        change.poolKey !== undefined &&
+        (!entry || change.poolKey !== effectivePoolKey(entry))
+      )
+        return yield* readOnly;
       const derived = fromRegistry(next, environmentId);
       return Equal.equals(current.book, derived)
         ? Effect.void
@@ -740,6 +782,7 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     read,
     merge,
     edit,
+    setLocalSwitch,
     undoConversion,
     convertAgain: Effect.fn("AccountPoolStore.convertAgain")(
       () => convert(true),

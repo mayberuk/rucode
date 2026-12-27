@@ -98,7 +98,7 @@ const open = Effect.fn("test.open")(function* (
   const storage = yield* PoolConversionRun.open();
   let registry = storage.initial;
   let checks = 0;
-  const { service, startup } = yield* AccountPoolStore.open({
+  const { service, startup, prepare } = yield* AccountPoolStore.open({
     environmentId,
     changes: yield* Semaphore.make(1),
     storage,
@@ -122,7 +122,7 @@ const open = Effect.fn("test.open")(function* (
       }),
     },
   });
-  return { ...service, startup, checks: () => checks };
+  return { ...service, startup, prepare, registry: () => registry, checks: () => checks };
 });
 
 const failWrite = (files: Effect.Success<typeof seed>, sequence: readonly string[]) => {
@@ -197,6 +197,13 @@ it.effect.each(
       );
       expect((yield* Effect.flip(first.edit(rename, "person"))).reason).toBe("bookReadOnly");
       expect(yield* fs.exists(pools)).toBe(false);
+    } else {
+      const blocked = failWrite(files, ["pool-conversion.json"]);
+      const readOnly = yield* open().pipe(
+        Effect.provideService(FileSystem.FileSystem, blocked.flaky),
+      );
+      expect((yield* readOnly.read).state).toBe("readOnly");
+      expect(JSON.parse(yield* fs.readFileString(journal)).step).toBe("converting");
     }
     const restarted = yield* open();
     if (length === 5) {
@@ -343,6 +350,36 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["corrupt journal", "missing Undo backup"] as const)(
+  "opens read-only and preserves the files after a %s",
+  (fault) =>
+    Effect.gen(function* () {
+      const { fs, pools, registry, journal, backups } = yield* seed;
+      const first = yield* open();
+      yield* first.startup;
+      const intent =
+        fault === "corrupt journal"
+          ? "{"
+          : JSON.stringify({
+              ...JSON.parse(yield* fs.readFileString(journal)),
+              step: "undoing",
+            });
+      yield* fs.writeFileString(journal, intent);
+      if (fault === "missing Undo backup") yield* fs.remove((yield* backups)[0]!);
+      const saved = yield* fs.readFileString(pools);
+      const restarted = yield* open();
+      yield* restarted.startup;
+      const snapshot = yield* restarted.read;
+      expect(snapshot.state).toBe("readOnly");
+      expect(snapshot.conversion?.canUndo).toBe(false);
+      expect(snapshot.conversion?.notes).toHaveLength(1);
+      expect((yield* Effect.flip(restarted.edit(rename, "person"))).reason).toBe("bookReadOnly");
+      expect(yield* fs.readFileString(journal)).toBe(intent);
+      expect(yield* fs.readFileString(pools)).toBe(saved);
+      expect(yield* fs.readFileString(registry)).toBe(original);
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("refuses Undo when the saved backup has gone missing", () =>
   Effect.gen(function* () {
     const { fs, backups, pools } = yield* seed;
@@ -378,6 +415,12 @@ it.effect("keeps the main login inferred from a launch-only copy across restart"
       },
       { environmentId, instanceId, accountKey: null, poolId, sharesLoginOf: "claudeAgent", stamp },
     ];
+    expect((yield* first.read).book.instances).toEqual(expected);
+    const data = first.registry();
+    const next = { ...data, accounts: { [key]: { ...data.accounts[key]!, label: "Renamed" } } };
+    const commit = yield* first.prepare(next, { kind: "update", accountKey: key });
+    yield* commit;
+    expect((yield* first.read).book.accounts[0]?.settings.name).toBe("Renamed");
     expect((yield* first.read).book.instances).toEqual(expected);
     const before = yield* fs.stat(pools);
     const again = yield* open(settings);

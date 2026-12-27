@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Record from "effect/Record";
@@ -167,6 +168,13 @@ export const open = Effect.fn("AccountRegistryStore.open")(function* () {
       bindings[id] = binding;
       accounts[entry.key] ??= entry;
       delete pending[id];
+      kept++;
+    }
+    for (const id of Record.keys(current.pending)) {
+      const signIn = current.pending[id]!;
+      if (Equal.equals(saved.pending[id], signIn)) continue;
+      pending[id] = signIn;
+      delete bindings[id];
       kept++;
     }
     const registry = kept ? { ...saved, accounts, bindings, pending } : saved;

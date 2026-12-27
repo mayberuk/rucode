@@ -1974,6 +1974,34 @@ it.effect("a project pool takes precedence over a person's default provider copy
           accountPool: { poolId: otherPoolKey, from: "project" },
         },
       );
+      const pick = { _tag: "picked", accountKey: spareKey } as const;
+      const answer = {
+        target: { _tag: "account", accountKey: spareKey },
+        fromOwner: "org:work",
+        toOwner: "personal",
+      } as const;
+      const input = {
+        ...createInput,
+        person: true,
+        projectPoolId: otherPoolKey,
+        accountChoice: pick,
+      };
+      for (const poolId of [undefined, otherPoolKey]) {
+        const planned = yield* planner.planThreadCreate({ ...input, poolId, crossing: answer });
+        assert.deepEqual(planned.accountPool, {
+          poolId: otherPoolKey,
+          from: poolId ? "thread" : "project",
+        });
+        assert.deepEqual(planned.modelSelection, selection(spareInstance));
+        const stale = yield* Effect.flip(
+          planner.planThreadCreate({
+            ...input,
+            poolId,
+            crossing: { ...answer, fromOwner: "org:old" },
+          }),
+        );
+        assert.equal(stale.reason, "crossingNotAccepted");
+      }
     }),
   );
 });
