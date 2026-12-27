@@ -5,8 +5,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useSidebarMobile } from "~/components/ui/sidebar";
 import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 
-/** The chat shows the words without their Markdown, and the shell can cut them short. */
-const shownWords = (text: string) => text.replace(/[*`]/g, "").replace(/(?:\.\.\.|…)$/, "");
+/** The shell can cut a question short, and the chat shows it whole. */
+const withoutEllipsis = (text: string) => text.replace(/(?:\.\.\.|…)$/, "");
 
 /** Opens a chat at the message that asks, or gives undefined for an ask no known message holds. */
 export function useOpenAsk() {
@@ -20,7 +20,7 @@ export function useOpenAsk() {
     if (messageId === undefined || text === null) return undefined;
     return () => {
       if (isMobile) setOpenMobile(false);
-      const words = shownWords(text);
+      const words = withoutEllipsis(text);
       openAssistantCitation(
         navigate,
         {

@@ -90,7 +90,7 @@ type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
 
 const CARD_KEY = "call-";
 
-/** The list shows an agent's text without its Markdown. */
+/** An agent's text as the sidebar and the questions list show it, without its Markdown. */
 const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
 
 function isOnList(
@@ -140,7 +140,7 @@ function questionAsk(
   );
   return {
     kind: "question",
-    text: oldest.text ?? oldest.summary,
+    text: bareText(oldest.text ?? oldest.summary),
     more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
     askedAt: DateTime.formatIso(oldest.firstAskedAt),
     ...(oldest.messageId === undefined ? {} : { messageId: oldest.messageId }),
@@ -209,5 +209,6 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
 /** The server looks past closing emphasis when it detects the question, so this does too. */
 function lastQuestionLine(message: string): string | null {
   const lines = message.split(/\r?\n/).map((line) => line.replace(/^[*_\s]+|[*_\s]+$/g, ""));
-  return lines.filter((line) => line.endsWith("?")).at(-1) ?? null;
+  const question = lines.filter((line) => line.endsWith("?")).at(-1);
+  return question === undefined ? null : bareText(question);
 }
