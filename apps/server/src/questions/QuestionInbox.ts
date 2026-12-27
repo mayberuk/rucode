@@ -227,7 +227,14 @@ const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): Qu
     source: "call",
     question: call.question,
     initiative: null,
-    options: call.options,
+    options: call.options.map((option) => {
+      const reason =
+        option.key === call.recommended
+          ? call.why[0]
+          : call.rejected.find((entry) => entry.option === option.key);
+      return reason === undefined ? option : { ...option, effect: fact(reason.text) };
+    }),
+    ...(call.reverse.reversible ? { changeLater: fact(call.reverse.how) } : { final: true }),
     protected: false,
     estimateUsd: null,
     raisedAt: call.createdAt,

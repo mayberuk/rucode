@@ -282,6 +282,13 @@ describe("splitQuestion", () => {
     });
   });
 
+  it("keeps what follows a short question out of its headline", () => {
+    expect(splitQuestion("Clear the cache? If you do nothing, builds stop.")).toEqual({
+      headline: "Clear the cache?",
+      rest: "If you do nothing, builds stop.",
+    });
+  });
+
   it("leaves a short question whole", () => {
     expect(splitQuestion(" It failed twice. Try again? ")).toEqual({
       headline: "It failed twice. Try again?",

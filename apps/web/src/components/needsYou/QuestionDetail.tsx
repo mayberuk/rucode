@@ -315,9 +315,12 @@ export function QuestionDetail(props: {
       ) : null}
       {later ? null : (
         <p className="px-3 text-muted-foreground text-xs wrap-anywhere">
-          {question.final && answers === "shown"
-            ? `${silence} ${gt`An answer can't be undone.`}`
-            : silence}
+          {silence}
+          {answers !== "shown" ? null : question.final ? (
+            <> {gt`An answer can't be undone.`}</>
+          ) : question.changeLater ? (
+            <> {gt`This can be changed later. ${{ how: question.changeLater }}`}</>
+          ) : null}
         </p>
       )}
       <div

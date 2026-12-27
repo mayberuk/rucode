@@ -145,7 +145,8 @@ const withoutFullStop = (sentence: string) => sentence.replace(/(?<!\.)\.$/, "")
 /** The sentence that asks, to read on its own, and the rest of a long question. */
 export function splitQuestion(text: string): { readonly headline: string; readonly rest: string } {
   const whole = text.trim();
-  if (whole.length <= 140 && !whole.includes("\n"))
+  const asksLast = whole.endsWith("?") || !whole.includes("?");
+  if (whole.length <= 140 && !whole.includes("\n") && asksLast)
     return { headline: withoutFullStop(whole), rest: "" };
   const asks = whole
     .split(/(?<=[.!?])\s+|\n+/)

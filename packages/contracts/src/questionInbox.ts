@@ -45,6 +45,8 @@ export const QuestionInboxItem = Schema.Struct({
   agentNotes: Schema.optionalKey(Schema.Boolean),
   /** An answer is recorded at once, so it cannot be undone. */
   final: Schema.optionalKey(Schema.Boolean),
+  /** How to change what was decided after the answer has been acted on. */
+  changeLater: Schema.optionalKey(Fact),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,
