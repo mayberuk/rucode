@@ -104,16 +104,13 @@ describe("account pool messages", () => {
     );
   });
 
-  it("gives loading, empty, failed, retry and stale states their own copy", () => {
-    const { loading, empty, failed, retry, notUpdatedYet } = accountPoolCopy.page;
-    expect(
-      [loading, empty, failed, retry, notUpdatedYet].map((message) => mSource(message)),
-    ).toEqual([
+  it("gives loading, empty, failed and retry states their own copy", () => {
+    const { loading, empty, failed, retry } = accountPoolCopy.page;
+    expect([loading, empty, failed, retry].map((message) => mSource(message))).toEqual([
       "Loading account pools…",
       "No pools yet",
       "Could not load account pools.",
       "Retry",
-      "Not updated yet",
     ]);
   });
 
@@ -134,9 +131,9 @@ describe("account pool messages", () => {
     expect(mSource(accountPoolCopy.dialogs.shortenFirst)).toBe("Shorten this conversation first?");
   });
 
-  it("explains what a new Claude account shares on this computer", () => {
+  it("explains what a new Claude account shares on each machine", () => {
     expect(mSource(accountPoolCopy.addAccount.claudeSetup)).toBe(
-      "A new Claude account will use this computer's plugins, rules and settings.",
+      "On each machine, the account uses the Claude plugins, rules and settings already there.",
     );
   });
 

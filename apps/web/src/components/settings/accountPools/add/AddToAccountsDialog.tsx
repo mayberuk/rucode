@@ -5,6 +5,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
 import { nextSignInStep } from "@t3tools/client-runtime/state/accountSignInSequence";
 import {
   AccountPoolKey,
@@ -23,7 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CircleCheckIcon } from "lucide-react";
-import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 import { environmentCatalog } from "../../../../connection/catalog";
 import { useMediaQuery } from "../../../../hooks/useMediaQuery";
@@ -135,19 +136,20 @@ function AddToAccountsWizard({
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const { enabled, fleet, manageable } = useAccountFleet();
-  const { book } = useAtomValue(accountPools.fleetAtom);
+  const { book, machines: poolMachines } = useAtomValue(accountPools.fleetAtom);
   const initialPool = book?.pools.find(({ id }) => id === initialPoolId);
   const [chosenProvider, setProvider] = useState<AccountProvider>();
   const provider = chosenProvider ?? initialPool?.provider ?? initialProvider ?? "claudeAgent";
   const [poolId, setPoolId] = useState<AccountPoolKey | null>(initialPoolId ?? null);
   const [name, setName] = useState("");
-  const [selected, setSelected] = useState<ReadonlyArray<EnvironmentId>>([]);
+  const [picked, setPicked] = useState<ReadonlyArray<EnvironmentId> | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [creatingPool, setCreatingPool] = useState(mode === "pool");
   const [created, setCreated] = useState<PoolBookPool | null>(null);
   const [emptyPool, setEmptyPool] = useState(false);
   const [poolStatus, setPoolStatus] = useState<PoolStatus>(null);
   const [newPoolId] = useState(() => AccountPoolKey.make(randomUUID()));
+  const missingId = useId();
   const viewport = useDialogViewport();
   const prepare = useAtomCommand(accountEnvironment.prepareSignIn, commandOptions);
   const readBack = useAtomCommand(accountEnvironment.readBack, commandOptions);
@@ -166,9 +168,21 @@ function AddToAccountsWizard({
       .filter((machine) => machine.connection.phase === "connected")
       .map((machine) => machine.environmentId),
   );
-  const machines = enabled.filter(
-    (machine) => !available.has(machine.environmentId) || manageable.has(machine.environmentId),
-  );
+  const machines = enabled
+    .filter(
+      (machine) => !available.has(machine.environmentId) || manageable.has(machine.environmentId),
+    )
+    .map(({ environmentId, label }) => {
+      const pooled = poolMachines.find((row) => row.environmentId === environmentId);
+      const state = !available.has(environmentId)
+        ? m(copy.addAccount.offline)
+        : pooled
+          ? poolMachineText(pooled, m)
+          : null;
+      return { environmentId, label, state };
+    });
+  const only = machines.length === 1 ? machines[0]!.environmentId : null;
+  const selected = picked ?? (only !== null && available.has(only) ? [only] : []);
   const pools = [
     ...(book?.pools ?? []),
     ...(created && !book?.pools.some(({ id }) => id === created.id) ? [created] : []),
@@ -700,7 +714,7 @@ function AddToAccountsWizard({
                       )}
           </DialogTitle>
         </DialogHeader>
-        <DialogPanel scrollFade={false} className="min-w-0 wrap-anywhere">
+        <DialogPanel scrollFade={false} className="min-w-0 wrap-break-word">
           {emptyPool ? (
             <p className="text-sm text-muted-foreground">{m(copy.poolDetails.noAccounts)}</p>
           ) : run === null ? (
@@ -720,8 +734,10 @@ function AddToAccountsWizard({
               available={available}
               selected={selected}
               toggleMachine={(environmentId, checked) =>
-                setSelected((old) =>
-                  checked ? [...old, environmentId] : old.filter((id) => id !== environmentId),
+                setPicked(
+                  checked
+                    ? [...selected, environmentId]
+                    : selected.filter((id) => id !== environmentId),
                 )
               }
               retryMachines={retryMachines}
@@ -895,6 +911,11 @@ function AddToAccountsWizard({
               </>
             ) : run === null ? (
               <>
+                {!creatingPool && (!draftName || !connectedSelected) ? (
+                  <p id={missingId} className="me-auto self-center text-sm max-sm:w-full">
+                    {m(draftName ? copy.addAccount.needsMachine : copy.addAccount.needsName)}
+                  </p>
+                ) : null}
                 <Button variant="ghost" onClick={close}>
                   {m(copy.dialogs.cancel)}
                 </Button>
@@ -910,6 +931,7 @@ function AddToAccountsWizard({
                   <Button
                     variant="secondary"
                     disabled={!draftName || !connectedSelected}
+                    aria-describedby={missingId}
                     onClick={start}
                   >
                     {m(copy.accountDetails.signIn)}

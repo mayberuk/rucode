@@ -194,9 +194,8 @@ function fakeMachine(
   };
 }
 
-/** While loading, a line above the list is about to go and move it, and usage is still being read. */
-const settled = () =>
-  expect.element(page.getByText("Loading account pools…")).not.toBeInTheDocument();
+/** Usage is still being read while Add is off. */
+const settled = () => expect.element(button("Add")).toBeEnabled();
 
 /** The settings page over a connected studio and laptop that send no pools until a test says so. */
 async function openAccounts(options: MachineOptions = {}) {
@@ -260,11 +259,17 @@ it("opens on the pools page, with details beside it for whatever is selected", a
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await expect
-    .element(button("Home in Personal").getByText("36% left", { exact: true }))
+    .element(button("Home in Personal").getByText("Week: 36% left", { exact: false }))
     .toBeVisible();
-  await expect.element(button("Home in Personal").getByText(/^Week resets .*22/)).toBeVisible();
   await expect
-    .element(button("Spare in Personal").getByText("Unknown", { exact: true }))
+    .element(
+      button("Home in Personal")
+        .getByText(/resets .*22/)
+        .first(),
+    )
+    .toBeVisible();
+  await expect
+    .element(button("Spare in Personal").getByText("No reading yet", { exact: true }))
     .toBeInTheDocument();
   await expect.element(panel()).not.toBeInTheDocument();
   await button("Home in Personal").click();
@@ -311,10 +316,10 @@ it("keeps the pools when Undo is refused, undoes them on Retry, and can convert 
   await expect.element(button("Home in Personal")).toBeVisible();
   refuses = false;
   await button("Retry").click();
-  await expect.element(button("Move accounts into pools again")).toBeEnabled();
+  await expect.element(button("Move into pools")).toBeEnabled();
   await expect.element(button("Home in Personal")).not.toBeInTheDocument();
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
-  await button("Move accounts into pools again").click();
+  await button("Move into pools").click();
   await expect.element(button("Home in Personal")).toBeVisible();
 });
 
@@ -394,7 +399,7 @@ const olderVersion: Answers = {
     Stream.die(`Unknown request tag: ${WS_METHODS.accountsPoolsSubscribe}`),
 };
 
-it("says an older machine is not updated yet, and still saves an edit on the other", async () => {
+it("says an older machine needs an update, and still saves an edit on the other", async () => {
   const edits: AccountPoolEdit[] = [];
   await using live = await openAccounts({
     laptopAnswers: olderVersion,
@@ -408,7 +413,7 @@ it("says an older machine is not updated yet, and still saves an edit on the oth
   });
   live.studio.sendPools(readyPools());
   await expect
-    .element(button("Laptop").getByText("Not updated yet", { exact: true }))
+    .element(button("Laptop").getByText("Needs an update", { exact: true }))
     .toBeVisible();
   await button("Work").click();
   const automatic = panel().getByRole("switch", { name: "Switch automatically" });
@@ -428,7 +433,7 @@ it("still signs out of an older machine while another machine has pools", async 
   });
   live.studio.sendPools(readyPools());
   await expect.element(button("Work")).toBeVisible();
-  const older = page.getByRole("listitem").filter({ hasText: "Update Laptop" });
+  const older = page.getByRole("group", { name: "Laptop", exact: true });
   await older.getByRole("button", { name: "Sign out" }).first().click();
   await older.getByRole("group").getByRole("button", { name: "Sign out" }).click();
   await expect.poll(() => signedOut).toEqual([{ instanceId: main }]);
@@ -447,7 +452,11 @@ it("says what each machine needs when none has pools, and still signs accounts o
     book: emptyPoolBook(),
     conversion: { ...notice, canUndo: false, notes: ["Could not back up the account registry."] },
   });
-  await expect.element(page.getByText("Update Laptop to use pools.")).toBeVisible();
+  await expect
+    .element(
+      page.getByText("RuCode on Laptop needs an update before its accounts can be in pools."),
+    )
+    .toBeVisible();
   await expect
     .element(
       page.getByText(
@@ -457,8 +466,8 @@ it("says what each machine needs when none has pools, and still signs accounts o
     .toBeVisible();
   await expect.element(page.getByText("Could not back up the account registry.")).toBeVisible();
   await expect.element(button("Retry")).not.toBeInTheDocument();
-  await expect.element(button("Move accounts into pools again")).not.toBeInTheDocument();
-  const older = page.getByRole("listitem").filter({ hasText: "Update Laptop" });
+  await expect.element(button("Move into pools")).not.toBeInTheDocument();
+  const older = page.getByRole("group", { name: "Laptop", exact: true });
   await older.getByRole("button", { name: "Sign out" }).first().click();
   await older.getByRole("group").getByRole("button", { name: "Sign out" }).click();
   await expect.poll(() => signedOut).toEqual([{ instanceId: main }]);
@@ -489,8 +498,8 @@ it("offers to move an undone machine back, and shows no pools for it until then"
     .element(panel().getByRole("combobox", { name: "Claude pool" }))
     .not.toBeInTheDocument();
   await panel().getByRole("button", { name: "Close" }).click();
-  await button("Move accounts into pools again").click();
-  await expect.element(button("Move accounts into pools again")).not.toBeInTheDocument();
+  await button("Move into pools").click();
+  await expect.element(button("Move into pools")).not.toBeInTheDocument();
   expect(asked).toEqual(["laptop"]);
   await expect.poll(line).not.toBeNull();
 });
@@ -641,7 +650,7 @@ it("fits the page, its details and the Add dialog on a phone", async () => {
   live.studio.sendPools(readyPools());
   const wide = () => document.documentElement.scrollWidth;
   await expect
-    .element(button("Home in Personal").getByText("36% left", { exact: true }))
+    .element(button("Home in Personal").getByText("Week: 36% left", { exact: false }))
     .toBeVisible();
   await settled();
   await tap(button("Home in Personal"));
@@ -675,10 +684,8 @@ it("keeps the last line and machine pool offline even if another machine reports
     }),
   );
   await expect.element(button("Office")).toBeVisible();
-  await expect
-    .element(button("Laptop").getByText("Not updated yet", { exact: true }))
-    .toBeVisible();
-  expect(line()?.getAttribute("stroke")).toBe("#9a5bd8");
+  await expect.element(button("Laptop").getByText("Offline", { exact: true })).toBeVisible();
+  expect(line()?.getAttribute("data-state")).toBe("unknown");
   await button("Laptop").click();
   await expect
     .element(panel().getByRole("combobox", { name: "Claude pool" }))
@@ -698,12 +705,14 @@ it("shows an offline machine its book pools and unknown sign-ins when opened bef
     .element(panel().getByRole("combobox", { name: "Codex pool" }))
     .toHaveTextContent("Studio tools");
   await expect
-    .element(button("Home in Personal").getByText("Not updated yet", { exact: true }))
+    .element(button("Home in Personal").getByText("Sign-in not checked", { exact: true }))
     .toBeVisible();
   await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
   await button("Personal").click();
-  await expect.element(panel().getByText("Not updated yet", { exact: true })).toBeVisible();
-  await expect.element(panel().getByText("Nothing for the next two days")).not.toBeInTheDocument();
+  await expect.element(panel().getByText("Offline", { exact: true })).toBeVisible();
+  await expect
+    .element(panel().getByText("No account here can run in the next two days."))
+    .not.toBeInTheDocument();
   await button("Work").click();
   await expect.element(panel().getByRole("button", { name: "Laptop" })).toBeDisabled();
 });
@@ -719,7 +728,7 @@ it("shows a pending and then a lost answer to converting again, with no second a
   await using live = await openAccounts({ studioAnswers: lost, laptopAnswers: lost });
   live.laptop.sendPools(undonePools);
   live.studio.sendPools(undonePools);
-  const again = button("Move accounts into pools again").first();
+  const again = button("Move into pools").first();
   await again.click();
   await expect.element(page.getByText("Saving…")).toBeVisible();
   await expect.element(again).toBeDisabled();
@@ -735,11 +744,13 @@ it("calls sign-ins unknown while pools have arrived and accounts have not", asyn
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await button("Personal").click();
-  await expect.element(panel().getByText("Not updated yet", { exact: true })).toBeVisible();
-  await expect.element(panel().getByText("Nothing for the next two days")).not.toBeInTheDocument();
+  await expect.element(panel().getByText("Sign-in not checked", { exact: true })).toBeVisible();
+  await expect
+    .element(panel().getByText("No account here can run in the next two days."))
+    .not.toBeInTheDocument();
   await button("Home in Personal").click();
   await expect
-    .element(button("Home in Personal").getByText("Not updated yet", { exact: true }))
+    .element(button("Home in Personal").getByText("Sign-in not checked", { exact: true }))
     .toBeVisible();
   await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
   await expect
@@ -747,7 +758,7 @@ it("calls sign-ins unknown while pools have arrived and accounts have not", asyn
     .not.toBeInTheDocument();
   accounts.resolve();
   await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
-  await expect.element(page.getByText("Not updated yet")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Sign-in not checked")).not.toBeInTheDocument();
 });
 
 it("offers sign out and another check for a sign-in that is not checked yet", async () => {
@@ -769,9 +780,11 @@ it("offers sign out and another check for a sign-in that is not checked yet", as
   await expect
     .element(page.getByRole("heading", { name: "Needs attention" }))
     .not.toBeInTheDocument();
-  await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
+  await expect
+    .element(button("Home in Personal").getByText("Not signed in"))
+    .not.toBeInTheDocument();
   await button("Laptop").click();
-  await expect.element(panel().getByText("Unknown", { exact: true })).toBeVisible();
+  await expect.element(panel().getByText("Sign-in not checked", { exact: true })).toBeVisible();
   await panel().getByRole("button", { name: "Check again" }).click();
   await expect.poll(() => checked).toContainEqual({ instanceId: main });
   await expect
@@ -786,7 +799,7 @@ it("says usage is unavailable when a read-only copy has its pools but no reading
   live.studio.sendPools(readOnly);
   await expect.element(page.getByRole("alert").getByText("Usage unavailable")).toBeVisible();
   await expect
-    .element(button("Home in Personal").getByText("Unknown", { exact: true }))
+    .element(button("Home in Personal").getByText("No reading yet", { exact: true }))
     .toBeInTheDocument();
   await expect.element(button("Retry")).toBeEnabled();
   await expect.element(button("Add")).toBeDisabled();
@@ -796,7 +809,7 @@ it("keeps the list and masks stale readings until retry succeeds", async () => {
   await using live = await openAccounts({ onPhone: true });
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
-  const left = () => button("Home in Personal").getByText("36% left", { exact: true });
+  const left = () => button("Home in Personal").getByText("Week: 36% left", { exact: false });
   await expect.element(left()).toBeVisible();
   await settled();
   live.usage.fails = true;
@@ -811,7 +824,7 @@ it("keeps the list and masks stale readings until retry succeeds", async () => {
     "Green in Personal",
   ]);
   await expect
-    .element(button("Home in Personal").getByText("Unknown", { exact: true }))
+    .element(button("Home in Personal").getByText("No reading yet", { exact: true }))
     .toBeInTheDocument();
   expect(button("Home in Personal").element().textContent).not.toContain("36%");
   live.usage.fails = false;

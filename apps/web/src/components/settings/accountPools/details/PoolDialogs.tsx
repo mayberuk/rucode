@@ -55,7 +55,7 @@ function Confirmation({
             <DialogTitle dir="auto">{title}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            <div className="grid gap-3 text-sm wrap-anywhere">{children}</div>
+            <div className="grid gap-3 text-sm wrap-break-word">{children}</div>
           </DialogPanel>
           <DialogFooter>
             <Button variant="ghost" size="sm-touch" onClick={onClose}>
@@ -155,6 +155,7 @@ export function AddToPoolDialog({
       <div>
         <SettingSwitch
           label={m(copy.poolDetails.backup)}
+          description={m(copy.poolDetails.backupMeans)}
           checked={backup}
           disabled={disabled || credit}
           onChange={setBackup}

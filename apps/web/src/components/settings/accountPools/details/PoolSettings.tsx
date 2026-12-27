@@ -1,3 +1,4 @@
+import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import {
   DndContext,
@@ -28,6 +29,7 @@ import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
 import {
   hasUnknownSignIns,
+  providerName,
   reorder,
   type Display,
   type Member,
@@ -90,16 +92,14 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
           />
         </div>
       ))}
-      {notUpdated.length > 0 && (
-        <div>
-          {groups.size > 0 && (
-            <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
-              {notUpdated.map((machine) => machine.label).join(", ")}
-            </h4>
-          )}
-          <p className="text-foreground/80">{m(copy.page.notUpdatedYet)}</p>
+      {notUpdated.map((machine) => (
+        <div key={machine.environmentId}>
+          <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
+            {machine.label}
+          </h4>
+          <p>{poolMachineText(machine, m) ?? m(copy.page.signInUnknown)}</p>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -129,7 +129,7 @@ function ForecastBar({
   const first = pieces[0];
   if (!first)
     return (
-      <p className="text-foreground/80">
+      <p className="font-medium">
         {m(pool.rows.length ? copy.poolDetails.nothingForTwoDays : copy.poolDetails.noAccounts)}
       </p>
     );
@@ -208,42 +208,46 @@ function BackupRow({
         isOver && "bg-accent",
       )}
     >
-      <span
-        ref={setHandleRef}
-        {...listeners}
-        className="flex h-9 cursor-grab touch-none items-center text-foreground/80"
-      >
-        <GripVerticalIcon aria-hidden className="size-4" />
-      </span>
+      {length > 1 && (
+        <span
+          ref={setHandleRef}
+          {...listeners}
+          className="flex h-9 cursor-grab touch-none items-center text-foreground/80"
+        >
+          <GripVerticalIcon aria-hidden className="size-4" />
+        </span>
+      )}
       <AccountSwatch {...row.account.settings} />
       <span className="ms-1 flex min-w-0 flex-1 flex-col">
-        <span dir="auto" className="wrap-anywhere">
-          {display.accountLabel(row.account)}
-        </span>
+        <span dir="auto">{display.accountLabel(row.account)}</span>
         {row.keep._tag === "percent" && (
           <span className="text-xs text-foreground/80">
             {m(copy.poolDetails.keeps(row.keep.left))}
           </span>
         )}
       </span>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label={m(copy.poolDetails.moveUp)}
-        disabled={disabled || index === 0}
-        onClick={() => move(index, index - 1)}
-      >
-        <ChevronUpIcon />
-      </Button>
-      <Button
-        size="icon"
-        variant="ghost"
-        aria-label={m(copy.poolDetails.moveDown)}
-        disabled={disabled || index === length - 1}
-        onClick={() => move(index, index + 1)}
-      >
-        <ChevronDownIcon />
-      </Button>
+      {length > 1 && (
+        <>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={m(copy.poolDetails.moveUp)}
+            disabled={disabled || index === 0}
+            onClick={() => move(index, index - 1)}
+          >
+            <ChevronUpIcon />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={m(copy.poolDetails.moveDown)}
+            disabled={disabled || index === length - 1}
+            onClick={() => move(index, index + 1)}
+          >
+            <ChevronDownIcon />
+          </Button>
+        </>
+      )}
     </div>
   );
 }
@@ -255,10 +259,10 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
   const backups = pool.rows.filter((row) => row.backup);
   const move = (from: number, to: number) => reorder(pool, from, to, onEdit);
   const poolId = pool.id;
+  const { owner } = pool.settings;
   const rival = model.pools.some((p) => p.provider === pool.provider && p.id !== poolId);
   const heir = model.pools.some(
-    (p) =>
-      p.provider === pool.provider && p.id !== poolId && p.settings.owner === pool.settings.owner,
+    (p) => p.provider === pool.provider && p.id !== poolId && p.settings.owner === owner,
   );
   const available = model.accounts.filter(
     (a) => a.provider === pool.provider && !pool.rows.some((row) => row.accountKey === a.key),
@@ -289,7 +293,7 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
       {backups.length > 0 && (
         <section>
           <h4 className="mb-1 text-xs font-medium text-foreground/80">
-            {m(copy.poolDetails.backupInOrder)}
+            {m(backups.length > 1 ? copy.poolDetails.backupInOrder : copy.poolDetails.backup)}
           </h4>
           <DndContext
             sensors={sensors}
@@ -348,9 +352,9 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
             })}
         </section>
       )}
-      <section className="flex flex-col items-start gap-1">
+      <section className="flex flex-wrap items-center justify-between gap-2">
         <Menu>
-          <MenuTrigger render={<Button size="sm-touch" variant="ghost" disabled={disabled} />}>
+          <MenuTrigger render={<Button size="sm-touch" variant="outline" disabled={disabled} />}>
             <PlusIcon />
             {m(copy.poolDetails.addAccount)}
           </MenuTrigger>
@@ -372,7 +376,7 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
         </Menu>
         <Button
           size="sm-touch"
-          variant="ghost"
+          variant="outline"
           disabled={disabled || !heir}
           onClick={() => display.openDialog({ kind: "delete", poolId })}
         >
@@ -380,7 +384,13 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
           {m(copy.poolDetails.deletePool)}
         </Button>
         {!heir && (
-          <p className="text-xs text-foreground/80">{m(copy.poolDetails.lastProviderPool)}</p>
+          <p className="w-full text-xs">
+            {m(
+              copy.poolDetails.replaceFirst[
+                owner === null ? "empty" : owner === "personal" ? "personal" : "company"
+              ](providerName(pool.provider)),
+            )}
+          </p>
         )}
       </section>
     </>

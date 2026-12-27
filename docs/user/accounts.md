@@ -2,7 +2,7 @@
 
 **Settings → Accounts** lists Claude and Codex subscription sign-ins across your connected machines. It excludes API-key logins, RuCode-managed ChatGPT sign-ins and Codex logins that send requests through a custom model provider or gateway. Each account has a name, an icon and a colour, so your personal and work logins are easy to tell apart. You can see each account's plan and where it is signed in. Email addresses and organization names are hidden on this screen, but Settings → Providers still shows each sign-in's email, and a device you pair with read-only access can see those emails and organization names too.
 
-- **Pools** are the groups of accounts your threads run on. **Canvas** draws your machines, pools and accounts; **List** shows the same as a list.
+- **Pools** are the groups of accounts your threads run on. **Map** draws your machines and pools, with a line from each machine to the pool its new threads use; **List** shows the same as a list.
 - **Machines** shows which accounts are on each connected machine, which accounts it allows and which pool it uses.
 - **Needs attention** appears only when a login needs you.
 
@@ -117,7 +117,7 @@ A settings file that signs in on its own, for example with an API key, is not sh
 
 The first time a machine starts this version, it turns the pools RuCode made for you into pools you can edit. Nothing is signed out, and existing pools keep their names. A work account you had moved into a personal pool stays in that pool's Backup and keeps 30%. Your old switching amounts become the **Keep at least** amounts.
 
-The line **Your accounts are now in pools. Nothing was signed out.** offers **Undo** until you dismiss it. Undo restores the earlier setup and keeps accounts you added since. Restart RuCode afterwards to restore your Claude folders. **Move accounts into pools again** brings the pools back.
+The line **Your accounts are now in pools. Nothing was signed out.** offers **Undo** until you dismiss it. Undo restores the earlier setup and keeps accounts you added since. Restart RuCode afterwards to restore your Claude folders. **Move into pools** brings the pools back.
 
 A machine where you chose Undo groups accounts one pool per plan again and shows the earlier account chip and banner. A machine you have not updated works as before.
 

@@ -356,8 +356,11 @@ const enterName = (name = "My account") =>
   userEvent.fill(dialog().getByRole("textbox", { name: "Name" }), name);
 async function start(machines: string[]) {
   await enterName();
-  for (const name of machines)
-    await userEvent.click(dialog().getByRole("checkbox", { name, exact: true }));
+  for (const name of machines) {
+    const box = dialog().getByRole("checkbox", { name, exact: true });
+    // The only machine starts ticked.
+    if (box.element().getAttribute("aria-checked") !== "true") await userEvent.click(box);
+  }
   await userEvent.click(action("Sign in"));
 }
 
@@ -389,7 +392,7 @@ it.each(["retry", "skip"] as const)(
     await expect
       .element(
         dialog().getByText(
-          "A new Claude account will use this computer's plugins, rules and settings.",
+          "On each machine, the account uses the Claude plugins, rules and settings already there.",
         ),
       )
       .toBeVisible();

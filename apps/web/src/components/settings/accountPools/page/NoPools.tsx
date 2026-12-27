@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import { Button } from "~/components/ui/button";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
@@ -18,7 +19,7 @@ export function NoPools({ machine, display }: { machine: Machine; display: Displ
           ? copy.withoutPools.failed
           : copy.withoutPools.waiting;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 wrap-anywhere">
+    <div className="flex flex-wrap items-center justify-between gap-2 wrap-break-word">
       <div className="min-w-0">
         <p dir="auto">{m(sentence(label))}</p>
         {notes.map((note) => (
@@ -27,9 +28,15 @@ export function NoPools({ machine, display }: { machine: Machine; display: Displ
           </p>
         ))}
       </div>
+      {typeof snapshot === "string" && (
+        <Button size="sm-multiline" variant="outline" render={<Link to="/settings/connections" />}>
+          {m(copy.withoutPools.openEnvironments)}
+        </Button>
+      )}
       {undone && (
         <Button
-          size="sm-touch"
+          size="sm-multiline"
+          variant="outline"
           disabled={display.busy || !manageable}
           onClick={() => display.onConversion("convertAgain", environmentId)}
         >
@@ -43,8 +50,13 @@ export function NoPools({ machine, display }: { machine: Machine; display: Displ
 /** A machine without pools has no account panel to sign out from. */
 export function SignOutRows({ machine, display }: { machine: Machine; display: Display }) {
   return display.signInsOn?.(machine.environmentId).map(({ name, signIn }) => (
-    <div key={signIn.instanceId} className="flex flex-wrap items-center justify-between gap-2">
-      <span dir="auto">{name}</span>
+    <div
+      key={signIn.instanceId}
+      className="ms-3 flex flex-wrap items-center justify-between gap-2 border-s ps-3 wrap-break-word"
+    >
+      <span dir="auto" className="min-w-0">
+        {name}
+      </span>
       <SignOutControls
         account={name}
         machine={machine.label}

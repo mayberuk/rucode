@@ -19,7 +19,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
-import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -140,7 +140,7 @@ function PoolHeader({
         displayName={group.name}
         iconClassName="size-4"
       />
-      <h2 dir="auto" className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
+      <h2 dir="auto" className="min-w-0 text-sm font-medium text-foreground wrap-break-word">
         {group.name}
       </h2>
       {sentence === "unavailable" ? (
@@ -539,7 +539,6 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
           moves: [],
         }),
   }));
-  const count = fleet.accounts.length;
   const firstPoolByAccount = new Map<AccountKey, PoolGroup>();
   for (const { group } of pools) {
     for (const { key } of group.accounts) {
@@ -571,30 +570,23 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
           </T>
         </p>
       ) : null}
-      <MachinesReporting
-        read={accounts}
-        frame={spendFrame}
-        onRetry={refreshTimedOut ? null : retry}
-      />
+      <div className="px-2 empty:hidden">
+        <MachinesReporting
+          read={accounts}
+          frame={spendFrame}
+          onRetry={refreshTimedOut ? null : retry}
+        />
+      </div>
       <div className="flex min-w-0 flex-col gap-6">
         {userPools === null ? null : (
-          <span className="px-2 text-xs text-muted-foreground">
-            {m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`${{ count }} account`,
-                  other: part`${{ count }} accounts`,
-                },
-              )}`,
-            )}
+          <p className="px-2 text-xs text-muted-foreground empty:hidden">
             {groups.some(
               (group) =>
                 group.accounts.length > 1 && book?.pools.some(({ id }) => id === group.key),
-            ) ? (
-              <span className="block">{m(accountPoolCopy.usage.order)}</span>
-            ) : null}
-          </span>
+            )
+              ? m(accountPoolCopy.usage.order)
+              : null}
+          </p>
         )}
         {pools.map(({ group, coverage, state: switchingState, next, moves }) => {
           const candidate = candidateOf(coverage, activity, m);
@@ -667,14 +659,16 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
                               !row.existence.removed &&
                               row.settings.backup,
                           ) ?? false,
-                        firstPool:
-                          firstPoolByAccount.get(account.key)?.key === group.key
-                            ? null
-                            : (firstPoolByAccount.get(account.key)?.name ?? null),
+                        pooled: userPools.limits.get(group.key)?.get(account.key) ?? null,
                       })}
                   onSignInAgain={(target) => signInAgain(target, account.key)}
                 />
               ))}
+              {accountRows.length === 0 ? (
+                <p className="border-t px-2 py-2 text-xs text-foreground/80">
+                  {m(accountPoolCopy.poolDetails.noAccounts)}
+                </p>
+              ) : null}
               {waiting === null && turnOn === null ? null : (
                 <GapLine waiting={waiting} candidate={candidate} action={turnOn} />
               )}

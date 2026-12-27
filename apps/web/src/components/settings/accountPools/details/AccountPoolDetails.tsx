@@ -105,7 +105,7 @@ function DetailsSheet({ children, onClose }: { children: ReactNode; onClose: () 
               transitionDurationMs={reduced ? 0 : 200}
             >
               <div
-                className="flex max-h-[min(85dvh,calc(100dvh-3rem))] min-h-0 flex-col bg-background pb-safe text-sm wrap-anywhere"
+                className="flex max-h-[min(85dvh,calc(100dvh-3rem))] min-h-0 flex-col bg-background pb-safe text-sm wrap-break-word"
                 style={{ marginBottom: inset }}
               >
                 {children}
@@ -215,7 +215,7 @@ export function AccountPoolDetails({
   return (
     <aside
       aria-label={m(copy.page.details)}
-      className="flex w-72 shrink-0 flex-col border-s bg-background text-sm wrap-anywhere"
+      className="flex w-80 shrink-0 flex-col border-s bg-background text-sm wrap-break-word"
     >
       {content}
     </aside>

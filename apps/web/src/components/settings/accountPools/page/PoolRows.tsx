@@ -1,11 +1,13 @@
-import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
+import { accountLimitText, poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
 import { msg, useMessages } from "gt-react";
-import { ChevronRightIcon, MonitorIcon } from "lucide-react";
+import { ChevronRightIcon, MonitorIcon, PlusIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { ClaudeAI, OpenAI } from "~/components/Icons";
+import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
+import { SettingsGroup } from "../../SettingsGroup";
 import type { Display, Machine, Member, Pool, Selection } from "./presentation";
 
 const rowStyle =
@@ -55,12 +57,13 @@ export function MachineRow({
 }: RowProps & { machine: Machine }) {
   const m = useMessages();
   const { selection } = display;
-  const { label, environmentId, snapshot } = machine;
+  const { label, environmentId } = machine;
+  const state = poolMachineText(machine, m);
   return (
     <button
       type="button"
       aria-label={label}
-      className={cn(rowStyle, canvas ? "h-full" : "min-h-12")}
+      className={cn(rowStyle, "min-h-12 py-1.5")}
       {...interactions(
         display,
         { _tag: "machine", environmentId },
@@ -70,23 +73,12 @@ export function MachineRow({
       {...props}
     >
       <MonitorIcon aria-hidden className="size-4 shrink-0 text-foreground/85" />
-      <span
-        className={cn(
-          "min-w-0 flex-1",
-          !canvas && "flex flex-wrap items-center justify-between gap-1",
-        )}
-      >
-        <span dir="auto" className={cn("block font-medium", canvas ? "truncate" : "wrap-anywhere")}>
+      <span className="min-w-0 flex-1">
+        <span dir="auto" className="line-clamp-2 font-medium wrap-break-word">
           {label}
         </span>
-        <span className="block text-xs text-foreground/85">
-          {typeof snapshot === "string"
-            ? m(copy.page.notUpdatedYet)
-            : m(
-                hasNoPools(machine)
-                  ? copy.withoutPools.notInPools
-                  : copy.machineDetails.threads(machine.threads),
-              )}
+        <span className={cn("block text-xs", state ? "font-medium" : "text-foreground/85")}>
+          {state ?? m(copy.machineDetails.threads(machine.threads))}
         </span>
       </span>
       {!canvas && <ChevronRightIcon aria-hidden className="size-4 text-foreground/85" />}
@@ -106,7 +98,7 @@ export function PoolRow({ pool, display, canvas, onHover, ...props }: RowProps &
     <button
       type="button"
       aria-label={poolLabel(pool)}
-      className={cn(rowStyle, canvas ? "h-10" : "min-h-12")}
+      className={cn(rowStyle, "py-1.5", canvas ? "min-h-10" : "min-h-12")}
       {...interactions(
         display,
         { _tag: "pool", poolId: pool.id },
@@ -116,24 +108,17 @@ export function PoolRow({ pool, display, canvas, onHover, ...props }: RowProps &
       {...props}
     >
       <Provider aria-hidden className="size-4 shrink-0" />
-      <span
-        dir="auto"
-        className={cn("min-w-0 font-medium", canvas ? "truncate" : "wrap-anywhere py-1")}
-      >
-        {poolLabel(pool)}
-      </span>
-      <span
-        dir="auto"
-        className={cn(
-          "ms-auto max-w-1/2 text-xs text-foreground/85",
-          canvas ? "truncate" : "shrink-0 wrap-anywhere text-end py-1",
+      <span className="min-w-0 flex-1">
+        <span dir="auto" className="line-clamp-2 font-medium wrap-break-word">
+          {poolLabel(pool)}
+        </span>
+        {!canvas && labels.length > 0 && (
+          <span dir="auto" className="block text-xs text-foreground/85 wrap-break-word">
+            {!rival && labels.length === machines.length
+              ? m(copy.page.allMachines)
+              : labels.join(", ")}
+          </span>
         )}
-      >
-        {!rival && labels.length === machines.length
-          ? m(copy.page.allMachines)
-          : canvas && rival
-            ? ""
-            : labels.join(", ")}
       </span>
       {!canvas && <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-foreground/85" />}
     </button>
@@ -151,14 +136,14 @@ export function MemberRow({
 }: RowProps & { pool: Pool; row: Member }) {
   const m = useMessages();
   const { selection, machines, model, accountLabel, poolLabel, when } = display;
-  const { accountKey, account, backAt, resetsAt } = row;
-  const current = machines.some((machine) =>
-    machine.defaults.some((d) => d.poolId === pool.id && d.accountKey === accountKey),
+  const { accountKey, account } = row;
+  const current = machines.some(
+    (machine) =>
+      poolMachineText(machine) === null &&
+      machine.defaults.some((d) => d.poolId === pool.id && d.accountKey === accountKey),
   );
-  const percent =
-    model.state._tag === "failed" || model.state._tag === "unknown" || row.leftPercent === null
-      ? null
-      : Math.round(row.leftPercent);
+  const unread = model.state._tag === "failed" || model.state._tag === "unknown";
+  const limit = unread ? null : row.limit;
   const selected =
     selection?._tag === "account" &&
     selection.poolId === pool.id &&
@@ -172,8 +157,8 @@ export function MemberRow({
       aria-label={m(copy.page.accountInPool(accountLabel(account), poolLabel(pool)))}
       className={cn(
         rowStyle,
-        "aria-current:bg-foreground/7 aria-current:hover:bg-accent",
-        canvas ? "h-12 touch-none cursor-grab" : "min-h-14 py-1.5 sm:min-h-12",
+        "min-h-12 py-1.5 aria-current:bg-foreground/7 aria-current:hover:bg-accent",
+        canvas && "touch-none cursor-grab",
         className,
       )}
       {...interactions(
@@ -185,21 +170,12 @@ export function MemberRow({
       {...props}
     >
       <AccountSwatch {...account.settings} />
-      <span className="min-w-0 flex-1">
-        <span
-          dir="auto"
-          className={cn("block", canvas ? "truncate" : "wrap-anywhere", current && "font-medium")}
-        >
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span dir="auto" className={cn("line-clamp-2 wrap-break-word", current && "font-medium")}>
           {accountLabel(account)}
         </span>
-        {current && !problem && !row.signInUnknown && (
-          <span className="block text-xs text-foreground/85">{m(copy.menu.nextTurn)}</span>
-        )}
-        {row.signInUnknown && (
-          <span className="block text-xs text-foreground/85">{m(copy.page.notUpdatedYet)}</span>
-        )}
         {problem && (
-          <span className="block text-xs text-warning-foreground">
+          <span className="text-xs text-warning-foreground">
             {m(
               row.block === "otherLogin"
                 ? msg("Different account")
@@ -207,77 +183,79 @@ export function MemberRow({
             )}
           </span>
         )}
-      </span>
-      <span
-        className={cn(
-          "flex flex-col items-end gap-0.5 text-xs tabular-nums",
-          canvas ? "w-44" : "w-1/2 sm:w-3/5 sm:flex-row sm:items-center sm:gap-4",
-        )}
-      >
-        <span className="flex w-full items-center gap-2">
-          {percent !== null && <Meter percent={percent} />}
-          <span
-            className={
-              model.state._tag === "failed" || model.state._tag === "unknown"
-                ? "sr-only"
-                : "ms-auto shrink-0"
-            }
-          >
-            {percent === null ? m(msg("Unknown")) : m(copy.accountDetails.left(percent))}
-          </span>
-        </span>
-        {percent !== null && (backAt || resetsAt) ? (
-          <span className="shrink-0 text-end text-foreground/85">
-            {m(
-              backAt
-                ? copy.accountDetails.back(when(backAt))
-                : copy.accountDetails.weekResets(when(resetsAt!)),
+        <span className="flex items-center gap-2 text-xs tabular-nums">
+          {limit && (
+            <span className="flex w-16 shrink-0">
+              <Meter percent={limit.leftPercent} />
+            </span>
+          )}
+          <span className={cn("min-w-0", limit && limit.state !== "open" && "font-medium")}>
+            {limit === null && model.state._tag === "loading"
+              ? m(copy.page.loadingShort)
+              : accountLimitText({ limit, backAt: row.backAt }, when, m)}
+            {limit?.state === "open" && limit.resetsAt && (
+              <span className="text-foreground/85">
+                {" · "}
+                {m(copy.accountDetails.resets(when(limit.resetsAt)))}
+              </span>
             )}
           </span>
-        ) : null}
+        </span>
+        {row.signInUnknown && (
+          <span className="text-xs text-foreground/85">{m(copy.page.signInUnknown)}</span>
+        )}
+        {current && !problem && !row.signInUnknown && (
+          <span className="text-xs text-foreground/85">{m(copy.page.startsHere)}</span>
+        )}
       </span>
       {!canvas && <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-foreground/85" />}
     </button>
   );
 }
 
+export function EmptyPool({ pool, display }: { pool: Pool; display: Display }) {
+  const m = useMessages();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+      {m(copy.poolDetails.noAccounts)}
+      <Button
+        size="sm-touch"
+        variant="outline"
+        disabled={display.disabled}
+        onClick={() => display.onAddAccount({ poolId: pool.id })}
+      >
+        <PlusIcon />
+        {m(copy.poolDetails.addAccount)}
+      </Button>
+    </div>
+  );
+}
+
 export function PoolsList({ display }: { display: Display }) {
   const m = useMessages();
   return (
-    <div
-      className="scrollbar-gutter-both min-w-0 flex-1 overflow-y-auto pb-safe overscroll-contain"
-      data-settings-page-scroll
-    >
-      <div className="mx-auto flex max-w-3xl flex-col gap-5 px-2 pt-2 pb-4 sm:px-5">
-        {display.model.pools.map((pool) => (
-          <section role="group" aria-label={display.poolLabel(pool)} key={pool.id}>
-            <PoolRow pool={pool} display={display} />
-            {pool.rows.length === 0 && (
-              <p className="px-3 py-2 text-sm text-foreground/85">
-                {m(copy.poolDetails.noAccounts)}
-              </p>
-            )}
-            {pool.rows.map((row, index) => (
-              <div key={row.accountKey}>
-                {row.backup && !pool.rows[index - 1]?.backup && (
-                  <h4 className="px-3 pt-2 text-xs font-medium text-foreground/85">
-                    {m(copy.poolDetails.backup)}
-                  </h4>
-                )}
-                <MemberRow display={display} row={row} pool={pool} />
-              </div>
-            ))}
-          </section>
+    <div className="grid gap-4">
+      <SettingsGroup>
+        {display.machines.map((machine) => (
+          <MachineRow key={machine.environmentId} machine={machine} display={display} />
         ))}
-        <section>
-          <h4 className="px-3 text-xs font-medium text-foreground/85">
-            {m(copy.poolDetails.machines)}
-          </h4>
-          {display.machines.map((machine) => (
-            <MachineRow key={machine.environmentId} machine={machine} display={display} />
+      </SettingsGroup>
+      {display.model.pools.map((pool) => (
+        <SettingsGroup role="group" aria-label={display.poolLabel(pool)} key={pool.id}>
+          <PoolRow pool={pool} display={display} />
+          {pool.rows.length === 0 && <EmptyPool pool={pool} display={display} />}
+          {pool.rows.map((row, index) => (
+            <div key={row.accountKey}>
+              {row.backup && !pool.rows[index - 1]?.backup && (
+                <h4 className="px-3 pt-2 text-xs font-medium text-foreground/85">
+                  {m(copy.poolDetails.backup)}
+                </h4>
+              )}
+              <MemberRow display={display} row={row} pool={pool} />
+            </div>
           ))}
-        </section>
-      </div>
+        </SettingsGroup>
+      ))}
     </div>
   );
 }

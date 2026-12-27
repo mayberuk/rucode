@@ -14,7 +14,6 @@ import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { resolveThreadPool } from "@t3tools/shared/accountPools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -794,6 +793,7 @@ function ProjectPoolRow({
     offline &&
     value === null &&
     (saved.length === 0 || (book === NO_POOL_BOOK && saved.some((id) => id !== undefined)));
+  const known = !offline && !loading && !failed && environmentIds.length > 0 && options.length > 0;
   const selectedLabel = selected
     ? optionLabel(selected)
     : unread
@@ -817,7 +817,11 @@ function ProjectPoolRow({
       description={
         machinePool
           ? m(copy.usesMachinePool(accountPoolLabel(book, machinePool, provider)))
-          : m(copy.accountsForNewThreads)
+          : m(
+              machinePool === null && value === null && known
+                ? copy.noMachinePool
+                : copy.accountsForNewThreads,
+            )
       }
       status={
         failedToSave ? (
@@ -843,14 +847,7 @@ function ProjectPoolRow({
               );
             }}
           >
-            <SelectTrigger
-              size="sm"
-              aria-label={title}
-              className="after:inset-0"
-              icon={
-                <ChevronDownIcon aria-hidden className="size-3.5 text-foreground opacity-100" />
-              }
-            >
+            <SelectTrigger size="sm" aria-label={title} className="after:inset-0">
               <SelectValue className="min-w-0 whitespace-normal wrap-anywhere">
                 <span dir="auto" className="block min-w-0 whitespace-normal wrap-anywhere">
                   {loading && !selected

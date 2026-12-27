@@ -6,9 +6,15 @@ const memoryUnavailable = msg("The pool's memory folder could not be used.");
 export const accountPoolCopy = {
   page: {
     title: msg("Accounts"),
-    view: msg({ context: "noun, label for the Canvas/List switch" })`View`,
-    canvas: msg("Canvas"),
-    list: msg("List"),
+    view: msg("Show accounts as"),
+    map: msg({ context: "view switch: show machines as a diagram" })`Map`,
+    list: msg({ context: "view switch: show items as a list" })`List`,
+    pools: msg("Pools"),
+    inUse: msg("In use"),
+    lines: msg("Each line runs from a machine to the pool its new threads use."),
+    dragCircle: msg("Drag a circle to another pool to change it."),
+    startsHere: msg("New threads start here"),
+    signInUnknown: msg("Sign-in not checked"),
     details: msg("Details"),
     add: msg("Add"),
     account: msg("Account"),
@@ -18,10 +24,10 @@ export const accountPoolCopy = {
     zoomIn: msg("Zoom in"),
     fit: msg("Fit"),
     loading: msg("Loading account pools…"),
+    loadingShort: msg("Loading…"),
     empty: msg("No pools yet"),
     failed: msg("Could not load account pools."),
     retry: msg("Retry"),
-    notUpdatedYet: msg("Not updated yet"),
     accountInPool: (account: string, pool: string) => msg`${{ account }} in ${{ pool }}`,
   },
   poolDetails: {
@@ -40,13 +46,20 @@ export const accountPoolCopy = {
     waiting: msg("Waiting"),
     addAccount: msg("Add account"),
     deletePool: msg("Delete pool"),
-    lastProviderPool: msg(
-      "You need another pool for this provider before you can delete this one.",
-    ),
+    replaceFirst: {
+      personal: (provider: string) =>
+        msg`First make another ${{ provider }} pool with a personal account in it. This pool's threads will move there.`,
+      company: (provider: string) =>
+        msg`First make another ${{ provider }} pool with an account from the same company in it. This pool's threads will move there.`,
+      empty: (provider: string) =>
+        msg`First make another empty ${{ provider }} pool. This pool's threads will move there.`,
+    },
     noAccounts: msg("No accounts in this pool yet"),
-    nothingForTwoDays: msg("Nothing for the next two days"),
+    nothingForTwoDays: msg("No account here can run in the next two days."),
     keeps: (percent: number) => msg`keeps ${{ percent }}%`,
-    followPoolKeep: msg("Use the pool's amount"),
+    followPoolKeep: (percent: number) => msg`Use the pool's ${{ percent }}%`,
+    keepMeans: msg("Stops here in the 5 hours and in the week"),
+    backupMeans: msg("Runs only when the others can't"),
     order: msg("The account whose week resets soonest runs first. Backup accounts run last."),
     nextAround: (account: string, time: string) => msg`Next is ${{ account }}, about ${{ time }}`,
     nextResetAround: (time: string) => msg`Next is a reset, about ${{ time }}`,
@@ -58,6 +71,9 @@ export const accountPoolCopy = {
   accountDetails: {
     fiveHours: msg("5 hours"),
     week: msg("Week"),
+    signedIn: msg("Signed in"),
+    addToAnother: msg("Add to another pool"),
+    remove: msg("Remove"),
     signedInOn: msg("Signed in on"),
     signIn: msg("Sign in"),
     signOut: msg("Sign out"),
@@ -70,7 +86,6 @@ export const accountPoolCopy = {
     left: (percent: number) => msg`${{ percent }}% left`,
     back: (time: string) => msg`back ${{ time }}`,
     resets: (time: string) => msg`resets ${{ time }}`,
-    weekResets: (time: string) => msg`Week resets ${{ time }}`,
     signInAgain: (machine: string) => msg`Sign in again on ${{ machine }}`,
     signedOut: (account: string) => msg`${{ account }} signed out`,
     otherAccountOn: (machine: string, account: string) =>
@@ -95,6 +110,8 @@ export const accountPoolCopy = {
     anyAccount: msg("Any account"),
     choosePool: (machine: string) => msg`Choose the pool ${{ machine }} uses`,
     dragToPool: msg("Drag to another pool"),
+    noPool: msg("No pool chosen"),
+    nothingRuns: msg("No account can run now"),
     threads: (count: number) =>
       msg`${plural({ count }, { one: part`${{ count }} thread`, other: part`${{ count }} threads` })}`,
   },
@@ -127,18 +144,20 @@ export const accountPoolCopy = {
   withoutPools: {
     notInPools: msg("Not in pools"),
     undone: (machine: string) =>
-      msg`Accounts on ${{ machine }} are not in pools. Move them into pools again to manage them.`,
+      msg`Accounts on ${{ machine }} are not in pools, so they can't be managed here.`,
     waiting: (machine: string) => msg`Accounts on ${{ machine }} have not moved into pools yet.`,
     failed: (machine: string) =>
       msg`Could not move the accounts on ${{ machine }} into pools. Restart RuCode there to try again.`,
-    update: (machine: string) => msg`Update ${{ machine }} to use pools.`,
+    update: (machine: string) =>
+      msg`RuCode on ${{ machine }} needs an update before its accounts can be in pools.`,
+    openEnvironments: msg("Open Environments"),
   },
   firstOpen: {
     notice: msg("Your accounts are now in pools. Nothing was signed out."),
     undo: msg("Undo"),
     dismiss: msg("Dismiss"),
     converting: msg("Moving your accounts into pools…"),
-    convertAgain: msg("Move accounts into pools again"),
+    convertAgain: msg("Move into pools"),
   },
   menu: {
     automatic: msg("Automatic"),
@@ -274,7 +293,12 @@ export const accountPoolCopy = {
     whenBackOnline: msg("When it’s back online"),
     finishLater: msg("Finish later"),
     continue: msg("Continue"),
-    claudeSetup: msg("A new Claude account will use this computer's plugins, rules and settings."),
+    claudeSetup: msg(
+      "On each machine, the account uses the Claude plugins, rules and settings already there.",
+    ),
+    poolAfterSignIn: msg("Chosen when you sign in"),
+    needsName: msg("Type a name to sign in"),
+    needsMachine: msg("Choose a machine that is online"),
   },
   projectSettings: {
     claudePool: msg("Claude pool"),
@@ -284,6 +308,9 @@ export const accountPoolCopy = {
     accountsForNewThreads: msg("The accounts new threads in this project can use."),
     usesMachinePool: (pool: string) =>
       msg`New threads in this project use the machine’s pool, ${{ pool }}.`,
+    noMachinePool: msg(
+      "The machine has no pool chosen, so each new thread uses the pool of its account.",
+    ),
   },
   threadDetails: {
     account: msg("Account"),
@@ -300,7 +327,6 @@ export const accountPoolCopy = {
       msg`When ${{ account }} is down to ${{ percent }}%`,
   },
   usage: {
-    limitsShownIn: (pool: string) => msg`Limits shown in ${{ pool }}`,
     noPool: (provider: string) => msg`${{ provider }}, not in a pool`,
     order: msg(
       "In each pool, the account whose week resets soonest runs first. Backup accounts run last.",

@@ -33,18 +33,23 @@ export function useKeyboardInset() {
 
 export function SettingSwitch({
   label,
+  description,
   checked,
   disabled,
   onChange,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   disabled: boolean;
   onChange: (next: boolean) => void;
 }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 sm:min-h-9">
-      {label}
+      <span>
+        {label}
+        {description && <span className="block text-xs text-foreground/80">{description}</span>}
+      </span>
       <Switch
         aria-label={label}
         checked={checked}
@@ -75,9 +80,7 @@ export function KeepAmount({
     >
       <span>
         {m(copy.poolDetails.keepAtLeast)}
-        <span className="block text-xs text-foreground/80">
-          {m(copy.accountDetails.fiveHours)} · {m(copy.accountDetails.week)}
-        </span>
+        <span className="block text-xs text-foreground/80">{m(copy.poolDetails.keepMeans)}</span>
       </span>
       <div className="flex shrink-0 items-center gap-1">
         <Button
@@ -108,12 +111,14 @@ export function KeepAmount({
 
 export function Choice<Value extends string>({
   label,
+  placeholder = label,
   value,
   items,
   disabled,
   onChange,
 }: {
   label: string;
+  placeholder?: string;
   value: Value | null;
   items: ReadonlyArray<{ value: Value; label: string }>;
   disabled: boolean;
@@ -129,12 +134,12 @@ export function Choice<Value extends string>({
       }}
     >
       <SelectTrigger aria-label={label}>
-        <SelectValue dir="auto" placeholder={label} />
+        <SelectValue dir="auto" placeholder={placeholder} />
       </SelectTrigger>
       <SelectPopup>
         {items.map((item) => (
           <SelectItem key={item.value} value={item.value}>
-            <span dir="auto" className="block max-w-64 wrap-anywhere whitespace-normal">
+            <span dir="auto" className="block max-w-64 wrap-break-word whitespace-normal">
               {item.label}
             </span>
           </SelectItem>

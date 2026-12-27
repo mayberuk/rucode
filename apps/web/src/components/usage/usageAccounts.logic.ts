@@ -863,5 +863,8 @@ export function usageAccountPools(
       accounts: left,
     });
   }
-  return { accounts, groups };
+  const limits = new Map(
+    roster.pools.map(({ id, rows }) => [id, new Map(rows.map((row) => [row.accountKey, row]))]),
+  );
+  return { accounts, groups, limits };
 }

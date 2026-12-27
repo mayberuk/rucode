@@ -31,6 +31,7 @@ import {
   office,
   personal,
   pool,
+  pro,
   reading,
   spare,
   stamp,
@@ -159,18 +160,7 @@ it("follows the machine's next usable account, including when the other login ha
   await expect.element(button("Home in Personal")).toBeVisible();
   expect(order()).toEqual(homeOrder);
   expect(line()?.getAttribute("stroke")).toBe("#9a5bd8");
-  expect(line("codex")).toBeNull();
-  await button("Studio tools").hover();
   expect(line("codex")?.getAttribute("stroke")).toBe("#737a96");
-  await commands.resetPointer();
-  expect(line("codex")).toBeNull();
-  await button("Laptop").hover();
-  expect(line("codex")?.getAttribute("stroke")).toBe("#737a96");
-  await button("Laptop").click();
-  await commands.resetPointer();
-  expect(line("codex")?.getAttribute("stroke")).toBe("#737a96");
-  await button("Close").click();
-  expect(line("codex")).toBeNull();
   const sooner = accountPoolPageModel({
     ...input,
     readings: {
@@ -198,14 +188,14 @@ it("follows the machine's next usable account, including when the other login ha
   expect(line()?.getAttribute("d")).not.toBe(firstPath);
   await button("List").click();
   await expect.element(button("List")).toHaveAttribute("aria-pressed", "true");
-  await expect.element(button("Canvas")).toHaveAttribute("aria-pressed", "false");
+  await expect.element(button("Map")).toHaveAttribute("aria-pressed", "false");
   expect(order()).toEqual(homeOrder);
   await expect.element(button("Spare in Personal")).toHaveAttribute("aria-current", "true");
   await expect
-    .element(button("Home in Personal").getByText("36% left", { exact: true }))
+    .element(button("Home in Personal").getByText("Week: 36% left", { exact: false }))
     .toBeVisible();
   await expect
-    .element(button("Home in Personal").getByText("Week resets 22 Dec, 12:00", { exact: true }))
+    .element(button("Home in Personal").getByText("resets 22 Dec, 12:00", { exact: false }))
     .toBeVisible();
 });
 
@@ -220,7 +210,7 @@ it("pans, fits and zooms the canvas without moving a machine or editing its pool
   await button("Fit").click();
   expect(bounds().width).toBeCloseTo(start.width);
   await screen
-    .getByRole("group", { name: "Canvas", exact: true })
+    .getByRole("group", { name: "Map", exact: true })
     .hover({ position: { x: 10, y: 10 } });
   await commands.pointerDown();
   try {
@@ -274,9 +264,13 @@ it.each([
   await page.viewport(1280, 800);
   await using screen = await render(<Harness />);
   await expect.element(screen.getByRole("button", { name: source, exact: true })).toBeVisible();
-  const start = button(source).element().getBoundingClientRect();
+  // Within the map, because hovering its zoom buttons can scroll the page.
+  const placeInMap = () =>
+    button(source).element().getBoundingClientRect().top -
+    group("Map").element().getBoundingClientRect().top;
+  const start = placeInMap();
   await drag(button(source), button(target));
-  expect(button(source).element().getBoundingClientRect().toJSON()).toEqual(start.toJSON());
+  expect(placeInMap()).toBeCloseTo(start);
   expect(order()).toEqual(homeOrder);
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });
@@ -321,7 +315,7 @@ it("opens all three details from a phone list, moves Backup by tap, closes with 
   await using screen = await render(
     <Harness onEdit={edit} onSetScope={scope} onAddAccount={signIn} />,
   );
-  await expect.element(button("Canvas")).not.toBeInTheDocument();
+  await expect.element(button("Map")).not.toBeInTheDocument();
   expect(order()).toEqual(homeOrder);
   fits(screen.container);
   expect(
@@ -375,7 +369,8 @@ it.each([false, true])(
       else {
         if (!document.querySelector('[data-slot="sheet-popup"]')) await tap(button("Acme in Work"));
         await expect.element(page.getByRole("dialog", { name: "Acme" })).toBeVisible();
-        await tap(button("Add Acme to Personal"));
+        await tap(sheet().getByRole("button", { name: "Add to another pool" }));
+        await page.getByRole("menuitem", { name: "Personal", exact: true }).click();
       }
       await expect
         .element(page.getByRole("dialog", { name: "Add Acme to Personal" }))
@@ -457,15 +452,15 @@ it.each([false, true])(
   },
 );
 
-it.each([tools, personal])("explains why %s has no pool to replace it", async (poolId) => {
+it.each([
+  [tools, "First make another Codex pool with a personal account in it."],
+  [personal, "First make another Claude pool with a personal account in it."],
+  [team, "First make another Claude pool with an account from the same company in it."],
+])("says which pool %s needs before it can be deleted", async (poolId, step) => {
   await page.viewport(1280, 800);
   await using screen = await render(<Harness initial={{ _tag: "pool", poolId }} />);
   await expect.element(button("Delete pool")).toBeDisabled();
-  await expect
-    .element(
-      screen.getByText("You need another pool for this provider before you can delete this one."),
-    )
-    .toBeVisible();
+  await expect.element(screen.getByText(step, { exact: false })).toBeVisible();
 });
 
 it("warns about thread use and offline machines before removal", async () => {
@@ -697,7 +692,8 @@ it("warns in the other direction and keeps the selected Backup and keep values",
   const edit = vi.fn();
   await using screen = await render(<Harness onEdit={edit} />);
   await button("Home in Personal").click();
-  await button("Add Home to Work").click();
+  await button("Add to another pool").click();
+  await page.getByRole("menuitem", { name: "Work", exact: true }).click();
   await expect
     .element(page.getByText("Conversations in this pool can run on your personal plan."))
     .toBeVisible();
@@ -756,7 +752,8 @@ it("keeps a long account name and the warning readable with the phone keyboard o
   fits(button("Save").element());
   expect(button("Save").element().getBoundingClientRect().bottom).toBeLessThanOrEqual(480);
   await button("Cancel").click();
-  await tap(button("Add " + name + " to Personal"));
+  await tap(sheet().getByRole("button", { name: "Add to another pool" }));
+  await page.getByRole("menuitem", { name: "Personal", exact: true }).click();
   await expect
     .element(page.getByRole("dialog", { name: "Add " + name + " to Personal" }))
     .toBeVisible();
@@ -787,7 +784,7 @@ it("can drag the curve itself after zooming, without also firing a port edit", a
     .getPointAtLength(curve.getTotalLength() / 2)
     .matrixTransform(curve.getScreenCTM()!);
   expect(document.elementFromPoint(point.x, point.y)?.tagName).toBe("path");
-  const canvas = group("Canvas");
+  const canvas = group("Map");
   const rect = canvas.element().getBoundingClientRect();
   await canvas.hover({ position: { x: point.x - rect.x, y: point.y - rect.y } });
   await commands.pointerDown();
@@ -862,7 +859,7 @@ it("starts at the first pool when the canvas overflows and brings keyboard focus
   await using screen = await render(<Harness model={model} />);
   const first = button("Personal");
   await expect.element(first).toBeInTheDocument();
-  const canvas = screen.getByRole("group", { name: "Canvas" }).element().getBoundingClientRect();
+  const canvas = screen.getByRole("group", { name: "Map" }).element().getBoundingClientRect();
   expect(first.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(canvas.top);
   const last = button("Team 9");
   await userEvent.keyboard("{Tab}");
@@ -1058,7 +1055,7 @@ it("returns an account's own keep amount to the pool's amount", async () => {
       initial={{ _tag: "account", poolId: personal, accountKey: main }}
     />,
   );
-  await button("Use the pool's amount").click();
+  await button("Use the pool's 2%").click();
   expect(edit.mock.calls).toEqual([
     [{ _tag: "setMemberKeep", poolId: personal, accountKey: main, keep: null }],
   ]);
@@ -1092,4 +1089,125 @@ it("leaves no history entry behind when the sheet's account is removed from its 
   await button("Remove from Personal").click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await expect.poll(at).toBe(start);
+});
+
+const withSession = (key: typeof main, usedPercent: number) =>
+  values.map((entry) =>
+    entry.accountKey === key
+      ? {
+          ...entry,
+          windows: entry.windows.map((window) =>
+            window.kind === "session" ? { ...window, usedPercent } : window,
+          ),
+        }
+      : entry,
+  );
+
+it.each(["Map", "List"])(
+  "names the 5-hour limit that blocks an account and when it ends, in the %s and the details",
+  async (view) => {
+    await page.viewport(1280, 800);
+    const model = accountPoolPageModel({
+      ...input,
+      readings: { _tag: "ready", values: withSession(main, 100) },
+    });
+    await using _screen = await render(<Harness model={model} />);
+    await button(view).click();
+    const sentence = "5-hour limit reached, back 20 Dec, 16:00";
+    await expect.element(button("Home in Personal").getByText(sentence)).toBeVisible();
+    await button("Home in Personal").click();
+    await expect.element(panel().getByText(sentence)).toBeVisible();
+  },
+);
+
+it("keeps the line to a used-up pool, and says when a machine has no pool", async () => {
+  await page.viewport(1280, 800);
+  const usedUp = accountPoolPageModel({
+    ...input,
+    readings: { _tag: "ready", values: withSession(pro, 100) },
+  });
+  await using screen = await render(<Harness model={usedUp} />);
+  await expect.element(group("Map").getByText("No account can run now")).toBeVisible();
+  expect(line("codex")?.getAttribute("data-state")).toBe("stuck");
+  const unchosen = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      {
+        environmentId: laptop,
+        snapshot: {
+          state: "ready",
+          conversion: null,
+          book: {
+            ...book,
+            machineDefaults: book.machineDefaults.filter((row) => row.provider !== "codex"),
+          },
+        },
+      },
+    ]),
+  });
+  await screen.rerender(<Harness model={unchosen} />);
+  await expect.element(group("Map").getByText("No pool chosen")).toBeVisible();
+  expect(line("codex")).toBeNull();
+});
+
+it.each([
+  ["offline", "Offline"],
+  ["loading", "Loading…"],
+  ["olderVersion", "Needs an update"],
+] as const)("tells a machine that is %s from the other states", async (snapshot, words) => {
+  await using _phone = await phone();
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      { environmentId: laptop, snapshot: { state: "ready", book, conversion: null } },
+      { environmentId: studio, snapshot },
+    ]),
+  });
+  await using _screen = await render(<Harness model={model} />);
+  await expect.element(page.getByText(words, { exact: true }).first()).toBeVisible();
+});
+
+it("fits the longest names and their actions on a phone", async () => {
+  await using _phone = await phone();
+  const long = "Engagement experiments and open research";
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      {
+        environmentId: laptop,
+        snapshot: {
+          state: "ready",
+          conversion: null,
+          book: {
+            ...book,
+            pools: book.pools.map((p) =>
+              p.id === personal ? { ...p, settings: { ...p.settings, name: long } } : p,
+            ),
+            accounts: book.accounts.map((a) =>
+              a.key === main ? { ...a, settings: { ...a.settings, name: long } } : a,
+            ),
+          },
+        },
+      },
+    ]),
+    signIns: input.signIns.map((s) => (s.accountKey === main ? { ...s, status: "expired" } : s)),
+  });
+  await using screen = await render(
+    <Harness
+      model={model}
+      machineInfo={() => ({
+        label: "Northwind managed laptop in the Lisbon office",
+        threads: 4,
+        scope: "any",
+        manageable: true,
+      })}
+    />,
+  );
+  const signIn = screen.getByRole("button", { name: /^Sign in again on/ });
+  await expect.element(signIn).toBeVisible();
+  for (const element of screen.container.querySelectorAll("button, h2, h3, h4, p")) {
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+    const rect = element.getBoundingClientRect();
+    expect(rect.right, element.outerHTML.slice(0, 500)).toBeLessThanOrEqual(window.innerWidth);
+  }
 });

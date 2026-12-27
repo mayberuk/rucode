@@ -9,7 +9,13 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { zoomFleetView, type FleetViewTransform } from "@t3tools/client-runtime/environments-map";
+import {
+  fitFleetLayout,
+  fleetCanvasHeight,
+  zoomFleetView,
+  type FleetViewTransform,
+} from "@t3tools/client-runtime/environments-map";
+import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import type {
   AccountKey,
@@ -21,13 +27,16 @@ import { crossesOwner } from "@t3tools/shared/accountPools";
 import { useMessages } from "gt-react";
 import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { ClaudeAI, OpenAI } from "~/components/Icons";
 import { Button } from "~/components/ui/button";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
-import { CANVAS, canvasCurve, fitCanvasView } from "../../accountsCanvas.logic";
-import { MachineRow, MemberRow, PoolRow } from "./PoolRows";
+import { canvasCurve } from "../../accountsCanvas.logic";
+import { EmptyPool, MachineRow, MemberRow, PoolRow } from "./PoolRows";
 import {
+  hasUnknownSignIns,
+  providerName,
   reorder,
   type Display,
   type Machine,
@@ -36,12 +45,19 @@ import {
   type Selection,
 } from "./presentation";
 
-const head = 40;
-const rowHeight = 48;
-const backupHeight = 24;
-const width = CANVAS.poolX + 344;
-const machineHeight = 60;
-const heightOf = (pool: Pool) => head + Math.max(1, pool.rows.length) * rowHeight + backupHeight;
+const machineWidth = 232;
+const poolX = 320;
+const width = 700;
+const poolAnchor = (poolId: AccountPoolKey, accountKey: AccountKey | null) =>
+  JSON.stringify([poolId, accountKey]);
+const portAnchor = (environmentId: EnvironmentId, provider: AccountProvider) =>
+  JSON.stringify(["port", environmentId, provider]);
+type LineState = "use" | "stuck" | "unknown";
+const LINES: Record<LineState, { dash?: string; className?: string }> = {
+  use: {},
+  stuck: { dash: "5 5", className: "text-warning" },
+  unknown: { dash: "1 5", className: "text-muted-foreground" },
+};
 type Target = { poolId: AccountPoolKey; backup: boolean; accountKey?: AccountKey };
 type Source =
   | { environmentId: EnvironmentId; provider: AccountProvider; label: string }
@@ -161,9 +177,7 @@ function MachineLink({
   display,
   multiple,
   port,
-  start,
-  end,
-  row,
+  anchors,
   lit,
   dim,
   origin,
@@ -174,9 +188,7 @@ function MachineLink({
   display: Display;
   multiple: boolean;
   port: boolean;
-  start: number;
-  end: number | null;
-  row: Member | undefined;
+  anchors: Readonly<Record<string, number>>;
   lit: boolean;
   dim: boolean;
   origin: { x: number; y: number } | null;
@@ -184,41 +196,73 @@ function MachineLink({
 }) {
   const m = useMessages();
   const { environmentId, label } = machine;
+  const choice = machine.defaults.find((d) => d.provider === provider);
+  const row = display.model.pools
+    .find((p) => p.id === choice?.poolId)
+    ?.rows.find((r) => r.accountKey === choice?.accountKey);
+  const known = poolMachineText(machine) === null && !hasUnknownSignIns(machine);
+  const state: LineState = !known ? "unknown" : row ? "use" : "stuck";
   const data: Source = { environmentId, provider, label };
+  const id = portAnchor(environmentId, provider);
   const { setNodeRef, listeners, transform } = useDraggable({
-    id: JSON.stringify(["port", environmentId, provider]),
+    id,
     data,
     disabled: !port || display.disabled || !machine.manageable,
   });
+  const start = anchors[id];
+  const end = choice && anchors[poolAnchor(choice.poolId, row?.accountKey ?? null)];
   const dragging = transform && origin;
   const path =
-    transform && origin
-      ? canvasCurve(
-          CANVAS.machineWidth,
-          start,
-          origin.x + transform.x / scale,
-          origin.y + transform.y / scale,
-        )
-      : end !== null && (port || lit)
-        ? canvasCurve(CANVAS.machineWidth, start, CANVAS.poolX, end)
-        : null;
+    start === undefined
+      ? null
+      : transform && origin
+        ? canvasCurve(
+            0,
+            0,
+            origin.x - machineWidth + transform.x / scale,
+            origin.y - start + transform.y / scale,
+          )
+        : end === undefined
+          ? null
+          : canvasCurve(0, 0, poolX - machineWidth, end - start);
+  const Provider = provider === "codex" ? OpenAI : ClaudeAI;
   return (
-    <>
+    <div
+      data-anchor={id}
+      className="relative flex min-h-7 items-center gap-2.5 border-t px-3 py-1 pe-5 text-xs"
+    >
+      <Provider aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block">{providerName(provider)}</span>
+        {!choice && known && (
+          <span className="block font-medium">{m(copy.machineDetails.noPool)}</span>
+        )}
+        {choice && state === "stuck" && (
+          <span className="block font-medium text-warning-foreground">
+            {m(copy.machineDetails.nothingRuns)}
+          </span>
+        )}
+      </span>
       {path && (
         <svg
           aria-hidden
           width={1}
           height={1}
-          className="pointer-events-none absolute overflow-visible"
+          className={cn(
+            "pointer-events-none absolute top-1/2 left-full overflow-visible",
+            LINES[state].className,
+          )}
           fill="none"
         >
           <path
             data-machine={environmentId}
             data-provider={provider}
             data-account={row?.accountKey}
+            data-state={state}
             d={path}
-            stroke={row?.account.settings.color ?? "currentColor"}
-            strokeWidth={2}
+            stroke={(state === "use" && row?.account.settings.color) || "currentColor"}
+            strokeWidth={lit ? 3 : 2}
+            strokeDasharray={LINES[state].dash}
             strokeLinecap="round"
             className={cn(
               !dragging &&
@@ -252,45 +296,53 @@ function MachineLink({
               : m(copy.machineDetails.choosePool(label))
           }
           aria-description={m(copy.machineDetails.dragToPool)}
-          style={{ top: start, left: CANVAS.machineWidth }}
-          className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="absolute top-1/2 left-full grid size-6 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={() => display.onSelect({ _tag: "machine", environmentId })}
         >
           <span className="size-3 rounded-full border-2 border-muted-foreground bg-background hover:border-primary" />
         </button>
       )}
-    </>
+    </div>
   );
 }
 
-function sceneLayout({ model, machines }: Display, viewportHeight: number) {
-  const poolHeight =
-    model.pools.reduce((sum, p) => sum + heightOf(p) + CANVAS.poolGap, 0) - CANVAS.poolGap;
-  const spacing = machineHeight + CANVAS.machineGap;
-  const height = Math.max(poolHeight, spacing * machines.length - CANVAS.machineGap);
-  let top = (height - poolHeight) / 2;
-  const pools = model.pools.map((pool) => {
-    const y = top;
-    top += heightOf(pool) + CANVAS.poolGap;
-    return {
-      pool,
-      y,
-      rival: model.pools.some((p) => p.id !== pool.id && p.provider === pool.provider),
-    };
-  });
-  const span = Math.max(spacing * machines.length, Math.min(height, viewportHeight));
-  const ports = [...new Set(pools.filter((p) => p.rival).map((p) => p.pool.provider))];
-  const nodes = machines.map((machine, index) => {
-    const y = ((index + 0.5) * span) / machines.length - machineHeight / 2;
-    return { machine, y, ports: hasNoPools(machine) ? [] : ports };
-  });
-  return { height, pools, nodes };
+function Legend() {
+  const m = useMessages();
+  return (
+    <ul className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
+      {(
+        [
+          ["use", copy.page.inUse],
+          ["stuck", copy.machineDetails.nothingRuns],
+          ["unknown", copy.addAccount.offline],
+        ] as const
+      ).map(([state, label]) => (
+        <li key={state} className="flex items-center gap-1.5">
+          <svg aria-hidden viewBox="0 0 18 4" className={cn("h-1 w-4.5", LINES[state].className)}>
+            <path
+              d="M1 2H17"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeDasharray={LINES[state].dash}
+            />
+          </svg>
+          {m(label)}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function PoolCanvas({ display }: { display: Display }) {
   const m = useMessages();
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [available, setAvailable] = useState(0);
+  const [scene, setScene] = useState<HTMLDivElement | null>(null);
+  const [placed, setPlaced] = useState<{ height: number; anchors: Record<string, number> }>({
+    height: 0,
+    anchors: {},
+  });
   const [manual, setManual] = useState<FleetViewTransform | null>(null);
   const [hover, setHover] = useState<Selection>(null);
   const [drag, setDrag] = useState<{ source: Source; origin: { x: number; y: number } } | null>(
@@ -298,9 +350,16 @@ export function PoolCanvas({ display }: { display: Display }) {
   );
   const pan = useRef<{ id: number; x: number; y: number; view: FleetViewTransform } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
-  const { nodes, pools, height } = sceneLayout(display, size.height);
-  const fitted = fitCanvasView({ x: 0, y: 0, width, height }, size);
-  const view = manual ?? { ...fitted, y: Math.max(CANVAS.poolGap, fitted.y) };
+  const { pools } = display.model;
+  const rivalled = (provider: AccountProvider) =>
+    pools.filter((pool) => pool.provider === provider).length > 1;
+  const layout = { width, height: placed.height };
+  const size = {
+    width: available,
+    height: fleetCanvasHeight(layout, available, { min: 180, max: Number.POSITIVE_INFINITY }),
+  };
+  const fitted = fitFleetLayout(layout, size);
+  const view = manual ?? fitted;
   const zoom = (factor: number, anchor?: { x: number; y: number }) =>
     setManual(
       zoomFleetView(
@@ -311,18 +370,17 @@ export function PoolCanvas({ display }: { display: Display }) {
       ),
     );
   const wheel = useEffectEvent((e: WheelEvent) => {
-    if (!canvas) return;
+    // Plain scrolling stays the page's, as on the Environments map.
+    if (!canvas || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      const box = canvas.getBoundingClientRect();
-      zoom(Math.exp(-e.deltaY * 0.01), { x: e.clientX - box.left, y: e.clientY - box.top });
-    } else setManual({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
+    const box = canvas.getBoundingClientRect();
+    zoom(Math.exp(-e.deltaY * 0.01), { x: e.clientX - box.left, y: e.clientY - box.top });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ResizeObserver measures the viewport and wheel needs a non-passive listener.
   useEffect(() => {
     if (!canvas) return;
     const stop = observeResize(canvas, ([entry]) => {
-      if (entry) setSize(entry.contentRect);
+      if (entry) setAvailable(entry.contentRect.width);
     });
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => {
@@ -330,6 +388,30 @@ export function PoolCanvas({ display }: { display: Display }) {
       canvas.removeEventListener("wheel", wheel);
     };
   }, [canvas]);
+  const place = useEffectEvent(() => {
+    if (!scene) return;
+    const box = scene.getBoundingClientRect();
+    const scale = box.width / width;
+    const anchors = Object.fromEntries(
+      [...scene.querySelectorAll<HTMLElement>("[data-anchor]")].map((element) => {
+        const rect = element.getBoundingClientRect();
+        return [element.dataset.anchor!, Math.round((rect.y + rect.height / 2 - box.y) / scale)];
+      }),
+    );
+    const next = { height: scene.offsetHeight, anchors };
+    setPlaced((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lines end at measured rows, which move when text wraps or rows trade places.
+  useEffect(() => {
+    if (!scene) return;
+    const stop = observeResize(scene, () => place());
+    const moved = new MutationObserver(() => place());
+    moved.observe(scene, { childList: true, characterData: true, subtree: true });
+    return () => {
+      stop();
+      moved.disconnect();
+    };
+  }, [scene]);
   const focus = hover ?? display.selection;
   return (
     <DndContext
@@ -356,7 +438,7 @@ export function PoolCanvas({ display }: { display: Display }) {
       <div
         ref={setCanvas}
         role="group"
-        aria-label={m(copy.page.canvas)}
+        aria-label={m(copy.page.map)}
         onFocusCapture={(event) => {
           if (!event.target.matches(":focus-visible") || !event.target.closest("[data-scene]"))
             return;
@@ -366,10 +448,10 @@ export function PoolCanvas({ display }: { display: Display }) {
           const dy = Math.max(0, bounds.top - rect.top) - Math.max(0, rect.bottom - bounds.bottom);
           if (dx || dy) setManual({ ...view, x: view.x + dx, y: view.y + dy });
         }}
-        className="relative min-w-0 flex-1 cursor-grab touch-none overflow-clip select-none active:cursor-grabbing"
+        className="relative min-h-45 cursor-grab touch-none overflow-clip rounded-t-xl bg-background/50 select-none active:cursor-grabbing"
         style={{
-          backgroundImage:
-            "radial-gradient(circle, color-mix(in oklab, var(--border) 65%, transparent) 1px, transparent 1.5px)",
+          height: size.height,
+          backgroundImage: "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
           backgroundPosition: `${view.x}px ${view.y}px`,
           backgroundSize: `${24 * view.scale}px ${24 * view.scale}px`,
         }}
@@ -405,130 +487,125 @@ export function PoolCanvas({ display }: { display: Display }) {
           e.preventDefault();
         }}
       >
-        {size.width > 0 && (
+        {available > 0 && (
           <div
+            ref={setScene}
             data-scene=""
-            className="absolute top-0 left-0 origin-top-left"
-            style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.scale})` }}
+            className="pointer-events-none absolute top-0 left-0 flex origin-top-left items-start justify-between"
+            style={{ width, transform: `translate(${view.x}px,${view.y}px) scale(${view.scale})` }}
           >
-            {nodes.map(({ machine, y }) => (
-              <div
-                key={machine.environmentId}
-                className="absolute rounded-lg bg-card ring-1 ring-foreground/15"
-                style={{ top: y, width: CANVAS.machineWidth, height: machineHeight }}
-              >
-                <MachineRow canvas machine={machine} display={display} onHover={setHover} />
-              </div>
-            ))}
-            {nodes.flatMap(({ machine, y, ports }) =>
-              [...new Set([...ports, ...machine.defaults.map((d) => d.provider)])].map(
-                (provider) => {
-                  const choice = machine.defaults.find((d) => d.provider === provider);
-                  const frame = pools.find((p) => p.pool.id === choice?.poolId);
-                  const index =
-                    frame?.pool.rows.findIndex((r) => r.accountKey === choice?.accountKey) ?? -1;
-                  const row = frame?.pool.rows[index];
-                  const lit =
-                    focus?._tag === "machine"
-                      ? focus.environmentId === machine.environmentId
-                      : !!focus &&
-                        focus.poolId === choice?.poolId &&
-                        (focus._tag === "pool" || focus.accountKey === choice.accountKey);
-                  const port = ports.includes(provider);
-                  const start =
-                    y +
-                    machineHeight / 2 +
-                    (ports.length === 2 && port ? (ports.indexOf(provider) === 0 ? -12 : 12) : 0);
-                  const end =
-                    frame && row
-                      ? frame.y + head + (index + 0.5) * rowHeight + (row.backup ? backupHeight : 0)
-                      : null;
-                  return (
-                    <MachineLink
-                      key={JSON.stringify([machine.environmentId, provider])}
-                      machine={machine}
-                      provider={provider}
-                      display={display}
-                      multiple={ports.length > 1}
-                      port={port}
-                      start={start}
-                      end={end}
-                      row={row}
-                      lit={lit}
-                      dim={!!focus && !lit}
-                      origin={drag?.origin ?? null}
-                      scale={view.scale}
-                    />
-                  );
-                },
-              ),
-            )}
-            {pools.map(({ pool, y }) => {
-              const backups = pool.rows.filter((row) => row.backup);
-              const member = (row: Member) => (
-                <DraggableRow
-                  key={row.accountKey}
-                  pool={pool}
-                  row={row}
-                  display={display}
-                  onHover={setHover}
-                />
-              );
-              return (
-                <section
-                  key={pool.id}
-                  role="group"
-                  aria-label={display.poolLabel(pool)}
-                  className="absolute rounded-xl bg-card ring-1 ring-foreground/15"
-                  style={{ left: CANVAS.poolX, top: y, width: width - CANVAS.poolX }}
-                >
-                  <DropZone target={{ poolId: pool.id, backup: false }}>
-                    <PoolRow canvas pool={pool} display={display} onHover={setHover} />
-                    {!pool.rows.length && (
-                      <p className="h-12 px-3 text-sm text-muted-foreground">
-                        {m(copy.poolDetails.noAccounts)}
-                      </p>
-                    )}
-                  </DropZone>
-                  {pool.rows.filter((row) => !row.backup).map(member)}
-                  {(backups.length > 0 ||
-                    (drag && "poolId" in drag.source && drag.source.poolId === pool.id)) && (
-                    <DropZone target={{ poolId: pool.id, backup: true }}>
-                      <div className="flex h-6 items-center px-3 text-xs font-medium text-muted-foreground">
-                        {m(copy.poolDetails.backup)}
+            <div className="grid gap-3.5" style={{ width: machineWidth }}>
+              <p className="text-2xs font-medium text-muted-foreground">
+                {m(copy.poolDetails.machines)}
+              </p>
+              {display.machines.map((machine) => {
+                const ports = hasNoPools(machine)
+                  ? []
+                  : (["claudeAgent", "codex"] as const).filter(rivalled);
+                const providers = hasNoPools(machine)
+                  ? []
+                  : (["claudeAgent", "codex"] as const).filter((provider) =>
+                      pools.some((pool) => pool.provider === provider),
+                    );
+                return (
+                  <div
+                    key={machine.environmentId}
+                    className="pointer-events-auto rounded-lg border bg-card"
+                  >
+                    <MachineRow canvas machine={machine} display={display} onHover={setHover} />
+                    {providers.map((provider) => {
+                      const choice = machine.defaults.find((d) => d.provider === provider);
+                      const lit =
+                        focus?._tag === "machine"
+                          ? focus.environmentId === machine.environmentId
+                          : !!focus &&
+                            focus.poolId === choice?.poolId &&
+                            (focus._tag === "pool" || focus.accountKey === choice.accountKey);
+                      return (
+                        <MachineLink
+                          key={provider}
+                          machine={machine}
+                          provider={provider}
+                          display={display}
+                          multiple={ports.length > 1}
+                          port={ports.includes(provider)}
+                          anchors={placed.anchors}
+                          lit={lit}
+                          dim={!!focus && !lit}
+                          origin={drag?.origin ?? null}
+                          scale={view.scale}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="grid gap-3.5" style={{ width: width - poolX }}>
+              <p className="text-2xs font-medium text-muted-foreground">{m(copy.page.pools)}</p>
+              {pools.map((pool) => {
+                const backups = pool.rows.filter((row) => row.backup);
+                const member = (row: Member) => (
+                  <div key={row.accountKey} data-anchor={poolAnchor(pool.id, row.accountKey)}>
+                    <DraggableRow pool={pool} row={row} display={display} onHover={setHover} />
+                  </div>
+                );
+                return (
+                  <section
+                    key={pool.id}
+                    role="group"
+                    aria-label={display.poolLabel(pool)}
+                    className="pointer-events-auto rounded-lg border bg-card"
+                  >
+                    <DropZone target={{ poolId: pool.id, backup: false }}>
+                      <div data-anchor={poolAnchor(pool.id, null)}>
+                        <PoolRow canvas pool={pool} display={display} onHover={setHover} />
                       </div>
+                      {!pool.rows.length && <EmptyPool pool={pool} display={display} />}
                     </DropZone>
-                  )}
-                  {backups.map(member)}
-                </section>
-              );
-            })}
+                    {pool.rows.filter((row) => !row.backup).map(member)}
+                    {(backups.length > 0 ||
+                      (drag && "poolId" in drag.source && drag.source.poolId === pool.id)) && (
+                      <DropZone target={{ poolId: pool.id, backup: true }}>
+                        <div className="flex h-6 items-center px-3 text-xs font-medium text-muted-foreground">
+                          {m(copy.poolDetails.backup)}
+                        </div>
+                      </DropZone>
+                    )}
+                    {backups.map(member)}
+                  </section>
+                );
+              })}
+            </div>
           </div>
         )}
-        <div className="absolute bottom-3 left-3 flex gap-1 rounded-lg border bg-card p-0.5">
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t px-3 py-1.5">
+        <Legend />
+        <div className="flex shrink-0 gap-1">
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
             aria-label={m(copy.page.zoomOut)}
             onClick={() => zoom(0.8)}
           >
-            <MinusIcon className="text-foreground" />
+            <MinusIcon />
           </Button>
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
             aria-label={m(copy.page.zoomIn)}
             onClick={() => zoom(1.25)}
           >
-            <PlusIcon className="text-foreground" />
+            <PlusIcon />
           </Button>
           <Button
-            size="icon-sm"
+            size="icon-xs"
             variant="ghost"
             aria-label={m(copy.page.fit)}
             onClick={() => setManual(null)}
           >
-            <MaximizeIcon className="text-foreground" />
+            <MaximizeIcon />
           </Button>
         </div>
       </div>

@@ -11,6 +11,8 @@ import {
   type UsageMachine,
   type UsageWindowForecast,
 } from "@t3tools/contracts";
+import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
+import type { PoolCandidate } from "@t3tools/shared/accountPools";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import {
   paceRemainingPercent,
@@ -25,6 +27,7 @@ import { BarChart3Icon, ChevronRightIcon, MonitorIcon, TriangleAlertIcon } from 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { cn } from "../../lib/utils";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { accountEnvironment } from "../../state/accounts";
@@ -105,20 +108,26 @@ function Meter({
   faded,
   nowMs,
   showPace,
+  showUsed,
 }: {
   readonly window: UsageWindowForecast;
   readonly color: string;
   readonly faded: boolean;
   readonly nowMs: number;
   readonly showPace: boolean;
+  readonly showUsed: boolean;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const server = toServerWindow(window);
   const displayed = usageLimitDisplayPercent(remainingPercent(server), showUsed);
   const timeLeft = showPace ? paceRemainingPercent(server, nowMs) : null;
   return (
     <span aria-hidden className="relative block h-4">
-      <span className="absolute inset-x-0 inset-y-[5px] rounded-full bg-muted" />
+      <span
+        className={cn(
+          "absolute inset-x-0 inset-y-[5px] rounded-full",
+          showPace ? "bg-muted" : "bg-muted-foreground/20",
+        )}
+      />
       {displayed > 0 ? (
         <span
           className={cn(
@@ -158,7 +167,7 @@ export function UsageAccountRow({
   context,
   switching,
   initiallyOpen,
-  firstPool,
+  pooled,
   backup = false,
   onSignInAgain,
 }: {
@@ -175,7 +184,8 @@ export function UsageAccountRow({
   readonly switching: AccountRowSwitching;
   /** Opens expanded and scrolls into view, for a link to this account. */
   readonly initiallyOpen: boolean;
-  readonly firstPool?: string | null;
+  /** The account as its pool sees it; null for one in no pool, absent before pools. */
+  readonly pooled?: Pick<PoolCandidate, "limit" | "backAt"> | null;
   readonly backup?: boolean;
   readonly onSignInAgain: (target: SignInAgainTarget) => void;
 }) {
@@ -193,8 +203,35 @@ export function UsageAccountRow({
   const clock = { ...context.clock, locale };
   const nowMs = DateTime.toEpochMillis(context.now);
   const plan = usagePlanName(account);
-  const sharedPool = firstPool != null;
-  const meterWindow = !sharedPool && "window" in state ? state.window : null;
+  const inPools = pooled !== undefined;
+  const tightest = "window" in state ? state.window : null;
+  const tightestLeft = tightest === null ? 0 : remainingPercent(toServerWindow(tightest));
+  const { limit, backAt } =
+    pooled ??
+    (tightest === null
+      ? { limit: null, backAt: null }
+      : {
+          limit: {
+            kind: tightest.kind,
+            leftPercent: tightestLeft,
+            resetsAt: tightest.resetsAt,
+            state: tightestLeft > 0 ? ("open" as const) : ("reached" as const),
+          },
+          backAt: tightestLeft > 0 ? null : tightest.resetsAt,
+        });
+  const meterWindow =
+    inPools && tightest !== null
+      ? (reading?.windows.find(({ kind }) => kind === limit?.kind) ?? tightest)
+      : tightest;
+  const time = (at: DateTime.Utc) =>
+    formatUpcomingTimestamp(
+      DateTime.formatIso(at),
+      clock.hour12 ? "12-hour" : "24-hour",
+      nowMs,
+      clock.timeZone,
+      m,
+    );
+  const limitSentence = accountLimitText({ limit, backAt }, time, m);
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
       ? accountRowStatus(account, context.now, m, context.readMachines)
@@ -223,36 +260,43 @@ export function UsageAccountRow({
         trigger={
           <button
             type="button"
-            aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: percentText(meterWindow, showUsed, gt) }}`}
+            aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: inPools ? limitSentence : percentText(meterWindow, showUsed, gt) }}`}
             className="relative z-10 -m-1 flex min-w-0 cursor-pointer flex-col rounded-md p-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
-        <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
-          <span>
-            <span className="text-muted-foreground">{meterWindow.label} · </span>
-            <span className="font-medium text-foreground tabular-nums">
-              {percentText(meterWindow, showUsed, gt)}
-            </span>
+        {inPools ? (
+          <span className="text-xs text-foreground tabular-nums">
+            <span className={cn(limit?.state !== "open" && "font-medium")}>{limitSentence}</span>
+            {limit?.state === "open" && limit.resetsAt ? (
+              <span className="text-muted-foreground">
+                {" · "}
+                {m(accountPoolCopy.accountDetails.resets(time(limit.resetsAt)))}
+              </span>
+            ) : null}
           </span>
-          {meterWindow.resetsAt === null ? null : (
-            <span className="min-w-0 max-w-full text-muted-foreground wrap-anywhere tabular-nums">
-              {firstPool === undefined
-                ? dayClockText(meterWindow.resetsAt, context.now, clock)
-                : m(
-                    accountPoolCopy.accountDetails.resets(
-                      dayClockText(meterWindow.resetsAt, context.now, clock),
-                    ),
-                  )}
+        ) : (
+          <span className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs">
+            <span>
+              <span className="text-muted-foreground">{meterWindow.label} · </span>
+              <span className="font-medium text-foreground tabular-nums">
+                {percentText(meterWindow, showUsed, gt)}
+              </span>
             </span>
-          )}
-        </span>
+            {meterWindow.resetsAt === null ? null : (
+              <span className="min-w-0 max-w-full text-muted-foreground wrap-anywhere tabular-nums">
+                {dayClockText(meterWindow.resetsAt, context.now, clock)}
+              </span>
+            )}
+          </span>
+        )}
         <Meter
           window={meterWindow}
           color={account.color}
           faded={meterWindow.stale}
           nowMs={nowMs}
-          showPace={firstPool === undefined}
+          showPace={!inPools}
+          showUsed={showUsed && !inPools}
         />
       </UsageWindowContributors>
     );
@@ -286,7 +330,7 @@ export function UsageAccountRow({
                 { kind: "stale", window: state.window },
                 context.now,
                 clock,
-                showUsed,
+                showUsed && !inPools,
                 m,
               )}
             </span>
@@ -312,26 +356,37 @@ export function UsageAccountRow({
       }
       break;
     case "stale":
-    case "live":
-      status = (
-        <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
-          {readingStatusText(
-            state,
-            context.now,
-            clock,
-            showUsed,
-            m,
-            switching.next,
-            firstPool !== undefined,
-          )}
-        </span>
+    case "live": {
+      const text = readingStatusText(
+        state,
+        context.now,
+        clock,
+        showUsed && !inPools,
+        m,
+        switching.next,
+        inPools,
       );
+      status = text ? (
+        <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">{text}</span>
+      ) : null;
       break;
+    }
   }
 
   return (
-    <div ref={rowRef} data-account-row={account.key} className="scroll-mt-4">
-      <div className="relative grid min-h-12 grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50 max-md:grid-cols-[minmax(0,1fr)_minmax(0,12rem)] max-md:gap-x-4 max-md:py-1.5">
+    <div
+      ref={rowRef}
+      data-account-row={account.key}
+      className={cn("scroll-mt-4", inPools && "border-t")}
+    >
+      <div
+        className={cn(
+          "relative grid min-h-12 items-center gap-x-8 rounded-lg px-2 hover:bg-muted/50 has-focus-visible:bg-muted/50",
+          inPools
+            ? "gap-y-1 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,10rem)]"
+            : "grid-cols-[minmax(0,15rem)_minmax(0,17rem)_minmax(0,1fr)] max-md:grid-cols-[minmax(0,1fr)_minmax(0,12rem)] max-md:gap-x-4 max-md:py-1.5",
+        )}
+      >
         <button
           type="button"
           aria-expanded={open}
@@ -348,7 +403,7 @@ export function UsageAccountRow({
           />
           <AccountSwatch icon={account.icon} color={account.color} />
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-            <span dir="auto" className="min-w-0 text-sm text-foreground wrap-anywhere">
+            <span dir="auto" className="min-w-0 text-sm text-foreground wrap-break-word">
               {name}
             </span>
             {plan === null ? null : (
@@ -361,17 +416,16 @@ export function UsageAccountRow({
             ) : null}
           </span>
         </button>
-        {sharedPool ? (
-          <span dir="auto" className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
-            {m(accountPoolCopy.usage.limitsShownIn(firstPool))}
+        <span className={cn("contents", inPools && "max-md:grid max-md:ps-5.5")}>{middle}</span>
+        {status === null && inPools ? null : (
+          <span
+            className={cn(
+              "flex min-w-0 justify-end max-md:justify-start max-md:ps-5.5",
+              !inPools && "max-md:col-span-2",
+            )}
+          >
+            {status}
           </span>
-        ) : (
-          <>
-            {middle}
-            <span className="flex min-w-0 justify-end max-md:col-span-2 max-md:justify-start max-md:ps-5.5">
-              {status}
-            </span>
-          </>
         )}
       </div>
       {open ? (

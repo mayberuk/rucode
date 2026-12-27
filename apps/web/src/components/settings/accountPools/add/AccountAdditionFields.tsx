@@ -6,7 +6,7 @@ import {
   type PoolBookPool,
 } from "@t3tools/contracts";
 import { T, useMessages } from "gt-react";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useId } from "react";
 
 import { accountPoolCopy as copy } from "../../../../state/accountPoolCopy";
@@ -19,7 +19,11 @@ import { providerClients } from "../../providerDriverMeta";
 import { ProviderOptionGrid } from "../../ProviderOptionGrid";
 import { poolDisplayName } from "./addToAccountsDialog.logic";
 
-export type Machine = { readonly environmentId: EnvironmentId; readonly label: string };
+export type Machine = {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly state?: string | null;
+};
 export type PoolStatus = "saving" | "failed" | "unknown" | null;
 
 const providers = providerClients.definitions.filter(
@@ -30,7 +34,7 @@ export function Warning({ children }: { readonly children: string }) {
   return (
     <Alert variant="warning">
       <TriangleAlertIcon aria-hidden />
-      <AlertTitle className="wrap-anywhere">{children}</AlertTitle>
+      <AlertTitle className="wrap-break-word">{children}</AlertTitle>
     </Alert>
   );
 }
@@ -113,20 +117,15 @@ export function AccountAdditionFields({
               value={poolId ?? ""}
               onValueChange={(value) => setPoolId(pools.find(({ id }) => id === value)?.id ?? null)}
             >
-              <SelectTrigger
-                variant="ghost"
-                className="w-full"
-                aria-labelledby={`${scopeId}-pool`}
-                icon={<ChevronDownIcon aria-hidden className="text-foreground" />}
-              >
+              <SelectTrigger aria-labelledby={`${scopeId}-pool`}>
                 <SelectValue>
                   <span dir="auto" className="text-foreground">
-                    {pool ? poolName(pool) : m(copy.threadDetails.accountPool)}
+                    {pool ? poolName(pool) : m(copy.addAccount.poolAfterSignIn)}
                   </span>
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
-                <SelectItem value="">{m(copy.threadDetails.accountPool)}</SelectItem>
+                <SelectItem value="">{m(copy.addAccount.poolAfterSignIn)}</SelectItem>
                 {pools.map((candidate) => (
                   <SelectItem key={candidate.id} value={candidate.id}>
                     <span dir="auto">{poolName(candidate)}</span>
@@ -141,7 +140,7 @@ export function AccountAdditionFields({
           {draftWarning ? <Warning>{draftWarning}</Warning> : null}
           <fieldset className="grid min-w-0">
             <legend className="text-sm font-medium">{m(copy.addAccount.signInOn)}</legend>
-            {machines.map(({ environmentId, label }, index) => {
+            {machines.map(({ environmentId, label, state }, index) => {
               const id = `${scopeId}-machine-${index}`;
               const labelId = `${id}-label`;
               return (
@@ -154,16 +153,16 @@ export function AccountAdditionFields({
                     id={id}
                     variant="contrast"
                     aria-labelledby={labelId}
-                    aria-describedby={available.has(environmentId) ? undefined : `${id}-offline`}
+                    aria-describedby={state ? `${id}-state` : undefined}
                     checked={selected.includes(environmentId)}
                     onCheckedChange={(checked) => toggleMachine(environmentId, checked)}
                   />
                   <span id={labelId} dir="auto" className="min-w-0 flex-1">
                     {label}
                   </span>
-                  {!available.has(environmentId) ? (
-                    <span id={`${id}-offline`} className="text-xs text-muted-foreground">
-                      {m(copy.addAccount.offline)}
+                  {state ? (
+                    <span id={`${id}-state`} className="text-xs text-muted-foreground">
+                      {state}
                     </span>
                   ) : null}
                 </label>

@@ -1732,7 +1732,6 @@ it("still lists an account that was removed from its only pool", async () => {
     ),
   };
   await using screen = await renderView();
-  await expect.element(screen.getByText("2 accounts", { exact: true })).toBeVisible();
   await expect
     .element(
       screen
@@ -1748,7 +1747,7 @@ it("still lists an account that was removed from its only pool", async () => {
   ).toBe(false);
 });
 
-it("shows a shared account in both named pools and counts it once", async () => {
+it("shows a shared account and its limits in both named pools", async () => {
   const accountKey = setupSharedPools(null);
   await using screen = await renderView();
   await expect
@@ -1765,15 +1764,13 @@ it("shows a shared account in both named pools and counts it once", async () => 
         .getByRole("button", { name: "Shared Claude Max", exact: true }),
     )
     .toBeVisible();
-  await expect.element(screen.getByText("1 account", { exact: true })).toBeVisible();
   const daily = screen.getByRole("region", { name: "Daily work" });
   const side = screen.getByRole("region", { name: "Side projects" });
   await expect.element(daily.getByText("9 sessions", { exact: true })).toBeVisible();
-  await expect.element(daily.getByText("resets 15:40", { exact: true })).toBeVisible();
-  await expect.element(side.getByText("Limits shown in Daily work", { exact: true })).toBeVisible();
-  await expect
-    .element(side.getByRole("button", { name: /What used Shared Claude/ }))
-    .not.toBeInTheDocument();
+  for (const pool of [daily, side]) {
+    await expect.element(pool.getByText(/^5 hours: \d+% left$/)).toBeVisible();
+    await expect.element(pool.getByText(/resets 15:40/)).toBeVisible();
+  }
   expect(
     [...screen.container.querySelectorAll("[data-account-row]")].map((row) =>
       row.getAttribute("data-account-row"),
@@ -1814,7 +1811,7 @@ it("keeps the Add dialog and what was typed when the first pool arrives", async 
   await act(() => appAtomRegistry.refresh(accountPools.fleetAtom));
   await screen.rerender(view());
 
-  await expect.element(page.getByText("1 account", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Daily work", { exact: true })).toBeInTheDocument();
   await expect
     .element(newAccountDialog().getByRole("textbox", { name: "Name" }))
     .toHaveValue("Side account");
