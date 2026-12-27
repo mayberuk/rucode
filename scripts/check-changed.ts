@@ -787,9 +787,13 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (results.some((result) => result.outcome !== "pass")) return false;
   // Recompute after a passing run so edits made during it are never cached as passing.
   const after = yield* inputSnapshot;
-  if (after.key !== snapshot.key) {
+  const presentAfter = yield* Effect.filter(after.files, (file) => fs.exists(inRoot(file)));
+  // A file gone only while the steps were planned leaves both keys equal but was never checked.
+  if (after.key !== snapshot.key || presentAfter.join("\0") !== present.join("\0")) {
     const changed = changedInputCategories(snapshot.categories, after.categories);
-    yield* Console.log(`  pass not cached: ${changed.join(", ")} changed during the run`);
+    yield* Console.log(
+      `  pass not cached: ${changed.join(", ") || "file list"} changed during the run`,
+    );
     return true;
   }
   // Write then rename, so a concurrent run never reads half a file.
