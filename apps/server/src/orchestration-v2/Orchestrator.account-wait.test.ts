@@ -2,13 +2,18 @@ import { assert, it } from "@effect/vitest";
 import {
   AccountKey,
   CommandId,
+  ContextTransferId,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
+  RunId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
@@ -19,6 +24,16 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  makeProviderThread,
+  makeRun,
+  makeThread,
+  makeTurnItem,
+  providerThreadUpdatedEvent,
+  runEvent,
+  threadCreatedEvent,
+  turnItemUpdatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   AccountTurnPlannerSlot,
@@ -30,6 +45,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
@@ -190,6 +206,77 @@ it.effect(
       );
       assert.deepEqual(yield* starts(first!), [{ type: "provider-turn.start", runId: first!.id }]);
     }).pipe(provide),
+);
+
+it.effect("a waiting message consumes the fork's pending merge-back only when it starts", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, outbox, decide, starts } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const fork = ThreadId.make("thread:fork");
+    const provider = makeProviderThread(fork, ProviderThreadId.make("provider:fork"), now);
+    const run = makeRun(fork, RunId.make("run:fork"), now, { providerThreadId: provider.id });
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("event:fork", makeThread(fork, now)),
+        providerThreadUpdatedEvent("event:provider", provider),
+        runEvent("event:run", "run.created", run),
+        turnItemUpdatedEvent(
+          "event:result",
+          makeTurnItem(fork, TurnItemId.make("item:fork"), now, {
+            type: "assistant_message",
+            runId: run.id,
+            providerThreadId: provider.id,
+            messageId: MessageId.make("message:fork"),
+            text: "The fork found a faster solution.",
+            streaming: false,
+          }),
+        ),
+        {
+          id: EventId.make("event:merge"),
+          type: "context-transfer.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: ContextTransferId.make("transfer:merge"),
+            type: "merge_back",
+            sourceThreadId: fork,
+            targetThreadId: threadId,
+            sourcePoint: { threadId: fork, runId: run.id },
+            basePoint: null,
+            sourceProviderInstanceId: instanceId,
+            targetProviderInstanceId: instanceId,
+            targetRunId: null,
+            status: "pending",
+            resolution: null,
+            createdBy: "user",
+            error: null,
+            createdAt: now,
+            updatedAt: now,
+            consumedAt: null,
+          },
+        },
+      ],
+    });
+    yield* orchestrator.dispatch(send);
+    const queued = yield* projection;
+    assert.strictEqual(queued.runs[0]?.status, "queued");
+    assert.deepEqual(queued.runs[0]?.accountWait, wait);
+    assert.strictEqual(queued.contextTransfers[0]?.status, "pending");
+    assert.deepEqual(yield* outbox.listByCommandId(send.commandId), []);
+    yield* orchestrator.dispatch(later);
+    decide({ _tag: "stay" });
+    yield* orchestrator.resumeAccountWait(threadId);
+    const started = yield* projection;
+    const first = started.runs[0]!;
+    assert.strictEqual(first.userMessageId, send.messageId);
+    assert.strictEqual(first.status, "starting");
+    assert.strictEqual(started.contextTransfers[0]?.status, "consumed");
+    assert.strictEqual(started.contextTransfers[0]?.targetRunId, first.id);
+    assert.strictEqual(started.contextHandoffs[0]?.id, first.contextHandoffId);
+    assert.include(started.contextHandoffs[0]!.summaryText!, "The fork found a faster solution.");
+    assert.deepEqual(yield* starts(first), [{ type: "provider-turn.start", runId: first.id }]);
+  }).pipe(provide),
 );
 
 it.effect.each(["queue.resume", "queued-run.start"] as const)(

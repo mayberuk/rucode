@@ -336,7 +336,11 @@ const serve = <E, R, E2, R2, E3>(input: {
   });
 
 /** Wraps forwarding so the first `lost` import replies never arrive, after the import ran there. */
-const layerLosingImportReplies = (lost: Ref.Ref<number>, firstFailure?: OrchestratorMcpFailure) =>
+const layerLosingImportReplies = (
+  lost: Ref.Ref<number>,
+  firstFailure?: OrchestratorMcpFailure,
+  stopBeforeContinuation = false,
+) =>
   Layer.effect(
     PeerForwarding.PeerForwarding,
     Effect.gen(function* () {
@@ -359,7 +363,23 @@ const layerLosingImportReplies = (lost: Ref.Ref<number>, firstFailure?: Orchestr
             firstFailure = undefined;
             return Effect.fail(failure);
           }
-          return peer.call(scope, tool, environmentId, input).pipe(
+          const send =
+            stopBeforeContinuation &&
+            tool.name === "t3_thread_import" &&
+            typeof input === "object" &&
+            input !== null
+              ? Ref.get(lost).pipe(
+                  Effect.flatMap((count) =>
+                    peer.call(
+                      scope,
+                      tool,
+                      environmentId,
+                      count > 0 ? { ...input, continuationPrompt: undefined } : input,
+                    ),
+                  ),
+                )
+              : peer.call(scope, tool, environmentId, input);
+          return send.pipe(
             Effect.tap(() =>
               tool.name === "t3_thread_import"
                 ? Ref.getAndUpdate(lost, (count) => Math.max(0, count - 1)).pipe(
@@ -496,6 +516,7 @@ interface EnvironmentOptions {
   readonly holdTurn?: Effect.Effect<void>;
   /** While positive, an import reply is lost after the import ran there, and it counts down. */
   readonly lostImportReplies?: Ref.Ref<number> | undefined;
+  readonly stopBeforeContinuation?: boolean;
   /** Runs before the first move is packaged, so a test can act mid-move. */
   readonly pauseFirstPack?: Effect.Effect<void>;
   /**
@@ -668,7 +689,11 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
       Layer.provideMerge(
         options.lostImportReplies === undefined
           ? PeerForwarding.layer
-          : layerLosingImportReplies(options.lostImportReplies, options.firstImportFailure),
+          : layerLosingImportReplies(
+              options.lostImportReplies,
+              options.firstImportFailure,
+              options.stopBeforeContinuation,
+            ),
       ),
       Layer.provide(
         options.pauseFirstPack === undefined
@@ -1649,6 +1674,7 @@ it.live("an older peer can confirm a lost import reply after its login changes",
           captured,
           book,
           lostImportReplies: yield* Ref.make(2),
+          stopBeforeContinuation: true,
         },
       );
       const b = yield* makeEnvironment(
@@ -1669,7 +1695,7 @@ it.live("an older peer can confirm a lost import reply after its login changes",
       yield* a.handoff.start({ threadId, environmentId: box.environmentId }).pipe(Effect.flip);
       const [landed] = yield* flakyThreadsOn(b);
       expect(landed).toBeDefined();
-      yield* idle(b.orchestrator, landed!);
+      expect((yield* b.orchestrator.getThreadProjection(landed!)).runs).toHaveLength(0);
       boxKeys[0] = work;
       yield* a.handoff.settle(threadId);
       expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
@@ -1677,6 +1703,12 @@ it.live("an older peer can confirm a lost import reply after its login changes",
         threadId: landed,
       });
       expect(yield* flakyThreadsOn(b)).toEqual([landed]);
+      const continued = yield* b.orchestrator.getThreadProjection(landed!);
+      expect(continued.runs).toHaveLength(1);
+      expect(
+        continued.messages.find((m) => m.id === continued.runs[0]?.userMessageId)?.text,
+      ).toContain("with its conversation and its uncommitted work");
+      yield* idle(b.orchestrator, landed!);
 
       yield* b.threads.dispatch({
         type: "thread.account-choice.set",
@@ -1927,6 +1959,33 @@ const sendAfterRestart = (a: Environment) =>
     attachments: [],
     dispatchMode: { type: "start_immediately" },
   });
+
+it.live(
+  "an older peer missing the import releases the source when its login no longer matches",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const a = yield* makeEnvironment(laptop, { root, repo: laptopRepo, captured, book });
+        const b = yield* makeEnvironment(
+          descriptorOf("environment-box", "Box", { linkUsageRead: true }),
+          { root, repo: boxRepo, captured, usage: [work] },
+        );
+        yield* link(a, b, "full-access");
+        yield* seedThread(a, laptopRepo);
+        yield* choose(a, { _tag: "automatic" });
+        yield* seedRestartedDeparture(a);
+        yield* a.handoff.settle(threadId);
+        expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+          state: "failed",
+          lastError: expect.stringMatching(/update .*Box/i),
+        });
+        yield* sendAfterRestart(a);
+        expect(yield* flakyThreadsOn(b)).toEqual([]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
 
 it.live("a departure restarted mid-import and refused by the link stays departing and fenced", () =>
   Effect.scoped(

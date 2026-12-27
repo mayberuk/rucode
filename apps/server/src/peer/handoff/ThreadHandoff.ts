@@ -784,7 +784,10 @@ const make = Effect.gen(function* () {
   });
 
   type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
-  const landedProject = Effect.fn("ThreadHandoff.landedProject")(
+  const missingThread = (failure: OrchestratorMcpFailure, id: ThreadId) =>
+    failure.code === "thread_not_found" &&
+    failure.message === `Thread ${id} is no longer available.`;
+  const lookupImport = Effect.fn("ThreadHandoff.lookupImport")(
     function* (
       scope: McpInvocationContext.McpThreadInvocationScope,
       environmentId: EnvironmentId,
@@ -798,10 +801,14 @@ const make = Effect.gen(function* () {
           runLimit: 1,
           maxCharsPerItem: 1,
         })
-        .pipe(Effect.option);
-      if (Option.isSome(read) && read.value.thread.threadId === id)
-        return read.value.thread.projectId;
-      if (!isMovedThreadId(source.threadId)) return;
+        .pipe(Effect.result);
+      if (read._tag === "Success" && read.success.thread.threadId === id)
+        return { _tag: "landed" as const, projectId: read.success.thread.projectId };
+      if (!isMovedThreadId(source.threadId)) {
+        return read._tag === "Failure" && missingThread(read.failure, id)
+          ? { _tag: "missing" as const }
+          : undefined;
+      }
       // An in-place return keeps the original thread id. Only its return message names this move.
       const opening = threadMoveMessageId(source.threadId);
       const sender = (yield* projections.getMessagesById(source.threadId, [opening])).get(
@@ -822,7 +829,7 @@ const make = Effect.gen(function* () {
         Option.isSome(returned) &&
         returned.value.items.some((item) => item.messageId === messageId)
       )
-        return returned.value.thread.projectId;
+        return { _tag: "landed" as const, projectId: returned.value.thread.projectId };
     },
     Effect.orElseSucceed(() => undefined),
   );
@@ -855,35 +862,58 @@ const make = Effect.gen(function* () {
     let replaceBundle = false;
     const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
     const attempt = Effect.gen(function* () {
-      if (handoff.confirmingImport && !handoff.sentAccount && !replaceBundle) {
-        const project = yield* landedProject(scope, handoff.environmentId, source);
-        if (project !== undefined) {
-          // Let the importer verify the original link and project. A non-pending upload
-          // cannot create a thread if the one we just read has disappeared.
-          return yield* forwarding
-            .call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, {
-              source,
-              ...(handoff.sentScratch === undefined
-                ? {
-                    projectId: handoff.projectId ?? project,
-                    bundle: {
-                      branch: null,
-                      tip: "confirm-only",
-                      snapshot: "confirm-only",
-                      attachmentId: "confirm-only",
-                    },
-                  }
-                : { scratch: "confirm-only" }),
-              title: thread.title,
-              modelSelection: thread.modelSelection,
-              runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
-              interactionMode: thread.interactionMode,
-              messages: [],
-            })
-            .pipe(Effect.mapError(fromRemote));
-        }
+      const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
+      const continuationPrompt = (scratch: Departing["sentScratch"]) => {
+        const continuation =
+          handoff.continuationPrompt ??
+          (!saved && !recovery.upload && scratch === undefined
+            ? DEFAULT_CONVERSATION_CONTINUATION
+            : DEFAULT_CONTINUATION);
+        const lfsNotice = saved
+          ? ` If the moved checkout or its subagent branches contain Git LFS pointers, follow this guidance. ${LFS_DOWNLOAD_GUIDANCE}`
+          : recovery.upload?.lfs
+            ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
+            : recovery.upload?.extras.some((extra) => extra.commit !== null && extra.lfs)
+              ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
+              : "";
+        return continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice;
+      };
+      const lookup =
+        handoff.confirmingImport && !handoff.sentAccount && !replaceBundle
+          ? yield* lookupImport(scope, handoff.environmentId, source)
+          : undefined;
+      if (lookup?._tag === "landed") {
+        // Let the importer verify the original link and project. A non-pending upload
+        // cannot create a thread if the one we just read has disappeared.
+        return yield* forwarding
+          .call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, {
+            source,
+            ...(handoff.sentScratch === undefined
+              ? {
+                  projectId: handoff.projectId ?? lookup.projectId,
+                  bundle: {
+                    branch: null,
+                    tip: "confirm-only",
+                    snapshot: "confirm-only",
+                    attachmentId: "confirm-only",
+                  },
+                }
+              : { scratch: "confirm-only" }),
+            title: thread.title,
+            modelSelection: thread.modelSelection,
+            runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+            interactionMode: thread.interactionMode,
+            messages: [],
+            continuationPrompt: continuationPrompt(handoff.sentScratch),
+          })
+          .pipe(Effect.mapError(fromRemote));
       }
-      const account = yield* accountForMove(thread, handoff);
+      const choice = yield* Effect.result(accountForMove(thread, handoff));
+      if (choice._tag === "Failure") {
+        if (lookup?._tag === "missing" && choice.failure.reason === "refused") uncertain = false;
+        return yield* choice.failure;
+      }
+      const account = choice.success;
       const projectId =
         handoff.sentScratch !== undefined
           ? undefined
@@ -954,7 +984,6 @@ const make = Effect.gen(function* () {
       ];
       // The saved bundle can outlive its checkout. Only extra branches need commit ids
       // missing from the saved state. Confirm those moves before rebuilding their bundle.
-      const saved = replaceBundle || recovery.upload ? undefined : handoff.sentBundle;
       const confirmOnly = saved !== undefined && requested.length > 0;
       let scratch = handoff.sentScratch;
       const uploadScratch = Effect.gen(function* () {
@@ -1056,18 +1085,6 @@ const make = Effect.gen(function* () {
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
-      const continuation =
-        handoff.continuationPrompt ??
-        (bundle === undefined && scratch === undefined
-          ? DEFAULT_CONVERSATION_CONTINUATION
-          : DEFAULT_CONTINUATION);
-      const lfsNotice = saved
-        ? ` If the moved checkout or its subagent branches contain Git LFS pointers, follow this guidance. ${LFS_DOWNLOAD_GUIDANCE}`
-        : recovery.upload?.lfs
-          ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-          : extras.some((extra) => extra.commit !== null && extra.lfs)
-            ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
-            : "";
       const importArgs = {
         ...(account && { account }),
         source,
@@ -1077,7 +1094,7 @@ const make = Effect.gen(function* () {
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
-        continuationPrompt: continuation.slice(0, 120_000 - lfsNotice.length) + lfsNotice,
+        continuationPrompt: continuationPrompt(scratch),
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
       };
@@ -1139,10 +1156,7 @@ const make = Effect.gen(function* () {
                   runLimit: 1,
                 }),
               );
-              const missing =
-                read._tag === "Failure" &&
-                read.failure.code === "thread_not_found" &&
-                read.failure.message === `Thread ${id} is no longer available.`;
+              const missing = read._tag === "Failure" && missingThread(read.failure, id);
               return yield* new OrchestratorMcpFailure({
                 code: missing ? "thread_not_found" : "orchestration_error",
                 message: failure.message,
