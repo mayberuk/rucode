@@ -1222,6 +1222,46 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
     ),
 );
 
+it.effect.each(["at its end", "after a second refusal", "an hour into it"] as const)(
+  "a handover refused hours ago leaves the next turn whole and goes out %s",
+  (when) =>
+    scenario({ failSends: when === "after a second refusal" ? 2 : 1 }, (h) =>
+      Effect.gen(function* () {
+        h.current.activeRunId = turn;
+        yield* h.usage(180000);
+        h.current.activeRunId = null;
+        yield* h.runChange("coordinator-run-stopped", turn);
+        yield* Queue.take(h.attempts);
+
+        yield* TestClock.adjust(5 * 60 * MINUTE);
+        const turnStartedAt = iso(T0 + 5 * 60 * MINUTE);
+        h.current.activeRunId = next;
+        yield* h.usage(180001, { turnStartedAt });
+        yield* TestClock.adjust(59 * MINUTE);
+        yield* h.usage(180002, { turnStartedAt });
+        expect(yield* Queue.size(h.attempts)).toBe(0);
+
+        if (when === "an hour into it") {
+          yield* TestClock.adjust(MINUTE);
+          yield* h.usage(180003, { turnStartedAt });
+          expect(h.idleSinces).toEqual([null]);
+          return;
+        }
+        h.current.activeRunId = null;
+        yield* h.runChange("coordinator-run-ended", next);
+        yield* Queue.take(h.attempts);
+        if (when === "at its end") {
+          expect(h.idleSinces).toEqual([T0 + 5 * 60 * MINUTE + 59 * MINUTE]);
+          return;
+        }
+        expect(h.delivered).toEqual([]);
+        h.current.activeRunId = RunId.make("run:third");
+        yield* h.usage(180003, { turnStartedAt: iso(T0 + 6 * 60 * MINUTE) });
+        expect(h.idleSinces).toEqual([null]);
+      }),
+    ),
+);
+
 it.effect("does not force a handover while a person's fresh start is queued", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {

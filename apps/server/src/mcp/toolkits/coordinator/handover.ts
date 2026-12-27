@@ -275,6 +275,7 @@ export const layer = Layer.effect(
     let handoverRun: RunId | null = null;
     let freshRun: RunId | null = null;
     let heldSince: number | null = null;
+    let missedTurnEnd = false;
     let lastTurn: number | null = null;
     let carriedOverItems: number | null = null;
     let boundaryMessageId: MessageId | null = null;
@@ -284,7 +285,9 @@ export const layer = Layer.effect(
     const forget = () => {
       armed = null;
       heldSince = null;
+      missedTurnEnd = false;
     };
+    const overdue = (now: number) => heldSince !== null && now - heldSince >= LONGEST_WINDOW_MS;
     const disarm = FiberHandle.clear(timer).pipe(Effect.andThen(Effect.sync(forget)));
 
     /** The directories a compass may live in: the thread's workspace and the coordinator's own folder. */
@@ -693,7 +696,10 @@ export const layer = Layer.effect(
             carriedOverItems = null;
             boundaryMessageId = null;
           }
-          if (armed?.held) yield* sendOrHold(armed, false);
+          if (armed?.held) {
+            yield* sendOrHold(armed, false);
+            missedTurnEnd ||= overdue(yield* Clock.currentTimeMillis);
+          }
           return;
         }
         const { threadId, turnStartedAt } = change;
@@ -725,8 +731,10 @@ export const layer = Layer.effect(
           }
           if (armed.held || immediate) {
             const now = yield* Clock.currentTimeMillis;
-            const overdue = heldSince !== null && now - heldSince >= LONGEST_WINDOW_MS;
-            yield* schedule({ ...armed, held: true, sendAt: now }, contextFull || overdue);
+            // The hour can pass while the thread is idle; the next turn then still gets to end first.
+            const waitedLong =
+              overdue(now) && (missedTurnEnd || now - started >= LONGEST_WINDOW_MS);
+            yield* schedule({ ...armed, held: true, sendAt: now }, contextFull || waitedLong);
           } else if (
             armed.carriedOverItems !== null &&
             expires !== null &&

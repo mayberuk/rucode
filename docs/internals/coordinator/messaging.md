@@ -106,9 +106,16 @@ and treated as no entries so it can never stop a turn from starting.
 - An idle thread with background work refuses the swap, which then waits for a later turn to end. It
   is not retried on a timer, because a retry between the work finishing and the wake that reports it
   would lose the result.
-- A coordinator that never stops must still rotate, so a held swap is sent in the middle of a turn at
-  85% of the limit, or 60 minutes after it was first held. Only that path can cut work off, so its
+- A coordinator that never stops must still rotate, so a held swap can go out in the middle of a turn:
+  at 85% of the limit, or once it has been held for 60 minutes and either a turn end since then did
+  not send it or the running turn is itself an hour old. Only that path can cut work off, so its
   message lists the background work that was running.
+- Both limits are read only when the running turn reports its token usage. A turn that sits inside one
+  long command reports nothing, so it can pass the 60 minutes by as long as that command takes. A
+  timer was rejected because it would end the session, and the command with it.
+- While the account waits for its allowance the swap is refused like any other that cannot start at
+  once, and nothing sends it when the allowance returns. The next turn runs on the old context, and
+  the swap follows at its end. Queueing it instead would skip the background-work check.
 - A person's **Start fresh** drops a held swap, which would otherwise replace the session twice. While
   it is still queued, nothing is sent in the middle of the turn. A schedule's fresh run is a side
   conversation the session outlives, so neither its start nor its token usage counts here.
