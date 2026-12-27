@@ -605,8 +605,57 @@ describe("poolCandidates", () => {
       leftPercent: 50,
       resetsAt: hours(20),
       backAt: null,
+      limit: { kind: "weekly", leftPercent: 50, resetsAt: hours(20), state: "open" },
       verified: true,
     });
+  });
+
+  it.each([
+    [
+      "the tighter window while both are open",
+      [session(30), weekly(50, 20)],
+      [],
+      "session",
+      "open",
+    ],
+    [
+      "the 5 hours when they alone are used up",
+      [session(0), weekly(50, 20)],
+      [],
+      "session",
+      "reached",
+    ],
+    [
+      "the later return of two used up windows",
+      [session(0), weekly(0, 20)],
+      [],
+      "weekly",
+      "reached",
+    ],
+    [
+      "the kept week that outlasts used up hours",
+      [session(0), weekly(28, 20)],
+      [],
+      "weekly",
+      "kept",
+    ],
+    [
+      "a refused window whatever its reading says",
+      [session(40), weekly(50, 20)],
+      [{ windowId: "five_hour" }],
+      "session",
+      "reached",
+    ],
+    ["no window when the refusal names none", [weekly(50, 20)], [{}], null, "reached"],
+  ] as const)("names %s", (_name, windows, limits, kind, state) => {
+    const book = bookOf({ memberships: [member(a, { keep: percent(29) })] });
+    expect(
+      candidateOf(a, { book, readings: readingsWith(reading(a, windows, limits)) })?.limit,
+    ).toMatchObject({ kind, state });
+  });
+
+  it("names no limit without a reading", () => {
+    expect(candidateOf(a, { readings: [] })?.limit).toBeNull();
   });
 
   it("counts members of a deleted pool in its replacement, and drops removed ones", () => {

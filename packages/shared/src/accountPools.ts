@@ -57,6 +57,16 @@ export type AccountBlock =
   | "memoryUnavailable"
   | "kindUnsupported";
 
+/** The limit to name for an account: the last one to let it go again, else the closest to its end. */
+export interface AccountLimit {
+  /** Null when the provider refused a turn without naming the limit. */
+  readonly kind: UsageWindowForecast["kind"] | null;
+  readonly leftPercent: number;
+  readonly resetsAt: DateTime.Utc | null;
+  /** "kept" holds the account back while some of the limit is left. */
+  readonly state: "open" | "kept" | "reached";
+}
+
 export interface PoolCandidate {
   readonly accountKey: AccountKey;
   /** Null when the account has no sign-in on the deciding machine. */
@@ -71,6 +81,8 @@ export interface PoolCandidate {
   readonly resetsAt: DateTime.Utc | null;
   /** When the limits that block it have all ended; null when not blocked by one or unknown. */
   readonly backAt: DateTime.Utc | null;
+  /** Null without a reading. */
+  readonly limit: AccountLimit | null;
   /** The reading is recent. */
   readonly verified: boolean;
 }
@@ -154,15 +166,43 @@ function allowanceOf(
   const confirmed = (reading?.confirmedLimits ?? []).filter(
     (limit) => millis(limit.until) > now && limitCovers(limit, model),
   );
-  const ends = [...low.map((window) => window.resetsAt), ...confirmed.map((limit) => limit.until)];
+  const blocking: ReadonlyArray<AccountLimit> = [
+    ...confirmed.map(({ windowId, until }) => ({
+      kind: windows.find((window) => window.windowId === windowId)?.kind ?? null,
+      leftPercent: 0,
+      resetsAt: until,
+      state: "reached" as const,
+    })),
+    ...low.map((window) => ({
+      kind: window.kind,
+      leftPercent: leftOf(window),
+      resetsAt: window.resetsAt,
+      state: leftOf(window) <= 0 ? ("reached" as const) : ("kept" as const),
+    })),
+  ];
+  const endOf = ({ resetsAt }: AccountLimit) => (resetsAt === null ? Infinity : millis(resetsAt));
+  const last = [...blocking].sort((left, right) => endOf(right) - endOf(left))[0];
+  const tightest = [...windows].sort((left, right) => leftOf(left) - leftOf(right))[0];
+  const ends = blocking.map(({ resetsAt }) => resetsAt);
   const known = ends.flatMap((end) => (end === null ? [] : [millis(end)]));
-  const limited = confirmed.length > 0 || low.some((window) => leftOf(window) <= 0);
-  const block: AccountBlock | null = limited ? "limited" : low.length > 0 ? "keepReached" : null;
+  const limited = blocking.some(({ state }) => state === "reached");
+  const block: AccountBlock | null = limited ? "limited" : last ? "keepReached" : null;
+  const limit: AccountLimit | null =
+    last ??
+    (tightest
+      ? {
+          kind: tightest.kind,
+          leftPercent: leftOf(tightest),
+          resetsAt: tightest.resetsAt,
+          state: "open",
+        }
+      : null);
   return {
     block,
     leftPercent: ordering === undefined ? null : leftOf(ordering),
     resetsAt: ordering?.resetsAt ?? null,
     backAt: known.length > 0 && known.length === ends.length ? utc(Math.max(...known)) : null,
+    limit,
     verified:
       windows.length > 0 &&
       windows.every(
