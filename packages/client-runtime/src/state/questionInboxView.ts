@@ -32,8 +32,9 @@ export interface CombinedQuestionInbox {
   readonly ready: ReadonlyArray<InEnvironment<ReadyToTryItem>>;
   readonly notCounted: QuestionInboxState["notCounted"];
   readonly olderTotal: number;
-  /** Open questions for the user that `questions` lacks. */
-  readonly leftOut: number;
+  /** Every readable open question for the user, those `questions` lacks included. */
+  readonly questionTotal: number;
+  readonly unreadable: number;
   readonly lastRefusal: InEnvironment<NonNullable<QuestionInboxState["lastRefusal"]>> | null;
   readonly needsYou: number;
   readonly readyCount: number;
@@ -126,7 +127,9 @@ export function combineQuestionInboxes(
       agents: sum((state) => state.notCounted.agents),
     },
     olderTotal: sum((state) => state.olderTotal),
-    leftOut: sum((state) => state.leftOut ?? 0),
+    // An older server lists those out of time in `parked`, so they do not count as cut off.
+    questionTotal: sum((state) => state.questionTotal),
+    unreadable: sum((state) => state.unreadable ?? 0),
     lastRefusal: newestFirst(refusals, (refusal) => refusal.at)[0] ?? null,
     needsYou:
       sum((state) => state.questionTotal) -

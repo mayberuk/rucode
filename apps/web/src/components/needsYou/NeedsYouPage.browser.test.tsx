@@ -1075,10 +1075,13 @@ describe("states", () => {
     await expect.element(skeleton).not.toBeInTheDocument();
   });
 
-  it("says how many open questions the list leaves out, and nothing once it is whole", async () => {
+  it("says how many questions are cut off and unreadable, and nothing once whole", async () => {
     const q1 = question("q1");
-    await using app = await openPage(inbox({ questions: [q1], questionTotal: 3, leftOut: 2 }));
-    const line = text("2 open questions aren't shown here");
+    await using app = await openPage(inbox({ questions: [q1], questionTotal: 3, unreadable: 2 }));
+    const line = text(
+      "Showing 1 of 3 questions. Answer some to see the rest. " +
+        "Couldn't read 2 more. Ask a chat to list your open questions.",
+    );
     await expect.element(line).toBeVisible();
 
     await app.push(inbox({ questions: [q1] }));
@@ -1086,9 +1089,11 @@ describe("states", () => {
     await expect.element(line).not.toBeInTheDocument();
   });
 
-  it("does not say nothing needs the person while a question is left out", async () => {
-    await using _app = await openPage(inbox({ leftOut: 1 }));
-    await expect.element(text("1 open question isn't shown here")).toBeVisible();
+  it("does not say nothing needs the person while a question cannot be read", async () => {
+    await using _app = await openPage(inbox({ unreadable: 1 }));
+    await expect
+      .element(text("Couldn't read 1 question. Ask a chat to list your open questions."))
+      .toBeVisible();
     await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
   });
 

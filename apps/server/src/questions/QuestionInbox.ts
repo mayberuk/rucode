@@ -436,7 +436,6 @@ const make = Effect.gen(function* () {
       ),
     ];
     const shownOpen = open.slice(0, QUESTIONS_MAX);
-    const leftOut = open.length - shownOpen.length + (known?.unreadable ?? 0);
     const shownLater = newestFirst(later, questionReachedAt).slice(0, LATER_MAX);
     const titles = yield* readTitles(
       [...shownOpen, ...shownLater].flatMap((row) =>
@@ -460,7 +459,7 @@ const make = Effect.gen(function* () {
           : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
-      ...(leftOut === 0 ? {} : { leftOut }),
+      ...(known?.unreadable ? { unreadable: known.unreadable } : {}),
       parked: [],
       later: shownLater.map((question) =>
         questionItem(question, titles, progress, workNames, locate),
