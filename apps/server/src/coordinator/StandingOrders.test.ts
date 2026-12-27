@@ -199,6 +199,38 @@ describe("editing standing orders", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps the old order alone when retiring it fails during a replacement", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const context = yield* Layer.build(
+        Layer.fresh(ordersLayer).pipe(
+          Layer.provide(
+            Layer.succeed(CoordinatorStore.CoordinatorStore, {
+              ...store,
+              putRecord: (record) =>
+                record.status === "retired"
+                  ? Effect.die("retirement failed")
+                  : store.putRecord(record),
+            }),
+          ),
+        ),
+      );
+      const failing = Context.get(context, StandingOrders);
+      const before = yield* orders.allActive;
+
+      const exit = yield* Effect.exit(
+        failing.upsert(asThread, {
+          text: "New rule.",
+          retire: StandingOrderId.make("order_seed-1"),
+        }),
+      );
+
+      assert.strictEqual(exit._tag, "Failure");
+      assert.deepStrictEqual(yield* orders.allActive, before);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("retires an order so it leaves the list, and editing it again brings it back", () =>
     Effect.gen(function* () {
       const orders = yield* begin;

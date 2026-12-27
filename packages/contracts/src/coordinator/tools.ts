@@ -216,15 +216,18 @@ const newOrderFields = {
   }),
 };
 
-// A union drops the keys its matched branch does not name, so each branch that adds names `retire`.
+const notTaken = Schema.optionalKey(Schema.Never);
+
+// A union drops the keys its matched branch does not name, so without `notTaken` an add with a bad
+// text or scope would pass as a later branch: a bare retirement, or a replacement with the old scope.
 export const StandingOrderParameters = Schema.Union([
   Schema.Struct({
     ...newOrderFields,
     scope: StandingOrder.fields.scope,
     retire: Schema.optionalKey(StandingOrderId),
   }),
-  Schema.Struct({ ...newOrderFields, retire: StandingOrderId }),
-  Schema.Struct({ retire: StandingOrderId }),
+  Schema.Struct({ ...newOrderFields, retire: StandingOrderId, scope: notTaken }),
+  Schema.Struct({ retire: StandingOrderId, text: notTaken, scope: notTaken }),
 ]);
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;
 export const StandingOrderResult = Schema.Struct({
