@@ -14796,7 +14796,7 @@
   "814d120171b028df": "kontroli projektu interfejsu",
   "4688fe3b5ae0aa07": "przeglądu testów",
   "9359f5e6165bb3f3": "kontroli dozwolonych zmian w plikach",
-  "e611856572139ed4": "kontroli publicznego interfejsu",
+  "e7d3d30c0e89770f": "kontroli zgodności kodu z planem",
   "7debd8fa445ebf67": "przeglądu kodu",
   "aeb12b05f1eeb9d2": "kontroli wstępnej",
   "d8a7c91f68a6dc45": "kontroli autorstwa commitów",
@@ -14821,7 +14821,7 @@
   "113bed6467f043bb": "Przegląd testów wykonano już tyle razy, ile wolno.",
   "097672a540577c68": "Przegląd testów nie dał odpowiedzi, więc testów nie sprawdzono.",
   "71f9a3738804a609": "Przegląd testów zakończył się niepowodzeniem i nie wskazał żadnego problemu.",
-  "36a71299b81ab6d4": "Kontrola publicznego interfejsu zakończyła się niepowodzeniem.",
+  "35f1b9fb574e52cd": "To, co w tym kroku powstało do użytku innego kodu, nie zgadza się z planem.",
   "c721ac1100c58663": "W tym kroku coś poszło nie tak, a szczegółów nie udało się odczytać.",
   "b5c56515eb7fcb84": "Naprawa wymaga zgody na zmianę kolejnych plików.",
   "0ab802cfce65eef7": [

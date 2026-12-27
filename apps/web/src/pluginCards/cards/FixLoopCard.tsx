@@ -103,7 +103,7 @@ const FAILED_CHECK_LABELS = new Map<string, string>(
       [["design", "evidence:design"], msg("the design check")],
       [["test review", "test-adversary"], msg("the test review")],
       [["ownership"], msg("the check for allowed file changes")],
-      [["contract"], msg("the public interface check")],
+      [["contract"], msg("the check that the code matches the plan")],
       [["review"], msg("the code review")],
       [["precheck"], msg("the initial check")],
       [["commit identity", "commit-identity"], msg("the commit author check")],
@@ -151,7 +151,7 @@ const NO_FINDING = {
   "test-review-round-limit": msg("The test review has already run as many times as allowed."),
   "test-review-no-answer": msg("The test review gave no answer, so the tests were not checked."),
   "test-review-failed": msg("The test review did not pass, and it named no problem."),
-  "contract-failed": msg("The public interface check did not pass."),
+  "contract-failed": msg("What this step built for other code to use does not match the plan."),
   unknown: msg("Something went wrong in this step, and its details could not be read."),
 } as const satisfies Record<Exclude<DispatchFixFaultKind, "finding">, unknown>;
 
@@ -488,7 +488,7 @@ function FixLoopTrail({
 // No button variant's edge or fill reaches 3:1 on the page in every built-in theme (outline: 1.11
 // in T3 Chat dark, primary: 2.16), so the card strengthens the outline; 80% is 3.21 at worst.
 const ANSWER_PANEL =
-  "-mx-1 rounded-lg bg-background pt-3 [&_ul:first-child]:pt-1.5 [&_ul_button]:border-muted-foreground/80 pointer-fine:[&_span>[data-slot=inline-button]]:min-h-7";
+  "-mx-3 bg-background pt-3 [&_ul:first-child]:pt-1.5 [&_ul_button]:border-muted-foreground/80 pointer-fine:[&_span>[data-slot=inline-button]]:min-h-7";
 
 function NeedsYou({
   loop,

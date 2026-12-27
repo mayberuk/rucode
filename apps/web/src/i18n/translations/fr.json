@@ -14093,7 +14093,7 @@
   "814d120171b028df": "la vérification du design",
   "4688fe3b5ae0aa07": "la revue des tests",
   "9359f5e6165bb3f3": "la vérification des fichiers que l’agent peut modifier",
-  "e611856572139ed4": "la vérification de l’interface publique",
+  "e7d3d30c0e89770f": "la vérification que le code correspond au plan",
   "7debd8fa445ebf67": "la revue du code",
   "aeb12b05f1eeb9d2": "la vérification préalable",
   "d8a7c91f68a6dc45": "la vérification de l’auteur des commits",
@@ -14118,7 +14118,7 @@
   "113bed6467f043bb": "La revue des tests a déjà été lancée autant de fois que permis.",
   "097672a540577c68": "La revue des tests n’a donné aucune réponse, donc les tests n’ont pas été vérifiés.",
   "71f9a3738804a609": "La revue des tests n’a pas réussi et n’a signalé aucun problème.",
-  "36a71299b81ab6d4": "La vérification de l’interface publique n’a pas réussi.",
+  "35f1b9fb574e52cd": "Ce que cette étape a créé pour le reste du code ne correspond pas au plan.",
   "c721ac1100c58663": "Un problème est survenu à cette étape, et ses détails n’ont pas pu être lus.",
   "b5c56515eb7fcb84": "La correction a besoin de l’autorisation de modifier d’autres fichiers.",
   "0ab802cfce65eef7": [

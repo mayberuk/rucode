@@ -960,7 +960,7 @@ it.each([
     reason:
       "private:check, Executor, Integration, evidence:design, Test review, Ownership, Contract, Review",
     status:
-      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the public interface check, the code review, and another check failed. The main agent needs to look into it.",
+      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the check that the code matches the plan, the code review, and another check failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
