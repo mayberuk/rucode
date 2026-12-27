@@ -320,7 +320,14 @@ it("finds a chat's listed question by its machine and thread, but not among step
     {
       environmentId: home,
       state: state({
-        questions: [question("now", at)],
+        questions: [
+          question("now", at),
+          question("card", at, {
+            source: "call",
+            askedBy: ThreadId.make("coordinator"),
+            threads: [{ threadId: ThreadId.make("driver"), title: "Driver" }],
+          }),
+        ],
         later: [question("later", at, { threads: [{ threadId: ThreadId.make("b"), title: "B" }] })],
       }),
     },
@@ -328,6 +335,9 @@ it("finds a chat's listed question by its machine and thread, but not among step
   expect(hasListedQuestion(view, thread(home, "thread-1"))).toBe(true);
   expect(hasListedQuestion(view, thread(work, "thread-1"))).toBe(false);
   expect(hasListedQuestion(view, thread(home, "b"))).toBe(false);
+  // A card is asked by the coordinator, not by the chat it is about.
+  expect(hasListedQuestion(view, thread(home, "coordinator"))).toBe(true);
+  expect(hasListedQuestion(view, thread(home, "driver"))).toBe(false);
 });
 
 it("keeps the older entries of an environment whose read failed, and replaces the others", () => {

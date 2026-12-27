@@ -15,8 +15,6 @@ import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logi
 import { Button, InlineButton } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { useThreadActions } from "~/hooks/useThreadActions";
-import { useThreadShell } from "~/state/entities";
 import { useEnvironmentConnected } from "~/state/environments";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -58,8 +56,6 @@ export function ReadyRow(props: {
   const navigate = useNavigate();
   const openLink = useOpenLink(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
-  const shell = useThreadShell(threadRef);
-  const { unsettleThread } = useThreadActions();
   const canOperate = useAtomValue(questionInboxEnvironment.readyDone.permissionAtom(environmentId));
   const readyDone = useAtomCommand(questionInboxEnvironment.readyDone, { reportFailure: false });
   const readyUndoDone = useAtomCommand(questionInboxEnvironment.readyUndoDone, {
@@ -104,7 +100,6 @@ export function ReadyRow(props: {
     openThread();
   };
 
-  const settled = item.settled && shell?.settledOverride !== "active";
   const link = item.link !== null && /^https?:\/\//i.test(item.link) ? item.link : null;
   // A pull request shows the code, which is no way to try the work.
   const page = link !== null && parsePullRequestReference(link) === null ? link : null;
@@ -231,23 +226,6 @@ export function ReadyRow(props: {
             </InlineButton>
           ) : null}
           {props.environmentName ? <span>{props.environmentName}</span> : null}
-          {settled ? (
-            <span className="flex items-center gap-2">
-              {gt`This thread is settled.`}
-              {canOperate ? (
-                <InlineButton
-                  touchTarget="padded"
-                  onClick={() =>
-                    void unsettleThread(threadRef).then((result) =>
-                      report(result, gt`Couldn't unsettle the thread`),
-                    )
-                  }
-                >
-                  {gt`Unsettle`}
-                </InlineButton>
-              ) : null}
-            </span>
-          ) : null}
         </div>
       </div>
     </InboxItem>

@@ -55,6 +55,8 @@ export const QuestionInboxItem = Schema.Struct({
   threads: Schema.Array(Schema.Struct({ threadId: ThreadId, title: Schema.String })).check(
     Schema.isMaxLength(20),
   ),
+  /** The coordinator that put up this card; `threads` names the one the card is about. */
+  askedBy: Schema.optionalKey(ThreadId),
   /** Every thread that waits, including those past the listed ones. */
   threadCount: NonNegativeInt,
   earlier: Schema.NullOr(

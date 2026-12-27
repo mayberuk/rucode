@@ -11,6 +11,8 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
+  type CoordinatorCallId,
   type OrchestrationV2AppThread,
   type OverseenReason,
   type RaiseCallParameters,
@@ -25,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { detectAsks } from "../orchestration-v2/needsYouQuestions.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -119,9 +122,20 @@ const thread = (id: ThreadId, createdBy: "user" | "agent"): OrchestrationV2AppTh
   };
 };
 
-const writeRun = (threadId: ThreadId, runId: RunId, status: "running" | "completed") =>
+const writeRun = (
+  threadId: ThreadId,
+  runId: RunId,
+  status: "running" | "completed",
+  answer?: {
+    readonly ordinal: number;
+    readonly startedAt: DateTime.Utc;
+    readonly completedAt: DateTime.Utc;
+    readonly text: string;
+  },
+) =>
   Effect.flatMap(EventSink.EventSinkV2, (sink) => {
-    const now = DateTime.makeUnsafe(START);
+    const now = answer?.startedAt ?? DateTime.makeUnsafe(START);
+    const end = answer?.completedAt ?? now;
     return sink.write({
       events: [
         {
@@ -133,7 +147,7 @@ const writeRun = (threadId: ThreadId, runId: RunId, status: "running" | "complet
           payload: {
             id: runId,
             threadId,
-            ordinal: 1,
+            ordinal: answer?.ordinal ?? 1,
             providerInstanceId: provider,
             modelSelection: { instanceId: provider, model: "claude-opus-5-5" },
             providerThreadId: null,
@@ -144,11 +158,42 @@ const writeRun = (threadId: ThreadId, runId: RunId, status: "running" | "complet
             queuePosition: null,
             requestedAt: now,
             startedAt: now,
-            completedAt: status === "running" ? null : now,
+            completedAt: status === "running" ? null : end,
             checkpointId: null,
             contextHandoffId: null,
           },
         },
+        ...(answer === undefined
+          ? []
+          : [
+              {
+                type: "turn-item.updated" as const,
+                id: EventId.make(`event:${runId}:answer`),
+                threadId,
+                runId,
+                occurredAt: end,
+                payload: {
+                  type: "assistant_message" as const,
+                  id: TurnItemId.make(`${runId}:answer`),
+                  messageId: MessageId.make(`${runId}:answer`),
+                  threadId,
+                  runId,
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "completed" as const,
+                  title: null,
+                  startedAt: now,
+                  completedAt: end,
+                  updatedAt: end,
+                  text: answer.text,
+                  streaming: false,
+                },
+              },
+            ]),
       ],
     });
   });
@@ -309,6 +354,66 @@ it.effect("the orchestrator turns a raised card into what the coordinator's shel
     Effect.provide(orchestratedLayer),
     // Set before the layers build, or their hourly cleanup replays every hour since 1970.
     (test) => Effect.andThen(TestClock.setTime(Date.parse(START)), test),
+  ),
+);
+
+it.effect("a question asked beside its card ends with the card, unless the run asked several", () =>
+  Effect.gen(function* () {
+    const { calls, raise, write } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* Layer.build(ThreadCoordination.layer);
+
+    const askBesideCard = Effect.fnUntraced(function* (
+      runId: RunId,
+      ordinal: number,
+      questions: ReadonlyArray<string>,
+    ) {
+      const startedAt = yield* DateTime.now;
+      const { call } = yield* raise(`Card of ${runId}`);
+      yield* TestClock.adjust("1 minute");
+      const completedAt = yield* DateTime.now;
+      const text = questions.map((question) => `**Just confirm — 1. ${question}**`).join("\n\n");
+      yield* writeRun(coordinator, runId, "completed", { ordinal, startedAt, completedAt, text });
+      const current = yield* projections.getThread(coordinator);
+      yield* write("thread.metadata-updated", {
+        ...current,
+        openQuestions: [
+          ...(current.openQuestions ?? []),
+          ...detectAsks(text).questions.map((asked) => ({
+            ...asked,
+            firstAskedAt: completedAt,
+            runId,
+          })),
+        ],
+      });
+      return call;
+    });
+    const askedAfter = Effect.fnUntraced(function* <A, E>(change: Effect.Effect<A, E>) {
+      const afterSequence = yield* sink.latestSequence({ threadId: coordinator });
+      yield* change;
+      yield* sink
+        .stream({ threadId: coordinator, afterSequence, eventType: "thread.metadata-updated" })
+        .pipe(Stream.runHead);
+      const { openQuestions } = yield* projections.getThread(coordinator);
+      return openQuestions?.flatMap(({ runId, text }) => (runId === undefined ? [] : [text]));
+    });
+    const approve = (id: CoordinatorCallId) =>
+      calls.decide({ kind: "person" }, id, { action: "approve", option: "yes" });
+
+    const one = yield* askBesideCard(RunId.make("run:one"), 1, ["Read those fields?"]);
+    const several = yield* askBesideCard(RunId.make("run:several"), 2, ["Merge it?", "Keep it?"]);
+
+    assert.deepStrictEqual(yield* askedAfter(approve(several.id)), [
+      "Read those fields?",
+      "Merge it?",
+      "Keep it?",
+    ]);
+    assert.deepStrictEqual(yield* askedAfter(approve(one.id)), ["Merge it?", "Keep it?"]);
+    const { dismissedQuestionKeys } = yield* projections.getThread(coordinator);
+    assert.deepStrictEqual(dismissedQuestionKeys ?? [], []);
+  }).pipe(Effect.scoped, Effect.provide(orchestratedLayer), (test) =>
+    Effect.andThen(TestClock.setTime(Date.parse(START)), test),
   ),
 );
 

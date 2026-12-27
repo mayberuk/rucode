@@ -27,7 +27,6 @@ import "~/index.css";
 import {
   addSecondEnvironment,
   answerRpc,
-  dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeDriver,
   installFakeEnvironment,
@@ -126,7 +125,6 @@ async function openPage(
     readonly older?: ReadonlyArray<ReadyToTryItem>;
     readonly olderFailsOnce?: boolean;
     readonly subscribe?: () => Stream.Stream<QuestionInboxState>;
-    readonly settledThread?: string;
     readonly shells?: Readonly<Record<string, Partial<OrchestrationV2ThreadShell>>>;
     readonly beforeOpen?: () => Promise<AsyncDisposable>;
   } = {},
@@ -160,10 +158,7 @@ async function openPage(
   const thread = (id: string, title: string) => ({
     ...threadWithHistory(id, 1),
     title,
-    shell:
-      options.settledThread === id
-        ? { settledOverride: "settled" as const }
-        : (options.shells?.[id] ?? {}),
+    shell: options.shells?.[id] ?? {},
   });
   stack.use(
     installFakeEnvironment([thread(WORK, "Fix retries"), thread(OTHER, "Review retries")], {
@@ -362,10 +357,12 @@ describe("answering", () => {
   });
 
   it("offers to close a question only when a chat can say so", async () => {
-    const alone = { threads: [], threadCount: 0 };
+    const alone = { initiative: null, threads: [], threadCount: 0 };
     await using app = await openPage(inbox({ questions: [question("q1", alone)] }));
     await expect.element(button("Merge it")).toBeEnabled();
     await expect.element(button("Close without answering")).not.toBeInTheDocument();
+    // Nothing names the work it belongs to, so nothing stands above it.
+    expect(pageRoot().querySelectorAll("h2")).toHaveLength(0);
 
     await app.push(inbox({ questions: [question("q1", alone)], chiefThreadId: OTHER }));
     await expect.element(button("Close without answering")).toBeEnabled();
@@ -778,7 +775,7 @@ describe("a question row", () => {
     });
     await expect.element(text("Should we merge remote?")).toBeVisible();
     await expect.element(text("laptop").first()).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Close without answering", "It works", "Unsettle"]) {
+    for (const name of ["Merge it", "Wait", "Close without answering", "It works"]) {
       await expect.element(button(name)).not.toBeInTheDocument();
     }
   });
@@ -817,7 +814,15 @@ describe("chats waiting for you", () => {
       .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
       .toBeVisible();
 
+    // The coordinator asks what is on its card, whichever chat the card is about.
+    const about = { threads: [{ threadId: WORK, title: "Fix" }], askedBy: ThreadId.make(OTHER) };
+    await app.push(inbox({ questions: [question("q1", { source: "call", ...about })] }));
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
+    await expect.element(main().getByText("What about other?")).not.toBeInTheDocument();
+
     await app.push(inbox());
+    await expect.element(main().getByText("What about other?")).toBeVisible();
     await expect.element(main().getByText("What about work?")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
@@ -911,16 +916,10 @@ describe("ready to try", () => {
     await expect.element(button("Open the page")).not.toBeInTheDocument();
   });
 
-  it("unsettles a settled thread, which still opens", async () => {
+  it("opens the chat of a settled thread", async () => {
     await using app = await openReady(inbox({ ready: [ready("thread-work", { settled: true })] }), {
-      settledThread: WORK,
+      shells: { [WORK]: { settledOverride: "settled" } },
     });
-    await expect.element(page.getByText(/^This thread is settled\./)).toBeVisible();
-    await userEvent.click(button("Unsettle"));
-    await expect
-      .poll(() => dispatchedCommands().filter((command) => command.type === "thread.unsettle"))
-      .toMatchObject([{ threadId: WORK, reason: "user" }]);
-
     await userEvent.click(button("Open chat “Title of thread-work”"));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
   });

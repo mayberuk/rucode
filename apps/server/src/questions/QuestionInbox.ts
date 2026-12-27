@@ -224,7 +224,12 @@ const questionItem = (
   };
 };
 
-const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): QuestionInboxItem => {
+const callItem = (
+  call: CoordinatorCall,
+  askedBy: ThreadId | null,
+  titles: Titles,
+  progress: Progress,
+): QuestionInboxItem => {
   const id = `call:${call.id}`;
   return {
     id,
@@ -245,6 +250,7 @@ const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): Qu
     endsAt: null,
     parkedAt: null,
     ...whereAsked(call.threadId === null ? [] : [call.threadId], titles),
+    ...(askedBy === null ? {} : { askedBy }),
     earlier: null,
     changed: null,
     wouldPick: call.recommended,
@@ -393,6 +399,7 @@ const make = Effect.gen(function* () {
       ({ dispatchDecision }) =>
         dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
     );
+    const coordinator = yield* registry.coordinatorThreadId;
     const { chiefThreadId } = yield* settings.getSettings;
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
@@ -433,7 +440,7 @@ const make = Effect.gen(function* () {
       chiefThreadId,
       questions: shownOpen.map((row) =>
         "call" in row
-          ? callItem(row.call, titles, progress)
+          ? callItem(row.call, coordinator, titles, progress)
           : questionItem(row, titles, progress, workNames),
       ),
       questionTotal: open.length,

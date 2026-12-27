@@ -5869,6 +5869,7 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
     Layer.mock(CoordinatorCalls)({ changes: Stream.never }),
     Layer.mock(CoordinatorStore)({ listRecords: () => Effect.succeed([]) }),
     Layer.succeed(CoordinatorRegistry, {
+      coordinatorThreadId: Effect.succeed(null),
       overseenThreadIds: Effect.succeed([]),
       get changes() {
         if (options.broken === "list") throw new Error("the registry broke");

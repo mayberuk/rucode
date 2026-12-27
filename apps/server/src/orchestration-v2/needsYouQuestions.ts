@@ -180,17 +180,25 @@ export function callQuestion(call: {
   };
 }
 
-/** Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet. */
+/**
+ * Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet.
+ * A question closed on a card is not dismissed, since a later run can ask it again.
+ */
 export function syncCalls(
   previous: QuestionState,
   waiting: ReadonlyArray<OrchestrationV2OpenQuestion>,
+  closedOnCards: ReadonlyArray<{ readonly key: string; readonly runId: RunId }> = [],
 ): QuestionState {
   const waitingKeys = new Set(waiting.map(({ key }) => key));
   const dismissedKeys = new Set(previous.dismissedQuestionKeys);
   return {
     ...previous,
     openQuestions: oldestFirst([
-      ...previous.openQuestions.filter(({ key }) => !isCallKey(key)),
+      ...previous.openQuestions.filter(
+        ({ key, runId }) =>
+          !isCallKey(key) &&
+          !closedOnCards.some((closed) => closed.key === key && closed.runId === runId),
+      ),
       ...waiting.filter(({ key }) => !dismissedKeys.has(key)),
     ]),
     dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(

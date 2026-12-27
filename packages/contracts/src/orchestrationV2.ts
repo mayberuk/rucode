@@ -4557,6 +4557,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     overseenByThreadId: Schema.NullOr(ThreadId),
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
+    /** Questions the person settled on a card, each with the run that asked it. */
+    closedOnCards: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push

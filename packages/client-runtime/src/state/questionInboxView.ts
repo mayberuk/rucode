@@ -181,9 +181,11 @@ export const hasListedQuestion = (
   thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId },
 ): boolean =>
   questions.some(
-    ({ environmentId, threads }) =>
+    ({ askedBy, environmentId, source, threads }) =>
       environmentId === thread.environmentId &&
-      threads.some(({ threadId }) => threadId === thread.id),
+      (source === "call"
+        ? askedBy === thread.id
+        : threads.some(({ threadId }) => threadId === thread.id)),
   );
 
 /** The older entries after a read; an environment whose read failed (null) keeps what it showed. */

@@ -55,6 +55,7 @@ const after = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(startMs + m
 const MINUTE = 60_000;
 
 const KITE = ThreadId.make("thread-kite");
+const COORDINATOR = ThreadId.make("thread-coordinator");
 const STRING = ThreadId.make("thread-string");
 const BOAT = ThreadId.make("thread-boat");
 
@@ -316,11 +317,12 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
               : Effect.die(`unexpected records ${kind} ${status}`),
         } as unknown as CoordinatorStore["Service"]),
         Layer.succeed(CoordinatorRegistry, {
+          coordinatorThreadId: Effect.succeed(COORDINATOR),
           overseenThreadIds: Effect.sync(() => world.overseen),
           changes: Stream.fromPubSub(registryChanges),
         } satisfies Pick<
           CoordinatorRegistry["Service"],
-          "overseenThreadIds" | "changes"
+          "coordinatorThreadId" | "overseenThreadIds" | "changes"
         > as unknown as CoordinatorRegistry["Service"]),
         Layer.succeed(QuestionAnswers, {
           progress: Effect.sync(() => new Map(world.progress)),
@@ -744,6 +746,7 @@ it.effect("shows a card and a question about the same decision once", () =>
       raisedAt: "2026-03-09T10:00:00.000Z",
       endsAt: null,
       parkedAt: null,
+      askedBy: COORDINATOR,
       threads: [{ threadId: KITE, title: "Title of thread-kite" }],
       threadCount: 1,
       earlier: null,
