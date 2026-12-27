@@ -817,7 +817,13 @@ describe("chats waiting for you", () => {
     ["a coordinator oversees", { overseenByThreadId: WORK }],
     [
       "the person settled",
-      { settledOverride: "settled", settledAt: DateTime.makeUnsafe(fromNow(-MINUTE)) },
+      // The server sends no question of a settled chat as pending, so a guest's message waits here.
+      {
+        settledOverride: "settled",
+        settledAt: DateTime.makeUnsafe(fromNow(-MINUTE)),
+        pendingRuntimeRequest: null,
+        pendingGuestMessageCount: 1,
+      },
     ],
     [
       "the person snoozed",
@@ -831,7 +837,7 @@ describe("chats waiting for you", () => {
       shells: { [WORK]: asks("work"), [OTHER]: { ...asks("other"), ...state } },
     });
     await expect.element(main().getByText("What about work?")).toBeVisible();
-    await expect.element(main().getByText("What about other?")).toBeVisible();
+    await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
       .toBeVisible();
