@@ -143,12 +143,16 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
         (record.doneBy ?? undefined) !== doneBy
       )
         notDone.push("This call repeated an earlier launch, whose record stays as it was.");
-      if (driverDoneBy !== undefined && record.doneBy != null && record.launcherThreadId !== null) {
+      if (driverDoneBy !== undefined && record.launcherThreadId !== null) {
         const launcher = yield* threads
           .getThreadShell(record.launcherThreadId)
           .pipe(Effect.orElseSucceed(() => undefined));
         if (launcher === null || launcher?.deletedAt != null)
           notDone.push("The launching thread is not on this machine, so it will not sleep.");
+        else if (record.doneBy == null)
+          notDone.push(
+            "The time given has passed, so the launching thread sleeps until this thread has been quiet for a day.",
+          );
       }
       const tidying = yield* Effect.serviceOption(LauncherTidying.LauncherTidying);
       if (Option.isSome(tidying)) yield* tidying.value.launched(thread.id, record);
@@ -163,11 +167,6 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
       notDone.push(
         `This call repeated an earlier launch, which leaves the thread's group as it is, and the thread is not in group ${groupId}.`,
       );
-  }
-  if (driverDoneBy !== undefined && doneBy === undefined && record.doneBy == null) {
-    notDone.push(
-      "The time given has passed, so the launching thread sleeps until this thread has been quiet for a day.",
-    );
   }
   const { recordedAt: _recordedAt, doneBy: recordedDoneBy, ...reported } = record;
   return {

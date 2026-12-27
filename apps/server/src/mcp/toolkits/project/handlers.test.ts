@@ -2386,3 +2386,20 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
     }),
   ),
 );
+
+it.effect("promises no sleep to a remote launcher when the time given has passed", () =>
+  Effect.gen(function* () {
+    const senderThread = {
+      environmentId: EnvironmentId.make("environment:origin"),
+      threadId: ThreadId.make("thread:origin-planner"),
+      title: "Remote plan",
+    };
+    const launch = yield* launchForInitiative(
+      { linked: true, senderThread, coordinatorStore: true },
+      { driverDoneBy: "1970-01-01T00:00:00.000Z" },
+    );
+    expect(launch.result?.launchRecord).toMatchObject({
+      notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
+    });
+  }),
+);

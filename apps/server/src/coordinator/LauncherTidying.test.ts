@@ -1594,3 +1594,48 @@ it.effect("never snoozes the coordinator's own thread to an expected time", () =
     expect(commands).toEqual([]);
   }),
 );
+
+it.effect("does not let a settled timed driver push back the wake of an untimed one", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [launchFact(driverA), timedLaunch(driverB, inThreeHours)],
+      drivers: [
+        [driverA, driverShell(driverA, { latestRunCompletedAt: at(0) })],
+        [driverB, driverShell(driverB)],
+      ],
+    });
+    const quiet = [launcherSnooze(DateTime.formatIso(at(DAY)))];
+    expect(commands).toEqual(quiet);
+    yield* TestClock.adjust(2 * HOUR);
+    state.drivers.set(
+      driverB,
+      driverShell(driverB, {
+        latestRunCompletedAt: at(2 * HOUR),
+        settledOverride: "settled",
+        settledAt: at(2 * HOUR),
+      }),
+    );
+    yield* publish(driverEnded(driverB, "thread.settled"));
+    expect(commands).toEqual(quiet);
+  }),
+);
+
+it.effect("does not let a driver that never started override another's expected time", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: [timedLaunch(driverA, inThreeHours), launchFact(driverB)],
+      drivers: [
+        [driverA, driverShell(driverA)],
+        [
+          driverB,
+          driverShell(driverB, {
+            latestRunStartedAt: null,
+            latestRunCompletedAt: at(0),
+            status: "failed",
+          }),
+        ],
+      ],
+    });
+    expect(commands).toEqual([timedSnooze]);
+  }),
+);

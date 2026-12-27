@@ -390,10 +390,12 @@ const make = Effect.gen(function* () {
     for (const [driverId, launch] of launches) {
       if (launch.launcherId !== launcherId) continue;
       newestLaunchAt = Math.max(newestLaunchAt, Date.parse(launch.recordedAt));
+      const expectedAt = parsedMs(launch.doneBy);
+      const isTimed = expectedAt > Date.parse(launch.recordedAt);
       if (changedDrivers.delete(driverId)) endedDrivers.delete(driverId);
       const ended = endedDrivers.get(driverId);
       if (ended !== undefined) {
-        newestActivityAt = Math.max(newestActivityAt, ended.activityAt);
+        if (!isTimed) newestActivityAt = Math.max(newestActivityAt, ended.activityAt);
         newestEndAt = Math.max(newestEndAt, ended.endedAt);
         continue;
       }
@@ -402,7 +404,7 @@ const make = Effect.gen(function* () {
         shell === null
           ? Number.NEGATIVE_INFINITY
           : threadActivityAtMs({ ...shell, latestResumingMessageAt: null });
-      newestActivityAt = Math.max(newestActivityAt, activityAt);
+      if (!isTimed) newestActivityAt = Math.max(newestActivityAt, activityAt);
       if (shell === null || shell.archivedAt !== null || shell.settledOverride === "settled") {
         const endedAt = Math.max(msOf(shell?.settledAt), msOf(shell?.archivedAt));
         newestEndAt = Math.max(newestEndAt, endedAt);
@@ -410,13 +412,6 @@ const make = Effect.gen(function* () {
         continue;
       }
       open += 1;
-      const expectedAt = parsedMs(launch.doneBy);
-      // A time that has passed still counts: the quiet rule would put the launcher back to sleep.
-      if (expectedAt > Date.parse(launch.recordedAt)) {
-        latestExpectedAt = Math.max(latestExpectedAt, expectedAt);
-      } else {
-        latestQuietAt = Math.max(latestQuietAt, activityAt + DRIVER_QUIET_MS);
-      }
       // A run still preparing or starting can fail without ever having run.
       if (
         shell.latestRunStartedAt != null ||
@@ -425,17 +420,20 @@ const make = Effect.gen(function* () {
       ) {
         startedDrivers.add(driverId);
       }
-      if (startedDrivers.has(driverId)) anyStarted = true;
+      const started = startedDrivers.has(driverId);
+      if (started) anyStarted = true;
+      // A time that has passed still counts: the quiet rule would put the launcher back to sleep.
+      if (isTimed) latestExpectedAt = Math.max(latestExpectedAt, expectedAt);
+      else if (started) latestQuietAt = Math.max(latestQuietAt, activityAt + DRIVER_QUIET_MS);
     }
     const anyExpected = Number.isFinite(latestExpectedAt);
-    const quietDeadline = anyStarted ? latestQuietAt : Number.NEGATIVE_INFINITY;
     return {
       open,
       anyStarted,
       deadline: anyExpected
-        ? Math.max(latestExpectedAt, quietDeadline)
+        ? Math.max(latestExpectedAt, latestQuietAt)
         : newestActivityAt + DRIVER_QUIET_MS,
-      deadlineIsExpected: anyExpected && latestExpectedAt >= quietDeadline,
+      deadlineIsExpected: anyExpected && latestExpectedAt >= latestQuietAt,
       newestLaunchAt,
       newestEndAt,
     };
