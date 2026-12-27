@@ -93,8 +93,19 @@ and treated as no entries so it can never stop a turn from starting.
   provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
   context tokens and was compacted at about 367k, five times.
 - At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
-  180k, or 85%, it is sent at once
+  180k, or 85%, it is due at once
   ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
+- A due swap, a requested `now` included, is held until the thread has no running or waiting turn.
+  A message written during a turn misses what the turn says next, and a fresh run queued behind a
+  turn ends the session's background work. A message the person sent meanwhile runs first in the old
+  session.
+- An idle thread with background work refuses the swap, which then waits for a later turn to end. It
+  is not retried on a timer, because a retry between the work finishing and the wake that reports it
+  would lose the result.
+- A coordinator that never stops must still rotate, so a held swap is sent in the middle of a turn at
+  85% of the limit, or 60 minutes after it was first held. Only that path can cut work off, so its
+  message lists the background work that was running.
+- A person's **Start fresh** drops a held swap, which would otherwise replace the session twice.
 - Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
   turn on the full old context, which is the cost the swap exists to avoid. A model call after
   arming moves the lapse later, so the send time is re-read before it fires. With the window
@@ -104,7 +115,7 @@ and treated as no entries so it can never stop a turn from starting.
 - The automatic note is built from the coordinator's store. A handover the coordinator arms
   itself carries its own note instead, and reads live state through the overview and
   handover-context tools. The person's **Start fresh** carries no note.
-- The armed handover lives in memory: a server restart drops it. The next turn that reports usage
+- The armed or held handover lives in memory: a server restart drops it. The next turn that reports usage
   past a threshold arms it again.
 
 ## Where the grant is enforced

@@ -1961,19 +1961,30 @@ it.effect.each(["worker", "spend only"] as const)("ignores %s for coordinator ro
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("reports failed and cancelled coordinator runs without a provider turn", () =>
+it.effect("reports the end of every coordinator run and the start of a fresh one", () =>
   Effect.gen(function* () {
     const { changes } = yield* started;
     const failed = run(coordinator, "run:failed", 1, "failed");
     const cancelled = { ...run(coordinator, "run:cancelled", 2, "cancelled"), startedAt: null };
+    const completed = run(coordinator, "run:completed", 3, "completed");
+    const fresh = { ...run(coordinator, "run:fresh", 4, "queued"), freshContext: true as const };
     yield* write(
       runEvent("run.updated", failed),
       runEvent("run.updated", cancelled),
+      runEvent("run.updated", completed),
+      runEvent("run.created", run(coordinator, "run:plain", 5, "running")),
+      runEvent("run.created", fresh),
+      runEvent("run.updated", { ...fresh, status: "starting" }),
       userMessage(worker, "done", START),
     );
-    for (const { id } of [failed, cancelled]) {
+    for (const [kind, { id }] of [
+      ["coordinator-run-stopped", failed],
+      ["coordinator-run-stopped", cancelled],
+      ["coordinator-run-ended", completed],
+      ["coordinator-run-fresh", fresh],
+    ] as const) {
       assert.deepStrictEqual(yield* Queue.take(changes), {
-        kind: "coordinator-run-stopped",
+        kind,
         threadId: coordinator,
         runId: id,
       });
