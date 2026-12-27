@@ -15,6 +15,7 @@ import {
   type RunId,
   type ServerProvider,
   T3_PROJECT_FILE_NAME,
+  threadAccountChoice,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -22,7 +23,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../../../orchestration-v2/Orchestrator.ts";
+import { checkAccountRequest } from "../../../accounts/switching/accountRequest.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -73,6 +78,7 @@ import {
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
+const isAccountRefusal = Schema.is(OrchestratorDispatchError);
 const isLaunchRefusal = Schema.is(
   Schema.Union([LaunchFenceHeldError, OrchestratorRuntimeModeAboveCeilingError]),
 );
@@ -668,8 +674,41 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // An agent here could send these too, to have its sign-in taken for a link's.
+      const { delegatedFrom, workflowRun } = scope.client?.linked === true ? input : {};
+      // A linked delegation always sends an instance; it repeats it as `account` when its caller named it.
+      const delegatedInstance =
+        delegatedFrom !== undefined &&
+        input.pool === undefined &&
+        input.account === input.modelSelection?.instanceId;
+      const explicitInstance =
+        input.modelSelection !== undefined &&
+        (delegatedFrom === undefined ? workflowRun === undefined : delegatedInstance);
+      const choosing =
+        !replaying && (explicitInstance || input.account !== undefined || input.pool !== undefined);
+      const actor = yield* OrchestrationMcp.accountChoiceActor(scope);
+      const account = choosing
+        ? yield* OrchestrationMcp.resolveAccountChoice(
+            yield* checkAccountRequest({
+              work: "create",
+              thread: caller,
+              person: actor === "user",
+              request: {
+                ...(!delegatedInstance && { account: input.account, pool: input.pool }),
+                ...(explicitInstance && { instanceId: modelSelection.instanceId }),
+              },
+              runsOn: modelSelection.instanceId,
+            }),
+            modelSelection,
+            {
+              person: actor === "user",
+              projectPools: projectSettings?.accountPools,
+            },
+          )
+        : {};
       const launchedFrom = McpInvocationContext.callerThread(scope);
       const result = yield* ThreadMessageIntake.launchThread({
+        ...account,
         commandId,
         threadId,
         projectId,
@@ -699,20 +738,17 @@ const launchesThread = McpToolAccess.startsThreads(
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
               },
             }),
-        createdBy: "agent",
+        createdBy: actor,
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
-        ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+        ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...(linkOrigin === undefined || input.handedOffFrom === undefined
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
 
-        // A link's word for it, like `delegatedFrom`: nothing else may name a run.
-        ...(linkOrigin === undefined || input.workflowRun === undefined
-          ? {}
-          : { workflowRun: input.workflowRun }),
+        ...(workflowRun === undefined ? {} : { workflowRun }),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {
@@ -724,8 +760,11 @@ const launchesThread = McpToolAccess.startsThreads(
           if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
             return dispatchFailure(error);
           }
-          if (error._tag === "ThreadLaunchError" && isLaunchRefusal(error.cause)) {
-            return dispatchFailure(error.cause);
+          if (
+            error._tag === "ThreadLaunchError" &&
+            (isLaunchRefusal(error.cause) || (choosing && isAccountRefusal(error.cause)))
+          ) {
+            return OrchestrationMcp.accountChoiceFailure(dispatchFailure(error.cause));
           }
           return unavailable();
         }),
@@ -772,6 +811,15 @@ const launchesThread = McpToolAccess.startsThreads(
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
+  // That machine can hold another account under any sign-in id, this thread's own included.
+  ({ caller }, { account, pool, modelSelection }) =>
+    caller && threadAccountChoice(caller)._tag === "pinned" && (account ?? pool ?? modelSelection)
+      ? new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "personRequired: This thread's account is pinned, and the pin does not reach another machine. Leave out account, pool and modelSelection to start there on that machine's defaults, or ask a person to choose.",
+        })
+      : Effect.void,
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
@@ -834,6 +882,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             code: "invalid_request",
             message: "Every message needs a createdAt that is a date.",
           });
+        const imports = yield* ThreadImportService.ThreadImportService;
+        // Even resolving a No project destination can create its project and root folder.
+        if (input.scratch !== undefined && input.account) {
+          yield* imports
+            .checkScratchAccount(input.source, input.account)
+            .pipe(Effect.catchTags({ ThreadImportWriteError: unavailable }));
+        }
         const handoffs = yield* HandoffImport.HandoffImport;
         const uploadOwner = McpInvocationContext.pendingUploadOwner(scope);
         const { projectId, workspace: scratch } = yield* handoffs.destination(input, uploadOwner);
@@ -885,7 +940,6 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           modelSelection: input.modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-        const imports = yield* ThreadImportService.ThreadImportService;
         const bundle = input.bundle;
         const workspace =
           bundle === undefined
@@ -924,7 +978,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               // Any other failure can follow the write, so the sender must keep asking.
               return error.message.startsWith(ThreadImportService.REFUSED_BEFORE_WRITE)
                 ? new OrchestratorMcpFailure({
-                    code: "thread_not_found",
+                    code: input.account ? "handoff_not_imported" : "thread_not_found",
                     message: error.message.slice(ThreadImportService.REFUSED_BEFORE_WRITE.length),
                   })
                 : error;

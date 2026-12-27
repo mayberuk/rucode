@@ -193,6 +193,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
   [WS_METHODS.accountsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.accountsPoolsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
@@ -433,7 +434,12 @@ export const layer = (
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
-    if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));
+    if (requiredScope !== undefined) {
+      const denied = Effect.fail(rpcAuthorizationError(requiredScope));
+      return rpc._tag === WS_METHODS.accountsPoolsEdit
+        ? Effect.andThen(Effect.logWarning("Pool edit refused", { requiredScope }), denied)
+        : denied;
+    }
     return onAuthorized === undefined
       ? effect
       : Effect.tap(effect, () => onAuthorized(rpc._tag, payload));

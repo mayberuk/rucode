@@ -424,6 +424,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
       expect(second.capabilities.wsAckWindow).toBe(4);
       expect(second.capabilities.agentActivityPublishing).toBe(false);
       expect(second.capabilities.linkUsageRead).toBe(true);
+      expect(second.capabilities.threadAccountChoice).toBe(true);
     }),
   );
 

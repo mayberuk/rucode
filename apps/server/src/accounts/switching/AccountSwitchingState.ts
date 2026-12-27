@@ -1,6 +1,7 @@
 import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   type AccountRegistrySnapshot,
+  type AccountPoolBook,
   type AccountSwitchingSettings,
   type ProviderInstanceId,
   type ServerProvider,
@@ -24,22 +25,29 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { forkParked, withoutParentSpan } from "../../serverActivation.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as UsageInsights from "../../usage/ledger/UsageInsights.ts";
+import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
+import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
 import * as ClaudeTranscriptOverlay from "./ClaudeTranscriptOverlay.ts";
 
 export interface AccountSwitchingSnapshot {
   readonly registry: AccountRegistrySnapshot;
+  readonly book: AccountPoolBook;
+  readonly providers: ReadonlyArray<ServerProvider>;
   /** This machine's account readings; empty until the ledger has answered once. */
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly settings: AccountSwitchingSettings;
   /** When `readings` were last asked for, whether or not the ledger answered. */
   readonly readAt: DateTime.Utc;
+  /** The pools are derived or read-only, so turning the machine's setting off never reached them. */
+  readonly machineSwitchDecides?: boolean;
 }
 
 export type AccountSwitchingRefreshReason =
   | "start"
   | "registry"
   | "settings"
+  | "confirmedLimit"
   | "usageLimits"
   | "stale";
 
@@ -61,6 +69,8 @@ const usageLimitsKey = (providers: ReadonlyArray<ServerProvider>) =>
 
 const make = Effect.gen(function* () {
   const registry = yield* AccountRegistry.AccountRegistry;
+  const pools = yield* AccountPoolStore.AccountPoolStore;
+  const limits = yield* Effect.serviceOption(ConfirmedLimits.ConfirmedLimits);
   const insights = yield* UsageInsights.UsageInsights;
   const settingsService = yield* Settings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
@@ -77,7 +87,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const initialSettings = yield* settingsService.getSettings.pipe(Effect.option);
-  const state = yield* Ref.make<AccountSwitchingSnapshot>({
+  const state = yield* Ref.make<Omit<AccountSwitchingSnapshot, "book" | "providers">>({
     registry: initialRegistry,
     readings: [],
     settings: Option.match(initialSettings, {
@@ -87,7 +97,7 @@ const make = Effect.gen(function* () {
     readAt: DateTime.makeUnsafe(0),
   });
 
-  const isStale = (current: AccountSwitchingSnapshot) =>
+  const isStale = (current: Pick<AccountSwitchingSnapshot, "readAt">) =>
     Clock.currentTimeMillis.pipe(
       Effect.map((now) => now - DateTime.toEpochMillis(current.readAt) > STALE_READINGS_MS),
     );
@@ -115,10 +125,44 @@ const make = Effect.gen(function* () {
   }, lock.withPermit);
 
   const snapshot = Effect.gen(function* () {
+    if (yield* isStale(yield* Ref.get(state))) yield* refresh("stale");
     const current = yield* Ref.get(state);
-    if (!(yield* isStale(current))) return current;
-    yield* refresh("stale");
-    return yield* Ref.get(state);
+    const { book, state: poolState } = yield* pools.read;
+    const snapshot = {
+      ...current,
+      book,
+      machineSwitchDecides: poolState !== "ready",
+      providers: yield* providers.getProviders,
+    };
+    if (Option.isNone(limits)) return snapshot;
+    // The adapter may have recorded a limit since the last probe, even before the first reading.
+    const active = yield* limits.value.list(yield* DateTime.now).pipe(Effect.option);
+    if (
+      Option.isNone(active) ||
+      (active.value.length === 0 && !current.readings.some((r) => r.confirmedLimits?.length))
+    )
+      return snapshot;
+    const readings = new Map(current.readings.map((reading) => [reading.accountKey, reading]));
+    for (const reading of current.readings) {
+      if (reading.confirmedLimits?.length)
+        readings.set(reading.accountKey, { ...reading, confirmedLimits: [] });
+    }
+    for (const limit of active.value) {
+      const { accountKey } = limit;
+      const reading = readings.get(accountKey) ?? {
+        accountKey,
+        providerInstanceIds: [],
+        windows: [],
+        limitedUntil: null,
+        activeSessions: 0,
+        lastReadingAt: null,
+      };
+      readings.set(accountKey, {
+        ...reading,
+        confirmedLimits: [...(reading.confirmedLimits ?? []), limit],
+      });
+    }
+    return { ...snapshot, readings: [...readings.values()] };
   }).pipe(Effect.withSpan("AccountSwitchingState.snapshot"));
 
   const linkHomes = Effect.fn("AccountSwitchingState.linkHomes")(
@@ -164,6 +208,7 @@ const make = Effect.gen(function* () {
     );
   });
 
+  let poolState = (yield* pools.read).state;
   // Not parked: files move here, and once the server activates its sessions write to these homes.
   const linkedAtStartup = yield* linkHomes("startup");
   // Rebuilding can wait for a vault unlock, which must not hold up the start.
@@ -175,6 +220,16 @@ const make = Effect.gen(function* () {
   yield* registry.subscribe().pipe(
     Stream.filter((next) => next !== initialRegistry),
     Stream.runForEach(onRegistry),
+    forkParked,
+  );
+  // The conversion changes which homes share their setup, and leaves the registry as it is.
+  yield* pools.subscribe().pipe(
+    Stream.filter(({ state: next }) => {
+      const converted = next === "ready" && poolState !== "ready";
+      poolState = next;
+      return converted;
+    }),
+    Stream.runForEach(() => linkHomes("running").pipe(Effect.flatMap(rebuild))),
     forkParked,
   );
   yield* settingsService.streamChanges.pipe(

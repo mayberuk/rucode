@@ -2,10 +2,16 @@ import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
   AccountKey,
+  type AccountPoolBook,
+  type ThreadAccountChoice,
+  type ServerProvider,
   AccountPoolKey,
+  CommandId,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  EventId,
   MessageId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -24,6 +30,7 @@ import {
   type UsageAccountReading,
   type UsageWindowForecast,
 } from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +40,17 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as UsageLimitRecoveryWorker from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as Scheduler from "../../scheduling/Scheduler.ts";
+import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AccountSwitchingState from "./AccountSwitchingState.ts";
@@ -183,52 +201,109 @@ const reading = (
   ...extra,
 });
 
-/** What the store holds of the thread, which is more than a caller's command read passes in. */
-interface StoredHistory {
-  readonly runs: ReadonlyArray<{ readonly userMessageId: MessageId }>;
-  readonly messages: ReadonlyArray<{ readonly id: MessageId }>;
-}
-
-const layerHistory = (
-  history: StoredHistory | ProjectionStore.ProjectionStoreV2Error = { runs: [], messages: [] },
-) =>
-  Layer.mock(ProjectionStore.ProjectionStoreV2)({
-    getThreadRecords: ((
-      requested: ThreadId,
-      fields: ReadonlyArray<string>,
-      filter?: { readonly messageIds?: ReadonlyArray<MessageId> },
-    ) => {
-      if (requested !== threadId) return Effect.die(`Unexpected thread ${requested}`);
-      if ("_tag" in history) return Effect.fail(history);
-      if (fields.join() === "runs" && filter === undefined) {
-        return Effect.succeed({ runs: history.runs });
-      }
-      const ids = filter?.messageIds;
-      if (fields.join() === "messages" && ids !== undefined && Object.keys(filter!).length === 1) {
-        return Effect.succeed({
-          messages: history.messages.filter((message) => ids.includes(message.id)),
-        });
-      }
-      return Effect.die(`Unexpected read of ${fields.join()}`);
-    }) as never,
-  });
-
+const stamp = { at: 0, by: environmentId };
+const existence = { removed: false, stamp };
+const bookOf = (
+  snapshot: AccountRegistrySnapshot = registry(),
+  automatic = true,
+): AccountPoolBook => ({
+  version: 1,
+  accounts: snapshot.accounts.map(({ key, label, provider, icon, color, organizationId }) => ({
+    key,
+    owner: organizationId ? "org:work" : "personal",
+    kind: "plan",
+    provider,
+    existence,
+    settings: { name: label, icon, color, stamp },
+  })),
+  pools: snapshot.pools.map(({ key, provider, organizationId }) => ({
+    id: key,
+    provider,
+    existence: { ...existence, replacedBy: null },
+    settings: {
+      name: null,
+      owner: organizationId ? "org:work" : "personal",
+      keep: { _tag: "percent", left: 2 },
+      switchAutomatically: automatic,
+      stamp,
+    },
+  })),
+  memberships: snapshot.pools.flatMap((pool) =>
+    pool.accountKeys.map((accountKey) => ({
+      accountKey,
+      poolId: pool.key,
+      existence: { ...existence, crossingAcceptedAt: null },
+      settings: { order: 0, backup: false, keep: null, stamp },
+    })),
+  ),
+  machineDefaults: [],
+  instances: [],
+});
+const parentId = ThreadId.make("parent");
 const layerFor = (input: {
   readonly registry?: AccountRegistrySnapshot;
   readonly readings: ReadonlyArray<UsageAccountReading>;
   readonly settings?: AccountSwitchingSettings;
-  readonly history?: StoredHistory | ProjectionStore.ProjectionStoreV2Error;
+  readonly book?: AccountPoolBook;
+  readonly parentChoice?: ThreadAccountChoice;
+  readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly prepare?: ClaudePoolMemory.ClaudePoolMemory["Service"]["prepare"];
   readonly instances?: ServerSettingsValue["providerInstances"];
+  readonly machineSwitchOff?: boolean;
 }) =>
-  AccountTurnPlanner.layer.pipe(
-    Layer.provide(layerHistory(input.history)),
-    Layer.provide(ServerSettings.layerTest({ providerInstances: input.instances ?? {} })),
+  AccountTurnPlanner.layerWithServices.pipe(
+    Layer.provide(
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        findThread: (id) => {
+          assert.equal(id, parentId);
+          return Effect.succeed({ accountChoice: input.parentChoice } as never);
+        },
+      }),
+    ),
+    Layer.provide(Layer.mock(ProjectStore.ProjectStoreV2)({})),
+    Layer.provide(
+      Layer.mock(UsageLedgerStore.UsageLedgerStore)({
+        midTurnWait: (id) => {
+          assert.equal(id, limitedRunId);
+          return Effect.succeed(null);
+        },
+        saveMidTurnWait: (id, wait) => {
+          assert.equal(id, limitedRunId);
+          assert.deepEqual(wait, { until: null, blockedAccountKeys: [mainKey, plusKey] });
+          return Effect.void;
+        },
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(ClaudePoolMemory.ClaudePoolMemory, {
+        prepare:
+          input.prepare ??
+          (({ instanceId, poolId, cwd }) => {
+            assert.include(
+              [mainInstance, spareInstance, plusInstance, driverInstance, spareDriverInstance],
+              instanceId,
+            );
+            assert.equal(poolId, "claudeAgent:personal");
+            assert.equal(cwd, "/project");
+            return Effect.succeed(null);
+          }),
+      }),
+    ),
+    Layer.provide(
+      ServerSettings.layerTest({
+        providerInstances: input.instances ?? {},
+        accountSwitching: { automatic: !input.machineSwitchOff },
+      }),
+    ),
     Layer.provide(
       Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
         snapshot: Effect.succeed({
           registry: input.registry ?? registry(),
+          book: input.book ?? bookOf(input.registry, input.settings?.automatic),
+          providers: input.providers ?? [],
           readings: input.readings,
           settings: input.settings ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+          ...(input.machineSwitchOff && { machineSwitchDecides: true }),
           readAt: now,
         }),
         refresh: () => Effect.die("The planner never asks the state to refresh."),
@@ -276,10 +351,10 @@ it.effect.each([
     expected: spareInstance,
   },
   {
-    name: "keeps the named instance with the kill switch off",
+    name: "uses the first regular account by reset even without automatic moves",
     mode: undefined,
     settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
-    expected: mainInstance,
+    expected: spareInstance,
   },
   {
     name: "honours a pin to Main",
@@ -312,7 +387,44 @@ it.effect.each([
         modelSelection: selection(mainInstance),
         accountMode: mode,
       });
-      assert.deepEqual(planned, { modelSelection: selection(expected), accountMode: mode });
+      assert.deepEqual(planned, {
+        modelSelection: selection(expected),
+        accountMode: mode,
+        accountPool: { poolId: poolKey, from: "account" },
+      });
+    }),
+  ),
+);
+
+it.effect("a pick overrides the automatic starting account", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const modelSelection = selection(mainInstance);
+      const accountChoice = { _tag: "picked", accountKey: mainKey } as const;
+      yield* planner.checkCrossing!({
+        modelSelection,
+        choice: { _tag: "picked", accountKey: workKey },
+        poolId: otherPoolKey,
+        crossings: [
+          {
+            target: { _tag: "pool", poolId: otherPoolKey },
+            fromOwner: "personal",
+            toOwner: "org:work",
+          },
+        ],
+      });
+      const planned = yield* planner.planThreadCreate({
+        isInstanceDisabled: noneDisabled,
+        modelSelection,
+        accountMode: undefined,
+        accountChoice,
+      });
+      assert.deepEqual(planned, {
+        modelSelection: selection(mainInstance),
+        accountChoice,
+        accountPool: { poolId: poolKey, from: "account" },
+        accountMode: undefined,
+      });
     }),
   ),
 );
@@ -340,9 +452,9 @@ it.effect.each([
     expected: spareInstance,
   },
   {
-    name: "keeps a mismatched named instance with the kill switch off",
+    name: "avoids a mismatched login with automatic moves off",
     automatic: false,
-    expected: mainInstance,
+    expected: spareInstance,
   },
 ])("thread creation $name", ({ automatic, expected }) =>
   withPlanner(
@@ -423,8 +535,8 @@ it.effect.each([
     name: "a pin to an account in another pool",
     registry: registry(),
     mode: { _tag: "pinned", accountKey: workKey },
-    reason: "outsidePool",
-    message: "Work is not in this thread's pool.",
+    reason: "crossingNotAccepted",
+    message: "crossingNotAccepted",
   },
   {
     name: "a pin to an account signed in on another machine",
@@ -483,6 +595,7 @@ const turnThread = (input: {
   ({
     thread: {
       id: threadId,
+      worktreePath: "/project",
       title: "Fix the flaky test",
       activeProviderThreadId: providerThreadId,
       ...(input.mode === undefined ? {} : { accountMode: input.mode }),
@@ -490,6 +603,8 @@ const turnThread = (input: {
     runs: (input.runs ?? []).map((run) => ({
       userMessageId: MessageId.make(`message:${run.id}`),
       startedAt: run.completedAt,
+      modelSelection: selection(mainInstance),
+      providerInstanceId: mainInstance,
       ...run,
     })),
     messages: input.messages ?? [],
@@ -531,8 +646,8 @@ const item = (
     ...fields,
   }) as unknown as OrchestrationV2TurnItem;
 
-// 5% left on Main's 5-hour window is its move point; Spare has room.
-const mainAtMovePoint = [reading(mainKey, 95, 30), reading(spareKey, 10, 10)];
+// 2% left on Main's 5-hour window is its move point; Spare has room.
+const mainAtMovePoint = [reading(mainKey, 98, 30), reading(spareKey, 10, 10)];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 afterEach(() => {
@@ -544,7 +659,7 @@ it.effect.each([
   { name: "a summary handoff", native: false, method: "summaryHandoff" },
   { name: "a native resume once its probe passes", native: true, method: "nativeResume" },
 ] as const)(
-  "turn start moves a Codex thread at 5% left to Spare with a filled switch record planned as $name",
+  "turn start moves a Codex thread at 2% left to Spare with a filled switch record planned as $name",
   ({ native, method }) =>
     withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
       Effect.gen(function* () {
@@ -558,6 +673,7 @@ it.effect.each([
         assert.match(decision.record.switchId, UUID);
         assert.deepEqual(decision, {
           _tag: "move",
+          assignPool: { poolId: poolKey, from: "account" },
           modelSelection: selection(spareInstance),
           clearsMode: false,
           canStay: true,
@@ -575,7 +691,9 @@ it.effect.each([
             toInstanceId: spareInstance,
             at: now,
             reason: "fiveHourLow",
-            trigger: { windowKind: "session", leftPercent: 5, resetsAt: sessionReset },
+            cause: "keepReached",
+            crossedOwner: false,
+            trigger: { windowKind: "session", leftPercent: 2, resetsAt: sessionReset },
             method,
             contextTokens: 120_000,
             compactedFromTokens: null,
@@ -780,7 +898,7 @@ it.effect.each([
     spareHasPreset: false,
     expected: spareInstance,
   },
-])("a running preset thread at 5% left moves to $name", ({ spareHasPreset, expected }) =>
+])("a running preset thread at 2% left moves to $name", ({ spareHasPreset, expected }) =>
   withPlanner(layerFor({ ...presets(spareHasPreset), readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
@@ -797,7 +915,7 @@ it.effect.each([
 it.effect.each([
   { name: "a summary handoff", native: false, method: "summaryHandoff" },
   { name: "a native resume once its probe passes", native: true, method: "nativeResume" },
-] as const)("a Claude move at 5% left is planned as $name", ({ native, method }) =>
+] as const)("a Claude move at 2% left is planned as $name", ({ native, method }) =>
   withPlanner(layerFor({ registry: asClaude(registry()), readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       nativeSwitch.claude = native;
@@ -814,7 +932,7 @@ it.effect.each([
 );
 
 it.effect.each([
-  { name: "moves at 5% left with no pin", mode: undefined, expected: "move" },
+  { name: "moves at 2% left with no pin", mode: undefined, expected: "move" },
   { name: "stays on its pin", mode: { _tag: "pinned", accountKey: mainKey }, expected: "stay" },
   { name: "moves to its pin", mode: { _tag: "pinned", accountKey: spareKey }, expected: "move" },
 ] satisfies ReadonlyArray<{
@@ -859,7 +977,7 @@ it.effect.each([
 );
 
 it.effect.each([
-  { name: "stays at 5% left", mainStatus: "signedIn", expected: "stay" },
+  { name: "waits at 2% left", mainStatus: "signedIn", expected: "wait" },
   { name: "refuses a mismatched login", mainStatus: "mismatch", expected: "refuse" },
 ] as const)("turn start $name when the project turned Spare off", ({ mainStatus, expected }) =>
   withPlanner(
@@ -899,7 +1017,25 @@ it.effect.each([
       layerFor({
         registry: registry(mainStatus === undefined ? {} : { mainStatus }),
         readings: [
-          reading(mainKey, sessionUsed, 30, limitedUntil === undefined ? {} : { limitedUntil }),
+          reading(
+            mainKey,
+            sessionUsed,
+            30,
+            limitedUntil === undefined
+              ? {}
+              : {
+                  limitedUntil,
+                  confirmedLimits: [
+                    {
+                      accountKey: mainKey,
+                      windowId: null,
+                      modelIds: null,
+                      until: limitedUntil,
+                      confirmedAt: now,
+                    },
+                  ],
+                },
+          ),
           reading(spareKey, 10, 10),
         ],
       }),
@@ -976,7 +1112,7 @@ it.effect.each([
   { name: "pinned to Main", mode: { _tag: "pinned", accountKey: mainKey }, text: "Keep going" },
   { name: "a compaction run", mode: undefined, text: "/compact" },
 ] satisfies ReadonlyArray<{ name: string; mode: ThreadAccountMode | undefined; text: string }>)(
-  "turn start stays at 5% left for $name",
+  "turn start stays at 2% left for $name",
   ({ mode, text }) =>
     withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
       Effect.gen(function* () {
@@ -985,7 +1121,10 @@ it.effect.each([
           thread: turnThread(mode === undefined ? {} : { mode }),
           run: turnRun({ message: { text } }),
         });
-        assert.deepEqual(decision, { _tag: "stay" });
+        assert.deepEqual(decision, {
+          _tag: "stay",
+          assignPool: { poolId: poolKey, from: "account" },
+        });
       }),
     ),
 );
@@ -1014,7 +1153,7 @@ it.effect("turn start keeps buffered provider output on the account that holds i
   ),
 );
 
-it.effect("turn start stays with the kill switch off", () =>
+it.effect("turn start waits at keep with the pool switch off", () =>
   withPlanner(
     layerFor({
       readings: mainAtMovePoint,
@@ -1027,7 +1166,11 @@ it.effect("turn start stays with the kill switch off", () =>
           thread: turnThread({}),
           run: turnRun(),
         });
-        assert.deepEqual(decision, { _tag: "stay" });
+        assert.deepEqual(decision, {
+          _tag: "wait",
+          assignPool: { poolId: poolKey, from: "account" },
+          wait: { reason: "limit", accountKey: mainKey, until: sessionReset, canSpendKept: true },
+        });
       }),
   ),
 );
@@ -1110,14 +1253,13 @@ it.effect("turn start returns at reset and clears the mode", () =>
   ),
 );
 
-// 8% left on the 5-hour window: above its move point, below the idle one.
 const mainIdleLow = [reading(mainKey, 92, 30), reading(spareKey, 10, 10)];
 
 it.effect.each([
   { name: "moves after an hour idle", endedMinutesAgo: 61, expected: "move" },
   { name: "stays when the last run ended recently", endedMinutesAgo: 10, expected: "stay" },
 ] as const)("turn start $name since the latest run ended", ({ endedMinutesAgo, expected }) =>
-  withPlanner(layerFor({ readings: mainIdleLow }), (planner) =>
+  withPlanner(layerFor({ readings: mainIdleLow, registry: asClaude(registry()) }), (planner) =>
     Effect.gen(function* () {
       const decision = yield* planner.planTurnStart({
         isInstanceDisabled: noneDisabled,
@@ -1142,7 +1284,7 @@ it.effect.each([
 it.effect(
   "turn start counts idle time from the last run that started, not a cancelled queued one",
   () =>
-    withPlanner(layerFor({ readings: mainIdleLow }), (planner) =>
+    withPlanner(layerFor({ readings: mainIdleLow, registry: asClaude(registry()) }), (planner) =>
       Effect.gen(function* () {
         const decision = yield* planner.planTurnStart({
           isInstanceDisabled: noneDisabled,
@@ -1219,14 +1361,14 @@ it.effect.each([
     expected: "move",
   },
   {
-    name: "stays for a continuation of a run that was itself a move after a limit",
+    name: "waits for a continuation of a run that was itself a move after a limit",
     turnItems: [
       usageLimitError,
       item("account_switch", limitedRunId, {
         switch: { runId: limitedRunId, reason: "limited" },
       }),
     ],
-    expected: "stay",
+    expected: "wait",
   },
   {
     name: "moves when the limited run had moved for another reason",
@@ -1261,196 +1403,6 @@ it.effect.each([
   ),
 );
 
-// 12% left on Main's 5-hour window, burning 20 points an hour: it reaches the 5% move point
-// within any turn of 21 minutes or more.
-const mainBurning = [
-  reading(mainKey, 88, 30, {
-    windows: [window("session", 88, { pointsPerHour: 20 }), window("weekly", 30)],
-  }),
-  reading(spareKey, 10, 10),
-];
-
-// Turns end 70 minutes apart, the first entry longest ago.
-const turns = (
-  ...specs: ReadonlyArray<{
-    readonly minutes: number | null;
-    readonly status?: RunSpec["status"];
-    readonly compaction?: boolean;
-  }>
-) => {
-  const built = specs.map(({ minutes, status = "completed", compaction = false }, index) => {
-    const id = RunId.make(`run:turn:${index}`);
-    const endedMinutesAgo = (specs.length - index) * 70;
-    return {
-      run: {
-        id,
-        status,
-        completedAt: minutesFromNow(-endedMinutesAgo),
-        startedAt: minutes === null ? null : minutesFromNow(-endedMinutesAgo - minutes),
-      },
-      message: {
-        id: MessageId.make(`message:${id}`),
-        role: "user" as const,
-        text: compaction ? "/compact" : "Keep going",
-      },
-    };
-  });
-  return { runs: built.map(({ run }) => run), messages: built.map(({ message }) => message) };
-};
-
-type History = Pick<ReturnType<typeof turns>, "messages"> & {
-  readonly runs: ReadonlyArray<RunSpec>;
-};
-
-// A command read passes in no more than the latest run; the rest is only in the store.
-const planWithHistory = (input: {
-  readonly history: History;
-  readonly readings?: ReadonlyArray<UsageAccountReading>;
-  readonly settings?: AccountSwitchingSettings;
-  readonly storeError?: ProjectionStore.ProjectionStoreV2Error;
-}) => {
-  const { history, readings = mainBurning, settings } = input;
-  const stored = turnThread(history);
-  return withPlanner(
-    layerFor({
-      readings,
-      history: input.storeError ?? stored,
-      ...(settings === undefined ? {} : { settings }),
-    }),
-    (planner) =>
-      planner.planTurnStart({
-        isInstanceDisabled: noneDisabled,
-        thread: turnThread({ runs: history.runs.slice(-1), messages: history.messages.slice(-1) }),
-        run: turnRun(),
-      }),
-  );
-};
-
-const typicalTurns = turns({ minutes: 20 }, { minutes: 30 }, { minutes: 25 });
-
-it.effect("turn start moves a thread early when its typical turn would run the account low", () =>
-  Effect.gen(function* () {
-    const decision = yield* planWithHistory({ history: typicalTurns });
-    if (decision._tag !== "move") return assert.fail(`expected a move, got ${decision._tag}`);
-    assert.deepEqual(decision.modelSelection, selection(spareInstance));
-    assert.strictEqual(decision.record.reason, "forecastLow");
-    assert.deepEqual(decision.record.trigger, {
-      windowKind: "session",
-      leftPercent: 12,
-      resetsAt: sessionReset,
-    });
-  }),
-);
-
-it.effect.each([
-  {
-    name: "stays with forecast moves off",
-    history: typicalTurns,
-    settings: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, moveOnForecast: false },
-    expected: "stay",
-  },
-  { name: "stays on a first turn", history: turns(), expected: "stay" },
-  {
-    name: "does not count the run being started",
-    history: {
-      runs: [
-        {
-          id: runId,
-          status: "completed" as const,
-          startedAt: minutesFromNow(-40),
-          completedAt: minutesFromNow(-10),
-        },
-      ],
-      messages: [],
-    },
-    expected: "stay",
-  },
-  {
-    name: "leaves compaction runs out of the typical turn",
-    history: turns(
-      { minutes: 10 },
-      { minutes: 60, compaction: true },
-      { minutes: 60, compaction: true },
-    ),
-    expected: "stay",
-  },
-  {
-    // The last five have a median of 30 minutes; the two among the newest five runs, 10.
-    name: "looks past compaction runs for its five turns",
-    history: turns(
-      { minutes: 30 },
-      { minutes: 30 },
-      { minutes: 30 },
-      { minutes: 10 },
-      { minutes: 10 },
-      { minutes: 60, compaction: true },
-      { minutes: 60, compaction: true },
-      { minutes: 60, compaction: true },
-    ),
-    expected: "move",
-  },
-  {
-    name: "leaves failed and cancelled runs out of the typical turn",
-    history: turns(
-      { minutes: 10 },
-      { minutes: 60, status: "failed" },
-      { minutes: 60, status: "cancelled" },
-    ),
-    expected: "stay",
-  },
-  {
-    name: "leaves a completed run that never started out of the typical turn",
-    history: turns({ minutes: 30 }, { minutes: null }, { minutes: null }),
-    expected: "move",
-  },
-  {
-    // The last five have a median of 10 minutes; all six, or the first five, do not. Listed
-    // newest first because a reordered queue ends runs out of list order.
-    name: "takes the last five turns by the time they ended",
-    history: (() => {
-      const history = turns(
-        { minutes: 60 },
-        { minutes: 60 },
-        { minutes: 60 },
-        { minutes: 10 },
-        { minutes: 10 },
-        { minutes: 10 },
-      );
-      return { ...history, runs: history.runs.toReversed() };
-    })(),
-    expected: "stay",
-  },
-] satisfies ReadonlyArray<{
-  name: string;
-  history: History;
-  settings?: AccountSwitchingSettings;
-  expected: "stay" | "move";
-}>)("turn start $name", ({ history, settings, expected }) =>
-  Effect.gen(function* () {
-    const decision = yield* planWithHistory({
-      history,
-      ...(settings === undefined ? {} : { settings }),
-    });
-    assert.strictEqual(decision._tag, expected);
-  }),
-);
-
-it.effect.each([
-  new ProjectionStore.ProjectionStoreReadError({ threadId }),
-  new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
-])("turn start still decides, without a forecast, on $_tag", (storeError) =>
-  Effect.gen(function* () {
-    const forecast = yield* planWithHistory({ history: typicalTurns, storeError });
-    assert.strictEqual(forecast._tag, "stay");
-    const low = yield* planWithHistory({
-      history: typicalTurns,
-      storeError,
-      readings: mainAtMovePoint,
-    });
-    assert.strictEqual(low._tag === "move" ? low.record.reason : low._tag, "fiveHourLow");
-  }),
-);
-
 it.effect("turn start stays on an instance with no registered account", () =>
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
@@ -1471,6 +1423,7 @@ it.effect.each([
     mode: { _tag: "pinned", accountKey: spareKey },
   },
   { name: "automatic", instance: mainInstance, mode: { _tag: "automatic" } },
+  { name: "automatic after a sign-out", instance: unboundInstance, mode: { _tag: "automatic" } },
   {
     name: "a return to Main",
     instance: spareInstance,
@@ -1489,7 +1442,7 @@ it.effect.each([
     name: "a pin outside the thread's pool",
     instance: mainInstance,
     mode: { _tag: "pinned", accountKey: workKey },
-    reason: "outsidePool",
+    reason: "crossingNotAccepted",
   },
   {
     name: "a return to an account not signed in here",
@@ -1504,9 +1457,9 @@ it.effect.each([
     reason: "outsidePool",
   },
   {
-    name: "any mode on an unbound thread",
+    name: "a pin on an unbound thread",
     instance: unboundInstance,
-    mode: { _tag: "automatic" },
+    mode: { _tag: "pinned", accountKey: spareKey },
     reason: "unboundThread",
   },
 ] satisfies ReadonlyArray<{
@@ -1539,4 +1492,1335 @@ it.effect("fills the slot while the layer lives and restores it after", () =>
     yield* Scope.close(scope, Exit.void);
     assert.isNull(slot.current);
   }),
+);
+
+const createInput = {
+  modelSelection: selection(mainInstance),
+  accountMode: undefined,
+  isInstanceDisabled: noneDisabled,
+};
+const personal = { poolId: poolKey, from: "thread" } as const;
+const crossing = {
+  target: { _tag: "account", accountKey: workKey },
+  fromOwner: "personal",
+  toOwner: "org:work",
+} as const;
+const workPick = { _tag: "picked", accountKey: workKey } as const;
+const turnWith = (changes: Partial<AccountTurnPlanner.TurnStartInput["thread"]["thread"]>) => {
+  const base = turnThread({});
+  return {
+    thread: { ...base, thread: { ...base.thread, accountPool: personal, ...changes } },
+    run: turnRun(),
+    isInstanceDisabled: noneDisabled,
+  };
+};
+
+it.effect("an old scheduled copy names its pool while a delegated pick names its account", () => {
+  const old = ProviderInstanceId.make("old");
+  const book = {
+    ...bookOf(),
+    instances: [
+      {
+        environmentId,
+        instanceId: old,
+        accountKey: mainKey,
+        poolId: poolKey,
+        sharesLoginOf: null,
+        stamp,
+      },
+    ],
+    machineDefaults: [{ environmentId, provider: "codex" as const, poolId: otherPoolKey, stamp }],
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const input = { ...createInput, modelSelection: selection(old) };
+      assert.deepEqual(yield* planner.planThreadCreate(input), {
+        modelSelection: selection(spareInstance),
+        accountMode: undefined,
+        accountPool: { poolId: poolKey, from: "account" },
+      });
+      const accountChoice = { _tag: "picked", accountKey: mainKey } as const;
+      assert.deepEqual(
+        yield* planner.planThreadCreate({
+          ...input,
+          accountChoice,
+          person: false,
+          parentPoolId: poolKey,
+        }),
+        {
+          modelSelection: selection(mainInstance),
+          accountMode: undefined,
+          accountChoice,
+          accountPool: { poolId: poolKey, from: "parent" },
+        },
+      );
+    }),
+  );
+});
+
+it.effect(
+  "orders by the earlier week and keeps pre-conversion company threads in their own pool",
+  () => {
+    const book = {
+      ...bookOf(),
+      machineDefaults: [{ environmentId, provider: "codex" as const, poolId: poolKey, stamp }],
+    };
+    return withPlanner(
+      layerFor({
+        book,
+        readings: [
+          reading(mainKey, 10, 90, { windows: [window("weekly", 90, { resetsAt: sessionReset })] }),
+          reading(spareKey, 10, 5),
+        ],
+      }),
+      (planner) =>
+        Effect.gen(function* () {
+          assert.deepEqual(
+            yield* planner.planThreadCreate({
+              ...createInput,
+              modelSelection: selection(spareInstance),
+            }),
+            {
+              modelSelection: selection(mainInstance),
+              accountMode: undefined,
+              accountPool: { poolId: poolKey, from: "machine" },
+            },
+          );
+          assert.deepEqual(
+            yield* planner.planTurnStart({
+              thread: turnThread({}),
+              run: turnRun({ modelSelection: selection(workInstance) }),
+              isInstanceDisabled: noneDisabled,
+            }),
+            { _tag: "stay", assignPool: { poolId: otherPoolKey, from: "account" } },
+          );
+        }),
+    );
+  },
+);
+
+it.effect.each([
+  { person: true, used: 98, expected: mainInstance, spend: true },
+  { person: true, used: 99, expected: mainInstance, spend: true },
+  { person: true, used: 97, expected: mainInstance, spend: false },
+  { person: false, used: 98, expected: spareInstance, spend: false },
+])("pick at $used% used with person=$person", ({ person, used, expected, spend }) =>
+  withPlanner(
+    layerFor({ readings: [reading(mainKey, used, 10), reading(spareKey, 1, 1)] }),
+    (planner) =>
+      Effect.gen(function* () {
+        const pick = { _tag: "picked", accountKey: mainKey } as const;
+        const result = yield* planner.planThreadCreate({
+          ...createInput,
+          person,
+          accountChoice: pick,
+        });
+        assert.deepEqual(result.modelSelection, selection(expected));
+        assert.deepEqual(
+          result.accountChoice,
+          spend ? { ...pick, spendKept: true } : person ? pick : { _tag: "automatic" },
+        );
+      }),
+  ),
+);
+
+it.effect.each([
+  ["missing", undefined],
+  ["stale source", { ...crossing, fromOwner: "org:other" }],
+  ["stale target", { ...crossing, toOwner: "org:other" }],
+  ["wrong account", { ...crossing, target: { _tag: "account", accountKey: spareKey } }],
+] as const)("refuses a %s crossing", ([_, answer]) =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const result = yield* Effect.flip(
+        planner.checkCrossing!({
+          modelSelection: selection(mainInstance),
+          choice: workPick,
+          poolId: poolKey,
+          crossings: answer && [answer],
+        }),
+      );
+      assert.equal(result.reason, "crossingNotAccepted");
+      const decision = yield* planner.planTurnStart(
+        turnWith({
+          accountChoice: workPick,
+          acceptedCrossings: answer ? [{ ...answer, at: now }] : [],
+        }),
+      );
+      if (decision._tag !== "refuse") return assert.fail(decision._tag);
+      assert.equal(decision.error.reason, "crossingNotAccepted");
+    }),
+  ),
+);
+
+it.effect("an accepted outside account moves by summary", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      nativeSwitch.codex = true;
+      yield* planner.checkCrossing!({
+        modelSelection: selection(mainInstance),
+        choice: workPick,
+        poolId: poolKey,
+        crossings: [crossing],
+      });
+      const decision = yield* planner.planTurnStart(
+        turnWith({ accountChoice: workPick, acceptedCrossings: [{ ...crossing, at: now }] }),
+      );
+      if (decision._tag !== "move") return assert.fail(decision._tag);
+      assert.deepEqual(decision.modelSelection, selection(workInstance));
+      assert.deepInclude(decision.record, {
+        cause: "picked",
+        reason: "pinned",
+        crossedOwner: true,
+        method: "summaryHandoff",
+      });
+    }),
+  ),
+);
+
+it.effect("an unaccepted foreign membership cannot run automatically", () => {
+  const book = bookOf();
+  const member = { ...book.memberships[0]!, accountKey: workKey };
+  return withPlanner(
+    layerFor({ book: { ...book, memberships: [member] }, readings: mainLowWeek }),
+    (planner) =>
+      Effect.gen(function* () {
+        assert.deepEqual(yield* planner.planTurnStart(turnWith({})), {
+          _tag: "wait",
+          wait: { reason: "notAllowedHere", accountKey: workKey, until: null, canSpendKept: false },
+        });
+      }),
+  );
+});
+
+it.effect.each([true, false])("a child follows its parent's current pin (pinned=%s)", (pinned) =>
+  withPlanner(
+    layerFor({
+      readings: mainLowWeek,
+      parentChoice: pinned ? { _tag: "pinned", accountKey: workKey } : { _tag: "automatic" },
+    }),
+    (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart(
+          turnWith({
+            accountChoice: { _tag: "pinned", inheritedFrom: parentId, accountKey: workKey },
+          }),
+        );
+        assert.deepEqual(
+          decision,
+          pinned
+            ? {
+                _tag: "wait",
+                wait: {
+                  reason: "crossingNeedsYes",
+                  accountKey: workKey,
+                  until: null,
+                  canSpendKept: false,
+                },
+              }
+            : { _tag: "stay", clearsMode: true },
+        );
+      }),
+  ),
+);
+
+it.effect.each([true, false])("replans when Claude memory fails (spare fails=%s)", (both) => {
+  const prepared: ProviderInstanceId[] = [];
+  return withPlanner(
+    layerFor({
+      registry: asClaude(registry()),
+      readings: mainLowWeek,
+      prepare: ({ instanceId, cwd, poolId, environmentId: env }) => {
+        assert.deepEqual([env, cwd, poolId], [environmentId, "/project", "claudeAgent:personal"]);
+        prepared.push(instanceId);
+        return instanceId === mainInstance || both
+          ? Effect.fail(new ClaudePoolMemory.PoolMemoryUnavailable({ reason: "folder" }))
+          : Effect.succeed(null);
+      },
+    }),
+    (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          thread: turnThread({}),
+          run: turnRun(),
+          isInstanceDisabled: noneDisabled,
+        });
+        assert.deepEqual(prepared, [mainInstance, spareInstance]);
+        if (both)
+          assert.deepEqual(decision, {
+            _tag: "wait",
+            assignPool: { poolId: AccountPoolKey.make("claudeAgent:personal"), from: "account" },
+            wait: {
+              reason: "memoryUnavailable",
+              accountKey: null,
+              until: null,
+              canSpendKept: false,
+            },
+          });
+        else if (decision._tag === "move")
+          assert.deepEqual(
+            [decision.record.cause, decision.modelSelection],
+            ["memoryUnavailable", selection(spareInstance)],
+          );
+        else assert.fail(decision._tag);
+      }),
+  );
+});
+
+it.effect("skips a copy without the model and a copy disabled for this project", () => {
+  const other = ProviderInstanceId.make("other");
+  const base = registry();
+  return withPlanner(
+    layerFor({
+      registry: { ...base, signIns: [...base.signIns, signIn(other, spareKey)] },
+      readings: mainAtMovePoint,
+      providers: [
+        {
+          instanceId: spareInstance,
+          enabled: true,
+          models: [{ slug: "other" }],
+        } as unknown as ServerProvider,
+      ],
+    }),
+    (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart(turnWith({}));
+        if (decision._tag !== "move") return assert.fail(decision._tag);
+        assert.deepEqual(decision.modelSelection, selection(other));
+        assert.deepEqual(
+          yield* planner.planTurnStart({
+            ...turnWith({}),
+            isInstanceDisabled: (id) => id === other,
+          }),
+          {
+            _tag: "wait",
+            wait: { reason: "limit", accountKey: mainKey, until: sessionReset, canSpendKept: true },
+          },
+        );
+      }),
+  );
+});
+
+it.effect.each([false, true])(
+  "a work-only machine respects the local boundary override=%s",
+  (override) => {
+    const base = registry();
+    const snapshot = {
+      ...base,
+      machineScope: "work" as const,
+      signIns: base.signIns.map((s) => ({
+        ...s,
+        boundaryOverride: override && s.accountKey === mainKey,
+      })),
+    };
+    return withPlanner(layerFor({ registry: snapshot, readings: mainLowWeek }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart(turnWith({}));
+        assert.deepEqual(
+          decision,
+          override
+            ? { _tag: "stay" }
+            : {
+                _tag: "wait",
+                wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
+              },
+        );
+      }),
+    );
+  },
+);
+
+it.effect("an expiring sign-in is usable until it expires", () => {
+  const base = registry();
+  const snapshot = {
+    ...base,
+    signIns: base.signIns.map((s) =>
+      s.accountKey === spareKey ? { ...s, status: "expiring" as const } : s,
+    ),
+  };
+  return withPlanner(layerFor({ registry: snapshot, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const mode = { _tag: "pinned", accountKey: spareKey } as const;
+      const plan = yield* planner.planThreadCreate({ ...createInput, accountMode: mode });
+      assert.deepEqual(plan.modelSelection, selection(spareInstance));
+    }),
+  );
+});
+
+it.effect("a new thread cannot submit a stale pool answer or change owners without a yes", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const input = { ...createInput, poolId: otherPoolKey };
+      const answer = { ...crossing, target: { _tag: "pool" as const, poolId: otherPoolKey } };
+      for (const invalid of [undefined, { ...answer, toOwner: "org:old" }]) {
+        const error = yield* Effect.flip(
+          planner.planThreadCreate({ ...input, crossings: invalid && [invalid] }),
+        );
+        assert.equal(error.reason, "crossingNotAccepted");
+      }
+      assert.deepEqual(yield* planner.planThreadCreate({ ...input, crossings: [answer] }), {
+        modelSelection: selection(workInstance),
+        accountMode: undefined,
+        accountPool: { poolId: otherPoolKey, from: "thread" },
+      });
+      // A personal account outside the company pool needs its own yes beside the pool's.
+      const outside = {
+        target: { _tag: "account" as const, accountKey: mainKey },
+        fromOwner: "org:work",
+        toOwner: "personal",
+      };
+      const picked = { ...input, accountChoice: { _tag: "picked" as const, accountKey: mainKey } };
+      for (const crossings of [[answer], [outside]]) {
+        const error = yield* Effect.flip(planner.planThreadCreate({ ...picked, crossings }));
+        assert.equal(error.reason, "crossingNotAccepted");
+      }
+      const both = yield* planner.planThreadCreate({ ...picked, crossings: [answer, outside] });
+      assert.deepEqual(both.accountPool, { poolId: otherPoolKey, from: "thread" });
+      assert.deepEqual(both.accountChoice, { _tag: "picked", accountKey: mainKey });
+      assert.deepEqual(both.modelSelection, selection(mainInstance));
+    }),
+  ),
+);
+
+it.effect("an agent cannot supply a yes or spendKept", () =>
+  withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
+    Effect.gen(function* () {
+      for (const input of [
+        { accountChoice: workPick, crossings: [crossing] },
+        {
+          accountChoice: { _tag: "picked" as const, accountKey: mainKey, spendKept: true as const },
+        },
+      ]) {
+        const error = yield* Effect.flip(
+          planner.planThreadCreate({ ...createInput, ...input, person: false }),
+        );
+        assert.equal(error.reason, "personRequired");
+      }
+    }),
+  ),
+);
+
+const removedPoolBook = (changes: Partial<AccountPoolBook> = {}): AccountPoolBook => {
+  const base = bookOf();
+  return {
+    ...base,
+    pools: base.pools.map((pool) =>
+      pool.id === poolKey ? { ...pool, existence: { ...pool.existence, removed: true } } : pool,
+    ),
+    ...changes,
+  };
+};
+const spareSignedOut = {
+  ...registry(),
+  signIns: registry().signIns.filter((row) => row.accountKey === workKey),
+};
+
+it.effect.each([
+  { name: "moves to a pool account", input: {}, to: spareInstance },
+  {
+    name: "moves with pool switching off",
+    input: { book: bookOf(registry(), false) },
+    to: spareInstance,
+  },
+  {
+    name: "moves with machine switching off",
+    input: { machineSwitchOff: true },
+    to: spareInstance,
+  },
+  { name: "waits with no account signed in", input: { registry: spareSignedOut }, to: null },
+  { name: "waits with its pool removed too", input: { book: removedPoolBook() }, to: null },
+  {
+    name: "asks before a replacement pool of another owner",
+    input: {
+      book: removedPoolBook({
+        machineDefaults: [{ environmentId, provider: "codex", poolId: otherPoolKey, stamp }],
+      }),
+    },
+    to: null,
+    reason: "crossingNeedsYes" as const,
+  },
+  {
+    name: "waits on a provider the pool is not for",
+    input: {
+      providers: [{ instanceId: unboundInstance, driver: "opencode", enabled: true } as never],
+    },
+    to: null,
+  },
+])(
+  "a signed-out copy of a saved pool cannot fall through to the unbound provider: $name",
+  ({ input, to, reason }) =>
+    withPlanner(layerFor({ readings: mainLowWeek, ...input }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          ...turnWith({ accountChoice: { _tag: "automatic" } }),
+          run: turnRun({ modelSelection: selection(unboundInstance) }),
+        });
+        if (to === null) {
+          assert.deepEqual(decision, {
+            _tag: "wait",
+            wait: {
+              reason: reason ?? "signedOut",
+              accountKey: null,
+              until: null,
+              canSpendKept: false,
+            },
+          });
+          return;
+        }
+        if (decision._tag !== "move") return assert.fail(decision._tag);
+        assert.equal(decision.modelSelection.instanceId, spareInstance);
+        assert.include(decision.record, {
+          toAccountKey: spareKey,
+          cause: "signInLost",
+          method: "summaryHandoff",
+        });
+        assert.notProperty(decision.record, "fromAccountKey");
+        assert.notProperty(decision.record, "crossedOwner");
+      }),
+    ),
+);
+
+it.effect.each([
+  { name: "runs in its account's other pool", own: true, expected: { _tag: "stay" as const } },
+  {
+    name: "waits when its account is in no pool",
+    own: false,
+    expected: {
+      _tag: "wait" as const,
+      wait: {
+        reason: "removedFromPool" as const,
+        accountKey: mainKey,
+        until: null,
+        canSpendKept: false,
+      },
+    },
+  },
+  {
+    name: "waits on its pinned account, though that has another pool",
+    own: true,
+    pinned: true,
+    expected: {
+      _tag: "wait" as const,
+      wait: {
+        reason: "removedFromPool" as const,
+        accountKey: mainKey,
+        until: null,
+        canSpendKept: false,
+      },
+    },
+  },
+])("a thread whose pool was removed $name", ({ own, pinned, expected }) => {
+  const base = bookOf();
+  const next = AccountPoolKey.make("next");
+  const removed = removedPoolBook();
+  const book = own
+    ? {
+        ...removed,
+        pools: [...removed.pools, { ...base.pools.find((row) => row.id === poolKey)!, id: next }],
+        memberships: [
+          ...base.memberships,
+          { ...base.memberships.find((row) => row.accountKey === mainKey)!, poolId: next },
+        ],
+      }
+    : removed;
+  return withPlanner(layerFor({ book, readings: [] }), (planner) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* planner.planTurnStart(
+          turnWith({
+            accountChoice: pinned ? { _tag: "pinned", accountKey: mainKey } : { _tag: "automatic" },
+          }),
+        ),
+        expected,
+      );
+    }),
+  );
+});
+
+it.effect("a removed account moves to its pool with machine switching off", () => {
+  const base = bookOf();
+  const gone = { ...existence, removed: true };
+  const book: AccountPoolBook = {
+    ...base,
+    accounts: base.accounts.map((row) => (row.key === mainKey ? { ...row, existence: gone } : row)),
+    memberships: base.memberships.map((row) =>
+      row.accountKey === mainKey ? { ...row, existence: { ...row.existence, ...gone } } : row,
+    ),
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek, machineSwitchOff: true }), (planner) =>
+    Effect.gen(function* () {
+      const decision = yield* planner.planTurnStart(
+        turnWith({ accountChoice: { _tag: "automatic" } }),
+      );
+      if (decision._tag !== "move") return assert.fail(decision._tag);
+      assert.equal(decision.modelSelection.instanceId, spareInstance);
+    }),
+  );
+});
+
+it.effect("the planner compares login owners across provider copies", () =>
+  withPlanner(layerFor({ readings: [] }), (planner) =>
+    Effect.gen(function* () {
+      assert.isTrue(yield* planner.crossesOwner!(mainInstance, workInstance));
+      assert.isFalse(yield* planner.crossesOwner!(mainInstance, spareInstance));
+    }),
+  ),
+);
+
+it.effect("a person's accepted pick outside the pool can spend the default keep", () =>
+  withPlanner(layerFor({ readings: [reading(workKey, 98, 10)] }), (planner) =>
+    Effect.gen(function* () {
+      const result = yield* planner.planThreadCreate({
+        ...createInput,
+        accountChoice: workPick,
+        person: true,
+        crossings: [crossing],
+      });
+      assert.deepEqual(result.accountChoice, { ...workPick, spendKept: true });
+      assert.deepEqual(result.modelSelection, selection(workInstance));
+    }),
+  ),
+);
+
+it.effect("a child with a foreign inherited pin waits for its own yes at creation", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const accountChoice = {
+        _tag: "pinned" as const,
+        accountKey: workKey,
+        inheritedFrom: parentId,
+      };
+      const result = yield* planner.planThreadCreate({
+        ...createInput,
+        parentPoolId: poolKey,
+        accountChoice,
+        person: false,
+      });
+      assert.deepEqual(result, {
+        accountMode: undefined,
+        modelSelection: selection(mainInstance),
+        accountChoice,
+        accountPool: { poolId: poolKey, from: "parent" },
+        wait: { reason: "crossingNeedsYes", accountKey: workKey, until: null, canSpendKept: false },
+      });
+    }),
+  ),
+);
+
+it.effect("a stale pool answer refuses the first turn after a change of owner", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const input = turnWith({
+        accountPool: { poolId: otherPoolKey, from: "thread" },
+        acceptedCrossings: [
+          {
+            target: { _tag: "pool", poolId: otherPoolKey },
+            fromOwner: "personal",
+            toOwner: "org:old",
+            at: now,
+          },
+        ],
+      });
+      const result = yield* planner.planTurnStart(input);
+      if (result._tag !== "refuse") return assert.fail(result._tag);
+      assert.equal(result.error.reason, "crossingNotAccepted");
+    }),
+  ),
+);
+
+it.effect("a project pool takes precedence over a person's default provider copy", () => {
+  const book = {
+    ...bookOf(),
+    instances: [
+      {
+        environmentId,
+        instanceId: mainInstance,
+        accountKey: mainKey,
+        poolId: poolKey,
+        stamp,
+        sharesLoginOf: null,
+      },
+    ],
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* planner.planThreadCreate({
+          ...createInput,
+          person: true,
+          projectPoolId: otherPoolKey,
+        }),
+        {
+          accountMode: undefined,
+          modelSelection: selection(workInstance),
+          accountPool: { poolId: otherPoolKey, from: "project" },
+        },
+      );
+      const pick = { _tag: "picked", accountKey: spareKey } as const;
+      const answer = {
+        target: { _tag: "account", accountKey: spareKey },
+        fromOwner: "org:work",
+        toOwner: "personal",
+      } as const;
+      const input = {
+        ...createInput,
+        person: true,
+        projectPoolId: otherPoolKey,
+        accountChoice: pick,
+      };
+      for (const poolId of [undefined, otherPoolKey]) {
+        const planned = yield* planner.planThreadCreate({ ...input, poolId, crossings: [answer] });
+        assert.deepEqual(planned.accountPool, {
+          poolId: otherPoolKey,
+          from: poolId ? "thread" : "project",
+        });
+        assert.deepEqual(planned.modelSelection, selection(spareInstance));
+        const stale = yield* Effect.flip(
+          planner.planThreadCreate({
+            ...input,
+            poolId,
+            crossings: [{ ...answer, fromOwner: "org:old" }],
+          }),
+        );
+        assert.equal(stale.reason, "crossingNotAccepted");
+      }
+    }),
+  );
+});
+
+const personalLoginBook = (changes: Partial<AccountPoolBook> = {}): AccountPoolBook => ({
+  ...bookOf(),
+  instances: [
+    {
+      environmentId,
+      instanceId: mainInstance,
+      accountKey: mainKey,
+      poolId: poolKey,
+      sharesLoginOf: null,
+      stamp,
+    },
+  ],
+  ...changes,
+});
+const inWorkProject = { ...createInput, person: false, projectPoolId: otherPoolKey };
+const workProjectPool = { poolId: otherPoolKey, from: "project" } as const;
+
+it.effect("a thread an agent creates on a personal login runs on the work project's account", () =>
+  withPlanner(layerFor({ book: personalLoginBook(), readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* planner.planThreadCreate(inWorkProject), {
+        modelSelection: selection(workInstance),
+        accountMode: undefined,
+        accountPool: workProjectPool,
+      });
+    }),
+  ),
+);
+
+it.effect("a thread an agent creates waits when the work project's account is used up", () =>
+  withPlanner(
+    layerFor({ book: personalLoginBook(), readings: [...mainLowWeek, reading(workKey, 100, 10)] }),
+    (planner) =>
+      Effect.gen(function* () {
+        const planned = yield* planner.planThreadCreate(inWorkProject);
+        assert.deepEqual(planned.accountPool, workProjectPool);
+        assert.equal(planned.wait?.reason, "limit");
+        const turn = yield* planner.planTurnStart(turnWith({ accountPool: planned.accountPool }));
+        assert.equal(turn._tag === "wait" ? turn.wait.reason : turn._tag, "limit");
+      }),
+  ),
+);
+
+it.effect("with switching off, an agent's thread on a personal login needs a yes for work", () =>
+  withPlanner(
+    layerFor({ book: personalLoginBook(), readings: mainLowWeek, machineSwitchOff: true }),
+    (planner) =>
+      Effect.gen(function* () {
+        const { accountPool } = yield* planner.planThreadCreate(inWorkProject);
+        assert.deepEqual(accountPool, workProjectPool);
+        const turn = yield* planner.planTurnStart(turnWith({ accountPool }));
+        assert.equal(turn._tag === "refuse" ? turn.error.reason : turn._tag, "crossingNotAccepted");
+      }),
+  ),
+);
+
+it.effect("an agent's thread asks before leaving a deleted project pool for another owner", () => {
+  const book = personalLoginBook({
+    pools: bookOf().pools.map((pool) =>
+      pool.id === otherPoolKey
+        ? { ...pool, existence: { ...pool.existence, removed: true } }
+        : pool,
+    ),
+    machineDefaults: [{ environmentId, provider: "codex", poolId: poolKey, stamp }],
+  });
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(planner.planThreadCreate(inWorkProject));
+      assert.equal(error.reason, "crossingNotAccepted");
+    }),
+  );
+});
+
+it.effect.each([
+  { name: "the project has no pool", projectId: ProjectId.make("project"), projectPoolId: null },
+  { name: "there is no project", projectId: undefined, projectPoolId: undefined },
+  {
+    name: "this machine does not know the project's pool",
+    projectId: undefined,
+    projectPoolId: AccountPoolKey.make("codex:elsewhere"),
+  },
+])(
+  "an agent's thread starts in its login's own pool when $name",
+  ({ projectId, projectPoolId }) => {
+    const book = personalLoginBook({
+      machineDefaults: [{ environmentId, provider: "codex", poolId: otherPoolKey, stamp }],
+    });
+    return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+      Effect.gen(function* () {
+        assert.deepEqual(
+          yield* planner.planThreadCreate({ ...inWorkProject, projectId, projectPoolId }),
+          {
+            modelSelection: selection(spareInstance),
+            accountMode: undefined,
+            accountPool: { poolId: poolKey, from: "account" },
+          },
+        );
+      }),
+    );
+  },
+);
+
+it.effect.each([{ _tag: "automatic" }, { _tag: "pinned", accountKey: workKey }] as const)(
+  "a deleted pool's replacement takes a yes from the old owner: $_tag",
+  (choice) => {
+    const base = bookOf();
+    const book = {
+      ...base,
+      pools: base.pools.map((pool) =>
+        pool.id === poolKey
+          ? { ...pool, existence: { ...pool.existence, removed: true, replacedBy: otherPoolKey } }
+          : pool,
+      ),
+    };
+    return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+      planner.checkCrossing!({
+        modelSelection: createInput.modelSelection,
+        choice,
+        keepsPin: true,
+        poolId: otherPoolKey,
+        crossings: [
+          {
+            target: { _tag: "pool", poolId: otherPoolKey },
+            fromOwner: "personal",
+            toOwner: "org:work",
+          },
+        ],
+        thread: { accountPool: personal },
+        person: true,
+      }),
+    );
+  },
+);
+
+it.effect.each([
+  ["since removed from RuCode", spareKey, "Spare"],
+  ["nobody remembers", AccountKey.make("gone"), "Account"],
+] as const)("refuses to move a thread pinned to an account %s", ([_, accountKey, name]) => {
+  const base = bookOf();
+  const book: AccountPoolBook = {
+    ...base,
+    accounts: base.accounts.map((account) =>
+      account.key === spareKey
+        ? { ...account, existence: { ...account.existence, removed: true } }
+        : account,
+    ),
+    pools: base.pools.map((pool) =>
+      pool.id === otherPoolKey ? { ...pool, settings: { ...pool.settings, name: "Work" } } : pool,
+    ),
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        planner.checkCrossing!({
+          modelSelection: selection(mainInstance),
+          choice: { _tag: "pinned", accountKey },
+          poolId: otherPoolKey,
+          keepsPin: true,
+          person: true,
+          thread: { accountPool: personal },
+        }),
+      );
+      assert.equal(error.message, `${name} is pinned to this thread. Unpin it first.`);
+    }),
+  );
+});
+
+it.effect("an unknown pool cannot silently select a default", () =>
+  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const poolId = AccountPoolKey.make("missing");
+      const error = yield* Effect.flip(
+        planner.checkCrossing!({
+          modelSelection: createInput.modelSelection,
+          choice: undefined,
+          poolId,
+        }),
+      );
+      assert.equal(error.reason, "poolNotFound");
+      const failed = yield* Effect.flip(planner.planThreadCreate({ ...createInput, poolId }));
+      assert.equal(failed.reason, "outsidePool");
+    }),
+  ),
+);
+
+it.effect.each([99, 100])(
+  "a compact turn stays below keep until exhaustion at %s percent used",
+  (used) =>
+    withPlanner(layerFor({ readings: [reading(mainKey, used, 10)] }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          ...turnWith({}),
+          run: turnRun({ message: { text: "/compact" } }),
+        });
+        assert.equal(
+          decision._tag === "move" ? decision.record.toAccountKey : decision._tag,
+          used === 99 ? "stay" : spareKey,
+        );
+      }),
+    ),
+);
+
+const workProject = ProjectId.make("project:work");
+const adapterFor = (instanceId: ProviderInstanceId) =>
+  ({
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
+  }) as ProviderAdapter.ProviderAdapter["Service"];
+
+it.effect("with the switch off, work created on a personal login is refused until a yes", () =>
+  withPlanner(layerFor({ readings: [], machineSwitchOff: true }), () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      const send = (id: string) =>
+        orchestrator.dispatch({
+          ...by,
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          messageId: MessageId.make(id),
+          text: "Start",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Work",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* send("first");
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.accountPool, { poolId: otherPoolKey, from: "project" });
+      assert.equal(thread.providerInstanceId, mainInstance);
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("yes"),
+        choice: { _tag: "picked", accountKey: mainKey },
+        crossings: [
+          {
+            target: { _tag: "account", accountKey: mainKey },
+            fromOwner: "org:work",
+            toOwner: "personal",
+          },
+        ],
+      });
+      yield* send("second");
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        runs.map((run) => [run.status, run.providerInstanceId]),
+        [
+          ["failed", mainInstance],
+          ["starting", mainInstance],
+        ],
+      );
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-turn-planner" },
+          ProviderAdapterRegistry.layerFromAdapters([
+            adapterFor(mainInstance),
+            adapterFor(workInstance),
+          ]),
+          {
+            databaseLayer: SqlitePersistence.layerMemory,
+            runEffectWorker: false,
+            settings: {
+              projectSettingsOverrides: {
+                [workProject]: { accountPools: { codex: otherPoolKey } },
+              },
+            },
+          },
+        ),
+      ),
+    ),
+  ),
+);
+
+const teamPool = AccountPoolKey.make("codex:team");
+const unpinFirst = "Spare is pinned to this thread. Unpin it first.";
+const pinnedToSpare = { _tag: "pinned", accountKey: spareKey } as const;
+const toTeam = {
+  poolId: teamPool,
+  pool: teamPool,
+  choice: pinnedToSpare,
+  refused: null,
+  yes: false,
+  sent: undefined,
+};
+
+it.effect.each([
+  { ...toTeam, name: "a pool that holds it", owner: "personal", refused: unpinFirst },
+  {
+    ...toTeam,
+    name: "another owner's pool that holds it, with a yes",
+    owner: "org:work",
+    refused: unpinFirst,
+    yes: true,
+  },
+  { ...toTeam, name: "the pool it is on", owner: "personal", poolId: poolKey, pool: poolKey },
+  {
+    ...toTeam,
+    name: "another pool together with Automatic",
+    owner: "personal",
+    sent: { _tag: "automatic" as const },
+    choice: { _tag: "automatic" as const },
+  },
+])("naming $name on a pinned thread", ({ poolId, pool, choice, owner, refused, yes, sent }) => {
+  const base = bookOf();
+  const book: AccountPoolBook = {
+    ...base,
+    pools: [
+      ...base.pools,
+      {
+        id: teamPool,
+        provider: "codex",
+        existence: { ...existence, replacedBy: null },
+        settings: { ...base.pools[0]!.settings, name: "Team", owner },
+      },
+    ],
+    memberships: [
+      ...base.memberships,
+      ...[mainKey, spareKey].map((accountKey) => ({
+        accountKey,
+        poolId: teamPool,
+        existence: { ...existence, crossingAcceptedAt: 0 },
+        settings: { order: 0, backup: false, keep: null, stamp },
+      })),
+    ],
+  };
+  const readings = [reading(mainKey, 10, 10), reading(spareKey, 100, 10)];
+  return withPlanner(layerFor({ book, readings }), () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Pinned",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("pin"),
+        choice: { _tag: "pinned", accountKey: spareKey },
+      });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "message.dispatch",
+        commandId: CommandId.make("send"),
+        messageId: MessageId.make("send"),
+        text: "Start",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const result = yield* orchestrator
+        .dispatch({
+          ...by,
+          type: "thread.account-choice.set",
+          commandId: CommandId.make("move"),
+          poolId,
+          ...(sent && { choice: sent }),
+          ...(yes && {
+            crossings: [
+              {
+                target: { _tag: "pool" as const, poolId: teamPool },
+                fromOwner: "personal",
+                toOwner: "org:work",
+              },
+            ],
+          }),
+        })
+        .pipe(Effect.result);
+      const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(result._tag, refused ? "Failure" : "Success");
+      if (result._tag === "Failure") {
+        assert.include(String((result.failure as { cause?: unknown }).cause), refused!);
+      }
+      assert.deepEqual(thread.accountChoice, choice);
+      assert.equal(thread.accountPool?.poolId, refused ? poolKey : pool);
+      if (!sent) {
+        assert.deepEqual(
+          runs.map((run) => [run.status, run.accountWait?.reason]),
+          [["queued", "pinnedLimit"]],
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-turn-planner" },
+          ProviderAdapterRegistry.layerFromAdapters([
+            adapterFor(mainInstance),
+            adapterFor(spareInstance),
+          ]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect.each([
+  { name: "after a finished turn", limited: false },
+  { name: "after a turn that used up the old account", limited: true },
+])(
+  "a pinned thread's message waits for the old account's jobs and their wake $name",
+  ({ limited }) =>
+    withPlanner(
+      layerFor({ readings: [reading(mainKey, 10, 10), reading(spareKey, 10, 10)] }),
+      () => {
+        let sweep: Effect.Effect<void> = Effect.die(
+          "The resume worker has not registered its sweep",
+        );
+        return Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const events = yield* EventSink.EventSinkV2;
+          const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+          const send = (id: string) =>
+            orchestrator.dispatch({
+              ...by,
+              type: "message.dispatch",
+              commandId: CommandId.make(id),
+              messageId: MessageId.make(id),
+              text: id,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+          const runOf = (messageId: string) =>
+            Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) =>
+              runs.find((run) => run.userMessageId === messageId)!,
+            );
+          const stateOf = (messageId: string) =>
+            Effect.map(
+              runOf(messageId),
+              (run) => [run.status, run.providerInstanceId, run.accountWait?.reason] as const,
+            );
+          const end = (messageId: string, status: "completed" | "failed" = "completed") =>
+            Effect.gen(function* () {
+              const run = yield* runOf(messageId);
+              yield* events.write({
+                events: [
+                  {
+                    id: EventId.make(`event:ended:${messageId}`),
+                    type: "run.updated",
+                    threadId,
+                    runId: run.id,
+                    occurredAt: now,
+                    payload: { ...run, status, completedAt: now },
+                  },
+                ],
+              });
+            });
+          const jobs = (...taskIds: ReadonlyArray<string>) =>
+            Effect.gen(function* () {
+              const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+              const old = providerThreads.find(
+                (entry) => entry.providerInstanceId === mainInstance,
+              )!;
+              yield* events.write({
+                events: [
+                  {
+                    id: EventId.make(`event:jobs:${taskIds.join()}`),
+                    type: "provider-thread.updated",
+                    threadId,
+                    occurredAt: now,
+                    payload: {
+                      ...old,
+                      pendingBackgroundTasks: taskIds.map((taskId) => ({
+                        taskId,
+                        kind: "command",
+                      })),
+                    },
+                  },
+                ],
+              });
+            });
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.create",
+            commandId: CommandId.make("create"),
+            projectId: workProject,
+            title: "Pinned",
+            modelSelection: selection(mainInstance),
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: "/project",
+          });
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.account-choice.set",
+            commandId: CommandId.make("pick"),
+            choice: { _tag: "picked", accountKey: mainKey },
+          });
+          yield* send("first");
+          if (limited) {
+            const first = yield* runOf("first");
+            yield* events.write({
+              events: [
+                {
+                  id: EventId.make("event:limit"),
+                  type: "turn-item.updated",
+                  threadId,
+                  occurredAt: now,
+                  payload: {
+                    id: TurnItemId.make("item:limit"),
+                    threadId,
+                    runId: first.id,
+                    nodeId: first.rootNodeId,
+                    providerThreadId: null,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 50,
+                    status: "failed",
+                    title: "Usage limit reached",
+                    startedAt: now,
+                    completedAt: now,
+                    updatedAt: now,
+                    type: "error",
+                    failure: {
+                      class: "usage_limit",
+                      message: "Plan limit reached.",
+                      code: "usageLimitExceeded",
+                      retryable: null,
+                    },
+                  },
+                },
+              ],
+            });
+          }
+          yield* end("first", limited ? "failed" : "completed");
+          yield* jobs("build", "tests");
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.account-choice.set",
+            commandId: CommandId.make("pin"),
+            choice: pinnedToSpare,
+          });
+          yield* send("second");
+          yield* sweep;
+          const waiting = ["queued", mainInstance, "backgroundWork"] as const;
+          assert.deepEqual(yield* stateOf("second"), waiting);
+
+          // The adapter keeps a finished job listed until the run that delivers its output starts.
+          yield* TestClock.adjust("1 minute");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("wake"),
+            threadId,
+            messageId: MessageId.make("wake"),
+            text: "Background activity updated",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "updated",
+              summary: "Background activity updated",
+            },
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "provider",
+          });
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("wake"), ["starting", mainInstance, undefined]);
+          yield* jobs("tests");
+          yield* end("wake");
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("second"), waiting);
+
+          yield* jobs();
+          yield* sweep;
+          if (limited) {
+            // The turn the limit stopped goes on first.
+            const { runs } = yield* orchestrator.getThreadProjection(threadId);
+            const continued = runs.find((run) => run.usageLimitContinuationOfRunId !== undefined)!;
+            assert.deepEqual(
+              [continued.status, continued.providerInstanceId],
+              ["starting", spareInstance],
+            );
+            yield* end(continued.userMessageId);
+          }
+          yield* sweep;
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("second"), ["starting", spareInstance, undefined]);
+          const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
+          const moves = turnItems.flatMap((item) =>
+            item.type === "account_switch" ? [item.runId] : [],
+          );
+          assert.lengthOf(moves, limited ? 2 : 1);
+          assert.lengthOf(new Set(moves), moves.length);
+          assert.include(moves, (yield* runOf("second")).id);
+        }).pipe(
+          Effect.provide(
+            UsageLimitRecoveryWorker.layer.pipe(
+              Layer.provide(
+                Layer.succeed(Scheduler.Scheduler, {
+                  register: <E, R>(_: string, work: Effect.Effect<void, E, R>) =>
+                    Effect.map(Effect.context<R>(), (context) => {
+                      sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+                    }),
+                }),
+              ),
+              Layer.provide(ServerSettings.layerTest()),
+              Layer.provideMerge(
+                ProviderReplayHarness.layerWithRegistry(
+                  { name: "account-turn-planner" },
+                  ProviderAdapterRegistry.layerFromAdapters([
+                    adapterFor(mainInstance),
+                    adapterFor(spareInstance),
+                  ]),
+                  { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
 );

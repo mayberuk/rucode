@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AccountKey,
+  EnvironmentId,
+  AccountPoolKey,
   ProviderDriverKind,
   ProviderInstanceId,
   type HostView,
@@ -16,6 +19,9 @@ import * as Logger from "effect/Logger";
 import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
 
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import { AccountPoolStore } from "../../accounts/pools/AccountPoolStore.ts";
+import { ServerEnvironmentIdentity } from "../../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import {
@@ -221,6 +227,7 @@ const notFound = (path: string) =>
 
 const measure = (
   input: {
+    readonly pool?: string;
     readonly platform?: NodeJS.Platform;
     readonly controlGroups?: AgentScope.AgentControlGroups | undefined | "none";
     readonly files?: World["files"];
@@ -263,7 +270,47 @@ const measure = (
       input.controlGroups === "none"
         ? undefined
         : (input.controlGroups ?? { slice: "/agents.slice", scopes });
+    const environmentId = EnvironmentId.make("here");
+    const poolId = AccountPoolKey.make("desk");
+    const stamp = { at: 1, by: environmentId };
+    const pools = Layer.mock(AccountPoolStore)({
+      read: Effect.succeed({
+        state: "ready",
+        conversion: null,
+        book: {
+          ...emptyPoolBook(),
+          instances: [
+            {
+              environmentId,
+              instanceId: ProviderInstanceId.make("claude-sezzle"),
+              accountKey: AccountKey.make("work"),
+              poolId,
+              sharesLoginOf: null,
+              stamp,
+            },
+          ],
+          pools: [
+            {
+              id: poolId,
+              provider: "claudeAgent",
+              existence: { removed: false, replacedBy: null, stamp },
+              settings: {
+                owner: "org:1",
+                name: input.pool ?? null,
+                keep: { _tag: "percent", left: 2 },
+                switchAutomatically: true,
+                stamp,
+              },
+            },
+          ],
+        },
+      }),
+    });
     const fiber = yield* sampleAccountUsage.pipe(
+      Effect.provide(pools),
+      Effect.provideService(ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
       Effect.provide(Layer.mergeAll(fileSystem, registry, store)),
       Effect.provideService(AgentScope.AgentScope, {
         ...AgentScope.AgentScope.defaultValue(),
@@ -277,6 +324,18 @@ const measure = (
   });
 
 describe("sampleAccountUsage", () => {
+  it.effect("uses the local pool name for active and idle copies", () =>
+    Effect.gen(function* () {
+      const { groups } = yield* measure({ pool: "Office" });
+      assert.deepStrictEqual(groups, {
+        kind: "account",
+        rows: [
+          { label: "Office", threads: 3, memoryBytes: 300 },
+          { label: "b@x.com", threads: 0, memoryBytes: 100 },
+        ],
+      });
+    }),
+  );
   it.effect("measures each named scope over one second and lists idle Claude accounts", () =>
     Effect.gen(function* () {
       const { groups, reads } = yield* measure();

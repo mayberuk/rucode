@@ -123,7 +123,11 @@ export function AccountSwatch({
         "grid shrink-0 place-items-center",
         size === "lg" ? "size-8 rounded-lg" : "size-5 rounded-md",
       )}
-      style={{ color, backgroundColor: `color-mix(in oklab, ${color} 20%, transparent)` }}
+      style={{
+        // Undiluted, some of these colours fall below 3:1 on their own tint.
+        color: `color-mix(in oklab, ${color} 75%, var(--foreground))`,
+        backgroundColor: `color-mix(in oklab, ${color} 20%, transparent)`,
+      }}
     >
       {glyph ? createElement(glyph, { className: size === "lg" ? "size-4" : "size-3" }) : null}
     </span>

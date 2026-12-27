@@ -21,6 +21,7 @@ import {
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import {
   AccountKey,
+  AccountPoolKey,
   defaultInstanceIdForDriver,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
@@ -87,6 +88,7 @@ import {
   type ComposerImageAttachment,
   composerFileNeedsReattach,
   hydrateImagesFromPersisted,
+  draftLaunchAccount,
   partializeComposerDraftStoreState,
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -2415,6 +2417,31 @@ describe("composerDraftStore account mode", () => {
       useComposerDraftStore.getInitialState(),
     ).draftThreadsByThreadKey[draftId];
 
+  it("carries the confirmed pool and outside pick into the first message, clearing stale answers", () => {
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-choice") });
+    const poolId = AccountPoolKey.make("home");
+    const crossing = {
+      target: { _tag: "account", accountKey: spare },
+      fromOwner: "personal",
+      toOwner: "org:work",
+    } as const;
+    const choice = { _tag: "picked", accountKey: spare } as const;
+    store().setDraftAccountChoice(draftId, { poolId });
+    store().setDraftAccountChoice(draftId, { choice, crossings: [crossing] });
+    store().setDraftThreadContext(draftId, { branch: "work" });
+    const crossings = [crossing];
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({ choice, poolId, crossings });
+    store().setDraftAccountChoice(draftId, { choice: pinSpare });
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({ choice: pinSpare, poolId, crossings });
+    store().setDraftAccountChoice(draftId, { choice: { _tag: "automatic" } });
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({ choice: { _tag: "automatic" }, poolId });
+    store().setDraftAccountChoice(draftId, { choice, crossings: [crossing] });
+    store().setDraftAccountChoice(draftId, { poolId: AccountPoolKey.make("work") });
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({ poolId: "work" });
+    store().setDraftThreadContext(draftId, { projectRef: remoteProjectRef });
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({});
+  });
+
   it("keeps a pin through workspace edits and a reload, and drops it on Automatic", () => {
     store().setProjectDraftThreadId(projectRef, draftId, { threadId: ThreadId.make("t-pin") });
     expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();
@@ -2424,6 +2451,7 @@ describe("composerDraftStore account mode", () => {
     store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
     expect(store().getDraftSession(draftId)?.accountMode).toEqual(pinSpare);
     expect(reloaded()?.accountMode).toEqual(pinSpare);
+    expect(draftLaunchAccount(reloaded())).toStrictEqual({ choice: pinSpare });
 
     store().setDraftAccountMode(draftId, { _tag: "automatic" });
     expect(store().getDraftSession(draftId)?.accountMode).toBeUndefined();

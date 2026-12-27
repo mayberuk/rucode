@@ -1,5 +1,6 @@
 import type { AgentMessage, InteractionUpdate, RunResult, SteerAckOutcome } from "@cursor/sdk";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -173,6 +174,7 @@ export const makeCursorAgentSdkProcessRunner = Effect.fn("makeCursorAgentSdkProc
           ...hostEnvironment,
           ...launch.env,
           ELECTRON_RUN_AS_NODE: "1",
+          [AGENT_SESSION_MARKER]: "1",
         };
         const wrapped = yield* agentScope.wrap({
           command: launch.command,

@@ -7,6 +7,8 @@ import {
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
+import { primaryPools } from "@t3tools/shared/accountPoolBook";
+import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
@@ -53,6 +55,12 @@ import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
+  type AccountKey,
+  ServerSettingsError,
+  type ServerProviderUsageLimits,
+  type AccountPoolSnapshot,
+  type AccountRegistryEntry,
+  type AccountRegistrySnapshot,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -338,6 +346,8 @@ import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
+import { ConfirmedLimitsSlot, clearedWindows } from "./usage/ledger/ConfirmedLimits.ts";
+import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -347,6 +357,7 @@ import * as SlackActivity from "./slack/SlackActivity.ts";
 import * as SlackService from "./slack/SlackService.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
+import * as AccountPoolStore from "./accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1334,6 +1345,27 @@ const TERMINAL_WS_RPC_TAGS = [
 ] as const;
 export const TerminalWsRpcGroup = pickServerWsRpcGroup(TERMINAL_WS_RPC_TAGS);
 
+const ACCOUNT_WS_RPC_TAGS = [
+  WS_METHODS.accountsSubscribe,
+  WS_METHODS.accountsPoolsSubscribe,
+  WS_METHODS.accountsPoolsMerge,
+  WS_METHODS.accountsPoolsEdit,
+  WS_METHODS.accountsPoolsUndoConversion,
+  WS_METHODS.accountsPoolsConvertAgain,
+  WS_METHODS.accountsPoolsDismissNotice,
+  WS_METHODS.accountsPrepareSignIn,
+  WS_METHODS.accountsReadBack,
+  WS_METHODS.accountsConfirm,
+  WS_METHODS.accountsDiscardSignIn,
+  WS_METHODS.accountsUpdate,
+  WS_METHODS.accountsRenamePool,
+  WS_METHODS.accountsSetMachineScope,
+  WS_METHODS.accountsResolveMismatch,
+  WS_METHODS.accountsSignOut,
+  WS_METHODS.accountsRecheck,
+] as const;
+const AccountWsRpcGroup = pickServerWsRpcGroup(ACCOUNT_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
@@ -1342,6 +1374,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
+  ...ACCOUNT_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1350,7 +1383,8 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
-  | (typeof TERMINAL_WS_RPC_TAGS)[number];
+  | (typeof TERMINAL_WS_RPC_TAGS)[number]
+  | (typeof ACCOUNT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -2331,6 +2365,8 @@ export const layerServerConfigWsRpc = (options: {
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const { currentSession, settingsClient, directFileAttachments } = options;
+      const poolStore = yield* Effect.serviceOption(AccountPoolStore.AccountPoolStore);
+      const registry = yield* Effect.serviceOption(AccountRegistry.AccountRegistry);
       const checkpointStore = yield* CheckpointStore.CheckpointStore;
       const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
@@ -2559,9 +2595,42 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            const previous =
+              patch.accountSwitching?.automatic === undefined
+                ? undefined
+                : (yield* serverSettings.getSettings).accountSwitching.automatic;
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            const automatic = settings.accountSwitching.automatic;
+            if (
+              previous !== undefined &&
+              previous !== automatic &&
+              Option.isSome(poolStore) &&
+              Option.isSome(registry) &&
+              currentSession.subject !== "mcp-client" &&
+              (yield* poolStore.value.read).state === "ready"
+            ) {
+              const current = yield* Stream.runHead(registry.value.subscribe());
+              if (Option.isSome(current)) {
+                yield* poolStore.value.setLocalSwitch(current.value.signIns, automatic).pipe(
+                  Effect.tapError(() =>
+                    serverSettings.updateSettings(
+                      { accountSwitching: { ...settings.accountSwitching, automatic: previous } },
+                      (latest) => Equal.equals(latest.accountSwitching, settings.accountSwitching),
+                    ),
+                  ),
+                  Effect.mapError(
+                    (cause) =>
+                      new ServerSettingsError({
+                        operation: "write-file",
+                        settingsPath: config.settingsPath,
+                        cause,
+                      }),
+                  ),
+                );
+              }
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
@@ -3452,6 +3521,91 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
+function accountForClient(
+  entry: AccountRegistryEntry,
+  selected: ReturnType<typeof primaryPools>,
+): AccountRegistryEntry {
+  const poolId = selected.get(entry.key)?.id ?? null;
+  return { ...entry, poolOverride: poolId === derivedPoolKey(entry) ? null : poolId };
+}
+
+function accountsForClient(
+  registry: AccountRegistrySnapshot,
+  { book, state }: AccountPoolSnapshot,
+): AccountRegistrySnapshot {
+  if (state === "notConverted" || state === "converting" || state === "undone")
+    return { ...registry, hasPools: true };
+  const selected = primaryPools(book);
+  const members = new Map<string, AccountKey[]>();
+  for (const [key, pool] of selected) {
+    const keys = members.get(pool.id) ?? [];
+    keys.push(key);
+    members.set(pool.id, keys);
+  }
+  return {
+    ...registry,
+    hasPools: true,
+    accounts: registry.accounts.map((entry) => accountForClient(entry, selected)),
+    pools: book.pools
+      .filter((pool) => !pool.existence.removed)
+      .map(({ id, provider, settings }) => {
+        const organizationId = settings.owner?.startsWith("org:") ? settings.owner.slice(4) : null;
+        return {
+          key: id,
+          provider,
+          scope: organizationId === null ? "personal" : "work",
+          organizationId: organizationId === "none" ? null : organizationId,
+          name: settings.name,
+          nameUpdatedAt:
+            settings.stamp.at === 0 && settings.name === null
+              ? null
+              : DateTime.makeUnsafe(settings.stamp.at),
+          accountKeys: members.get(id) ?? [],
+        };
+      }),
+  };
+}
+
+const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+  AccountWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const accounts = yield* AccountRegistry.AccountRegistry;
+      const pools = yield* AccountPoolStore.AccountPoolStore;
+      const withPool = (entry: AccountRegistryEntry, { book }: AccountPoolSnapshot) =>
+        accountForClient(entry, primaryPools(book));
+      return {
+        [WS_METHODS.accountsSubscribe]: () =>
+          Stream.zipLatestWith(accounts.subscribe(), pools.subscribe(), accountsForClient).pipe(
+            Stream.changes,
+          ),
+        [WS_METHODS.accountsPoolsSubscribe]: () => pools.subscribe(),
+        [WS_METHODS.accountsPoolsMerge]: ({ book }) => pools.merge(book),
+        [WS_METHODS.accountsPoolsEdit]: ({ edit }) =>
+          pools.edit(edit, currentSession.subject === "mcp-client" ? "agent" : "person"),
+        [WS_METHODS.accountsPoolsUndoConversion]: () => pools.undoConversion(),
+        [WS_METHODS.accountsPoolsConvertAgain]: () => pools.convertAgain(),
+        [WS_METHODS.accountsPoolsDismissNotice]: () => pools.dismissNotice(),
+        [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
+        [WS_METHODS.accountsReadBack]: (input) =>
+          Effect.zipWith(accounts.readBack(input), pools.read, (result, snapshot) => ({
+            ...result,
+            registered: result.registered && withPool(result.registered, snapshot),
+          })),
+        [WS_METHODS.accountsConfirm]: (input) =>
+          Effect.zipWith(accounts.confirm(input), pools.read, withPool),
+        [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
+        [WS_METHODS.accountsUpdate]: (input) =>
+          Effect.zipWith(accounts.update(input), pools.read, withPool),
+        [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
+        [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
+        [WS_METHODS.accountsResolveMismatch]: (input) =>
+          Effect.zipWith(accounts.resolveMismatch(input), pools.read, withPool),
+        [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
+        [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
+      };
+    }),
+  );
+
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
@@ -3476,6 +3630,7 @@ export const layerWsRpc = (
     }),
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
+    layerAccountWsRpc(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
@@ -3552,7 +3707,6 @@ export const layerWsRpc = (
           () => ReviewAskService.unavailable,
         );
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
-        const accounts = yield* AccountRegistry.AccountRegistry;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const projectActionSuggestions = yield* ProjectActionSuggestions.ProjectActionSuggestions;
@@ -3611,6 +3765,31 @@ export const layerWsRpc = (
         const usage = yield* UsageService.UsageService;
         const usageFederation = yield* UsageFederation.UsageFederation;
         const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
+        const registry = yield* AccountRegistry.AccountRegistry;
+        const confirmed = yield* ConfirmedLimitsSlot;
+        const switching = yield* Effect.serviceOption(AccountSwitchingState.AccountSwitchingState);
+        const accounts = Effect.suspend(() => Stream.runHead(registry.subscribe())).pipe(
+          Effect.map(Option.getOrUndefined),
+        );
+        const clearReset = Effect.fn("ws.clearReset")(function* (
+          accountKey: AccountKey,
+          before: ServerProviderUsageLimits | undefined,
+          after: ServerProviderUsageLimits | undefined,
+          creditId: string | undefined,
+        ) {
+          if (!confirmed.current) return;
+          const credits = before?.resetCredits;
+          const credit = credits?.options?.find(
+            (c) => c.creditId === (creditId ?? credits.nextCreditId),
+          );
+          const windows = clearedWindows({
+            credit,
+            after: after?.checkedAt === before?.checkedAt ? undefined : after,
+          });
+          if (!windows.windowIds.length && !windows.unnamed) return;
+          yield* confirmed.current.clear(accountKey, windows).pipe(Effect.ignore({ log: true }));
+          if (Option.isSome(switching)) yield* switching.value.refresh("confirmedLimit");
+        });
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -3883,17 +4062,6 @@ export const layerWsRpc = (
             }),
           [WS_METHODS.threadKeptSummary]: keptSummary,
           [WS_METHODS.issuesReact]: (input) => issues.react(input),
-          [WS_METHODS.accountsSubscribe]: () => accounts.subscribe(),
-          [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
-          [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
-          [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input),
-          [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
-          [WS_METHODS.accountsUpdate]: (input) => accounts.update(input),
-          [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
-          [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
-          [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),
-          [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
-          [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
           [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
@@ -4078,6 +4246,9 @@ export const layerWsRpc = (
                         ...(input.accountMode === undefined
                           ? {}
                           : { accountMode: input.accountMode }),
+                        ...(input.choice === undefined ? {} : { choice: input.choice }),
+                        ...(input.poolId === undefined ? {} : { poolId: input.poolId }),
+                        ...(input.crossings === undefined ? {} : { crossings: input.crossings }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -4539,7 +4710,39 @@ export const layerWsRpc = (
           [WS_METHODS.providerConsumeResetCredit]:
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (input) {
-              if ("sourceId" in input) return yield* usageLimitSources.consumeResetCredit(input);
+              if ("sourceId" in input) {
+                const hub = usageLimitSources.current.pipe(
+                  Effect.map((sources) =>
+                    sources
+                      .find((s) => s.id === input.sourceId)
+                      ?.accounts.find((a) => a.id === input.accountId),
+                  ),
+                );
+                const before = yield* hub;
+                const result = yield* usageLimitSources.consumeResetCredit(input);
+                if (
+                  result.outcome === "reset" &&
+                  before?.driver === "codex" &&
+                  before.workspaceId
+                ) {
+                  const matches = (yield* accounts)?.accounts.filter(
+                    (a) => a.provider === "codex" && a.organizationId === before.workspaceId,
+                  );
+                  const after = yield* hub;
+                  if (
+                    matches?.length === 1 &&
+                    after?.workspaceId === before.workspaceId &&
+                    after.driver === before.driver
+                  )
+                    yield* clearReset(
+                      matches[0]!.key,
+                      before.usageLimits,
+                      after.usageLimits,
+                      input.creditId,
+                    );
+                }
+                return result;
+              }
               const instance = yield* providerInstances.getInstance(input.instanceId);
               if (instance === undefined || !instance.enabled) {
                 return yield* new ProviderSetupError({
@@ -4555,7 +4758,18 @@ export const layerWsRpc = (
                   detail: "This provider does not bank reset credits.",
                 });
               }
+              const before = (yield* instance.snapshot.getSnapshot).usageLimits;
+              const login = (yield* accounts)?.signIns.find(
+                (s) =>
+                  s.instanceId === input.instanceId &&
+                  (s.status === "signedIn" || s.status === "expiring"),
+              );
               const outcome = yield* instance.consumeResetCredit(input.creditId).pipe(
+                Effect.tapError((error) =>
+                  login && error.resetApplied
+                    ? clearReset(login.accountKey, before, undefined, input.creditId)
+                    : Effect.void,
+                ),
                 Effect.mapError(
                   (error) =>
                     new ProviderSetupError({
@@ -4566,6 +4780,10 @@ export const layerWsRpc = (
                     }),
                 ),
               );
+              if (outcome === "reset" && login) {
+                const after = (yield* instance.snapshot.getSnapshot).usageLimits;
+                yield* clearReset(login.accountKey, before, after, input.creditId);
+              }
               return { outcome };
             }),
           [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),

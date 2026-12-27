@@ -25,7 +25,7 @@ import {
   switchThreadName,
 } from "./usageSwitches.logic";
 
-type NameOf = (accountKey: AccountKey) => string;
+type NameOf = (accountKey: AccountKey | undefined) => string;
 
 const threadLinkClass =
   "min-w-0 truncate rounded-sm text-foreground/80 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -217,7 +217,7 @@ export function UsageAccountSwitches({
   };
   const list = useAccountSwitchList(environmentIds, input);
   const clock = { timeZone, hour12, locale };
-  const nameOf = (key: AccountKey) => {
+  const nameOf = (key: AccountKey | undefined) => {
     const account = fleetAccount(fleet, key);
     return account === null ? gt`Unknown account` : accountDisplayLabel(account, fleet, m);
   };

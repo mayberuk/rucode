@@ -7,8 +7,10 @@ import {
   type OrchestratorMcpThreadFreshHandoffResult,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  threadAccountChoice,
   ThreadId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { freshHandoffStartPrompt, HANDOFF_FILE_CHAR_LIMIT } from "@t3tools/shared/threadHandoff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -19,12 +21,20 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import {
+  type CheckedAccountRequest,
+  checkAccountRequest,
+} from "../accounts/switching/accountRequest.ts";
 import * as ServerConfig from "../config.ts";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import {
@@ -37,9 +47,16 @@ import {
 } from "./threadAccess.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 
+import {
+  accountChoiceActor,
+  accountChoiceFailure,
+  resolveAccountChoice,
+} from "./OrchestratorMcpService.ts";
+
 const TITLE_MAX_LENGTH = 512;
 const CONTINUED_SUFFIX = " (cont.)";
 
+const isDispatchError = Schema.is(OrchestratorDispatchError);
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
 const invalid = (message: string) =>
@@ -158,6 +175,13 @@ const resolveRemoteProject = Effect.fn("ThreadFreshHandoff.resolveRemoteProject"
   );
 });
 
+const projectPools = Effect.fn("ThreadFreshHandoff.projectPools")(function* (projectId: ProjectId) {
+  const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(service)) return undefined;
+  const settings = yield* service.value.getSettings.pipe(Effect.mapError(unavailable));
+  return resolveProjectSettings(settings, projectId).settings.accountPools;
+});
+
 const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   scope: McpInvocationContext.McpInvocationScope,
   source: OrchestrationV2ThreadShell,
@@ -166,6 +190,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
     readonly title: string;
     readonly file: string;
     readonly content: string;
+    readonly account: CheckedAccountRequest;
   },
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -173,8 +198,19 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   // finds the same thread; the key already names the source thread and the file.
   const commandId = CommandId.make(`mcp:fresh-handoff:${input.key}`);
   const threadId = ThreadId.make(commandId);
+  const actor = yield* accountChoiceActor(scope);
+  const named = (yield* (yield* readCaller()).threads.hasReceipt(commandId))
+    ? {}
+    : yield* resolveAccountChoice(input.account, source.modelSelection, {
+        projectPools: yield* projectPools(source.projectId),
+        person: actor === "user",
+      });
+  // The new thread continues this work, so it stays on the pinned account until a person unpins it.
+  const keepsPin = threadAccountChoice(source)._tag === "pinned" && !named.choice && !named.poolId;
+  const account = keepsPin ? { accountFrom: source.id } : named;
   const launched = yield* launches
     .launch({
+      ...account,
       commandId,
       threadId,
       projectId: source.projectId,
@@ -202,7 +238,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
         }),
         attachments: [],
       },
-      createdBy: "agent",
+      createdBy: actor,
       creationSource: "mcp",
       // The continuation stays inside whatever link fence held the thread it continues.
       ...(source.linkOrigin === undefined ? {} : { linkOrigin: source.linkOrigin }),
@@ -219,7 +255,9 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
           ? invalid(error.message)
           : isAboveCeilingError(error.cause)
             ? invalid(error.cause.message)
-            : unavailable(),
+            : isDispatchError(error.cause)
+              ? accountChoiceFailure(dispatchFailure(error.cause))
+              : unavailable(),
       ),
     );
   const thread = launched.projection.thread;
@@ -242,6 +280,7 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     readonly content: string;
     readonly repositoryKey: string | undefined;
     readonly targetProjectId: ProjectId | undefined;
+    readonly account: CheckedAccountRequest;
   },
 ) {
   if (scope.linkedEnvironments === false) {
@@ -271,6 +310,7 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     {
       projectId,
       title: input.title,
+      ...input.account,
       message: freshHandoffStartPrompt({
         sourceTitle: source.title,
         file: input.file,
@@ -323,11 +363,19 @@ export const freshHandoff = Effect.fn("ThreadFreshHandoff.start")(function* (
   );
   const key = yield* handoffKey(source.id, absolutePath, content);
   const title = input.title ?? continuedTitle(source.title);
+  const account = yield* checkAccountRequest({
+    work: "create",
+    thread: source,
+    person: (yield* accountChoiceActor(scope)) === "user",
+    request: { account: input.account, pool: input.pool },
+    runsOn: source.providerInstanceId,
+  });
   const target = PeerForwarding.remoteTarget(scope, input.targetEnvironmentId);
   const started =
     target === undefined
-      ? yield* launchHere(scope, source, { key, title, file: absolutePath, content })
+      ? yield* launchHere(scope, source, { account, key, title, file: absolutePath, content })
       : yield* launchThere(scope, target, source, {
+          account,
           key,
           title,
           file: absolutePath,

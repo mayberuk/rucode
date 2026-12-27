@@ -39,6 +39,7 @@ import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentPro
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { checkAccountRequest } from "../accounts/switching/accountRequest.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import {
   providerOptionDescriptors,
@@ -319,7 +320,7 @@ const make = Effect.gen(function* () {
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(target.environmentId)}:${encodeURIComponent(key)}`,
       );
       const inherited = parent.thread.modelSelection;
       // A retry of a recorded task may name no model; it still resolves to that task.
@@ -332,6 +333,20 @@ const make = Effect.gen(function* () {
           }),
         ).pipe(Effect.provideService(LaunchFence.LaunchFence, launchFence));
       }
+      const namesChoice = target.account !== undefined || target.pool !== undefined;
+      const carriesChoice =
+        (namesChoice || target.providerInstanceId !== undefined) &&
+        (yield* links.resolve(target.environmentId).pipe(
+          Effect.map((peer) => peer.capabilities.threadAccountChoice === true),
+          Effect.orElseSucceed(() => false),
+        ));
+      if (namesChoice && !carriesChoice) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "The linked environment cannot take an account or pool yet. Update RuCode there, or omit both.",
+        });
+      }
       const instanceId =
         target.driverKind === undefined
           ? (target.providerInstanceId ?? inherited.instanceId)
@@ -340,6 +355,18 @@ const make = Effect.gen(function* () {
               providerInstanceId: target.providerInstanceId,
               inheritedInstanceId: inherited.instanceId,
             });
+      // A retry replays the task there, whatever account it names now.
+      const checked = yield* checkAccountRequest({
+        work: "delegate",
+        thread: parent.thread,
+        request: (yield* threads.hasReceipt(commandId))
+          ? {}
+          : { account: target.account, pool: target.pool, instanceId: target.providerInstanceId },
+        runsOn: instanceId,
+        driver: target.driverKind,
+      });
+      const account =
+        checked.account ?? (checked.pool === undefined ? checked.instanceId : undefined);
       const model =
         target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
       if (model === undefined) {
@@ -395,6 +422,8 @@ const make = Effect.gen(function* () {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+          ...(carriesChoice && account !== undefined && { account }),
+          ...(checked.pool !== undefined && { pool: checked.pool }),
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           // A remote worktree branches from the peer project's default branch, fetching only its configured remote.

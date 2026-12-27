@@ -262,6 +262,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live("refuses a localhost address while the browser ends on a code page", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished, requests, stdin } = yield* makeHarness();
+      yield* controller.start(owner, Effect.void, undefined, undefined, "client");
+      const prompt = yield* waiting;
+      const error = yield* Effect.flip(
+        controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: CALLBACK_URL }),
+      );
+      assert.strictEqual(error.operation, "complete");
+      assert.deepEqual(requests, []);
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      assert.strictEqual((yield* finished).phase, "succeeded");
+      assert.deepEqual(stdin, ["good-code\n"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live("fails without echoing a rejected code", () =>
     Effect.gen(function* () {
       const { controller, waiting, finished, changes } = yield* makeHarness();

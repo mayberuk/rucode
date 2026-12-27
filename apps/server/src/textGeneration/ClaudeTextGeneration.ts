@@ -349,6 +349,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       investigate !== undefined ||
       operation === "generateNoteWriteUp" ||
       operation === "checkNoteRepeat";
+    const handoff = operation === "generateHandoffSummary";
+    const env = handoff
+      ? { ...claudeEnvironment, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+      : claudeEnvironment;
     const settings = {
       ...(isolated
         ? isolatedSettings(
@@ -359,6 +363,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             launchArgSettings,
           )
         : launchArgSettings),
+      ...(handoff && {
+        env: { ...launchArgSettings?.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+      }),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -430,7 +437,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(isolated || operation === "generateHandoffSummary" ? ["--setting-sources", ""] : []),
+          ...(isolated || handoff ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -438,10 +445,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--permission-mode",
           "dontAsk",
         ],
-        { env: claudeEnvironment },
+        { env },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: claudeEnvironment,
+        env,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {

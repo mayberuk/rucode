@@ -94,3 +94,26 @@ it.effect("keeps a save whose directory sync fails after the rename", () =>
     expect((yield* AccountRegistryStore.open()).initial.machineScope).toBe("work");
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("restores the exact saved bytes and guards the next write against those bytes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const file = path.join(stateDir, "accounts", "registry.json");
+    const store = yield* AccountRegistryStore.open();
+    const saved = `\uFEFF${JSON.stringify(empty, null, 2)}\r\n`;
+    yield* store.write({ ...store.initial, machineScope: "work" });
+    expect(yield* store.restore(saved)).toEqual({ registry: empty, kept: 0 });
+    expect([...(yield* fs.readFile(file))]).toEqual([...new TextEncoder().encode(saved)]);
+    yield* store.write({ ...store.initial, machineScope: "personal" });
+    expect((yield* AccountRegistryStore.open()).initial).toEqual({
+      ...empty,
+      machineScope: "personal",
+    });
+    expect((yield* Effect.flip(store.restore("{"))).reason).toBe("probeFailed");
+    yield* fs.writeFileString(file, "external");
+    expect((yield* Effect.flip(store.restore(saved))).reason).toBe("probeFailed");
+    expect(yield* fs.readFileString(file)).toBe("external");
+  }).pipe(Effect.provide(layer)),
+);

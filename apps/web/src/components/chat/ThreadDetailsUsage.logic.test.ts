@@ -1,4 +1,8 @@
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -8,11 +12,14 @@ import {
   type UsageLimitSourceSnapshot,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   poolSources,
   resolveThreadDetailsLimits,
+  threadDetailsAccount,
   usageEstimateSplit,
 } from "./ThreadDetailsUsage.logic";
 
@@ -283,5 +290,158 @@ describe("usageEstimateSplit", () => {
     expect(usageEstimateSplit(estimate([{ ...window, buckets: [] }]), instanceId, "alpha")).toEqual(
       new Map(),
     );
+  });
+});
+
+it.each([
+  {
+    pinned: true,
+    // The pin already says it waits, so nothing follows it.
+    afterThat: null,
+    afterThatNote: null,
+    accountState: "Pinned",
+    from: "project",
+    poolSource: "Project default",
+  },
+  {
+    pinned: false,
+    afterThat: "Home Claude",
+    afterThatNote: "When Spare Claude is down to 2%",
+    accountState: null,
+    from: "thread",
+    poolSource: "Chosen for this thread",
+  },
+  {
+    pinned: false,
+    homeUsedUp: true,
+    afterThat: "Next is Home Claude, back Wed.",
+    afterThatNote: null,
+    accountState: null,
+    from: "thread",
+    poolSource: "Chosen for this thread",
+  },
+] as const)("shows $afterThat after a turn (pinned: $pinned)", (expected) => {
+  const homeKey = AccountKey.make("home");
+  const accountKey = AccountKey.make("spare");
+  const source = AccountPoolKey.make("old-team");
+  const poolId = AccountPoolKey.make("new-team");
+  const environmentId = EnvironmentId.make("studio");
+  const stamp = { at: 0, by: environmentId };
+  const homeBack = DateTime.makeUnsafe(now + 3_600_000);
+  const reading = (key: AccountKey, usedPercent: number, resetsAt: DateTime.Utc) => ({
+    accountKey: key,
+    providerInstanceIds: [ProviderInstanceId.make(key)],
+    activeSessions: 0,
+    lastReadingAt: DateTime.makeUnsafe(now),
+    limitedUntil: null,
+    windows: [
+      {
+        windowId: "seven_day",
+        kind: "weekly" as const,
+        label: "Week",
+        usedPercent,
+        resetsAt,
+        windowDurationMins: 10080,
+        observedAt: DateTime.makeUnsafe(now),
+        stale: false,
+        pointsPerHour: null,
+        pace: null,
+        runsOutAt: null,
+        unusedAtResetPercent: null,
+      },
+    ],
+  });
+  const settings = { owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp };
+  expect(
+    threadDetailsAccount(
+      {
+        book: {
+          ...emptyPoolBook(),
+          pools: [
+            {
+              id: source,
+              provider: "claudeAgent",
+              settings: { ...settings, name: "Old team" },
+              existence: { removed: true, replacedBy: poolId, stamp },
+            },
+            {
+              id: poolId,
+              provider: "claudeAgent",
+              settings: { ...settings, name: "New team" },
+              existence: { removed: false, replacedBy: null, stamp },
+            },
+          ],
+          accounts: [accountKey, homeKey].map((key) => ({
+            key,
+            provider: "claudeAgent",
+            kind: "plan",
+            owner: "personal",
+            existence: { removed: false, stamp },
+            settings: {
+              name: key === homeKey ? "Home Claude" : "Spare Claude",
+              icon: "house",
+              color: "#135790",
+              stamp,
+            },
+          })),
+          memberships: [accountKey, homeKey].map((key) => ({
+            poolId,
+            accountKey: key,
+            existence: { removed: false, crossingAcceptedAt: null, stamp },
+            settings: { keep: null, backup: false, order: 0, stamp },
+          })),
+        },
+        thread: {
+          accountChoice: expected.pinned ? { _tag: "pinned", accountKey } : { _tag: "automatic" },
+          accountPool: { poolId: source, from: expected.from },
+        },
+        environmentId,
+        provider: "claudeAgent",
+        parentPoolId: null,
+        projectPoolId: null,
+        currentAccountKey: accountKey,
+        lastRunEndedAt: null,
+        choiceMadeAt: null,
+        backgroundWork: false,
+        midTurnLimit: null,
+        model: null,
+        signIns: [accountKey, homeKey].map((key) => ({
+          accountKey: key,
+          instanceId: ProviderInstanceId.make(key),
+          origin: "addAccount",
+          status: "signedIn",
+          mismatchKind: null,
+          observedAccountKey: key,
+          loginExpiresAt: null,
+          boundaryOverride: false,
+          eligibleForAutomatic: true,
+          checkedAt: DateTime.makeUnsafe(now),
+        })),
+        readings:
+          "homeUsedUp" in expected
+            ? [
+                reading(homeKey, 100, homeBack),
+                reading(accountKey, 40, DateTime.makeUnsafe(now + 86_400_000)),
+              ]
+            : [],
+        turnedOff: new Set(),
+        withoutModel: new Set(),
+        withoutMemory: new Set(),
+        now: DateTime.makeUnsafe(now),
+      },
+      "Studio",
+      (at) => {
+        expect(at).toEqual(homeBack);
+        return "Wed";
+      },
+      () => "Unknown account",
+    ),
+  ).toEqual({
+    account: "Spare Claude",
+    afterThat: expected.afterThat,
+    afterThatNote: expected.afterThatNote,
+    accountState: expected.accountState,
+    pool: "New team",
+    poolSource: expected.poolSource,
   });
 });

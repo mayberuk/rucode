@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import {
   decideProviderSessionTransition,
@@ -44,6 +45,7 @@ export interface ProviderSwitchServiceV2Shape {
       "thread" | "providerSessions" | "providerThreads"
     >;
     readonly targetModelSelection: ModelSelection;
+    readonly crossedOwner?: boolean;
   }) => Effect.Effect<ProviderSwitchPlanV2, ProviderSwitchPlanError>;
 }
 
@@ -67,10 +69,11 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderSwitchServiceV2,
   Effect.gen(function* () {
+    const planner = yield* AccountTurnPlannerSlot;
     const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
     return ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
-        function* ({ projection, targetModelSelection }) {
+        function* ({ projection, targetModelSelection, crossedOwner }) {
           const current = projection.thread.modelSelection;
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
           const getMetadata = (instanceId: typeof current.instanceId) =>
@@ -97,7 +100,14 @@ export const layer: Layer.Layer<
             Option.isSome(currentInstance) &&
             Option.isSome(targetInstance) &&
             currentInstance.value.driver === targetInstance.value.driver &&
-            nativeAccountResumeOff(targetInstance.value.driver);
+            (crossedOwner ||
+              nativeAccountResumeOff(targetInstance.value.driver) ||
+              (yield* (
+                planner.current?.crossesOwner?.(
+                  current.instanceId,
+                  targetModelSelection.instanceId,
+                ) ?? Effect.succeed(false)
+              )));
           const currentSessions = projection.providerSessions
             .filter((session) => session.providerInstanceId === current.instanceId)
             .toSorted(

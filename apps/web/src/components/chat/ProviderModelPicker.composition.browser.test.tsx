@@ -1,8 +1,13 @@
 import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import type { PoolTurnInput } from "@t3tools/shared/accountPools";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
@@ -16,13 +21,20 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  accountInput,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  accountInput?: PoolTurnInput;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
       <output aria-label="Selected model">{model}</output>
       <ProviderModelPicker
         environmentId={null}
+        accountInput={accountInput}
         activeInstanceId={instanceId}
         model={model}
         lockedProvider={null}
@@ -36,7 +48,9 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             status: "ready",
             auth: { status: "authenticated" },
             checkedAt: "2026-01-01T00:00:00.000Z",
-            models: [],
+            models: accountInput
+              ? [{ slug: "original", name: "Original model", isCustom: false, capabilities: {} }]
+              : [],
             slashCommands: [],
             skills: [],
           },
@@ -59,6 +73,104 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
     </>
   );
 }
+
+it("names the account that can run the model and prevents keyboard selection when pinned elsewhere", async () => {
+  const environmentId = EnvironmentId.make("test");
+  const stamp = { by: environmentId, at: 1 };
+  const existence = { stamp, removed: false };
+  const poolId = AccountPoolKey.make("personal");
+  const home = AccountKey.make("Home"),
+    spare = AccountKey.make("Spare");
+  const keys = [home, spare];
+  const facts: PoolTurnInput = {
+    book: {
+      version: 1,
+      accounts: keys.map((key) => ({
+        key,
+        provider: "codex",
+        kind: "plan",
+        owner: "personal",
+        existence,
+        settings: { stamp, name: key, icon: "house", color: "#aaaaaa" },
+      })),
+      pools: [
+        {
+          id: poolId,
+          provider: "codex",
+          existence: { ...existence, replacedBy: null },
+          settings: {
+            name: "Personal",
+            owner: "personal",
+            switchAutomatically: true,
+            stamp,
+            keep: { _tag: "percent", left: 2 },
+          },
+        },
+      ],
+      memberships: keys.map((accountKey) => ({
+        accountKey,
+        poolId,
+        existence: { ...existence, crossingAcceptedAt: null },
+        settings: { backup: false, keep: null, order: 0, stamp },
+      })),
+      instances: [],
+      machineDefaults: [],
+    },
+    environmentId,
+    provider: "codex",
+    thread: { accountPool: { poolId, from: "thread" } },
+    currentAccountKey: home,
+    signIns: keys.map((accountKey) => ({
+      accountKey,
+      instanceId: accountKey === home ? instanceId : ProviderInstanceId.make("codex2"),
+      origin: "addAccount",
+      status: "signedIn",
+      mismatchKind: null,
+      observedAccountKey: accountKey,
+      loginExpiresAt: null,
+      boundaryOverride: false,
+      eligibleForAutomatic: true,
+      checkedAt: null,
+    })),
+    model: "original",
+    readings: [],
+    turnedOff: new Set(),
+    withoutMemory: new Set(),
+    withoutModel: new Set(),
+    now: DateTime.makeUnsafe(0),
+    projectPoolId: null,
+    parentPoolId: null,
+    lastRunEndedAt: null,
+    choiceMadeAt: null,
+    backgroundWork: false,
+    midTurnLimit: null,
+  };
+  await using screen = await render(<Picker accountInput={facts} />);
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const target = page.getByRole("option", { name: /Target model/ });
+  await expect.element(target.getByText("runs on Spare", { exact: true })).toBeVisible();
+  await screen.rerender(
+    <Picker
+      accountInput={{
+        ...facts,
+        thread: { ...facts.thread, accountChoice: { _tag: "pinned", accountKey: home } },
+      }}
+    />,
+  );
+  await expect
+    .element(
+      target.getByText("This thread is pinned to Home, which cannot use Target model.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+  await expect.element(target).toHaveAttribute("aria-disabled", "true");
+  await page.getByPlaceholder("Search models...").fill("Target");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("original");
+});
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);

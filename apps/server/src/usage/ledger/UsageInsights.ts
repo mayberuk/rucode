@@ -42,6 +42,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ConfirmedLimits from "./ConfirmedLimits.ts";
 import * as UsageLedgerStore from "./UsageLedgerStore.ts";
 
 const MINUTE_MS = 60_000;
@@ -210,6 +211,7 @@ const folderName = (folder: string) =>
 
 const make = Effect.gen(function* () {
   const store = yield* UsageLedgerStore.UsageLedgerStore;
+  const confirmations = yield* ConfirmedLimits.ConfirmedLimits;
   const accountRegistry = yield* AccountRegistry.AccountRegistry;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -370,9 +372,11 @@ const make = Effect.gen(function* () {
   const accounts = Effect.fn("UsageInsights.accounts")(function* (now: DateTime.Utc) {
     const bound = yield* boundAccounts(now);
     const active = yield* store.sessionsActiveSince(minutesBefore(now, ACTIVE_SESSION_MINUTES));
+    const live = yield* confirmations.list(now);
     const sampledSince = minutesBefore(now, USAGE_PACE_LOOKBACK_MINUTES);
     return yield* Effect.forEach(bound, ({ accountKey, instanceIds, windows: current }) =>
       Effect.map(store.limitSamples({ accountKey, since: sampledSince }), (samples) => {
+        const confirmedLimits = live.filter((limit) => limit.accountKey === accountKey);
         const readings = [...current.values()];
         const newest = readings.reduce<CurrentWindow | null>(
           (latest, reading) =>
@@ -408,13 +412,14 @@ const make = Effect.gen(function* () {
             }
             return forecastWindow(points, window, observedAt, now);
           }),
-          limitedUntil:
+          ...(confirmedLimits.length > 0 ? { confirmedLimits } : {}),
+          limitedUntil: limitedUntilFor(
             newest === null
-              ? null
-              : limitedUntilFor(
-                  { ...newest.limits, windows: readings.map(({ window }) => window) },
-                  now,
-                ),
+              ? undefined
+              : { ...newest.limits, windows: readings.map(({ window }) => window) },
+            now,
+            confirmedLimits,
+          ),
           activeSessions: active.filter((session) => session.accountKey === accountKey).length,
           lastReadingAt: newest?.observedAt ?? null,
         } satisfies UsageAccountReading;
@@ -555,8 +560,15 @@ const make = Effect.gen(function* () {
               UsageLedgerUnavailableError: () => Effect.succeed(emptyBody(request, now)),
             }),
           );
+    const expiredAllowance =
+      request._tag === "accounts" && availability.state === "ready"
+        ? yield* store
+            .expiredAllowance(now)
+            .pipe(Effect.catchTags({ UsageLedgerUnavailableError: () => Effect.succeed([]) }))
+        : [];
     return {
       environmentId,
+      ...(expiredAllowance.length > 0 ? { expiredAllowance } : {}),
       asOf: now,
       status: { ...availability, lastIngestAt: null, otelReceiver: "off" },
       body,

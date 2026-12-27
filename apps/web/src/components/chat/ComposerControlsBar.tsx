@@ -5,7 +5,8 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
-import { ComposerAccountChip, type ComposerAccount } from "./ComposerAccountChip";
+import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
+import { ComposerAccountChip, type ComposerAccount as LegacyAccount } from "./ComposerAccountChip";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -92,7 +93,7 @@ export function ComposerControlsBar(props: {
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
   /** The thread's or draft's account; null when its instance is not bound to a pooled account. */
-  account?: ComposerAccount | null;
+  account?: ComposerAccount | LegacyAccount | null;
 }) {
   const {
     environmentId,
@@ -141,7 +142,11 @@ export function ComposerControlsBar(props: {
   } = props;
   const isJarvis = isJarvisThread({ tags: useThreadShell(routeThreadRef)?.source.tags });
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
-  const account = props.account ?? null;
+  const pooled = props.account && "menu" in props.account ? props.account : null;
+  const account =
+    pooled?.menu._tag === "ready" && !pooled.menu.showChip && !pooled.offline && !pooled.error
+      ? null
+      : (props.account ?? null);
   const {
     accessDisplay,
     blockIds,
@@ -155,6 +160,9 @@ export function ComposerControlsBar(props: {
     hasAccountBlock: account !== null,
     measuredHiddenBlockCount,
   });
+  const noAccount = pooled?.menu._tag === "ready" && pooled.menu.details.account === null;
+  const accountShown =
+    pooled !== null && account !== null && !composerControlsHidden && !overflowShowsAccount;
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
@@ -188,7 +196,13 @@ export function ComposerControlsBar(props: {
     />
   );
   const accountControl =
-    account === null ? null : (
+    account === null ? null : "menu" in account ? (
+      <ComposerAccountMenu
+        account={account}
+        size={controlSize}
+        hidden={composerControlsHidden || overflowShowsAccount}
+      />
+    ) : (
       <ComposerAccountChip
         account={account}
         size={controlSize}
@@ -228,6 +242,8 @@ export function ComposerControlsBar(props: {
       lockedContinuationGroupKey={lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}
       keybindings={keybindings}
+      accountInput={pooled?.input}
+      hideAccountBadge={noAccount || accountShown}
       modelOptionsByInstance={modelOptionsByInstance}
       size={controlSize}
       triggerClassName={cn(

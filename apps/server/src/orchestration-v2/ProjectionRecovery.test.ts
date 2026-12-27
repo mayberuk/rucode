@@ -150,6 +150,46 @@ const createRun = Effect.fn(function* (
 });
 
 it.effect.each(["startup", "shutdown"] as const)(
+  "%s preserves an account wait in place and holds only the ordinary queued message",
+  (trigger) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const threadId = yield* createThread("wait");
+      const accountWait = {
+        reason: "emptyPool",
+        accountKey: null,
+        until: null,
+        canSpendKept: false,
+      } as const;
+      const ordinary = yield* createRun(threadId, "queued", { startedAt: null, queuePosition: 2 });
+      const waiting = yield* createRun(threadId, "queued", {
+        ordinal: 2,
+        startedAt: null,
+        queuePosition: 1,
+        accountWait,
+      });
+      yield* recovery.reconcile(trigger);
+      const projection = yield* projections.getThreadProjection(threadId);
+      assert.deepEqual(
+        projection.runs.map((run) => [
+          run.id,
+          run.status,
+          run.queuePosition,
+          run.queueHeld,
+          run.accountWait,
+        ]),
+        [
+          [ordinary, "queued", 2, true, undefined],
+          [waiting, "queued", 1, undefined, accountWait],
+        ],
+      );
+      assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
+      assert.deepEqual(yield* projections.getRecoveryThreadIds("account-waits"), [threadId]);
+    }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each(["startup", "shutdown"] as const)(
   "%s cancels queued buffered wakes and holds durable messages",
   (trigger) =>
     Effect.gen(function* () {

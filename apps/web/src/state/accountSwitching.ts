@@ -1,10 +1,44 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
+import {
+  type AtomCommandResult,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import {
+  resolveThreadPool,
+  signInsOutsideScope,
+  type PoolTurnInput,
+} from "@t3tools/shared/accountPools";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import type { ComposerAccount } from "../components/chat/ComposerAccountMenu";
+import type { ProviderInstanceEntry } from "../providerInstances";
+import {
+  draftLaunchAccount,
+  useComposerDraftStore,
+  type DraftId,
+  type DraftSessionState,
+  type DraftAccount,
+} from "../composerDraftStore";
+import { accountPoolCopy as copy } from "./accountPoolCopy";
+import { accountPools } from "./accountPools";
+import { useOrchestrationCommand } from "./use-orchestration-command";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentThreadShell,
+  EnvironmentThreadStructure,
+} from "@t3tools/client-runtime/state/models";
 import {
   AuthDiagnosticsReadScope,
   EnvironmentId,
   isJarvisThread,
+  type AccountSignIn,
   type AccountSwitchingSettings,
+  type AccountPoolBook,
+  type AccountPoolKey,
+  type AccountProvider,
   type ProviderInstanceId,
   type ScopedThreadRef,
   type ServerSettings,
@@ -13,8 +47,8 @@ import {
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
-import { useMessages } from "gt-react";
-import { useEffect, useRef } from "react";
+import { useMessages, mSource } from "gt-react";
+import { use, useEffect, useRef, useState } from "react";
 
 import {
   accountChipView,
@@ -31,7 +65,7 @@ import { useAccountFleet } from "./accounts";
 import { useQuietThreadShell } from "./entities";
 import { serverEnvironment } from "./server";
 import { useEnvironmentsWithScope } from "./session";
-import { environmentThreadDetails } from "./threads";
+import { environmentThreadDetails, threadEnvironment } from "./threads";
 import { refreshUsageRead, useUsageAccounts } from "./usageInsights";
 
 /** @public */
@@ -53,7 +87,7 @@ export function useUpdateAccountSwitchingSettings(): (next: AccountSwitchingSett
  * @public
  */
 export function useAccountFleetWithReadings() {
-  const { connected, fleet, load } = useAccountFleet();
+  const { connected, fleet, load, labelOf } = useAccountFleet();
   // usage.read needs diagnostics:read; asking without it fails instead of reading.
   const readable = useEnvironmentsWithScope(connected, AuthDiagnosticsReadScope);
   const environmentIds = connected
@@ -68,6 +102,9 @@ export function useAccountFleetWithReadings() {
     );
   return {
     fleet,
+    load,
+    labelOf,
+    usage: accounts,
     readings: accounts.value ?? [],
     pending: accounts.pending,
     environmentIds,
@@ -291,5 +328,247 @@ export function useDraftLaunchAccountMode(
   return {
     mode: unreadable || load.loading.includes(environmentId) ? storedMode : undefined,
     unverifiedPin: unreadable ? storedMode : undefined,
+  };
+}
+
+export function missingModelInstances(
+  entries: readonly ProviderInstanceEntry[],
+  model: string | null,
+) {
+  return new Set(
+    entries
+      .filter(
+        (entry) =>
+          model &&
+          model !== "default" &&
+          entry.models.length &&
+          !entry.snapshot.modelsIncomplete &&
+          !entry.models.some((row) => row.slug === model || row.aliases?.includes(model)),
+      )
+      .map((entry) => entry.instanceId),
+  );
+}
+
+/** The server words this refusal in English only. */
+export function pinRefusal(
+  facts: PoolTurnInput,
+  { choice, poolId }: DraftAccount,
+  m: MessageResolver = mSource,
+) {
+  const pin = facts.thread.accountChoice;
+  if (choice || !poolId || pin?._tag !== "pinned") return null;
+  if (poolId === resolveThreadPool(facts)?.poolId) return null;
+  const account = facts.book.accounts.find((row) => row.key === pin.accountKey);
+  return m(copy.errors.unpinFirst(account?.settings.name ?? m(copy.page.account)));
+}
+
+export async function saveThreadAccountChoice(
+  { environmentId, threadId }: ScopedThreadRef,
+  update: DraftAccount,
+  command: (request: {
+    environmentId: EnvironmentId;
+    input: DraftAccount & Pick<ScopedThreadRef, "threadId">;
+  }) => Promise<AtomCommandResult<unknown, unknown>>,
+  m: MessageResolver = mSource,
+  refusal: string | null = null,
+) {
+  const result = await command({ environmentId, input: { threadId, ...update } });
+  if (result._tag !== "Failure") return null;
+  return isAtomCommandOutcomeUnknown(result)
+    ? m(copy.errors.editOutcomeUnknown)
+    : (refusal ??
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        m(copy.errors.editFailed));
+}
+
+/** A draft keeps what was chosen under another provider, for switching back, but never sends it. */
+function draftAccountFor(draft: DraftAccount, book: AccountPoolBook, provider: string) {
+  const accountFits = (key: string) =>
+    (book.accounts.find((row) => row.key === key)?.provider ?? provider) === provider;
+  const poolFits = (id: string) =>
+    (book.pools.find((row) => row.id === id)?.provider ?? provider) === provider;
+  const { choice, poolId, crossings = [] } = draft;
+  const answers = crossings.filter(({ target }) =>
+    target._tag === "pool" ? poolFits(target.poolId) : accountFits(target.accountKey),
+  );
+  return {
+    ...(choice && (choice._tag === "automatic" || accountFits(choice.accountKey)) && { choice }),
+    ...(poolId && poolFits(poolId) && { poolId }),
+    ...(answers.length > 0 && { crossings: answers }),
+  };
+}
+
+export function useComposerAccounts(options: {
+  ref: ScopedThreadRef;
+  threadKey: string;
+  draftId: DraftId | null;
+  draft: DraftSessionState | null;
+  shell: EnvironmentThreadShell | null;
+  provider: string | null | undefined;
+  entries: readonly ProviderInstanceEntry[];
+  model: string | null;
+  projectPools: Partial<Record<AccountProvider, AccountPoolKey>> | undefined;
+  canOperate: boolean;
+  onManage: ComposerAccount["onManage"];
+  onSettings: () => void;
+  onChooseModel: () => void;
+}): (ComposerAccount & { draftAccount: DraftAccount }) | null {
+  const { environmentId } = options.ref;
+  const { provider, threadKey, entries, model } = options;
+  const { shell } = options;
+  const m = useMessages();
+  const minute = useNowMinute();
+  const now = DateTime.makeUnsafe(minute + ":00.000Z");
+  const registry = use(RegistryContext);
+  const pools = useAtomValue(accountPools.fleetAtom);
+  const { load, labelOf, readings, usage, environmentIds, fleet } = useAccountFleetWithReadings();
+  const snapshot = pools.machines.find(
+    (machine) => machine.environmentId === environmentId,
+  )?.snapshot;
+  const local = load.snapshots.find((row) => row.environmentId === environmentId);
+  const source = environmentPoolBook(pools, environmentId);
+  const offline =
+    snapshot === "offline" ||
+    (snapshot === "loading" && !!shell && !local && !load.loading.includes(environmentId));
+  const active =
+    (provider === "codex" || provider === "claudeAgent") &&
+    (shell ? !isJarvisThread(shell.source) : !!options.draft);
+  const ended = shell?.latestRun?.completedAt ?? null;
+  useAccountReadingsRefresh(environmentIds, active && !!source, ended);
+  const command = useOrchestrationCommand(threadEnvironment.setAccountChoice, {
+    reportFailure: false,
+  });
+  const changeDraft = useComposerDraftStore((state) => state.setDraftAccountChoice);
+  const [save, setSave] = useState<{
+    threadKey: string;
+    pending: boolean;
+    error: string | null;
+  } | null>(null);
+  if (
+    !active ||
+    snapshot === "olderVersion" ||
+    snapshot === "incompatible" ||
+    (typeof snapshot === "object" &&
+      (snapshot.state === "undone" || snapshot.state === "notConverted"))
+  )
+    return null;
+  const state =
+    snapshot === "failed" ||
+    load.failed.includes(environmentId) ||
+    usage.failedEnvironments.includes(environmentId)
+      ? "failed"
+      : !source ||
+          (!offline &&
+            (!local ||
+              typeof snapshot !== "object" ||
+              snapshot.state === "converting" ||
+              (usage.pending && !usage.value)))
+        ? "loading"
+        : "ready";
+  const raw = source ?? emptyPoolBook();
+  const book = {
+    ...raw,
+    accounts: raw.accounts.map((row) => {
+      if (row.settings.name) return row;
+      const known = fleet.accounts.find((entry) => entry.key === row.key);
+      return known
+        ? { ...row, settings: { ...row.settings, name: accountDisplayLabel(known, fleet, m) } }
+        : row;
+    }),
+  };
+  const instance = book.instances.find(
+    (row) => row.environmentId === environmentId && row.instanceId === shell?.providerInstanceId,
+  );
+  const key =
+    local?.signIns.find(
+      (row) => row.instanceId === (instance?.sharesLoginOf ?? shell?.providerInstanceId),
+    )?.accountKey ??
+    instance?.accountKey ??
+    null;
+  // Nobody can say who is signed in on an offline machine, so it goes by the accounts it last listed.
+  const signIns: ReadonlyArray<AccountSignIn> = !offline
+    ? (local?.signIns ?? [])
+    : book.instances.flatMap(({ environmentId: machine, instanceId, accountKey }) =>
+        machine === environmentId && accountKey
+          ? {
+              instanceId,
+              accountKey,
+              observedAccountKey: accountKey,
+              origin: "addAccount",
+              status: "signedIn",
+              mismatchKind: null,
+              loginExpiresAt: null,
+              boundaryOverride: false,
+              eligibleForAutomatic: true,
+              checkedAt: null,
+            }
+          : [],
+      );
+  const draft = draftAccountFor(draftLaunchAccount(options.draft), book, provider);
+  const thread = shell ?? {
+    accountChoice: draft.choice,
+    accountPool: draft.poolId ? { poolId: draft.poolId, from: "thread" as const } : undefined,
+    acceptedCrossings: draft.crossings?.map((answer) => ({ ...answer, at: now })),
+  };
+  const turnedOff = signInsOutsideScope(book, local?.machineScope ?? "any", local?.signIns ?? []);
+  for (const entry of entries) if (!entry.enabled) turnedOff.add(entry.instanceId);
+  const facts: PoolTurnInput = {
+    environmentId,
+    provider,
+    book,
+    model,
+    thread,
+    currentAccountKey: shell ? key : null,
+    signIns,
+    readings: offline ? [] : readings,
+    turnedOff,
+    withoutModel: missingModelInstances(entries, model),
+    withoutMemory: new Set(),
+    now,
+    lastRunEndedAt: ended ? DateTime.makeUnsafe(ended) : null,
+    projectPoolId: options.projectPools?.[provider] ?? null,
+    parentPoolId: null,
+    backgroundWork: backgroundWorkHoldsCompletion(shell?.pendingBackgroundTasks ?? []),
+    midTurnLimit: null,
+    choiceMadeAt: shell ? (shell.accountChoiceAt ?? null) : now,
+  };
+  const input: ComposerAccount["input"] = { ...facts, state, draft: !shell };
+  const onChange = async (update: DraftAccount) => {
+    if (offline || !options.canOperate) return;
+    const refusal = pinRefusal(facts, update, m);
+    if (!shell) {
+      setSave(refusal ? { threadKey, pending: false, error: refusal } : null);
+      if (refusal) return;
+      const pin = draft.choice?._tag === "pinned" ? { choice: draft.choice } : {};
+      changeDraft(options.draftId ?? options.ref, update.poolId ? { ...pin, ...update } : update);
+      return;
+    }
+    setSave({ threadKey, pending: true, error: null });
+    const error = await saveThreadAccountChoice(options.ref, update, command, m, refusal);
+    setSave({ threadKey, pending: false, error });
+  };
+  const current = fleet.accounts.find((row) => row.key === key);
+  return {
+    input,
+    draftAccount: draft,
+    currentName: current ? accountDisplayLabel(current, fleet, m) : undefined,
+    menu: accountMenuModel(input),
+    machine: labelOf(environmentId),
+    offline,
+    disabled:
+      offline ||
+      !options.canOperate ||
+      snapshot === "failed" ||
+      (save?.threadKey === threadKey && save.pending),
+    error: save?.threadKey === threadKey ? save.error : null,
+    onChange,
+    onManage: options.onManage,
+    onSettings: options.onSettings,
+    onChooseModel: options.onChooseModel,
+    onRetry: () => {
+      setSave(null);
+      accountPools.refresh(registry);
+      refreshUsageRead(environmentIds, { _tag: "accounts" });
+    },
   };
 }

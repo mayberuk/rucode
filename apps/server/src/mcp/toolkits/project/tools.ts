@@ -23,6 +23,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
+  orchestratorMcpAccountFields,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
@@ -186,6 +187,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   description:
     "Top-level thread. Inherits project, modes (cannot exceed yours). In-thread: pass `modelSelection`. Outside: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `t3_thread_list`. Follow: `t3_thread_read`/`t3_thread_wait`. Cite `link`.",
   parameters: Schema.Struct({
+    ...orchestratorMcpAccountFields,
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     scratch: Schema.optional(

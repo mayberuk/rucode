@@ -497,6 +497,7 @@ export const CodexDriver: ProviderDriver<
                     instanceId,
                     detail:
                       "The reset was applied, but Codex could not confirm the new limits. Refresh to check.",
+                    resetApplied: true,
                   }),
               ),
             ),

@@ -18,6 +18,11 @@ const toolAnswerJson = Schema.toCodecJson(UsageToolAnswer);
 const at = "2026-12-21T10:00:00.000Z";
 const later = "2026-12-21T15:00:00.000Z";
 const accountKey = "claudeAgent:0123456789abcdef:none";
+const expiredAllowance = [{ accountKey, resetsAt: at, leftPercent: 12.5, sampleAgeMs: 90_000 }];
+const confirmedLimits = [
+  { accountKey, windowId: null, modelIds: null, until: later, confirmedAt: at },
+  { accountKey, windowId: "seven_day_fable", modelIds: ["fable"], until: later, confirmedAt: at },
+];
 const tokens = {
   input: 10,
   cacheWrite5m: 20,
@@ -64,7 +69,8 @@ const status = {
   lastIngestAt: at,
   otelReceiver: "listening",
 };
-const machineAnswer = (body: object) => ({
+const machineAnswer = (body: object, extra = {}) => ({
+  ...extra,
   environmentId: "devbox-biruk",
   asOf: at,
   status,
@@ -97,34 +103,38 @@ const fleetRead = {
         oldestRecordAt: at,
       },
     }),
-    machineAnswer({
-      _tag: "accounts",
-      result: [
-        {
-          accountKey,
-          providerInstanceIds: ["claudeAgent"],
-          windows: [
-            {
-              windowId: "five_hour",
-              kind: "session",
-              label: "5-hour",
-              usedPercent: 40,
-              resetsAt: later,
-              windowDurationMins: 300,
-              observedAt: at,
-              stale: false,
-              pointsPerHour: 12,
-              pace: "ahead",
-              runsOutAt: null,
-              unusedAtResetPercent: 0.5,
-            },
-          ],
-          limitedUntil: null,
-          activeSessions: 1,
-          lastReadingAt: at,
-        },
-      ],
-    }),
+    machineAnswer(
+      {
+        _tag: "accounts",
+        result: [
+          {
+            accountKey,
+            providerInstanceIds: ["claudeAgent"],
+            windows: [
+              {
+                windowId: "five_hour",
+                kind: "session",
+                label: "5-hour",
+                usedPercent: 40,
+                resetsAt: later,
+                windowDurationMins: 300,
+                observedAt: at,
+                stale: false,
+                pointsPerHour: 12,
+                pace: "ahead",
+                runsOutAt: null,
+                unusedAtResetPercent: 0.5,
+              },
+            ],
+            confirmedLimits,
+            limitedUntil: null,
+            activeSessions: 1,
+            lastReadingAt: at,
+          },
+        ],
+      },
+      { expiredAllowance },
+    ),
     machineAnswer({
       _tag: "activity",
       result: {
@@ -178,6 +188,7 @@ const record = {
 const toolAnswer = {
   asOf: at,
   partial: true,
+  expiredAllowance,
   missingMachines: [{ label: "MacBook", lastSeenAt: null }],
   pools: [
     {
@@ -248,6 +259,34 @@ const toolAnswer = {
 };
 
 describe("UsageFleetRead", () => {
+  it("still reads accounts and tool answers from peers without limit history", () => {
+    const { expiredAllowance: _history, ...oldTool } = toolAnswer;
+    expect(
+      Schema.encodeSync(toolAnswerJson)(Schema.decodeSync(toolAnswerJson)(oldTool)),
+    ).toStrictEqual(oldTool);
+    const oldFleet = {
+      ...fleetRead,
+      answers: [
+        machineAnswer({
+          _tag: "accounts",
+          result: [
+            {
+              accountKey,
+              providerInstanceIds: [],
+              windows: [],
+              limitedUntil: null,
+              activeSessions: 0,
+              lastReadingAt: null,
+            },
+          ],
+        }),
+      ],
+    };
+    expect(
+      Schema.encodeSync(fleetReadJson)(Schema.decodeUnknownSync(fleetReadJson)(oldFleet)),
+    ).toStrictEqual(oldFleet);
+  });
+
   it("keeps every answer and its tag", () => {
     const decoded = Schema.decodeUnknownSync(fleetReadJson)(fleetRead);
 

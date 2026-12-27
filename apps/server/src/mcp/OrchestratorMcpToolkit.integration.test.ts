@@ -3,11 +3,17 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountPoolBook,
+  type AccountSignInStatus,
   CommandId,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   isProviderNativeSubagentThread,
   MessageId,
   type ModelSelection,
+  OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
@@ -19,12 +25,15 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   decodeProviderReplayNdjson,
   materializeReplayTranscriptWorkspace,
 } from "@t3tools/provider-testing/replayTranscript";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -35,6 +44,10 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
+import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
+import * as ClaudePoolMemory from "../accounts/pools/ClaudePoolMemory.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -43,7 +56,10 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
@@ -77,6 +93,7 @@ const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadVie
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
+const decodeCreateThreadsResult = Schema.decodeUnknownEffect(OrchestratorMcpCreateThreadsResult);
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
@@ -852,5 +869,352 @@ describe("orchestrator MCP toolkit", () => {
         expect(fork.thread.forkedFrom).toMatchObject({ threadId: delegated.childThreadId });
       }).pipe(Effect.provide(layerTest));
     }),
+  );
+});
+
+const askedInstanceId = ProviderInstanceId.make("claudeAgent_account_3");
+const spareInstanceId = ProviderInstanceId.make("claudeAgent_account_4");
+const askedKey = AccountKey.make("account:asked");
+const spareKey = AccountKey.make("account:spare");
+const claudePool = AccountPoolKey.make("claudeAgent:personal");
+const claudeModel = "claude-sonnet-5";
+
+interface AccountCase {
+  readonly name: string;
+  readonly asked?: AccountSignInStatus;
+  readonly askedUsed?: number;
+  readonly spareUsed?: number;
+  readonly withoutPlanner?: boolean;
+  readonly used: ProviderInstanceId;
+  readonly notice: string | undefined;
+}
+
+const accountSnapshot = (entry: AccountCase, environmentId: EnvironmentId) => {
+  const at = DateTime.makeUnsafe("2026-12-27T00:00:00.000Z");
+  const resetsAt = DateTime.makeUnsafe("2099-01-01T00:00:00.000Z");
+  const stamp = { at: 0, by: environmentId };
+  const existence = { removed: false, stamp };
+  const accounts = [
+    { key: askedKey, instanceId: askedInstanceId, used: entry.askedUsed ?? 10 },
+    { key: spareKey, instanceId: spareInstanceId, used: entry.spareUsed ?? 10 },
+  ];
+  const book: AccountPoolBook = {
+    version: 1,
+    accounts: accounts.map(({ key }) => ({
+      key,
+      owner: "personal",
+      kind: "plan",
+      provider: "claudeAgent",
+      existence,
+      settings: { name: key, icon: "house", color: "#9a5bd8", stamp },
+    })),
+    pools: [
+      {
+        id: claudePool,
+        provider: "claudeAgent",
+        existence: { ...existence, replacedBy: null },
+        settings: {
+          name: null,
+          owner: "personal",
+          keep: { _tag: "percent", left: 2 },
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+    ],
+    memberships: accounts.map(({ key }) => ({
+      accountKey: key,
+      poolId: claudePool,
+      existence: { ...existence, crossingAcceptedAt: null },
+      settings: { order: 0, backup: false, keep: null, stamp },
+    })),
+    machineDefaults: [],
+    instances: accounts.map(({ key, instanceId }) => ({
+      environmentId,
+      instanceId,
+      accountKey: key,
+      poolId: claudePool,
+      sharesLoginOf: null,
+      stamp,
+    })),
+  };
+  const statusOf = (instanceId: ProviderInstanceId) =>
+    instanceId === askedInstanceId ? (entry.asked ?? "signedIn") : "signedIn";
+  return {
+    registry: {
+      environmentId,
+      machineScope: "any" as const,
+      accounts: [],
+      pools: [],
+      signIns: accounts.map(({ key, instanceId }) => ({
+        instanceId,
+        accountKey: key,
+        origin: "addAccount" as const,
+        status: statusOf(instanceId),
+        mismatchKind: null,
+        observedAccountKey: null,
+        loginExpiresAt: null,
+        boundaryOverride: false,
+        eligibleForAutomatic: statusOf(instanceId) === "signedIn",
+        checkedAt: at,
+      })),
+    },
+    book,
+    providers: [],
+    readings: accounts.map(({ key, used }) => ({
+      accountKey: key,
+      providerInstanceIds: [],
+      windows: [
+        {
+          windowId: "weekly",
+          kind: "weekly" as const,
+          label: "Weekly",
+          usedPercent: used,
+          resetsAt,
+          windowDurationMins: 10_080,
+          observedAt: at,
+          stale: false,
+          pointsPerHour: null,
+          pace: null,
+          runsOutAt: null,
+          unusedAtResetPercent: null,
+        },
+      ],
+      limitedUntil: null,
+      activeSessions: 0,
+      lastReadingAt: at,
+    })),
+    settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+    readAt: at,
+  };
+};
+
+const runAccountCase = (entry: AccountCase, tool: "delegate_task" | "create_threads") =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("environment:mcp-accounts");
+    const cwd = yield* checkpointWorkspace("mcp-account-notice");
+    const providerInstances = Object.fromEntries(
+      [askedInstanceId, spareInstanceId].map((instanceId) => [
+        instanceId,
+        { driver: ProviderDriverKind.make("claudeAgent"), enabled: true, config: {} },
+      ]),
+    );
+    const settings = { providerInstances };
+    let live: AccountCase = { name: "parent start", used: spareInstanceId, notice: undefined };
+    const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
+    const layerAdapterRegistry = ProviderAdapterRegistry.layerFromAdapters(
+      [askedInstanceId, spareInstanceId].map(
+        (instanceId) =>
+          ({
+            instanceId,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+            planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+            openSession: () => Effect.die("The effect worker is off"),
+          }) as unknown as ProviderAdapter.ProviderAdapter["Service"],
+      ),
+    );
+    const layerThreads = ThreadManagementService.layer.pipe(
+      Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provideMerge(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
+      ),
+      Layer.provideMerge(
+        Layer.merge(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "mcp-account-notice" },
+            layerAdapterRegistry,
+            { databaseLayer: layerDatabase, runEffectWorker: false, settings },
+          ),
+          ServerSettings.layerTest(settings),
+        ),
+      ),
+      Layer.provideMerge(layerDatabase),
+    );
+    const layerSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
+      Layer.provideMerge(
+        PeerMcpClient.layer.pipe(
+          Layer.provideMerge(PeerLinks.layer),
+          Layer.provide(FetchHttpClient.layer),
+        ),
+      ),
+      Layer.provideMerge(
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironment,
+          ServerEnvironment.ServerEnvironment.of({
+            getEnvironmentId: Effect.succeed(environmentId),
+            getDescriptor: Effect.succeed(descriptorOf(environmentId, "MCP accounts")),
+          }),
+        ),
+      ),
+      Layer.provideMerge(
+        ServerSecretStore.layer.pipe(
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-accounts-" }).pipe(
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+      Layer.provideMerge(layerThreads),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+    const layerPlanner = entry.withoutPlanner
+      ? Layer.empty
+      : AccountTurnPlanner.layerWithServices.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ProjectionStore.layer,
+              ProjectStore.layer,
+              UsageLedgerStore.layer,
+              Layer.succeed(ClaudePoolMemory.ClaudePoolMemory, {
+                prepare: () => Effect.succeed(null),
+              }),
+              Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
+                snapshot: Effect.sync(() => accountSnapshot(live, environmentId)),
+                refresh: () => Effect.die("unused"),
+              }),
+              ServerSettings.layerTest(settings),
+              SecureRandom.layerWebCrypto,
+            ).pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layer)),
+          ),
+        );
+    const layerTest = Layer.mergeAll(McpHttpServer.layerOrchestratorToolkit, layerPlanner).pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provide(layerAdapterRegistry.pipe(Layer.provide(McpProviderSessions.layer))),
+      Layer.provide(
+        ProviderRegistryMock.layer(
+          [askedInstanceId, spareInstanceId].map((instanceId) => ({
+            ...codexProviderSnapshot,
+            instanceId,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            models: [{ slug: claudeModel, name: claudeModel, isCustom: false, capabilities: null }],
+          })),
+        ),
+      ),
+      Layer.provideMerge(layerSupport),
+    );
+
+    return yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const server = yield* McpServer.McpServer;
+      const parentSelection = { instanceId: spareInstanceId, model: claudeModel };
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:accounts:create"),
+        threadId: parentThreadId,
+        projectId,
+        title: "Accounts parent",
+        modelSelection: parentSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:accounts:start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("message:accounts:start"),
+        text: parentPrompt,
+        attachments: [],
+        modelSelection: parentSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      live = entry;
+      const target = { providerInstanceId: askedInstanceId, model: claudeModel };
+      const call = yield* server
+        .callTool({
+          name: tool,
+          arguments:
+            tool === "delegate_task"
+              ? { task: delegatedPrompt, target, mode: "async" }
+              : { threads: [{ prompt: delegatedPrompt, target }] },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            environmentId,
+            requestNamespace: "mcp-accounts",
+            thread: {
+              threadId: parentThreadId,
+              providerSessionId: "mcp-accounts",
+              providerInstanceId: spareInstanceId,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration" as const]),
+            issuedAt: 1,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const reply =
+        tool === "delegate_task"
+          ? yield* decodeDelegateTaskResult(call.structuredContent)
+          : (yield* decodeCreateThreadsResult(call.structuredContent)).threads[0]!;
+      const childThreadId = "taskId" in reply ? localChild(reply.childThreadId) : reply.threadId;
+      const run = (yield* orchestrator.getThreadProjection(childThreadId)).runs.at(-1)!;
+      expect(run.providerInstanceId).toBe(entry.used);
+      expect(reply.providerInstanceId).toBe(entry.used);
+      expect(reply.accountNotice).toBe(entry.notice);
+    }).pipe(Effect.provide(layerTest));
+  }).pipe(
+    Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    Effect.scoped,
+  );
+
+const askedAndMoved = (reason: string) =>
+  `Asked for ${askedInstanceId} but using ${spareInstanceId}: ${askedInstanceId} ${reason}.`;
+
+const accountCases: ReadonlyArray<AccountCase> = [
+  { name: "a usable account", used: askedInstanceId, notice: undefined },
+  {
+    name: "an account at its limit",
+    askedUsed: 100,
+    used: spareInstanceId,
+    notice: askedAndMoved("is at its usage limit"),
+  },
+  {
+    name: "an account down to its kept usage",
+    askedUsed: 99,
+    used: spareInstanceId,
+    notice: askedAndMoved("has only the usage its pool keeps in reserve"),
+  },
+  {
+    name: "a signed-out account",
+    asked: "signedOut",
+    used: spareInstanceId,
+    notice: askedAndMoved("is not signed in"),
+  },
+  {
+    name: "an account whose sign-in is not checked",
+    asked: "unknown",
+    used: spareInstanceId,
+    notice: askedAndMoved("has not had its sign-in checked yet"),
+  },
+  {
+    name: "an account signed in as another",
+    asked: "mismatch",
+    used: spareInstanceId,
+    notice: askedAndMoved("is signed in as a different account"),
+  },
+  {
+    name: "a pool with every account at its limit",
+    askedUsed: 100,
+    spareUsed: 100,
+    used: askedInstanceId,
+    notice: `Asked for ${askedInstanceId}; the run is on ${askedInstanceId} but waiting to start: ${askedInstanceId} is at its usage limit.`,
+  },
+  { name: "no account pools", withoutPlanner: true, used: askedInstanceId, notice: undefined },
+];
+
+describe.each(["delegate_task", "create_threads"] as const)("%s on a named account", (tool) => {
+  it.live.each(accountCases)("says where the child runs for $name", (entry) =>
+    runAccountCase(entry, tool),
   );
 });

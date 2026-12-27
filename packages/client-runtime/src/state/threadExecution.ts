@@ -551,7 +551,13 @@ export function deriveThreadStructureRuntime(
   const activeRunId =
     latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
   const failureItem = latestRootProviderFailureItem(latestRunProjection, projection.turnItems);
-  const activityStatus = (liveActivityRun ?? latestRunProjection)?.status ?? "idle";
+  // A queued message waiting for an account is not work starting up.
+  const accountWaiting =
+    liveActivityRun === null &&
+    projection.runs.some((run) => run.status === "queued" && run.accountWait);
+  const activityStatus = accountWaiting
+    ? "idle"
+    : ((liveActivityRun ?? latestRunProjection)?.status ?? "idle");
   return {
     status: usageLimitedRun
       ? "failed"

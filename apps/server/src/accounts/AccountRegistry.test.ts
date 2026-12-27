@@ -3,18 +3,23 @@ import { expect, it, vi } from "@effect/vitest";
 import {
   AccountKey,
   AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   ProviderSetupError,
+  RunId,
+  ThreadId,
   type ProviderAuthState,
   type ServerProvider,
   type ServerSettings,
   type AccountRegistrySnapshot,
 } from "@t3tools/contracts";
+import { primaryPools } from "@t3tools/shared/accountPoolBook";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,15 +36,26 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { ProviderInstanceRegistryMutator } from "../provider/ProviderInstanceRegistryMutator.ts";
+import { ServerActivation } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
+import * as UsageInsights from "../usage/ledger/UsageInsights.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "./AccountRegistry.ts";
 import * as AccountRegistryStore from "./AccountRegistryStore.ts";
+import * as AccountPoolStore from "./pools/AccountPoolStore.ts";
+import * as PoolConversionRun from "./pools/poolConversionRun.ts";
 import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
+import * as ClaudePoolMemory from "./pools/ClaudePoolMemory.ts";
+import * as AccountSwitchingState from "./switching/AccountSwitchingState.ts";
+import * as AccountTurnPlanner from "./switching/AccountTurnPlanner.ts";
+import * as ClaudeTranscriptOverlay from "./switching/ClaudeTranscriptOverlay.ts";
 
 const instanceId = ProviderInstanceId.make("claudeAgent_account_1");
 const codexId = ProviderInstanceId.make("codex");
@@ -81,7 +97,7 @@ const entry = {
   poolOverride: null,
   createdAt: now,
   updatedAt: now,
-};
+} as const;
 const binding = { accountKey, origin: "addAccount", boundaryOverride: false, boundAt: now };
 const provider = (id: ProviderInstanceId): ServerProvider => ({
   instanceId: id,
@@ -112,6 +128,7 @@ const start = Effect.fn("test.start")(function* (
   initial: readonly ServerProvider[] = [],
   configuredInstances: ServerSettings["providerInstances"] = {},
   logout?: ProviderAuthService.ProviderAuthService["Service"]["logout"],
+  convertOnStart = false,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -139,11 +156,12 @@ const start = Effect.fn("test.start")(function* (
   ]);
   const started = yield* Deferred.make<void>();
   const release = yield* Deferred.make<void>();
-  let pause = false;
+  let pause: boolean | ProviderInstanceId = false;
   let active = 0;
   let afterLogout: Effect.Effect<void> = Effect.void;
   const context = yield* Layer.build(
-    AccountRegistry.layer.pipe(
+    AccountRegistry.layer({ convertOnStart }).pipe(
+      Layer.provide(PoolConversionRun.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           Settings.layerTest({
@@ -168,7 +186,7 @@ const start = Effect.fn("test.start")(function* (
                 const result = results.get(id);
                 if (!result) throw new Error("Unexpected provider instance");
                 probes.push(id);
-                if (pause) {
+                if (pause === true || pause === id) {
                   expect(++active).toBe(1);
                   yield* Deferred.succeed(started, undefined);
                   yield* Deferred.await(release);
@@ -220,7 +238,9 @@ const start = Effect.fn("test.start")(function* (
   const snapshot = (accept: (s: AccountRegistrySnapshot) => boolean = () => true) =>
     registry.subscribe().pipe(Stream.filter(accept), Stream.runHead, Effect.map(Option.getOrThrow));
   return {
+    context,
     registry,
+    pools: Context.get(context, AccountPoolStore.AccountPoolStore),
     settings,
     results,
     probes,
@@ -238,8 +258,8 @@ const start = Effect.fn("test.start")(function* (
     prepare: registry.prepareSignIn({ provider: "claudeAgent" }),
     publish: (batch: readonly ServerProvider[]) =>
       SubscriptionRef.set(providers, batch).pipe(Effect.andThen(Queue.offer(changes, batch))),
-    pause: () => {
-      pause = true;
+    pause: (id?: ProviderInstanceId) => {
+      pause = id ?? true;
     },
     afterLogout: (effect: Effect.Effect<void>) => {
       afterLogout = effect;
@@ -429,7 +449,19 @@ it.effect(
         accentColor: "#4f7ee0",
       });
       expect(yield* Deferred.isDone(t.stopped)).toBe(false);
+      const before = (yield* t.pools.read).book;
+      expect(before.accounts[0]?.settings).toEqual({
+        name: "Spare",
+        icon: "leaf",
+        color: "#4f7ee0",
+        stamp: { at: 60000, by: environmentId },
+      });
+      expect(before.pools[0]?.settings.name).toBe("Pro");
       yield* t.registry.signOut({ instanceId });
+      const after = (yield* t.pools.read).book;
+      expect(after.accounts).toEqual(before.accounts);
+      expect(after.memberships).toEqual(before.memberships);
+      expect(after.instances.map((row) => row.accountKey)).toEqual([null]);
       expect(yield* Deferred.isDone(t.stopped)).toBe(true);
       expect(t.calls).toEqual(["logout"]);
       expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
@@ -490,41 +522,417 @@ it.effect("requires the machine override independently of the chosen pool and re
   }).pipe(Effect.provide(layer)),
 );
 
+const custom = AccountPoolKey.make("opaque");
+const localStamp = { at: 0, by: environmentId };
+const ownerPool = {
+  id: custom,
+  provider: "claudeAgent",
+  existence: { removed: false, replacedBy: null, stamp: localStamp },
+  settings: {
+    name: "Personal",
+    owner: "personal",
+    switchAutomatically: true,
+    keep: { _tag: "percent", left: 2 },
+    stamp: localStamp,
+  },
+} as const;
+const companyPool = {
+  ...ownerPool,
+  id: workPool,
+  settings: { ...ownerPool.settings, name: "Work", owner: "org:1" },
+};
+const oldKey = AccountPoolKey.make("retired");
+const replaced = {
+  ...ownerPool,
+  id: oldKey,
+  existence: { removed: true, replacedBy: custom, stamp: localStamp },
+};
+const member = {
+  poolId: poolKey,
+  accountKey,
+  existence: { removed: false, crossingAcceptedAt: null, stamp: localStamp },
+  settings: { backup: false, order: 0, keep: null, stamp: localStamp },
+};
+
+it.effect("pool regression follows replacements and stops at a cycle", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { book } = yield* t.pools.read;
+    const first = {
+      ...replaced,
+      id: poolKey,
+      existence: { ...replaced.existence, replacedBy: oldKey },
+    };
+    const select = (end: typeof custom) =>
+      primaryPools({
+        ...book,
+        pools: [
+          first,
+          { ...replaced, existence: { ...replaced.existence, replacedBy: end } },
+          ownerPool,
+        ],
+      }).get(accountKey)?.id;
+    expect(select(custom)).toBe(custom);
+    expect(select(poolKey)).toBeUndefined();
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pool regression imports a login added by an older server", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.pools.merge({ ...(yield* t.pools.read).book, pools: [ownerPool] });
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      accounts: {
+        [accountKey]: {
+          ...entry,
+          provider: "claudeAgent",
+          planKind: "individual",
+          icon: "star",
+          scope: "personal",
+        },
+      },
+      bindings: { [instanceId]: { ...binding, origin: "adopted" } },
+    });
+    const again = yield* start();
+    const { book } = yield* again.pools.read;
+    expect(primaryPools(book).get(accountKey)?.id).toBe(custom);
+    expect(book.instances).toMatchObject([{ instanceId, accountKey, poolId: custom }]);
+    yield* again.registry.update({ accountKey, label: "Edited" });
+    expect((yield* again.pools.read).book.accounts[0]?.settings.name).toBe("Edited");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pool regression signs out on the first external file change", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const file = t.path.join(t.stateDir, "accounts", "pools.json");
+    yield* t.fs.writeFileString(file, "{");
+    yield* t.registry.signOut({ instanceId });
+    expect((yield* t.disk).bindings).toEqual({});
+    expect((yield* t.pools.read).state).toBe("readOnly");
+    expect(yield* t.fs.readFileString(file)).toBe("{");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["confirm", "update"] as const)(
-  "%s requires consent to cross pool scope and the derived pool clears it",
+  "%s follows replacement keys and never treats the legacy override as crossing consent",
   (method) =>
     Effect.gen(function* () {
       const t = yield* start();
       yield* t.prepare;
-      if (method === "update") yield* t.registry.confirm(confirm);
-      const move = (poolOverride: boolean) =>
+      yield* t.pools.merge({
+        ...(yield* t.pools.read).book,
+        pools: [companyPool, replaced, ownerPool],
+      });
+      if (method === "update") yield* t.registry.confirm({ ...confirm, poolKey: custom });
+      const move = (target: typeof poolKey, poolOverride: boolean) =>
         method === "confirm"
-          ? t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride })
-          : t.registry.update({ accountKey, poolKey: workPool, poolOverride });
-      const before = yield* t.disk;
-      expect((yield* Effect.flip(move(false))).reason).toBe("outsidePoolBoundary");
-      if (method === "update") {
-        expect(
-          (yield* Effect.flip(t.registry.update({ accountKey, poolKey: workPool }))).reason,
-        ).toBe("outsidePoolBoundary");
+          ? t.registry.confirm({ ...confirm, poolKey: target, poolOverride })
+          : t.registry.update({ accountKey, poolKey: target, poolOverride });
+      for (const [target, override] of [
+        [workPool, true],
+        [workPool, false],
+        [oldKey, true],
+      ] as const) {
+        expect(yield* move(target, override)).toEqual(entry);
+        expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+        expect((yield* t.pools.read).book.memberships).toEqual([
+          {
+            ...member,
+            poolId: custom,
+            existence: { ...member.existence, stamp: { ...localStamp, at: 1 } },
+            settings: { ...member.settings, stamp: { ...localStamp, at: 1 } },
+          },
+        ]);
       }
-      expect(yield* t.disk).toEqual(before);
-      const moved = { ...entry, scope: "work", poolOverride: workPool };
-      expect(yield* move(true)).toEqual(moved);
-      expect((yield* t.disk).accounts).toEqual({ [accountKey]: moved });
-      expect((yield* t.snapshot()).pools).toEqual([
+      const disk = JSON.parse(
+        yield* t.fs.readFileString(t.path.join(t.stateDir, "accounts", "registry.json")),
+      );
+      expect(Object.keys(disk).sort()).toEqual([
+        "accounts",
+        "bindings",
+        "machineScope",
+        "pending",
+        "poolNames",
+        "version",
+      ]);
+      expect(disk.poolNames).toEqual({});
+      expect((yield* t.snapshot()).pools.map((p) => p.key)).toEqual([poolKey]);
+      yield* t.registry.renamePool({ poolKey: oldKey, name: "New" });
+      expect((yield* t.pools.read).book.pools.find((p) => p.id === custom)?.settings.name).toBe(
+        "New",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "uses the login's own organization for missing and cross-company targets despite matching work scopes",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      t.results.set(instanceId, { ...login, plan: "team", organizationId: "2" });
+      const own = { ...ownerPool, settings: { ...ownerPool.settings, owner: "org:2" } };
+      yield* t.pools.merge({ ...(yield* t.pools.read).book, pools: [companyPool, own] });
+      yield* t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride: true });
+      yield* t.registry.update({
+        accountKey,
+        poolKey: AccountPoolKey.make("missing"),
+        poolOverride: true,
+      });
+      const book = (yield* t.pools.read).book;
+      expect(book.accounts.map((a) => a.owner)).toEqual(["org:2"]);
+      expect(
+        book.memberships.map((m) => [m.poolId, m.accountKey, m.existence.crossingAcceptedAt]),
+      ).toEqual([[custom, accountKey, null]]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a legacy label change cannot bring back an account removed on another machine", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.registry.confirm(confirm);
+    const { book } = yield* t.pools.read;
+    const existence = { removed: true, stamp: { at: 42, by: EnvironmentId.make("other") } };
+    yield* t.pools.merge({ ...book, accounts: [{ ...book.accounts[0]!, existence }] });
+    expect((yield* Effect.flip(t.registry.update({ accountKey, label: "New" }))).reason).toBe(
+      "unknownAccount",
+    );
+    expect((yield* t.pools.read).book.accounts).toEqual([{ ...book.accounts[0]!, existence }]);
+    expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+    yield* t.registry.confirm(confirm);
+    expect((yield* t.pools.read).book.accounts[0]?.existence).toEqual({
+      removed: false,
+      stamp: { at: 43, by: environmentId },
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "refuses a mirrored edit before saving either file if the registry changed outside the server",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      const file = t.path.join(t.stateDir, "accounts", "registry.json");
+      yield* t.fs.writeFileString(file, "{");
+      const result = yield* Effect.flip(
+        t.pools.edit(
+          { _tag: "updateAccount", accountKey, name: "Other", icon: "gem", color: "#112233" },
+          "person",
+        ),
+      );
+      expect(result.reason).toBe("bookReadOnly");
+      expect(yield* t.fs.readFileString(file)).toBe("{");
+      expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "pools.json"))).toBe(false);
+      expect((yield* t.pools.read).book.accounts[0]?.settings).toEqual({
+        name: "Main",
+        color: entry.color,
+        icon: "star",
+        stamp: localStamp,
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "derives a previously moved organization login from its plan and preserves its old group",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* AccountRegistryStore.open();
+      yield* store.write({
+        ...store.initial,
+        accounts: {
+          [accountKey]: {
+            ...entry,
+            provider: "claudeAgent",
+            icon: "star",
+            scope: "personal",
+            planKind: "organization",
+            organizationId: "acme",
+            plan: "team",
+            poolOverride: poolKey,
+            updatedAt: DateTime.makeUnsafe(99),
+          },
+        },
+        poolNames: { [poolKey]: { name: "Home", updatedAt: now } },
+      });
+      const t = yield* start();
+      const { book, state } = yield* t.pools.read;
+      expect(state).toBe("notConverted");
+      expect(book.accounts.map((a) => a.owner)).toEqual(["org:acme"]);
+      expect(book.pools).toEqual([
+        { ...ownerPool, id: poolKey, settings: { ...ownerPool.settings, name: "Home" } },
+      ]);
+      expect(book.memberships).toEqual([
         {
-          key: workPool,
-          provider: "claudeAgent",
-          scope: "work",
-          organizationId: "1",
-          name: null,
-          nameUpdatedAt: null,
-          accountKeys: [accountKey],
+          ...member,
+          existence: { ...member.existence, crossingAcceptedAt: 99 },
+          settings: { ...member.settings, backup: true, keep: { _tag: "percent", left: 30 } },
         },
       ]);
-      expect(yield* t.registry.update({ accountKey, poolKey })).toEqual(entry);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("creates a safe fallback when only another owner has a pool", () =>
+  Effect.gen(function* () {
+    const t = yield* start();
+    yield* t.prepare;
+    yield* t.pools.merge({ ...(yield* t.pools.read).book, pools: [companyPool] });
+    yield* t.registry.confirm({ ...confirm, poolKey: workPool, poolOverride: true });
+    const book = (yield* t.pools.read).book;
+    expect(book.pools.map((p) => p.settings.owner)).toEqual(["org:1", "personal"]);
+    expect(
+      book.memberships.map((m) => [m.poolId, m.accountKey, m.existence.crossingAcceptedAt]),
+    ).toEqual([[book.pools[1]!.id, accountKey, null]]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "follows an old pool key on sign-in and move, keeping a known account in all its pools on return",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      const first = AccountPoolKey.make("aaa");
+      yield* t.pools.merge({
+        ...(yield* t.pools.read).book,
+        pools: [ownerPool, replaced, { ...ownerPool, id: first }],
+      });
+      yield* t.registry.confirm({ ...confirm, poolKey: oldKey });
+      const active = Effect.map(t.pools.read, ({ book }) =>
+        book.memberships
+          .filter((m) => !m.existence.removed)
+          .map((m) => m.poolId)
+          .sort(),
+      );
+      expect(yield* active).toEqual([custom]);
+      yield* t.registry.update({ accountKey, poolKey: first });
+      expect(yield* active).toEqual([first]);
+      yield* t.registry.update({ accountKey, poolKey: oldKey });
+      expect(yield* active).toEqual([custom]);
+      yield* t.pools.edit({ _tag: "addMember", accountKey, poolId: first, backup: true }, "person");
+      yield* t.registry.signOut({ instanceId });
+      const before = (yield* t.pools.read).book.memberships;
+      expect(yield* active).toEqual([first, custom]);
+      const next = yield* t.prepare;
+      t.results.set(next.instanceId, login);
+      expect((yield* t.registry.readBack(next)).registered).toEqual({
+        ...entry,
+        updatedAt: DateTime.makeUnsafe(1),
+      });
+      yield* t.registry.confirm({ ...confirm, instanceId: next.instanceId });
+      expect((yield* t.pools.read).book.memberships).toEqual(before);
       expect((yield* t.disk).accounts).toEqual({ [accountKey]: entry });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "serves today's grouping until a file exists and keeps the last membership across a restart",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      const account = {
+        key: accountKey,
+        provider: "claudeAgent",
+        kind: "plan",
+        owner: "personal",
+        existence: { removed: false, stamp: localStamp },
+        settings: { name: "Main", color: entry.color, icon: entry.icon, stamp: localStamp },
+      };
+      const book = {
+        version: 1,
+        accounts: [account],
+        pools: [{ ...ownerPool, id: poolKey, settings: { ...ownerPool.settings, name: null } }],
+        memberships: [member],
+        machineDefaults: [],
+        instances: [
+          {
+            environmentId,
+            instanceId,
+            accountKey,
+            poolId: poolKey,
+            sharesLoginOf: null,
+            stamp: localStamp,
+          },
+        ],
+      };
+      expect(yield* t.pools.read).toEqual({ state: "notConverted", book, conversion: null });
+      expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "pools.json"))).toBe(false);
+      yield* t.registry.signOut({ instanceId });
+      const again = yield* start();
+      expect((yield* again.pools.read).book).toEqual({
+        ...book,
+        instances: [
+          {
+            environmentId,
+            instanceId,
+            accountKey: null,
+            poolId: null,
+            sharesLoginOf: null,
+            stamp: { ...localStamp, at: 1 },
+          },
+        ],
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "keeps the login owner over a remote copy, mirrors appearance and protects a bound account",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start();
+      yield* t.prepare;
+      yield* t.registry.confirm(confirm);
+      const { book } = yield* t.pools.read;
+      const stamp = { at: 500, by: EnvironmentId.make("other") };
+      const settings = { name: "Remote", color: "#aaaaaa", icon: "moon", stamp } as const;
+      yield* t.pools.merge({
+        ...book,
+        accounts: [{ ...book.accounts[0]!, owner: "personal", settings }],
+      });
+      expect((yield* t.disk).accounts[accountKey]).toEqual({
+        ...entry,
+        label: "Remote",
+        icon: "moon",
+        color: "#aaaaaa",
+        updatedAt: DateTime.makeUnsafe(500),
+      });
+      t.results.set(instanceId, { ...login, plan: "team", organizationId: "company" });
+      yield* t.registry.recheck({ instanceId });
+      yield* t.pools.merge({
+        ...book,
+        accounts: [
+          { ...book.accounts[0]!, owner: "personal", existence: { removed: false, stamp } },
+        ],
+      });
+      expect((yield* t.pools.read).book.accounts[0]?.owner).toBe("org:company");
+      expect(
+        (yield* Effect.flip(t.pools.edit({ _tag: "removeAccount", accountKey }, "person"))).reason,
+      ).toBe("stillSignedIn");
+      yield* t.pools.edit(
+        { _tag: "updateAccount", accountKey, name: "Here", icon: "sun", color: "#112233" },
+        "person",
+      );
+      expect((yield* t.disk).accounts[accountKey]).toEqual({
+        ...entry,
+        plan: "team",
+        planKind: "organization",
+        organizationId: "company",
+        label: "Here",
+        icon: "sun",
+        color: "#112233",
+        updatedAt: DateTime.makeUnsafe(501),
+      });
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1423,6 +1831,9 @@ it.effect("refuses cross-provider pools and preserves the binding when provider 
         t.registry.confirm({ ...confirm, poolKey: AccountPoolKey.make("codex:personal") }),
       )).reason,
     ).toBe("unknownPool");
+    expect((yield* t.settings.getSettings).providerInstances[instanceId]?.displayName).toBe(
+      "Claude account",
+    );
     yield* t.registry.confirm(confirm);
     t.fail.add("logout");
     expect((yield* Effect.flip(t.registry.signOut({ instanceId }))).reason).toBe("probeFailed");
@@ -1518,4 +1929,472 @@ it.effect("rechecks saved bindings on restart without adopting the observed repl
     ]);
     expect(t.probes).toEqual([instanceId]);
   }).pipe(Effect.provide(layer)),
+);
+
+const ready = (t: Effect.Success<ReturnType<typeof start>>) =>
+  t.pools.subscribe().pipe(
+    Stream.filter((s) => s.state === "ready"),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+  );
+
+it.effect(
+  "parks the first pass, serves existing bindings and keeps failed and stalled checks at 60 seconds",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* AccountRegistryStore.open();
+      const old = {
+        ...store.initial,
+        accounts: {
+          [accountKey]: {
+            ...entry,
+            provider: "claudeAgent",
+            icon: "star",
+            planKind: "individual",
+            scope: "personal",
+          },
+          [workKey]: {
+            ...entry,
+            key: workKey,
+            provider: "codex",
+            icon: "star",
+            planKind: "organization",
+            scope: "work",
+            organizationId: "1",
+            plan: "team",
+          },
+        },
+        bindings: {
+          [instanceId]: { ...binding, origin: "addAccount" },
+          [codexId]: { ...binding, origin: "adopted", accountKey: workKey },
+        },
+      } as const;
+      yield* store.write(old);
+      const activate = yield* Deferred.make<void>();
+      const t = yield* start([provider(instanceId), provider(codexId)], {}, undefined, true).pipe(
+        Effect.provideService(ServerActivation, Deferred.await(activate)),
+      );
+      const before = yield* t.pools.read;
+      expect(before.state).toBe("notConverted");
+      expect(before.book.memberships.map((m) => [m.accountKey, m.poolId])).toEqual([
+        [accountKey, poolKey],
+        [workKey, "codex:org:1"],
+      ]);
+      expect(t.probes).toEqual([]);
+      t.results.set(codexId, { _tag: "failed", message: "Unavailable" });
+      t.pause(instanceId);
+      yield* Deferred.succeed(activate, undefined);
+      yield* Deferred.await(t.started);
+      yield* t.snapshot((s) =>
+        s.signIns.some((si) => si.instanceId === codexId && si.checkedAt !== null),
+      );
+      expect(yield* t.pools.read).toEqual({ ...before, state: "converting" });
+      expect(
+        (yield* Effect.flip(t.pools.merge({ ...before.book, pools: [ownerPool] }))).reason,
+      ).toBe("bookReadOnly");
+      yield* t.registry.setMachineScope({ scope: "personal" });
+      yield* TestClock.adjust("59999 millis");
+      expect(yield* t.pools.read).toEqual({ ...before, state: "converting" });
+      yield* TestClock.adjust("1 milli");
+      const converted = yield* ready(t);
+      expect(converted.conversion?.at).toBe(60000);
+      expect(converted.book.accounts).toEqual(before.book.accounts);
+      expect(converted.book.memberships).toEqual(before.book.memberships);
+      expect(yield* t.disk).toEqual({ ...old, machineScope: "personal" });
+      expect(t.probes).toEqual([instanceId, codexId]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("registry moves and renames persist without a pool file until reconversion", () =>
+  Effect.gen(function* () {
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      accounts: { [accountKey]: { ...entry, scope: "work", poolOverride: workPool } },
+      bindings: { [instanceId]: { ...binding, origin: "adopted" } },
+    });
+    const activate = yield* Deferred.make<void>();
+    const t = yield* start([provider(instanceId)], {}, undefined, true).pipe(
+      Effect.provideService(ServerActivation, Deferred.await(activate)),
+    );
+    yield* t.registry.renamePool({ poolKey: workPool, name: "Office" });
+    expect((yield* t.pools.read).book.pools[0]?.settings.name).toBe("Office");
+    yield* Deferred.succeed(activate, undefined);
+    yield* ready(t);
+    yield* t.pools.undoConversion();
+    expect((yield* t.snapshot()).pools[0]?.name).toBe("Office");
+    const moved = yield* t.registry.update({ accountKey, poolKey, poolOverride: false });
+    expect(moved.poolOverride).toBeNull();
+    expect(moved.scope).toBe("personal");
+    yield* t.registry.renamePool({ poolKey, name: "Home" });
+    expect((yield* t.disk).poolNames[poolKey]?.name).toBe("Home");
+    expect((yield* t.disk).accounts[accountKey]?.poolOverride).toBeNull();
+    expect((yield* t.snapshot()).pools[0]).toMatchObject({ key: poolKey, name: "Home" });
+    const undone = yield* t.pools.read;
+    expect(undone.state).toBe("undone");
+    expect(undone.book.pools[0]).toMatchObject({ id: poolKey, settings: { name: "Home" } });
+    expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "pools.json"))).toBe(false);
+    yield* t.pools.convertAgain();
+    expect((yield* t.pools.read).book.pools.find((p) => p.id === poolKey)?.settings.name).toBe(
+      "Home",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+const spareId = ProviderInstanceId.make("claudeAgent_account_2");
+const claudeWorkKey = AccountKey.make("claudeAgent:2222222222222222:1");
+const workLogin = {
+  ...login,
+  accountKey: claudeWorkKey,
+  organizationId: "1",
+  plan: "team",
+} as const;
+
+/** Two signed-in Claude accounts and the real planner; `used` can change between readings. */
+const plannerWhilePoolsAre = Effect.fnUntraced(function* (
+  state: "undone" | "notConverted" | "readOnly" | "ready",
+  second: typeof workLogin | (typeof login & { readonly accountKey: AccountKey }),
+  used: Record<AccountKey, number>,
+) {
+  const t = yield* start([provider(instanceId)], {}, undefined, state !== "notConverted");
+  if (state !== "notConverted") yield* ready(t);
+  t.results.set(spareId, second);
+  yield* t.publish([provider(instanceId), provider(spareId)]);
+  yield* t.snapshot((s) => s.signIns.filter((i) => i.status === "signedIn").length === 2);
+  if (state === "undone") yield* t.pools.undoConversion();
+  if (state === "readOnly") {
+    yield* t.fs.writeFileString(t.path.join(t.stateDir, "accounts", "pools.json"), "{");
+    const edit = { _tag: "setPoolSwitch", poolId: poolKey, switchAutomatically: true } as const;
+    yield* Effect.flip(t.pools.edit(edit, "person"));
+  }
+  expect((yield* t.pools.read).state).toBe(state);
+  const reading = (key: AccountKey) => ({
+    accountKey: key,
+    providerInstanceIds: [],
+    windows: [
+      {
+        windowId: "session",
+        kind: "session" as const,
+        label: "5-hour",
+        usedPercent: used[key]!,
+        resetsAt: null,
+        windowDurationMins: 300,
+        observedAt: now,
+        stale: false,
+        pointsPerHour: null,
+        pace: null,
+        runsOutAt: null,
+        unusedAtResetPercent: null,
+      },
+    ],
+    limitedUntil: null,
+    activeSessions: 0,
+    lastReadingAt: now,
+  });
+  const services = yield* Layer.build(
+    AccountTurnPlanner.layerWithServices.pipe(
+      Layer.provide(AccountSwitchingState.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeedContext(t.context),
+          Layer.mock(UsageInsights.UsageInsights)({
+            read: () =>
+              Effect.sync(() => ({
+                environmentId,
+                asOf: now,
+                status: { state: "ready", reason: null, lastIngestAt: null, otelReceiver: "off" },
+                body: {
+                  _tag: "accounts",
+                  result: [reading(accountKey), reading(second.accountKey)],
+                },
+              })),
+          }),
+          Layer.mock(ClaudeTranscriptOverlay.ClaudeTranscriptOverlay)({
+            ensure: () => Effect.succeed([]),
+          }),
+          Layer.mock(ProviderInstanceRegistryMutator)({ rebuild: () => Effect.void }),
+          Layer.mock(ProjectStore.ProjectStoreV2)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
+          Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({
+            prepare: () => Effect.succeed(null),
+          }),
+          SecureRandom.layerWebCrypto,
+        ),
+      ),
+    ),
+  );
+  // Past the age at which the switching state reads usage again.
+  const readUsageAgain = TestClock.adjust("2 minutes");
+  yield* readUsageAgain;
+  const planner = Context.get(services, AccountTurnPlanner.AccountTurnPlanner);
+  const isInstanceDisabled = () => false;
+  return {
+    readUsageAgain,
+    switchOff: t.settings.updateSettings({
+      accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
+    }),
+    create: (
+      input: Partial<Parameters<typeof planner.planThreadCreate>[0]> = {},
+      on: ProviderInstanceId = instanceId,
+    ) =>
+      planner.planThreadCreate({
+        modelSelection: { instanceId: on, model: "opus" },
+        accountMode: undefined,
+        isInstanceDisabled,
+        ...input,
+      }),
+    firstTurn: (
+      thread: Partial<AccountTurnPlanner.TurnStartInput["thread"]["thread"]> = {},
+      on: ProviderInstanceId = instanceId,
+    ) =>
+      planner.planTurnStart({
+        thread: {
+          thread: {
+            id: ThreadId.make("thread"),
+            worktreePath: "/project",
+            title: "Thread",
+            ...thread,
+          },
+          runs: [],
+          messages: [],
+          providerThreads: [],
+          providerTurns: [],
+          turnItems: [],
+        } as unknown as AccountTurnPlanner.TurnStartInput["thread"],
+        run: {
+          id: RunId.make("run"),
+          modelSelection: { instanceId: on, model: "opus" },
+          message: { text: "Keep going" },
+        },
+        isInstanceDisabled,
+      }),
+  };
+});
+
+const withPlannerSlot = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.provide(layer),
+    Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+  );
+
+it.effect.each([
+  ["undone", "stay", instanceId],
+  ["notConverted", "stay", instanceId],
+  ["readOnly", "stay", instanceId],
+  ["ready", "move", spareId],
+] as const)(
+  "while pools are %s, switching the machine off makes a turn %s",
+  ([state, turn, runsOn]) =>
+    Effect.gen(function* () {
+      const machine = yield* plannerWhilePoolsAre(
+        state,
+        { ...login, accountKey: otherKey },
+        { [accountKey]: 100, [otherKey]: 10 },
+      );
+      expect(yield* machine.firstTurn()).toMatchObject({
+        _tag: "move",
+        modelSelection: { instanceId: spareId },
+      });
+      expect((yield* machine.create()).modelSelection.instanceId).toBe(spareId);
+      yield* machine.switchOff;
+      expect((yield* machine.firstTurn())._tag).toBe(turn);
+      expect((yield* machine.create()).modelSelection.instanceId).toBe(runsOn);
+    }).pipe(withPlannerSlot),
+);
+
+const machineSwitchStates = ["undone", "notConverted", "readOnly"] as const;
+
+it.effect.each(
+  machineSwitchStates.flatMap((state) => [
+    { state, work: "available", workUsed: 10 },
+    { state, work: "used up", workUsed: 100 },
+  ]),
+)(
+  "while pools are $state and the switch is off, a personal login needs a yes for work with work $work",
+  ({ state, workUsed }) =>
+    Effect.gen(function* () {
+      const machine = yield* plannerWhilePoolsAre(state, workLogin, {
+        [accountKey]: 10,
+        [claudeWorkKey]: workUsed,
+      });
+      yield* machine.switchOff;
+      const { modelSelection, accountPool } = yield* machine.create({
+        projectPoolId: workPool,
+        person: true,
+      });
+      expect(modelSelection.instanceId).toBe(instanceId);
+      expect(accountPool).toEqual({ poolId: workPool, from: "project" });
+      expect(yield* machine.firstTurn({ accountPool })).toMatchObject({
+        _tag: "refuse",
+        error: { reason: "crossingNotAccepted" },
+      });
+      const yes = {
+        target: { _tag: "account", accountKey },
+        fromOwner: "org:1",
+        toOwner: "personal",
+        at: now,
+      } as const;
+      expect(yield* machine.firstTurn({ accountPool, acceptedCrossings: [yes] })).toEqual({
+        _tag: "stay",
+      });
+      const own = { poolId: poolKey, from: "project" } as const;
+      expect(yield* machine.firstTurn({ accountPool: own })).toEqual({ _tag: "stay" });
+    }).pipe(withPlannerSlot),
+);
+
+it.effect.each(
+  machineSwitchStates.flatMap((state) => [
+    { state, copy: "picked", on: spareId },
+    { state, copy: "other", on: instanceId },
+  ]),
+)(
+  "while pools are $state and the switch is off, a new thread on the $copy login waits for its used-up pick",
+  ({ state, on }) =>
+    Effect.gen(function* () {
+      const used = { [accountKey]: 10, [otherKey]: 100 };
+      const machine = yield* plannerWhilePoolsAre(state, { ...login, accountKey: otherKey }, used);
+      yield* machine.switchOff;
+      const accountChoice = { _tag: "picked", accountKey: otherKey } as const;
+      const wait = {
+        reason: "pinnedLimit",
+        accountKey: otherKey,
+        until: null,
+        canSpendKept: false,
+      };
+      const created = yield* machine.create({ accountChoice, person: true }, on);
+      expect(created).toMatchObject({ modelSelection: { instanceId: spareId }, wait });
+      expect(created.accountChoice).toEqual(accountChoice);
+      const thread = { accountChoice, accountPool: created.accountPool };
+      expect(yield* machine.firstTurn(thread, spareId)).toEqual({ _tag: "wait", wait });
+      const repicked = { ...thread, accountChoice: { _tag: "picked", accountKey } as const };
+      expect(yield* machine.firstTurn(repicked, spareId)).toMatchObject({
+        _tag: "move",
+        modelSelection: { instanceId },
+        record: { cause: "picked" },
+      });
+      used[otherKey] = 10;
+      yield* machine.readUsageAgain;
+      expect(yield* machine.firstTurn(thread, spareId)).toEqual({ _tag: "stay" });
+    }).pipe(withPlannerSlot),
+);
+
+it.effect("Undo keeps a pending sign-in and refuses unsupported pool moves", () =>
+  Effect.gen(function* () {
+    const t = yield* start([], {}, undefined, true);
+    yield* ready(t);
+    yield* t.prepare;
+    yield* t.pools.undoConversion();
+    expect((yield* t.disk).pending).toEqual({
+      [instanceId]: { provider: "claudeAgent", createdAt: now },
+    });
+    expect((yield* t.pools.read).conversion?.notes).toContain("Kept 1 new sign-in.");
+    const refused = yield* Effect.flip(t.registry.confirm({ ...confirm, poolKey: workPool }));
+    expect(refused.reason).toBe("probeFailed");
+    yield* t.registry.confirm(confirm);
+    const saved = yield* t.disk;
+    expect(saved.bindings[instanceId]?.origin).toBe("addAccount");
+    expect(saved.pending).toEqual({});
+    expect(
+      (yield* Effect.flip(t.registry.update({ accountKey, poolKey: workPool, poolOverride: true })))
+        .reason,
+    ).toBe("probeFailed");
+    expect(yield* t.disk).toEqual(saved);
+    expect((yield* t.pools.read).state).toBe("undone");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "Undo publishes the restored registry, keeps new sign-ins and accepts another immediately",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* start([provider(instanceId)], {}, undefined, true);
+      const converted = yield* ready(t);
+      expect(t.probes).toEqual([instanceId]);
+      expect(converted.book.accounts.map((a) => a.key)).toEqual([accountKey]);
+      yield* t.registry.setMachineScope({ scope: "work" });
+      yield* t.publish([provider(instanceId), provider(codexId)]);
+      yield* t.snapshot((s) => s.accounts.length === 2);
+      const changes = yield* t.registry.subscribe().pipe(Stream.toQueue({ capacity: 4 }));
+      const previous = yield* Queue.take(changes);
+      expect(previous.machineScope).toBe("work");
+      yield* t.pools.undoConversion();
+      expect(yield* Queue.take(changes)).toEqual({ ...previous, machineScope: "any" });
+      const added = { ...binding, origin: "adopted", accountKey: workKey };
+      expect(yield* t.disk).toEqual({
+        version: 1,
+        machineScope: "any",
+        pending: {},
+        poolNames: {},
+        accounts: {
+          [accountKey]: { ...entry, icon: "house", color: "#9a5bd8", label: null },
+          [workKey]: {
+            ...entry,
+            key: workKey,
+            provider: "codex",
+            organizationId: "1",
+            planKind: "organization",
+            plan: "team",
+            scope: "work",
+            icon: "briefcase",
+            color: "#4f7ee0",
+            label: null,
+          },
+        },
+        bindings: { [instanceId]: { ...binding, origin: "adopted" }, [codexId]: added },
+      });
+      const undone = yield* t.pools.read;
+      expect(undone.state).toBe("undone");
+      expect(undone.conversion?.notes).toEqual([
+        "Kept 1 new sign-in.",
+        "Restart RuCode to restore Claude setup.",
+      ]);
+      t.results.set(instanceId, { ...login, accountKey: otherKey });
+      yield* t.registry.confirm({ ...confirm, accountKey: otherKey });
+      const saved = yield* t.disk;
+      expect(saved.bindings).toEqual({
+        [instanceId]: { ...binding, origin: "adopted", accountKey: otherKey },
+        [codexId]: added,
+      });
+      expect(saved.accounts[otherKey]).toEqual({ ...entry, key: otherKey });
+      expect((yield* t.pools.read).state).toBe("undone");
+      expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "pools.json"))).toBe(false);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "settles a failed login check without waiting for the deadline or dropping the binding",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* AccountRegistryStore.open();
+      const saved = {
+        ...store.initial,
+        accounts: {
+          [accountKey]: {
+            ...entry,
+            provider: "claudeAgent",
+            icon: "star",
+            planKind: "individual",
+            scope: "personal",
+          },
+        },
+        bindings: { [instanceId]: { ...binding, origin: "addAccount" } },
+      } as const;
+      yield* store.write(saved);
+      const activate = yield* Deferred.make<void>();
+      const t = yield* start([provider(instanceId)], {}, undefined, true).pipe(
+        Effect.provideService(ServerActivation, Deferred.await(activate)),
+      );
+      const settings = yield* t.settings.getSettings;
+      t.results.set(instanceId, { _tag: "failed", message: "Unavailable" });
+      yield* Deferred.succeed(activate, undefined);
+      const converted = yield* ready(t);
+      expect(t.probes).toEqual([instanceId]);
+      expect(converted.conversion?.at).toBe(0);
+      expect(converted.book.memberships).toEqual([member]);
+      expect(yield* t.disk).toEqual(saved);
+      expect(yield* t.settings.getSettings).toEqual(settings);
+      expect(t.calls).toEqual([]);
+      expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "homes"))).toBe(false);
+    }).pipe(Effect.provide(layer)),
 );

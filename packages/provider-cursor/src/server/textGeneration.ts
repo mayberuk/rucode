@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import type { CursorSettings } from "../settings.ts";
 
+import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { cursorSdkModelSelection } from "./sdkModel.ts";
 import type { CursorAuth } from "./auth.ts";
@@ -198,7 +199,6 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
 ) {
   const fs = yield* FileSystem.FileSystem;
   const sdk = yield* CursorSdk.CursorSdk;
-  const resolvedEnvironment = environment ?? process.env;
 
   const resolveCursorApiKey = Effect.fn("CursorTextGeneration.resolveCursorApiKey")(function* (
     operation: TextGenerationOperations.Operation,
@@ -210,6 +210,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       });
     }
 
+    const resolvedEnvironment = environment ?? { ...process.env, [AGENT_SESSION_MARKER]: "1" };
     const apiKey = resolveApiKey
       ? yield* resolveApiKey
       : resolvedEnvironment.CURSOR_API_KEY?.trim();

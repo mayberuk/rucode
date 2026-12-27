@@ -1,12 +1,16 @@
 import {
   AccountKey,
+  ConfirmedLimit,
   EnvironmentId,
   ThreadId,
   USAGE_GROUP_NONE,
   USAGE_GROUP_OTHER,
   USAGE_LEDGER_GROUP_LIMIT,
   USAGE_LEDGER_SERIES_LIMIT,
+  type ExpiredAllowance,
   type ProviderInstanceId,
+  type RunId,
+  type ServerProviderUsageWindow,
   type UsageCategoryCost,
   type UsageCostSource,
   type UsageGroupBy,
@@ -22,6 +26,8 @@ import {
 } from "@t3tools/contracts";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resetPeriod } from "@t3tools/shared/usageInsights";
+import { windowLimitsModel } from "@t3tools/shared/usageLimits";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -119,6 +125,7 @@ export interface LedgerCursor {
 export interface LedgerLimitSample {
   readonly accountKey: AccountKey;
   readonly windowId: string;
+  readonly kind?: ServerProviderUsageWindow["kind"];
   readonly observedAt: DateTime.Utc;
   readonly usedPercent: number;
   readonly resetsAt: DateTime.Utc | null;
@@ -192,6 +199,26 @@ export class UsageLedgerStore extends Context.Service<
       query: UsageLedgerQuery,
       labels?: UsageLedgerLabelResolver,
     ) => Effect.Effect<UsageLedgerResult, Failure>;
+    readonly expiredAllowance: (
+      now: DateTime.Utc,
+    ) => Effect.Effect<ReadonlyArray<ExpiredAllowance>, Failure>;
+    readonly confirmedLimits: (
+      now: DateTime.Utc,
+    ) => Effect.Effect<ReadonlyArray<ConfirmedLimit>, Failure>;
+    readonly midTurnWait: (id: RunId) => Effect.Effect<typeof MidTurnWait.Type | null, Failure>;
+    readonly saveMidTurnWait: (
+      id: RunId,
+      wait: typeof MidTurnWait.Type,
+      expires: DateTime.Utc | null,
+    ) => Effect.Effect<void, Failure>;
+    readonly recordConfirmedLimit: (
+      limit: ConfirmedLimit,
+      failedRunId?: RunId,
+    ) => Effect.Effect<void, Failure>;
+    readonly clearConfirmedLimits: (
+      accountKey: AccountKey,
+      windows: { readonly windowIds: ReadonlyArray<string>; readonly unnamed: boolean },
+    ) => Effect.Effect<void, Failure>;
     readonly limitSamples: (input: {
       readonly accountKey: AccountKey;
       readonly windowId?: string;
@@ -300,6 +327,34 @@ const openLedger = Effect.fn("UsageLedgerStore.open")(function* (filename: strin
   return opened;
 });
 
+const limitJson = Schema.fromJsonString(Schema.toCodecJson(ConfirmedLimit));
+const encodeLimit = Schema.encodeEffect(limitJson);
+const decodeLimit = Schema.decodeEffect(limitJson);
+const limitKey = ({ accountKey, windowId, modelIds }: ConfirmedLimit) =>
+  `confirmedLimit:${JSON.stringify(modelIds === null ? [accountKey, windowId] : [accountKey, windowId, modelIds.toSorted()])}`;
+
+const MidTurnWait = Schema.Struct({
+  until: Schema.NullOr(Schema.DateTimeUtc),
+  blockedAccountKeys: Schema.Array(AccountKey),
+});
+const waitJson = Schema.fromJsonString(Schema.toCodecJson(MidTurnWait));
+const encodeWait = Schema.encodeEffect(waitJson);
+const encodeWindowIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeWait = Schema.decodeEffect(waitJson);
+
+// With one max(), SQLite takes rowid and used_percent from the same last pre-reset sample.
+// Model windows can share the account reset, so only the plan's own weekly window counts.
+const lastWeeklySamples = (sql: SqlClient.SqlClient) => sql`
+  SELECT rowid AS id, account_key, resets_at, used_percent, max(observed_at) AS observed_at,
+         CAST(round(resets_at / 60000.0) AS INTEGER) AS period
+  FROM limit_samples
+  WHERE observed_at < resets_at AND (
+    window_id IN ('seven_day', 'secondary')
+    OR 'weeklyWindow:' || json_array(account_key, window_id, period) IN (SELECT key FROM meta)
+  )
+  GROUP BY account_key, period
+`;
+
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -364,7 +419,7 @@ const make = Effect.gen(function* () {
 
   const withSql = <A>(
     operation: string,
-    use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError>,
+    use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError | Schema.SchemaError>,
   ): Effect.Effect<A, Failure> =>
     ledger._tag === "ready"
       ? use(ledger.sql).pipe(
@@ -497,6 +552,21 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let inserted = 0;
           for (const chunk of chunks(samples)) {
+            // Codex can reuse a weekly position for a five-hour window in another period.
+            const weekly = chunk
+              .filter(
+                ({ kind, windowId, resetsAt }) =>
+                  kind === "weekly" &&
+                  resetsAt !== null &&
+                  windowLimitsModel({ id: windowId }, null),
+              )
+              .map(({ accountKey, windowId, resetsAt }) => ({
+                key: `weeklyWindow:${JSON.stringify([accountKey, windowId, resetPeriod(resetsAt)])}`,
+                value: "1",
+              }));
+            if (Arr.isArrayNonEmpty(weekly)) {
+              yield* sql`INSERT OR IGNORE INTO meta ${sql.insert(weekly)}`;
+            }
             yield* sql`
               INSERT OR IGNORE INTO limit_samples ${sql.insert(
                 Arr.map(chunk, (sample) => ({
@@ -711,6 +781,124 @@ const make = Effect.gen(function* () {
     } satisfies UsageLedgerResult;
   });
 
+  const expiredAllowance = Effect.fn("UsageLedgerStore.expiredAllowance")(function* (
+    now: DateTime.Utc,
+  ) {
+    const rows = yield* withSql(
+      "expiredAllowance",
+      (sql) => sql<{
+        readonly account_key: string;
+        readonly resets_at: number;
+        readonly used_percent: number;
+        readonly observed_at: number;
+      }>`
+        SELECT account_key, resets_at, used_percent, observed_at FROM (${lastWeeklySamples(sql)})
+        WHERE resets_at <= ${now.epochMilliseconds}
+        ORDER BY resets_at DESC, account_key
+      `,
+    );
+    return rows.map((row) => ({
+      accountKey: AccountKey.make(row.account_key),
+      resetsAt: DateTime.makeUnsafe(row.resets_at),
+      leftPercent: 100 - row.used_percent,
+      sampleAgeMs: row.resets_at - row.observed_at,
+    }));
+  });
+
+  const confirmedLimits = Effect.fn("UsageLedgerStore.confirmedLimits")(function* (
+    now: DateTime.Utc,
+  ) {
+    return yield* withSql("confirmedLimits", (sql) =>
+      Effect.gen(function* () {
+        const rows = yield* sql<{ readonly value: string }>`
+          SELECT value FROM meta WHERE key GLOB 'confirmedLimit:*'
+            AND json_extract(value, '$.until') > ${DateTime.formatIso(now)}
+          ORDER BY key
+        `;
+        return yield* Effect.forEach(rows, ({ value }) => decodeLimit(value));
+      }),
+    );
+  });
+
+  const dropExpired = (sql: SqlClient.SqlClient, now: DateTime.Utc) => sql`
+    DELETE FROM meta WHERE key GLOB 'confirmedLimit:*'
+      AND json_extract(value, '$.until') <= ${DateTime.formatIso(now)}
+  `;
+
+  const midTurnWait = Effect.fn("UsageLedgerStore.midTurnWait")(function* (id: RunId) {
+    return yield* withSql("midTurnWait", (sql) =>
+      Effect.gen(function* () {
+        const [row] = yield* sql<{
+          value: string;
+        }>`SELECT value FROM meta WHERE key = ${"midTurnWait:" + id}`;
+        return row ? yield* decodeWait(row.value) : null;
+      }),
+    );
+  });
+  const saveMidTurnWait = Effect.fn("UsageLedgerStore.saveMidTurnWait")(function* (
+    id: RunId,
+    wait: typeof MidTurnWait.Type,
+    expires: DateTime.Utc | null,
+  ) {
+    return yield* withSql("saveMidTurnWait", (sql) =>
+      Effect.gen(function* () {
+        const value = yield* encodeWait(wait);
+        const now = yield* DateTime.now;
+        const fallback = DateTime.add(now, { days: 7 });
+        yield* sql`UPDATE meta SET value = json_set(value, '$.expires', max(${DateTime.formatIso(fallback)}, coalesce(json_extract(value, '$.until'), '')))
+          WHERE key GLOB 'midTurnWait:*' AND json_extract(value, '$.expires') IS NULL`;
+        yield* sql`DELETE FROM meta WHERE key GLOB 'midTurnWait:*' AND json_extract(value, '$.expires') <= ${DateTime.formatIso(now)}`;
+        const expiry = expires ?? DateTime.max(fallback, wait.until ?? now);
+        yield* sql`INSERT OR IGNORE INTO meta (key, value) VALUES (${"midTurnWait:" + id}, json_set(${value}, '$.expires', ${DateTime.formatIso(expiry)}))`;
+      }),
+    );
+  });
+
+  const recordConfirmedLimit = Effect.fn("UsageLedgerStore.recordConfirmedLimit")(function* (
+    limit: ConfirmedLimit,
+    failedRunId?: RunId,
+  ) {
+    return yield* withSql("recordConfirmedLimit", (sql) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          yield* dropExpired(sql, now);
+          if (!DateTime.isGreaterThan(limit.until, now)) return;
+          if (failedRunId) {
+            // A continuation and the reactor see the same failure, even after a credit has cleared it.
+            yield* sql`DELETE FROM meta WHERE key GLOB 'limitFailure:*' AND value <= ${DateTime.formatIso(now)}`;
+            const inserted =
+              yield* sql`INSERT OR IGNORE INTO meta(key,value) VALUES (${"limitFailure:" + failedRunId},${DateTime.formatIso(limit.until)}) RETURNING key`;
+            if (!inserted.length) return;
+          }
+          const value = yield* encodeLimit(limit);
+          yield* sql`
+            INSERT INTO meta (key, value) VALUES (${limitKey(limit)}, ${value})
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value
+            WHERE json_extract(excluded.value, '$.until') > json_extract(meta.value, '$.until')
+          `;
+        }),
+      ),
+    );
+  });
+
+  const clearConfirmedLimits: UsageLedgerStore["Service"]["clearConfirmedLimits"] = Effect.fn(
+    "UsageLedgerStore.clearConfirmedLimits",
+  )(function* (accountKey, windows) {
+    return yield* withSql("clearConfirmedLimits", (sql) =>
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* dropExpired(sql, yield* DateTime.now);
+          const ids = yield* encodeWindowIds(windows.windowIds);
+          yield* sql`DELETE FROM meta WHERE key GLOB 'confirmedLimit:*'
+            AND json_extract(value,'$.accountKey') = ${accountKey}
+            AND ((json_extract(value,'$.windowId') IS NULL AND ${windows.unnamed ? 1 : 0}=1)
+              OR json_extract(value,'$.windowId') IN (SELECT value FROM json_each(${ids})))`;
+        }),
+      ),
+    );
+  });
+
   const limitSamples = Effect.fn("UsageLedgerStore.limitSamples")(function* (input: {
     readonly accountKey: AccountKey;
     readonly windowId?: string;
@@ -886,7 +1074,10 @@ const make = Effect.gen(function* () {
             yield* sql`DELETE FROM usage_sessions WHERE last_at < ${before}`;
             sessions = yield* changes(sql);
           }
-          yield* sql`DELETE FROM limit_samples WHERE observed_at < ${DateTime.toEpochMillis(cutoffs.samplesBefore)}`;
+          yield* sql`
+            DELETE FROM limit_samples WHERE observed_at < ${DateTime.toEpochMillis(cutoffs.samplesBefore)}
+              AND rowid NOT IN (SELECT id FROM (${lastWeeklySamples(sql)}))
+          `;
           const samples = yield* changes(sql);
           return { records, sessions, samples };
         }),
@@ -907,6 +1098,12 @@ const make = Effect.gen(function* () {
     readCursor,
     writeCursor,
     query,
+    expiredAllowance,
+    confirmedLimits,
+    midTurnWait,
+    saveMidTurnWait,
+    recordConfirmedLimit,
+    clearConfirmedLimits,
     limitSamples,
     sessionsActiveSince,
     initiativeSessionsSince,

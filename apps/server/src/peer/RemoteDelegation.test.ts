@@ -3,6 +3,10 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_KEEP,
   type AuthMcpClientAccess,
   CommandId,
   EventId,
@@ -25,6 +29,7 @@ import {
   RunAttemptId,
   RunId,
   type ServerProvider,
+  type ThreadAccountChoice,
   ThreadId,
   TurnItemId,
   LaunchFenceHeldError,
@@ -76,6 +81,11 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
+import {
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+} from "../accounts/switching/AccountTurnPlanner.ts";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -89,6 +99,10 @@ import * as RemoteDelegation from "./RemoteDelegation.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
+const boxWithPools = descriptorOf("environment-box", "Box", {
+  runScopedThreadWait: true,
+  threadAccountChoice: true,
+});
 /** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const olderBox = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
@@ -98,7 +112,7 @@ const modelSelection = { instanceId, model: "gpt-5.4" };
 
 type LaunchedWith = Pick<
   ThreadLaunch.ThreadLaunchInput,
-  "modelSelection" | "runtimeMode" | "interactionMode" | "workspaceStrategy"
+  "modelSelection" | "runtimeMode" | "interactionMode" | "workspaceStrategy" | "choice" | "poolId"
 >;
 
 /** The thread the box launches for the task, which the test finishes. */
@@ -241,10 +255,14 @@ const boxProjects: ReadonlyArray<Project> = [
 interface BoxOptions {
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly workspaceRoot?: string;
+  readonly takesAccountChoice?: boolean;
 }
 
 const serveBox = (thread: BoxThread, options?: BoxOptions) =>
-  servePeer(box, boxToolkitLayer(thread, options)).pipe(
+  servePeer(
+    options?.takesAccountChoice ? boxWithPools : box,
+    boxToolkitLayer(thread, options),
+  ).pipe(
     Effect.tap((peer) =>
       options?.defaultThreadEnvMode === undefined
         ? Effect.void
@@ -731,6 +749,8 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
                     runtimeMode: input.runtimeMode,
                     interactionMode: input.interactionMode,
                     workspaceStrategy: input.workspaceStrategy,
+                    choice: input.choice,
+                    poolId: input.poolId,
                   }),
                 ),
                 Effect.andThen(Effect.flatten(Ref.get(thread.afterLaunch))),
@@ -925,6 +945,7 @@ const makeLaptop = (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
+          Layer.provide(ProviderRegistryMock.layer([{ ...boxClaude, instanceId, driver }])),
           Layer.provide(
             Layer.effect(
               ThreadManagement.ThreadManagementService,
@@ -1021,6 +1042,7 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
+  choice?: ThreadAccountChoice,
 ) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
@@ -1034,6 +1056,7 @@ const seedParent = (
       projectId: ProjectId.make("project:laptop"),
       title: "Laptop parent",
       modelSelection: parentModelSelection,
+      ...(choice && { choice }),
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -1203,6 +1226,7 @@ const captureThreadReads = (
 const setupDelegation = (options?: {
   readonly access?: AuthMcpClientAccess;
   readonly parentModelSelection?: ModelSelection;
+  readonly parentChoice?: ThreadAccountChoice;
   readonly startRemote?: boolean;
   readonly box?: BoxOptions;
 }) =>
@@ -1216,7 +1240,7 @@ const setupDelegation = (options?: {
     const a = yield* makeLaptop(database, offers);
     if (options?.startRemote) yield* a.remote.start();
     yield* linkTo(a.links, b, options?.access ?? "full-access");
-    yield* seedParent(a, options?.parentModelSelection);
+    yield* seedParent(a, options?.parentModelSelection, options?.parentChoice);
     return { thread, b, offers, database, a };
   });
 
@@ -1419,6 +1443,147 @@ it.effect("preserves remote observation guards with no active parent run", () =>
       });
       expect(unacknowledged.subagents[0]?.result).toBe("Remote result remains available.");
       expect(unacknowledged.subagents[0]?.completionDelivery?.state).not.toBe("acknowledged");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const boxAccount = AccountKey.make("box-spare");
+const boxPool = AccountPoolKey.make("pool:focused");
+const boxStamp = { at: 1, by: box.environmentId };
+const boxPlanner = {
+  waitSnapshot: Effect.succeed({
+    registry: {
+      environmentId: box.environmentId,
+      machineScope: "any" as const,
+      accounts: [],
+      pools: [],
+      signIns: [],
+    },
+    book: {
+      ...emptyPoolBook(),
+      accounts: [
+        {
+          key: boxAccount,
+          provider: "codex" as const,
+          kind: "plan" as const,
+          owner: "personal",
+          existence: { removed: false, stamp: boxStamp },
+          settings: { name: "Spare", icon: "house" as const, color: "#112233", stamp: boxStamp },
+        },
+      ],
+      pools: [
+        {
+          id: boxPool,
+          provider: "codex" as const,
+          existence: { removed: false, replacedBy: null, stamp: boxStamp },
+          settings: {
+            name: "Focused",
+            owner: "personal",
+            switchAutomatically: true,
+            keep: DEFAULT_KEEP,
+            stamp: boxStamp,
+          },
+        },
+      ],
+      instances: [
+        {
+          environmentId: box.environmentId,
+          instanceId,
+          accountKey: boxAccount,
+          poolId: boxPool,
+          sharesLoginOf: null,
+          stamp: boxStamp,
+        },
+      ],
+    },
+    providers: [{ ...boxClaude, instanceId, driver }],
+    readings: [],
+    settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+    readAt: DateTime.makeUnsafe(0),
+  }),
+  planThreadCreate: () => Effect.die("the box's launch is recorded, not planned"),
+  planTurnStart: () => Effect.die("the box's launch is recorded, not planned"),
+  validateAccountMode: () => Effect.die("the box's launch is recorded, not planned"),
+} satisfies AccountTurnPlanner["Service"];
+const boxPick = { _tag: "picked", accountKey: boxAccount };
+
+it.effect.each([
+  { name: "a pool", target: { pool: "Focused" }, choice: undefined, poolId: boxPool },
+  { name: "an account", target: { account: "Spare" }, choice: boxPick, poolId: undefined },
+  {
+    name: "a provider instance",
+    target: { providerInstanceId: instanceId },
+    choice: boxPick,
+    poolId: undefined,
+  },
+  {
+    name: "a pool and an account by its instance id",
+    target: { providerInstanceId: instanceId, account: instanceId, pool: "Focused" },
+    choice: boxPick,
+    poolId: boxPool,
+  },
+  { name: "neither", target: {}, choice: undefined, poolId: undefined },
+])("a task on the box that names $name starts there that way", ({ target, choice, poolId }) =>
+  Effect.gen(function* () {
+    const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation({ box: { takesAccountChoice: true } });
+        slot.current = boxPlanner;
+        const result = yield* a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId, model: "gpt-5.4", ...target },
+        });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        const launched = yield* Ref.get(thread.launchedWith);
+        expect(launched?.choice).toEqual(choice);
+        expect(launched?.poolId).toBe(poolId);
+      }),
+    ).pipe(Effect.provideService(AccountTurnPlannerSlot, slot));
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { name: "a pool", target: { pool: "Focused" }, refused: true },
+  { name: "an account", target: { account: "Spare" }, refused: true },
+  { name: "neither", target: {}, refused: false, starts: true },
+  {
+    name: "an account of another provider",
+    target: { driverKind: "claudeAgent", model: "claude-sonnet-4-6", account: "Spare" },
+    refused: false, // The box has no Claude account, so it refuses the name itself.
+  },
+])("a pinned thread's task on the box that names $name", ({ target, refused, starts = false }) =>
+  Effect.gen(function* () {
+    const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation({
+          box: { takesAccountChoice: true },
+          parentChoice: { _tag: "pinned", accountKey: AccountKey.make("laptop-main") },
+        });
+        slot.current = boxPlanner;
+        const result = yield* a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId, model: "gpt-5.4", ...target },
+        });
+        expect(JSON.stringify(result.content).includes("personRequired")).toBe(refused);
+        expect((yield* Ref.get(thread.launched)) !== null).toBe(starts);
+      }),
+    ).pipe(Effect.provideService(AccountTurnPlannerSlot, slot));
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a pool named for a box that cannot take one starts nothing there", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      const result = yield* a.call("delegate_task", {
+        task: "Run the suite on the box.",
+        target: { environmentId: box.environmentId, model: "gpt-5.4", pool: "Focused" },
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("Update RuCode there");
+      expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

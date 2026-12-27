@@ -123,7 +123,9 @@ rl.on("line", (line) => {
     return;
   }
   if (req.type === "listMessages") {
-    send({ type: "response", id: req.id, ok: true, result: [{ id: "m1", role: "assistant", text: "early-late" }] });
+    send({ type: "response", id: req.id, ok: true, result: [
+      { uuid: "m1", agent_id: "agent-worker-1", type: "assistant", message: process.env.RUCODE_AGENT_SESSION },
+    ] });
     return;
   }
   if (req.type === "readContextUsage") {
@@ -270,6 +272,7 @@ describe("CursorAgentSdkProcessRunner", () => {
             resolveLaunch: Effect.succeed({
               command: executable,
               args: [scriptPath],
+              env: { RUCODE_AGENT_SESSION: "0" },
               registerProcess: (pid) => {
                 registeredPids.push(pid);
                 return () => unregisteredPids.push(pid);
@@ -341,8 +344,10 @@ describe("CursorAgentSdkProcessRunner", () => {
             [session.listMessages, session.listMessages],
             { concurrency: "unbounded" },
           );
-          assert.lengthOf(messagesA, 1);
-          assert.lengthOf(messagesB, 1);
+          assert.deepEqual(messagesA, [
+            { uuid: "m1", agent_id: "agent-worker-1", type: "assistant", message: "1" },
+          ]);
+          assert.deepEqual(messagesB, messagesA);
           const usage = yield* session.readContextUsage!;
           assert.deepEqual(usage, { usedTokens: 120, maxTokens: 1000 });
           assert.isTrue(yield* session.runCheckpointed!("run-worker-1"));

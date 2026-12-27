@@ -2,6 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
+  type AccountPoolSnapshot,
   EnvironmentId,
   EventId,
   type OrchestrationV2AppThread,
@@ -26,6 +30,8 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as AccountPoolStore from "../accounts/pools/AccountPoolStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -155,6 +161,8 @@ const layerFor = (
   options: {
     /** While positive, a `message.dispatch` is rejected, and it counts down. */
     readonly rejectMessages?: Ref.Ref<number>;
+    readonly rejectClear?: Ref.Ref<number>;
+    readonly beforeMessage?: (thread: OrchestrationV2AppThread) => void;
     readonly departure?: Effect.Success<
       ReturnType<HandoffImport.HandoffImport["Service"]["departure"]>
     >;
@@ -174,13 +182,23 @@ const layerFor = (
             getShellSnapshot: (filter) => projections.getShellSnapshot(filter).pipe(Effect.orDie),
             dispatch: (command) =>
               Ref.update(dispatched, (seen) => [...seen, command]).pipe(
+                Effect.tap(() =>
+                  command.type === "message.dispatch" && options.beforeMessage
+                    ? projections.getThreadRecords(command.threadId, []).pipe(
+                        Effect.orDie,
+                        Effect.map(({ thread }) => options.beforeMessage?.(thread)),
+                      )
+                    : Effect.void,
+                ),
                 Effect.andThen(
                   command.type === "message.dispatch" && options.rejectMessages !== undefined
                     ? Ref.getAndUpdate(options.rejectMessages, (left) => Math.max(0, left - 1))
-                    : Effect.succeed(0),
+                    : command.type === "thread.handoff.update" && options.rejectClear !== undefined
+                      ? Ref.getAndUpdate(options.rejectClear, (left) => Math.max(0, left - 1))
+                      : Effect.succeed(0),
                 ),
-                Effect.andThen((rejectingMessage) =>
-                  rejectingMessage > 0 ||
+                Effect.andThen((rejecting) =>
+                  rejecting > 0 ||
                   (command.type === "message.dispatch" &&
                     options.configuredInstances !== undefined &&
                     command.modelSelection !== undefined &&
@@ -255,8 +273,8 @@ const layerFor = (
         DISPATCH_INITIATIVES_ROOT: "/nonexistent/t3-thread-import-initiatives",
       }),
     ),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
-    Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
+    Layer.provideMerge(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer)),
   );
 
 it.effect("an import writes the conversation as imported history, once", () =>
@@ -627,6 +645,251 @@ const returnMessages = (commands: ReadonlyArray<Command>, threadId: ThreadId) =>
   commands.flatMap((command) =>
     command.type === "message.dispatch" && command.threadId === threadId ? [command] : [],
   );
+
+const poolId = AccountPoolKey.make("opaque-pool");
+const login = AccountKey.make("signed-out");
+const stamp = { by: box, at: 1 };
+const snapshot = (owner = "personal", removed = false): AccountPoolSnapshot => ({
+  state: "ready",
+  conversion: null,
+  book: {
+    ...emptyPoolBook(),
+    pools: [
+      {
+        id: poolId,
+        provider: "codex",
+        existence: {
+          stamp,
+          removed,
+          replacedBy: removed ? AccountPoolKey.make("replacement") : null,
+        },
+        settings: { name: null, owner, keep: DEFAULT_KEEP, switchAutomatically: true, stamp },
+      },
+    ],
+    accounts: [
+      {
+        key: login,
+        provider: "codex",
+        kind: "plan",
+        owner: "org:a",
+        existence: { stamp, removed: false },
+        settings: { name: null, icon: "house", color: "#123456", stamp },
+      },
+    ],
+  },
+});
+const account = {
+  poolId,
+  poolOwner: "personal",
+  choice: { _tag: "picked", accountKey: login, spendKept: true },
+  acceptedCrossings: [
+    {
+      target: { _tag: "account", accountKey: login },
+      fromOwner: "personal",
+      toOwner: "org:a",
+      at: DateTime.makeUnsafe(1000),
+    },
+  ],
+} as const;
+
+it.effect.each([
+  { path: "new", after: "deletion", pin: false },
+  { path: "new", after: "owner change", pin: true },
+  { path: "return", after: "deletion", pin: true },
+  { path: "return", after: "owner change", pin: false },
+  { path: "fallback", after: "deletion", pin: false },
+  { path: "fallback", after: "owner change", pin: true },
+])(
+  "a $path import stores a signed-out choice before dispatch and survives $after",
+  ({ path, after, pin }) =>
+    Effect.gen(function* () {
+      const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+      const seen = yield* Ref.make<ReadonlyArray<Returning>>([]);
+      const current = yield* Ref.make(snapshot());
+      const choice = pin ? ({ _tag: "pinned", accountKey: login } as const) : account.choice;
+      const expected: Partial<OrchestrationV2AppThread> = {
+        accountChoice: choice,
+        accountMode: pin ? { _tag: "pinned", accountKey: login } : { _tag: "automatic" },
+        accountPool: { poolId, from: "thread" },
+        acceptedCrossings: account.acceptedCrossings,
+      };
+      const observed: OrchestrationV2AppThread[] = [];
+      yield* Effect.gen(function* () {
+        const imports = yield* ThreadImportService.ThreadImportService;
+        if (path !== "new") yield* writeDepartedThread();
+        const input = {
+          ...(path === "new" ? request : returnRequest),
+          account: { ...account, choice },
+          bundle,
+          workspace: () => recordingWorkspace(seen, path === "fallback"),
+        };
+        const first = yield* imports.importThread(input);
+        assert.equal(first.threadId === originalId, path === "return");
+        assert.equal(first.runId, path === "return" ? "run:returned" : "run:continued");
+        assert.equal(observed.length, 1);
+        assert.deepInclude(observed[0], expected);
+        yield* Ref.set(
+          current,
+          after === "deletion" ? snapshot("personal", true) : snapshot("org:other"),
+        );
+        const repeat = yield* imports.importThread(input);
+        assert.deepEqual(repeat, { ...first, created: false });
+        assert.equal((yield* Ref.get(seen)).length, path === "fallback" ? 2 : 1);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerFor(dispatched, {
+              departure: leftAsItWas,
+              beforeMessage: (thread) => observed.push(thread),
+            }),
+            Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Ref.get(current) }),
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect("a return retries after the account was stored but clearing departure failed", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    const rejectClear = yield* Ref.make(1);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* writeDepartedThread();
+      const input = { ...returnRequest, account };
+      const failure = yield* imports.importThread(input).pipe(Effect.flip);
+      assert.equal(failure._tag, "ThreadImportWriteError");
+      const stored = yield* projections.getThread(originalId);
+      assert.deepEqual(stored.accountChoice, account.choice);
+      assert.equal(stored.handoff?.state, "departed");
+      const retried = yield* imports.importThread(input);
+      assert.equal(retried.threadId, originalId);
+      assert.equal(retried.runId, "run:returned");
+      assert.lengthOf(returnMessages(yield* Ref.get(dispatched), originalId), 1);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerFor(dispatched, { rejectClear }),
+          Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Effect.succeed(snapshot()) }),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect("an unreadable return receipt cannot prove nothing was imported", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    const current = yield* Ref.make(snapshot());
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* writeDepartedThread();
+      const input = { ...returnRequest, account };
+      const first = yield* imports.importThread(input);
+      assert.equal(first.threadId, originalId);
+      const dir = path.join(config.stateDir, "handoff-returns");
+      const [file] = yield* fs.readDirectory(dir);
+      yield* fs.writeFileString(path.join(dir, file!), "broken");
+      yield* Ref.set(current, snapshot("personal", true));
+      const error = yield* imports.importThread(input).pipe(Effect.flip);
+      assert.equal(error._tag, "ThreadImportWriteError");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerFor(dispatched, { departure: leftAsItWas }),
+          Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Ref.get(current) }),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect("a retry during a fallback sees the finished import even if the pool disappears", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    const seen = yield* Ref.make<ReadonlyArray<Returning>>([]);
+    const current = yield* Ref.make(snapshot());
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      yield* writeDepartedThread();
+      const input = {
+        ...returnRequest,
+        bundle,
+        account,
+        workspace: (id: ThreadId) =>
+          recordingWorkspace(seen, true).pipe(
+            Effect.tap(() => {
+              assert.notEqual(id, originalId);
+              return Ref.set(current, snapshot("personal", true));
+            }),
+          ),
+      };
+      const [one, two] = yield* Effect.all(
+        [imports.importThread(input), imports.importThread(input)],
+        { concurrency: 2 },
+      );
+      assert.notEqual(one.threadId, originalId);
+      assert.equal(two.threadId, one.threadId);
+      assert.deepEqual([one.created, two.created].sort(), [false, true]);
+      assert.deepEqual(
+        (yield* Ref.get(seen)).map((checkout) => checkout?._tag),
+        ["InPlace", "FreshBranch"],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerFor(dispatched, { departure: leftAsItWas }),
+          Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Ref.get(current) }),
+        ),
+      ),
+    );
+  }),
+);
+
+it.effect.each([
+  { reason: "unknown pool", pools: { ...snapshot(), book: emptyPoolBook() }, returning: false },
+  { reason: "deleted pool", pools: snapshot("personal", true), returning: false },
+  { reason: "different owner", pools: snapshot("org:b"), returning: false },
+  { reason: "different owner on return", pools: snapshot("org:b"), returning: true },
+])("refuses $reason before the checkout, history or run", ({ pools, returning }) =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    const seen = yield* Ref.make<ReadonlyArray<Returning>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      if (returning) yield* writeDepartedThread();
+      const failure = yield* imports
+        .importThread({
+          ...(returning ? returnRequest : request),
+          account,
+          bundle,
+          workspace: () => recordingWorkspace(seen),
+        })
+        .pipe(Effect.flip);
+      assert.deepInclude(failure, { code: "handoff_not_imported" });
+      assert.match(failure.message, /connect both machines to the app once/i);
+      assert.deepEqual(yield* Ref.get(seen), []);
+      assert.deepEqual(yield* Ref.get(dispatched), []);
+      const shells = (yield* projections.getShellSnapshot({})).threads;
+      assert.deepEqual(
+        shells.map((s) => [s.id, s.handoff?.state]),
+        returning ? [[originalId, "departed"]] : [],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerFor(dispatched, { departure: leftAsItWas }),
+          Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Effect.succeed(pools) }),
+        ),
+      ),
+    );
+  }),
+);
 
 it.effect("a thread moved back by the thread it became continues as itself, once", () =>
   Effect.gen(function* () {

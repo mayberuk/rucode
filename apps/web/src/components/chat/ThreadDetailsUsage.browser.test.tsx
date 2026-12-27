@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -14,6 +17,8 @@ import {
   USAGE_CONTRACT_VERSION,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,7 +34,14 @@ import {
 } from "~/hooks/useSettings";
 import { applyThemePalette } from "~/themePalette";
 
-import { ThreadDetailsUsageMeter } from "./ThreadDetailsUsage";
+import { accountPools } from "../../state/accountPools";
+import { environmentThreadShells } from "../../state/threads";
+import { makeThreadFixture } from "../../test-fixtures";
+import {
+  ThreadDetailsThreadUsageMeter,
+  ThreadDetailsUsage,
+  ThreadDetailsUsageMeter,
+} from "./ThreadDetailsUsage";
 
 const state = vi.hoisted(() => ({
   query: vi.fn<typeof import("~/state/server").serverEnvironment.usageSummary>(),
@@ -52,6 +64,7 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      providersValueAtom: () => providersAtom,
       usageSummary: (request) => state.query(request),
       refreshProviders: {
         ...actual.serverEnvironment.refreshProviders,
@@ -108,6 +121,7 @@ const claude: ServerProvider = {
   skills: [],
   usageLimits: limits,
 };
+const providersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>([claude]);
 const alpha: PluginLiveInitiative = {
   slug: "alpha",
   title: "Alpha",
@@ -238,9 +252,9 @@ async function expectOriginalCard() {
     .element(popup().getByText("The line is where even spending would be."))
     .toBeVisible();
   expect(fills().map((fill) => [fill.style.width, fill.children.length])).toEqual([
-    ["42%", 0],
-    ["18%", 0],
-    ["100%", 0],
+    ["58%", 0],
+    ["82%", 0],
+    ["0%", 0],
   ]);
   for (const text of [estimated, wholeAccount, "At API prices", /Last reading/]) {
     await expect.element(popup().getByText(text, { exact: true })).not.toBeInTheDocument();
@@ -270,7 +284,7 @@ it.each([
     await trigger().hover();
     await expect.element(popup().getByText(estimated)).toBeVisible();
 
-    expect(fills().map((fill) => fill.style.width)).toEqual(["42%", "18%", "100%"]);
+    expect(fills().map((fill) => fill.style.width)).toEqual(["42%", "18%", "0%"]);
     expect(
       fills().map((fill) =>
         [...fill.children].map((segment) => (segment as HTMLElement).style.flexGrow),
@@ -283,6 +297,7 @@ it.each([
       expect(rail.style.clipPath).toMatch(/^polygon\(/);
       expect(getComputedStyle(tick).width).toBe("1.5px");
       const segments = [...fill.children].map((segment) => segment.getBoundingClientRect());
+      expect(fill.getBoundingClientRect().right).toBeCloseTo(rail.getBoundingClientRect().right, 1);
       expect(segments[0]!.left).toBeCloseTo(fill.getBoundingClientRect().left, 1);
       expect(segments[2]!.right).toBeCloseTo(fill.getBoundingClientRect().right, 1);
     }
@@ -326,9 +341,9 @@ it.each([
   await trigger().click();
 
   expect(fills().map((fill) => [fill.style.width, fill.children.length])).toEqual([
-    ["42%", 0],
-    ["18%", 0],
-    ["100%", 0],
+    ["58%", 0],
+    ["82%", 0],
+    ["0%", 0],
   ]);
   expect(
     popup()
@@ -344,7 +359,7 @@ it("reads only on open and replaces a loading card without moving the header chi
   using fixture = setup(AsyncResult.initial(true));
   await using _screen = await render(fixture.meter());
   expect(fixture.read).toHaveBeenCalledTimes(0);
-  const chip = trigger().getByText("42%", { exact: true }).element();
+  const chip = trigger().getByText("58% left", { exact: true }).element();
   const before = chip.getBoundingClientRect().toJSON();
 
   await trigger().click();
@@ -371,7 +386,7 @@ it("reads only on open and replaces a loading card without moving the header chi
   await expect.element(popup().getByText(estimated)).toBeVisible();
   expect(fills().map((fill) => fill.children.length)).toEqual([3, 3, 0]);
   expect(
-    trigger().getByText("42%", { exact: true }).element().getBoundingClientRect().toJSON(),
+    trigger().getByText("58% left", { exact: true }).element().getBoundingClientRect().toJSON(),
   ).toEqual(before);
   expect(
     trigger()
@@ -610,4 +625,185 @@ it.each([
   await expect
     .element(popup().getByText(footer === estimated ? /Last reading/ : estimated))
     .not.toBeInTheDocument();
+});
+
+const detailsAccount = AccountKey.make("details-account");
+const detailsPool = AccountPoolKey.make("details-pool");
+const detailsName = "ClaudeAccountNameWithoutWordBreaks";
+const detailsPoolName = "TeamPoolNameWithoutWordBreaks";
+
+it.each(["ready", "readOnly", "offline"] as const)(
+  "renders the account, what follows, and the pool source at phone width when %s",
+  async (machine) => {
+    const stamp = { at: 1, by: environmentId };
+    const existence = { removed: false, stamp };
+    const book = {
+      ...emptyPoolBook(),
+      instances: [
+        {
+          accountKey: detailsAccount,
+          instanceId: claude.instanceId,
+          environmentId,
+          poolId: detailsPool,
+          sharesLoginOf: null,
+          stamp,
+        },
+      ],
+      pools: [
+        {
+          id: detailsPool,
+          provider: "claudeAgent",
+          existence: { ...existence, replacedBy: null },
+          settings: {
+            name: detailsPoolName,
+            owner: "personal",
+            keep: DEFAULT_KEEP,
+            switchAutomatically: true,
+            stamp,
+          },
+        },
+      ],
+      accounts: [
+        {
+          key: detailsAccount,
+          provider: "claudeAgent",
+          kind: "plan",
+          owner: "personal",
+          existence,
+          settings: { name: detailsName, color: "#135790", icon: "house", stamp },
+        },
+      ],
+    } as const;
+    const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          accountPools.fleetAtom,
+          syncPoolBooks([
+            machine === "offline"
+              ? { environmentId, snapshot: "offline", lastBook: book }
+              : { environmentId, snapshot: { state: machine, book, conversion: null } },
+          ]),
+          { skipInitialRun: true },
+        ],
+        [
+          shell,
+          makeThreadFixture({
+            environmentId,
+            id: threadId,
+            accountChoice: { _tag: "pinned", accountKey: detailsAccount },
+            accountPool: { poolId: detailsPool, from: "project" },
+          }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    registry.mount(shell);
+    registry.mount(accountPools.fleetAtom);
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(390, 844);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <div className="w-full max-w-[390px]">
+          <style>{appCss}</style>
+          <ThreadDetailsUsage
+            {...{ threadId, environmentId }}
+            cwd={null}
+            providerInstanceId={claude.instanceId}
+            model={null}
+            sources={[]}
+            showLimits={false}
+          />
+        </div>
+      </RegistryContext.Provider>,
+    );
+    await expect.element(screen.getByText(detailsPoolName, { exact: true })).toBeVisible();
+    const rows = [...screen.container.querySelectorAll("dl > div")];
+    expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+      ["Account", `${detailsName}Pinned`],
+      ["Pool", `${detailsPoolName}Project default`],
+    ]);
+    for (const row of rows) expect(row.scrollWidth).toBe(row.clientWidth);
+  },
+);
+
+it("keeps both limits whole in the narrow details panel", async () => {
+  using fixture = setup(AsyncResult.success(summary()));
+  await using screen = await render(<div className="w-70">{fixture.meter()}</div>);
+  const edge = screen.container.firstElementChild!.getBoundingClientRect().right;
+  for (const text of ["58% left", "82% left", "Tue"]) {
+    const element = screen.getByText(text, { exact: true }).element();
+    expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+  }
+});
+
+it("shows the thread's meters only while it has an account", async () => {
+  const stamp = { at: 1, by: environmentId };
+  const book = {
+    ...emptyPoolBook(),
+    pools: [
+      {
+        id: detailsPool,
+        provider: "claudeAgent",
+        existence: { removed: false, stamp, replacedBy: null },
+        settings: {
+          name: detailsPoolName,
+          owner: "personal",
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+    ],
+  } as const;
+  const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  const meter = (withBook: boolean) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          accountPools.fleetAtom,
+          syncPoolBooks(
+            withBook
+              ? [{ environmentId, snapshot: { state: "ready", book, conversion: null } }]
+              : [],
+          ),
+          { skipInitialRun: true },
+        ],
+        [
+          shell,
+          makeThreadFixture({
+            environmentId,
+            id: threadId,
+            accountPool: { poolId: detailsPool, from: "project" },
+          }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+    registry.mount(shell);
+    registry.mount(accountPools.fleetAtom);
+    return (
+      <RegistryContext.Provider value={registry}>
+        <p>Thread</p>
+        <ThreadDetailsThreadUsageMeter
+          {...{ threadId, environmentId }}
+          cwd={null}
+          providerInstanceId={claude.instanceId}
+          model={null}
+          sources={[]}
+        />
+      </RegistryContext.Provider>
+    );
+  };
+  {
+    await using _screen = await render(meter(false));
+    await expect.element(trigger()).toBeVisible();
+  }
+  await using screen = await render(meter(true));
+  await expect.element(screen.getByText("Thread")).toBeVisible();
+  await expect.element(trigger()).not.toBeInTheDocument();
 });

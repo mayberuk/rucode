@@ -25,6 +25,7 @@ import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageL
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as ClaudePoolMemory from "../../accounts/pools/ClaudePoolMemory.ts";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -259,8 +260,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             },
           ),
       }).pipe(
-        Effect.map((adapter) => ({
+        Effect.map((adapter): ProviderInstance["orchestrationAdapter"] => ({
           ...adapter,
+          preparePoolSession: (input) =>
+            ClaudePoolMemory.prepareSession({
+              ...input,
+              instanceId,
+              settings: {
+                ...launch.config,
+                binaryPath: expandHomePath(launch.config.binaryPath, homeDirectory),
+              },
+              remoteMemoryDirectory: launch.environment.findLast(
+                (entry) => entry.name.toUpperCase() === "CLAUDE_CODE_REMOTE_MEMORY_DIR",
+              )?.value,
+            }),
           openSession: Effect.fn("ClaudeDriver.openSession")(function* (
             input: Parameters<typeof adapter.openSession>[0],
           ) {
@@ -604,6 +617,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 instanceId,
                 detail:
                   "The reset was applied, but Claude could not confirm the new limits. Refresh to check.",
+                resetApplied: true,
               }),
           ),
         ),

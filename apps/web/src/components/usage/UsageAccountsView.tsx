@@ -20,10 +20,13 @@ import {
 import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useLocale, useMessages } from "gt-react";
-import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon } from "lucide-react";
+import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { useUpdateAccountSwitchingSettings } from "../../state/accountSwitching";
 import { refreshAccountSwitchList, useAccountSwitchList } from "../../state/accountSwitchList";
 import { accountEnvironment, useAccountFleet } from "../../state/accounts";
@@ -36,6 +39,7 @@ import {
 } from "../../state/usageInsights";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AddAccountDialog, type AddAccountMode } from "../settings/AddAccountDialog";
+import { AddToAccountsDialog } from "../settings/accountPools/add/AddToAccountsDialog";
 import { poolGroups, type PoolGroup } from "../settings/accountsSettings.logic";
 import { useSwitchingRulesSource } from "../settings/accountsSettingsView";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
@@ -61,6 +65,7 @@ import {
   readingOf,
   selectedLoad,
   withLiveReadings,
+  usageAccountPools,
   type ClockContext,
   type MachineProviders,
 } from "./usageAccounts.logic";
@@ -135,7 +140,9 @@ function PoolHeader({
         displayName={group.name}
         iconClassName="size-4"
       />
-      <h2 className="text-sm font-medium text-foreground">{group.name}</h2>
+      <h2 dir="auto" className="min-w-0 text-sm font-medium text-foreground wrap-break-word">
+        {group.name}
+      </h2>
       {sentence === "unavailable" ? (
         <span className="ms-auto text-xs text-muted-foreground">{gt`Forecast unavailable`}</span>
       ) : sentence === null ? null : sentence.tone === "gap" ? (
@@ -282,15 +289,34 @@ function OtherLimits({
 }
 
 export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) {
+  const [adding, setAdding] = useState(false);
+  const page = useAccountsPage(frame, () => setAdding(true));
+  // Beside the page, so the first account arriving cannot unmount a sign-in still under way.
+  return (
+    <>
+      {page}
+      <AddToAccountsDialog open={adding} onOpenChange={setAdding} />
+    </>
+  );
+}
+
+function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { fleet: wholeFleet, load, labelOf } = useAccountFleet();
+  const { fleet: wholeFleet, enabled, load, labelOf, manageable } = useAccountFleet();
   const search = useUsageSearch();
+  const sync = useAtomValue(accountPools.fleetAtom);
+  const book = sync.knownBook;
+  const usesPools = book !== null || wholeFleet.machines.some(({ hasPools }) => hasPools === true);
+  const poolsPending = usesPools && book === null && sync.state === "loading";
+  const poolsTimedOut = useReadTimedOut(poolsPending);
   // A link to one account or pool opens a row the provider filter would otherwise hide.
   const linkedDrivers: ReadonlyArray<string | undefined> = [
-    wholeFleet.accounts.find((account) => account.key === search.account)?.provider,
-    wholeFleet.pools.find((pool) => pool.key === search.lanes)?.provider,
+    (book?.accounts ?? wholeFleet.accounts).find((account) => account.key === search.account)
+      ?.provider,
+    book?.pools.find((pool) => pool.id === search.lanes)?.provider ??
+      wholeFleet.pools.find((pool) => pool.key === search.lanes)?.provider,
   ];
   const hiddenDrivers = new Set<string>(
     [...frame.hiddenProviders]
@@ -300,8 +326,13 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const registryLoad = selectedLoad(load, frame.selectedEnvironmentIds);
   const selectedFleet =
     frame.selectedEnvironmentIds === null ? wholeFleet : mergeAccountFleet(registryLoad.snapshots);
-  const fleet = visibleFleet(selectedFleet, hiddenDrivers);
   const accounts = useUsageAccounts(frame.environmentIds);
+  const now = DateTime.makeUnsafe(frame.now);
+  const userPools =
+    book === null ? null : usageAccountPools(book, selectedFleet, accounts.value ?? [], now, m);
+  const accountFleet =
+    userPools === null ? selectedFleet : { ...selectedFleet, accounts: userPools.accounts };
+  const fleet = visibleFleet(accountFleet, hiddenDrivers);
   const activity = useUsageActivity(frame.environmentIds);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const timedOut = useReadTimedOut(accounts.pending);
@@ -315,7 +346,6 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     readonly mode: AddAccountMode;
   } | null>(null);
   const clock: ClockContext = { timeZone: frame.timeZone, hour12: frame.hour12, locale };
-  const now = DateTime.makeUnsafe(frame.now);
   const spendFrame: SpendFrame = {
     view: "cost",
     window: ledgerWindow(1, frame.now),
@@ -329,6 +359,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     for (const environmentId of [...registryLoad.failed, ...registryLoad.loading]) {
       appAtomRegistry.refresh(accountEnvironment.snapshot(environmentId));
     }
+    if (usesPools) accountPools.refresh(appAtomRegistry);
     refreshAccountReads(frame.environmentIds);
     frame.retryEnvironments();
   };
@@ -353,7 +384,33 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
       </div>
     );
   }
-  const pageState = accountsPageState(registryLoad, selectedFleet.accounts, fleet.accounts);
+  if (usesPools && book === null) {
+    if (poolsPending && !poolsTimedOut) {
+      return (
+        <p role="status" className="text-sm text-muted-foreground">
+          {m(accountPoolCopy.page.loading)}
+        </p>
+      );
+    }
+    return <Failure message={m(accountPoolCopy.page.failed)} onRetry={retry} />;
+  }
+  if (userPools !== null && userPools.groups.length === 0) {
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {m(accountPoolCopy.page.empty)}
+        <Button size="sm" variant="outline" disabled={manageable.size === 0} onClick={onAddAccount}>
+          <PlusIcon aria-hidden />
+          {m(accountPoolCopy.poolDetails.addAccount)}
+        </Button>
+      </p>
+    );
+  }
+  const pageState =
+    userPools !== null
+      ? userPools.groups.some(({ provider }) => !hiddenDrivers.has(provider))
+        ? "ready"
+        : "hidden"
+      : accountsPageState(registryLoad, selectedFleet.accounts, fleet.accounts);
   if (pageState === "loading") {
     if (!registryTimedOut) return <AccountsSkeleton />;
     return (
@@ -384,17 +441,17 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   if (pageState === "empty") {
     return (
       <div className="flex flex-col gap-8">
-        <p className="text-sm text-muted-foreground">
-          <T>
-            No account is registered on the selected machines. Add one in{" "}
-            <Link
-              to="/settings/accounts"
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              Settings → Accounts
-            </Link>{" "}
-            to see how long each one lasts.
-          </T>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {m(accountPoolCopy.addAccount.noneRegistered)}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={manageable.size === 0}
+            onClick={onAddAccount}
+          >
+            <PlusIcon aria-hidden />
+            {m(accountPoolCopy.poolDetails.addAccount)}
+          </Button>
         </p>
         {otherLimits}
       </div>
@@ -432,16 +489,24 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
 
   // Coverage keeps to `readings`: a live limit has no pace, so it promises nothing.
   const rowReadings = withLiveReadings(readings, live);
-  const lookOf = (accountKey: AccountKey): ActivityAccountLook => {
-    const account = fleetAccount(wholeFleet, accountKey);
+  const lookOf = (accountKey: AccountKey | undefined): ActivityAccountLook => {
+    const pooled = userPools === null ? null : fleetAccount(accountFleet, accountKey);
+    const account = pooled ?? fleetAccount(wholeFleet, accountKey);
     return account === null
       ? { name: gt`Unknown account`, color: neutralInk(34) }
-      : { name: accountDisplayLabel(account, wholeFleet, m), color: account.color };
+      : {
+          name: accountDisplayLabel(account, pooled === null ? wholeFleet : accountFleet, m),
+          color: account.color,
+        };
   };
   const missingMachines = new Map<EnvironmentId, UsageMachine>(
     accounts.missingMachines.map((machine) => [machine.environmentId, machine]),
   );
+  const read = registryLoad.snapshots.map(({ environmentId }) => environmentId);
   const rowContext: AccountRowContext = {
+    readMachines: enabled.every(({ environmentId }) => read.includes(environmentId))
+      ? null
+      : new Intl.ListFormat(locale, { type: "conjunction" }).format(read.map(labelOf)),
     environmentIds: frame.environmentIds,
     clock,
     now,
@@ -459,10 +524,27 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const signInAgain = (target: SignInAgainTarget, accountKey: AccountKey) =>
     setDialog({ open: true, mode: { kind: "signInAgain", accountKey, ...target } });
 
-  const pools = poolGroups(fleet, m).map((group) => ({
+  const groups =
+    userPools === null
+      ? poolGroups(fleet, m)
+      : userPools.groups.filter(({ provider }) => !hiddenDrivers.has(provider));
+  const pools = groups.map((group) => ({
     group,
-    ...poolSwitching(fleetPool(group, fleet), fleet, readings, rules, now),
+    ...(userPools === null
+      ? poolSwitching(fleetPool(group, fleet), fleet, readings, rules, now)
+      : {
+          state: null,
+          coverage: { coveredUntil: null, gap: null, waiting: [] },
+          next: null,
+          moves: [],
+        }),
   }));
+  const firstPoolByAccount = new Map<AccountKey, PoolGroup>();
+  for (const { group } of pools) {
+    for (const { key } of group.accounts) {
+      if (!firstPoolByAccount.has(key)) firstPoolByAccount.set(key, group);
+    }
+  }
   const pauseCandidates = new Set(
     pools.flatMap(({ coverage }) => {
       const candidate = candidateOf(coverage, activity, m);
@@ -471,7 +553,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   );
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className={cn("flex min-w-0 flex-col", userPools === null ? "gap-10" : "gap-7")}>
       {refreshTimedOut && accounts.asOf !== null ? (
         <p className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>{gt`Not refreshed · readings from ${{ time: dayClockText(accounts.asOf, now, clock) }}`}</span>
@@ -488,12 +570,14 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
           </T>
         </p>
       ) : null}
-      <MachinesReporting
-        read={accounts}
-        frame={spendFrame}
-        onRetry={refreshTimedOut ? null : retry}
-      />
-      <div className="flex flex-col gap-6">
+      <div className="px-2 empty:hidden">
+        <MachinesReporting
+          read={accounts}
+          frame={spendFrame}
+          onRetry={refreshTimedOut ? null : retry}
+        />
+      </div>
+      <div className="flex min-w-0 flex-col gap-6">
         {pools.map(({ group, coverage, state: switchingState, next, moves }) => {
           const candidate = candidateOf(coverage, activity, m);
           const waiting = forecastsUnavailable
@@ -505,7 +589,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
             return {
               account,
               reading,
-              name: accountDisplayLabel(account, wholeFleet, m),
+              name: lookOf(account.key).name,
               state: accountRowState(account, reading, now),
               switching: {
                 next: account.key === next,
@@ -531,7 +615,11 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
               <PoolHeader
                 group={group}
                 sentence={
-                  forecastsUnavailable ? "unavailable" : poolSentence(coverage, now, clock, m)
+                  userPools !== null
+                    ? null
+                    : forecastsUnavailable
+                      ? "unavailable"
+                      : poolSentence(coverage, now, clock, m)
                 }
               />
               {accountRows.map(({ account, reading, name, state, switching }) => (
@@ -546,14 +634,35 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                   limits={accountLimitPresentations(account, presentations)}
                   context={rowContext}
                   switching={switching}
-                  initiallyOpen={search.account === account.key}
+                  initiallyOpen={
+                    search.account === account.key &&
+                    firstPoolByAccount.get(account.key)?.key === group.key
+                  }
+                  {...(userPools === null
+                    ? {}
+                    : {
+                        backup:
+                          book?.memberships.some(
+                            (row) =>
+                              row.poolId === group.key &&
+                              row.accountKey === account.key &&
+                              !row.existence.removed &&
+                              row.settings.backup,
+                          ) ?? false,
+                        pooled: userPools.limits.get(group.key)?.get(account.key) ?? null,
+                      })}
                   onSignInAgain={(target) => signInAgain(target, account.key)}
                 />
               ))}
+              {accountRows.length === 0 ? (
+                <p className="border-t px-2 py-2 text-xs text-foreground/80">
+                  {m(accountPoolCopy.poolDetails.noAccounts)}
+                </p>
+              ) : null}
               {waiting === null && turnOn === null ? null : (
                 <GapLine waiting={waiting} candidate={candidate} action={turnOn} />
               )}
-              {forecastsUnavailable ? null : (
+              {userPools !== null || forecastsUnavailable ? null : (
                 <UsagePoolLanes
                   now={now}
                   clock={clock}
@@ -592,6 +701,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
         environmentIds={frame.environmentIds}
         lookOf={lookOf}
         pauseCandidates={pauseCandidates}
+        neutralBars={userPools !== null}
         footer={
           <UsageRecentSwitches
             list={switchList}

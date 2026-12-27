@@ -2423,13 +2423,18 @@ it.layer(
           TMUX_PANE: "%3",
           ZELLIJ_SESSION_NAME: "work",
           ZELLIJ_CONFIG_DIR: "/home/user/.config/zellij",
+          RUCODE_AGENT_SESSION: "1",
         },
       });
       yield* manager.open(openInput());
       yield* manager.open(
         openInput({
           terminalId: "explicit",
-          env: { TMUX_PANE: "%9", T3CODE_THREAD_ID: "client-thread" },
+          env: {
+            TMUX_PANE: "%9",
+            T3CODE_THREAD_ID: "client-thread",
+            rucode_agent_session: "0",
+          },
         }),
       );
       const spawnInput = ptyAdapter.spawnInputs[0];
@@ -2438,6 +2443,7 @@ it.layer(
 
       expect(spawnInput.env.PORT).toBeUndefined();
       expect(spawnInput.env.T3CODE_PORT).toBeUndefined();
+      expect(spawnInput.env).not.toHaveProperty("RUCODE_AGENT_SESSION");
       expect(Object.keys(spawnInput.env).filter((key) => key.startsWith("T3CODE_"))).toEqual([
         "T3CODE_THREAD_ID",
       ]);
@@ -2450,6 +2456,7 @@ it.layer(
       expect(spawnInput.env.ZELLIJ_SESSION_NAME).toBeUndefined();
       expect(spawnInput.env.ZELLIJ_CONFIG_DIR).toBe("/home/user/.config/zellij");
       expect(ptyAdapter.spawnInputs[1]?.env.TMUX_PANE).toBe("%9");
+      expect(ptyAdapter.spawnInputs[1]?.env).not.toHaveProperty("rucode_agent_session");
     }),
   );
 
@@ -2548,6 +2555,7 @@ it.layer(
       yield* manager.open(openInput({ providerInstanceId: ProviderInstanceId.make("codex_work") }));
 
       expect(ptyAdapter.spawnInputs[0]?.env).not.toHaveProperty("OPENAI_API_KEY");
+      expect(ptyAdapter.spawnInputs[0]?.env).not.toHaveProperty("RUCODE_AGENT_SESSION");
       expect(ptyAdapter.spawnInputs[0]?.env.TEST_TERMINAL_KEEP).toBe("keep-me");
     }).pipe(
       Effect.provide(
@@ -2556,6 +2564,7 @@ it.layer(
             [ProviderInstanceId.make("codex_work")]: {
               driver: ProviderDriverKind.make("codex"),
               environment: [
+                { name: "RUCODE_AGENT_SESSION", value: "1", sensitive: false },
                 {
                   name: "OPENAI_API_KEY",
                   value: {

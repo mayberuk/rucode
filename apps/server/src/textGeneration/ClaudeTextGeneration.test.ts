@@ -205,6 +205,10 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           }),
           cwdMustNotBe: process.cwd(),
           stdinMustContain: "/call-script",
+          environment: {
+            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0",
+            T3_FAKE_CLAUDE_EXPECT_DISABLE_MEMORY: "0",
+          },
         },
         (textGeneration) =>
           Effect.gen(function* () {
@@ -580,8 +584,16 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             output: JSON.stringify({ structured_output: summary }),
             argsMustContain: "--setting-sources  --disable-slash-commands",
             settingsLog,
-            claudeConfig: { homePath: path.join(root, "home") },
-            environment,
+            cwdMustNotBe: cwd,
+            claudeConfig: {
+              homePath: path.join(root, "home"),
+              launchArgs: `--settings '{"env":{"KEEP":"yes","CLAUDE_CODE_DISABLE_AUTO_MEMORY":"0"}}'`,
+            },
+            environment: {
+              ...environment,
+              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0",
+              T3_FAKE_CLAUDE_EXPECT_DISABLE_MEMORY: "1",
+            },
           },
           (textGeneration) =>
             textGeneration.generateHandoffSummary!({
@@ -593,6 +605,12 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         );
         expect(Option.isSome(written)).toBe(writes);
         expect(yield* fs.exists(settingsLog)).toBe(writes);
+        if (writes) {
+          expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
+            disableAllHooks: true,
+            env: { KEEP: "yes", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+          });
+        }
       }),
   );
 

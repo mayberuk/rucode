@@ -79,6 +79,7 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as SlackLayer from "./slack/SlackLayer.ts";
 import * as ReviewAskService from "./reviewAsk/ReviewAskService.ts";
 import * as AccountRegistry from "./accounts/AccountRegistry.ts";
+import * as PoolConversionRun from "./accounts/pools/poolConversionRun.ts";
 import * as AccountSwitchingState from "./accounts/switching/AccountSwitchingState.ts";
 import * as AccountSwitchLog from "./accounts/switching/AccountSwitchLog.ts";
 import * as AccountSwitchReactor from "./accounts/switching/AccountSwitchReactor.ts";
@@ -306,6 +307,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ConfirmedLimits from "./usage/ledger/ConfirmedLimits.ts";
 import * as OtlpUsageReceiver from "./usage/ledger/OtlpUsageReceiver.ts";
 import * as UsageFederation from "./usage/ledger/UsageFederation.ts";
 import * as UsageInsights from "./usage/ledger/UsageInsights.ts";
@@ -1092,7 +1094,6 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  AccountRegistry.layer.pipe(Layer.provide(ProviderLoginIdentity.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -1124,7 +1125,15 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 )
-  .pipe(Layer.provide(layerQuestionHolds))
+  .pipe(
+    Layer.provide(layerQuestionHolds),
+    // The coordinator's sampling fibers inherit the pool store when the layer starts.
+    Layer.provideMerge(
+      AccountRegistry.layer({ convertOnStart: true }).pipe(
+        Layer.provide(ProviderLoginIdentity.layer),
+      ),
+    ),
+  )
   .pipe(
     Layer.provideMerge(layerOrchestrationApplication),
     // One hub, which the feeders above and the workflow store inside the runtime publish to.
@@ -1151,6 +1160,8 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ProviderInstanceRegistryHydration.layer.pipe(
         Layer.provide(SqlitePersistence.layerConfig),
         Layer.provide(layerNativeTelemetry),
+        // Finish an interrupted Undo before hydration builds any provider driver.
+        Layer.provideMerge(PoolConversionRun.layer),
       ),
     ),
     // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
@@ -1182,7 +1193,10 @@ const layerUsageLedger = Layer.mergeAll(
   UsageLimitSampler.layer,
   OtlpUsageReceiver.layer,
   UsageInsights.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-).pipe(Layer.provideMerge(layerRuntimeCoreDependenciesBase));
+).pipe(
+  Layer.provideMerge(ConfirmedLimits.layer),
+  Layer.provideMerge(layerRuntimeCoreDependenciesBase),
+);
 
 // Over the ledger: the orchestration runtime below reaches the planner through its slot.
 const layerAccountSwitching = AccountSwitchReactor.layer.pipe(

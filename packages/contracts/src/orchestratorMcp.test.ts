@@ -7,6 +7,7 @@ import {
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpEnvironmentLink,
   OrchestratorMcpThreadFreshHandoffInput,
+  OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadWaitResult,
 } from "./orchestratorMcp.ts";
 
@@ -18,6 +19,42 @@ const decodeThreadWaitResult = Schema.decodeUnknownSync(OrchestratorMcpThreadWai
 // A linked machine's answer is decoded from its JSON text with the plain schema, as PeerMcpClient does.
 const decodePeerCapabilities = Schema.decodeUnknownSync(
   Schema.fromJsonString(OrchestratorMcpCapabilitiesResult),
+);
+
+const encodeImport = Schema.encodeSync(OrchestratorMcpThreadImportInput);
+const decodeImport = Schema.decodeUnknownSync(OrchestratorMcpThreadImportInput);
+const moved = {
+  source: { environmentId: "laptop", threadId: "original", handoffId: "move" },
+  title: "Moved",
+  modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+  messages: [],
+};
+const at = "2026-12-01T10:00:00.000Z";
+const account = {
+  choice: { _tag: "returnAtReset", accountKey: "login", at },
+  poolId: "opaque",
+  poolOwner: "personal",
+  acceptedCrossings: [
+    {
+      target: { _tag: "account", accountKey: "login" },
+      fromOwner: "personal",
+      toOwner: "org:a",
+      at,
+    },
+  ],
+};
+
+it("round-trips a moved account and its dates over JSON while accepting an older move", () => {
+  expect(decodeImport(moved)).toEqual(moved);
+  const wire = { ...moved, account };
+  expect(encodeImport(decodeImport(wire))).toEqual(wire);
+});
+
+it.each(["choice", "poolId", "poolOwner", "acceptedCrossings"])(
+  "refuses a partial move without account.%s",
+  (key) => {
+    expect(() => decodeImport({ ...moved, account: { ...account, [key]: undefined } })).toThrow();
+  },
 );
 
 const linkedTaskResult = {

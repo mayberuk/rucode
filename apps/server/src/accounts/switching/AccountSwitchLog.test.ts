@@ -190,7 +190,11 @@ it.layer(NodeServices.layer)("AccountSwitchLog", (it) => {
     test("lists a switch once, as its settled copy, also after a restart", () =>
       Effect.gen(function* () {
         const { switchIds } = yield* files;
-        const started = record("one", NOW - MINUTE);
+        const started = {
+          ...record("one", NOW - MINUTE),
+          cause: "picked" as const,
+          crossedOwner: true,
+        };
         const settled = {
           ...started,
           firstTurnCacheWriteTokens: 9_000,

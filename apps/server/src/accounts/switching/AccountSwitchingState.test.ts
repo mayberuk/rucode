@@ -1,7 +1,11 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
   AccountKey,
+  type AccountPoolSnapshot,
+  RunId,
+  ThreadId,
   AccountPoolKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
@@ -13,6 +17,14 @@ import {
   type UsageAccountReading,
   type UsageMachineAnswer,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as ServerConfig from "../../config.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
+import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
+import * as AccountTurnPlanner from "./AccountTurnPlanner.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -112,7 +124,48 @@ const provider = (instanceId: ProviderInstanceId, usedPercent: number) =>
 
 type ReadResult = "fail" | ReadonlyArray<UsageAccountReading>;
 
+const poolId = AccountPoolKey.make("pool");
+const stamp = { by: environmentId, at: 0 };
+const existence = { removed: false, stamp };
+const poolSnapshot: AccountPoolSnapshot = {
+  state: "ready",
+  conversion: null,
+  book: {
+    version: 1,
+    accounts: [mainKey, spareKey].map((key) => ({
+      key,
+      provider: "claudeAgent",
+      kind: "plan",
+      owner: "personal",
+      existence,
+      settings: { name: null, icon: "house", color: "#123456", stamp },
+    })),
+    pools: [
+      {
+        id: poolId,
+        provider: "claudeAgent",
+        existence: { ...existence, replacedBy: null },
+        settings: {
+          owner: "personal",
+          name: null,
+          stamp,
+          keep: { _tag: "percent", left: 2 },
+          switchAutomatically: true,
+        },
+      },
+    ],
+    memberships: [mainKey, spareKey].map((accountKey) => ({
+      poolId,
+      accountKey,
+      existence: { ...existence, crossingAcceptedAt: null },
+      settings: { keep: null, order: 0, backup: false, stamp },
+    })),
+    instances: [],
+    machineDefaults: [],
+  },
+};
 const makeHarness = Effect.gen(function* () {
+  const pools = yield* SubscriptionRef.make(poolSnapshot);
   const registry = yield* SubscriptionRef.make(snapshotWith([mainKey]));
   const readResults = yield* Ref.make<ReadonlyArray<ReadResult>>([]);
   const reads = yield* Queue.unbounded<"read">();
@@ -130,6 +183,10 @@ const makeHarness = Effect.gen(function* () {
   const layer = AccountSwitchingState.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(AccountPoolStore.AccountPoolStore)({
+          read: SubscriptionRef.get(pools),
+          subscribe: () => SubscriptionRef.changes(pools),
+        }),
         Layer.mock(AccountRegistry.AccountRegistry)({
           subscribe: () => SubscriptionRef.changes(registry),
         }),
@@ -174,6 +231,7 @@ const makeHarness = Effect.gen(function* () {
   );
   return {
     layer,
+    pools,
     registry,
     readResults,
     reads,
@@ -390,6 +448,42 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
   ),
 );
 
+it.effect("rebuilds the homes the first conversion changes, without a restart", () =>
+  run(
+    (h) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(h.pools, { ...poolSnapshot, state: "notConverted" as const });
+        const result = {
+          poolKey: pool,
+          anchorInstanceId: null,
+          linkedInstanceIds: [],
+          changedInstanceIds: [],
+          unlinkedInstanceIds: [],
+        };
+        yield* Ref.set(h.overlays, [[result], [{ ...result, changedInstanceIds: [workInstance] }]]);
+      }),
+    (h) =>
+      Effect.gen(function* () {
+        yield* awaitStart(h);
+        yield* SubscriptionRef.set(h.pools, { ...poolSnapshot, state: "converting" as const });
+        yield* SubscriptionRef.set(h.pools, poolSnapshot);
+        assert.strictEqual(yield* Queue.take(h.ensures), "running");
+        assert.deepEqual(yield* Queue.take(h.rebuilds), [workInstance]);
+
+        // Later edits keep the state, and a registry change runs its own pass.
+        yield* SubscriptionRef.set(h.pools, {
+          ...poolSnapshot,
+          book: { ...poolSnapshot.book, memberships: [] },
+        });
+        yield* SubscriptionRef.set(h.registry, snapshotWith([mainKey, spareKey]));
+        yield* Queue.take(h.ensures);
+        yield* Queue.take(h.reads);
+        assert.strictEqual(yield* Queue.size(h.ensures), 0);
+        assert.strictEqual(yield* Queue.size(h.rebuilds), 0);
+      }),
+  ),
+);
+
 it.effect("settles account homes before the server activates and its sessions start", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;
@@ -428,4 +522,234 @@ it.effect("creates no transcript link while Claude moves hand over by summary", 
         assert.strictEqual(yield* Queue.size(harness.rebuilds), 0);
       }),
   ),
+);
+
+it.effect("the next snapshot follows a pool edit without a registry change", () =>
+  run(
+    () => Effect.void,
+    (h, state) =>
+      Effect.gen(function* () {
+        yield* awaitStart(h);
+        const book = { ...poolSnapshot.book, memberships: [] };
+        yield* SubscriptionRef.set(h.pools, { ...poolSnapshot, book });
+        assert.deepEqual((yield* state.snapshot).book, book);
+      }),
+  ),
+);
+
+const testEnv = ServerConfig.layerTest(process.cwd(), { prefix: "t3-planner-limits-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
+const failedId = RunId.make("failure");
+const reset = DateTime.add(start, { hours: 2 });
+const early = DateTime.add(start, { hours: 1 });
+const turn = (model: string, failed = false, second = false): AccountTurnPlanner.TurnStartInput => {
+  const id = ThreadId.make(failed ? "original" : "other");
+  const modelSelection = { instanceId: ProviderInstanceId.make("claudeAgent_account_0"), model };
+  return {
+    thread: {
+      thread: {
+        id,
+        worktreePath: "/project",
+        providerInstanceId: modelSelection.instanceId,
+        accountPool: { poolId, from: "thread" },
+      },
+      runs: failed
+        ? [
+            {
+              id: failedId,
+              modelSelection,
+              providerInstanceId: modelSelection.instanceId,
+              status: "failed",
+              completedAt: start,
+            },
+          ]
+        : [],
+      turnItems: failed
+        ? [
+            {
+              type: "error",
+              runId: failedId,
+              failure: { class: "usage_limit", resetAt: DateTime.formatIso(reset) },
+            },
+            ...(second
+              ? [{ type: "account_switch", switch: { runId: failedId, reason: "limited" } }]
+              : []),
+          ]
+        : [],
+      providerThreads: [],
+      providerTurns: [],
+      messages: [],
+    } as unknown as AccountTurnPlanner.TurnStartInput["thread"],
+    run: {
+      id: RunId.make("next"),
+      modelSelection,
+      message: { text: "continue" },
+      ...(failed ? { usageLimitContinuationOfRunId: failedId } : {}),
+    },
+    isInstanceDisabled: () => false,
+  };
+};
+const withServer = <A, E>(
+  body: (
+    planner: AccountTurnPlanner.AccountTurnPlanner["Service"],
+    store: UsageLedgerStore.UsageLedgerStore["Service"],
+    h: Harness,
+    state: AccountSwitchingState.AccountSwitchingState["Service"],
+  ) => Effect.Effect<A, E>,
+) =>
+  Effect.gen(function* () {
+    const h = yield* makeHarness;
+    yield* SubscriptionRef.set(h.registry, snapshotWith([mainKey, spareKey]));
+    const services = AccountTurnPlanner.layerWithServices.pipe(
+      Layer.provideMerge(h.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          SecureRandom.layerWebCrypto,
+          Settings.layerTest({}),
+          Layer.mock(ProjectStore.ProjectStoreV2)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+          Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({
+            prepare: ({ cwd, poolId: id, instanceId }) => {
+              assert.equal(cwd, "/project");
+              assert.equal(id, poolId);
+              assert.include(["claudeAgent_account_0", "claudeAgent_account_1"], instanceId);
+              return Effect.succeed(null);
+            },
+          }),
+        ),
+      ),
+      Layer.provideMerge(ConfirmedLimits.layer),
+      Layer.provideMerge(UsageLedgerStore.layer),
+    );
+    return yield* Effect.gen(function* () {
+      yield* awaitStart(h);
+      return yield* body(
+        yield* AccountTurnPlanner.AccountTurnPlanner,
+        yield* UsageLedgerStore.UsageLedgerStore,
+        h,
+        yield* AccountSwitchingState.AccountSwitchingState,
+      );
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+      Effect.provideService(ConfirmedLimits.ConfirmedLimitsSlot, { current: null }),
+    );
+  });
+
+it.effect.each(["whole", "model", "missing"] as const)(
+  "a %s Claude confirmation survives the stored failure, healthy readings and restart",
+  (kind) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(start.epochMilliseconds);
+      const limit = {
+        accountKey: mainKey,
+        modelIds: kind === "whole" ? null : ["opus"],
+        windowId: kind === "missing" ? null : "seven_day",
+        confirmedAt: start,
+        until: reset,
+      };
+      for (const restart of [false, true]) {
+        yield* withServer((planner, store, h, state) =>
+          Effect.gen(function* () {
+            if (!restart) {
+              if (kind !== "missing") yield* store.recordConfirmedLimit(limit);
+              const decision = yield* planner.planTurnStart(turn("opus", true));
+              assert.equal(decision._tag === "move" && decision.record.toAccountKey, spareKey);
+            }
+            yield* Ref.set(h.readResults, [[reading(mainKey, 0)]]);
+            yield* state.refresh("usageLimits");
+            assert.deepEqual(yield* store.confirmedLimits(start), [limit]);
+            for (const model of ["opus", "sonnet"]) {
+              const next = yield* planner.planTurnStart(turn(model));
+              assert.equal(
+                next._tag === "move" ? next.record.toAccountKey : next._tag,
+                model === "opus" || kind === "whole" ? spareKey : "stay",
+              );
+            }
+            if (restart) {
+              yield* TestClock.setTime(reset.epochMilliseconds);
+              assert.deepEqual(yield* planner.planTurnStart(turn("opus")), { _tag: "stay" });
+            }
+          }),
+        );
+      }
+    }).pipe(Effect.provide(testEnv)),
+);
+
+it.effect(
+  "a second mid-turn limit remembers the blocked accounts and original end across restarts",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(start.epochMilliseconds);
+      const retry = turn("opus", true, true);
+      yield* withServer((planner, store) =>
+        Effect.gen(function* () {
+          yield* store.recordConfirmedLimit({
+            accountKey: spareKey,
+            modelIds: null,
+            windowId: "weekly",
+            confirmedAt: start,
+            until: early,
+          });
+          assert.deepEqual(yield* planner.planTurnStart(retry), {
+            _tag: "wait",
+            wait: { reason: "limit", accountKey: spareKey, until: early, canSpendKept: false },
+          });
+        }),
+      );
+      yield* withServer((planner, store) =>
+        Effect.gen(function* () {
+          assert.deepEqual(yield* store.midTurnWait(failedId), {
+            until: early,
+            blockedAccountKeys: [mainKey, spareKey],
+          });
+          yield* store.clearConfirmedLimits(spareKey, { windowIds: ["weekly"], unnamed: false });
+          const result = yield* planner.planTurnStart(retry);
+          assert.equal(result._tag === "move" && result.record.toAccountKey, spareKey);
+        }),
+      );
+    }).pipe(Effect.provide(testEnv)),
+);
+
+it.effect(
+  "a redeemed credit ends a queued continuation's limit even when its failure is replayed",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(start.epochMilliseconds);
+      const retry = turn("opus", true, true);
+      const other = {
+        accountKey: mainKey,
+        windowId: "seven_day_sonnet",
+        modelIds: ["sonnet"],
+        confirmedAt: start,
+        until: reset,
+      };
+      yield* withServer((planner, store) =>
+        Effect.gen(function* () {
+          yield* store.recordConfirmedLimit(other);
+          yield* store.recordConfirmedLimit({
+            accountKey: mainKey,
+            windowId: "seven_day_opus",
+            modelIds: ["opus"],
+            confirmedAt: start,
+            until: reset,
+          });
+          assert.deepEqual(yield* planner.planTurnStart(retry), {
+            _tag: "wait",
+            wait: { reason: "limit", accountKey: mainKey, until: reset, canSpendKept: false },
+          });
+          yield* store.clearConfirmedLimits(mainKey, {
+            windowIds: ["seven_day_opus"],
+            unnamed: false,
+          });
+        }),
+      );
+      yield* withServer((planner, store) =>
+        Effect.gen(function* () {
+          assert.deepEqual(yield* planner.planTurnStart(retry), { _tag: "stay" });
+          assert.deepEqual(yield* store.confirmedLimits(start), [other]);
+        }),
+      );
+    }).pipe(Effect.provide(testEnv)),
 );

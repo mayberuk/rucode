@@ -1,13 +1,12 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
-import { useAccountsExpanded } from "../components/settings/accountsSettingsView";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
@@ -32,12 +31,6 @@ import {
   getThreadAutoSettlementSearchAvailability,
   isSettingsSearchScopeAvailable,
 } from "../components/settings/settingsSearch";
-
-const AccountsHeaderAction = lazy(() =>
-  import("../components/settings/AccountsSettings").then((module) => ({
-    default: module.AccountsHeaderAction,
-  })),
-);
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
@@ -177,12 +170,11 @@ function SettingsContentLayout() {
         ? pathname
         : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
-  const { expanded, onKeyDown } = useAccountsExpanded(pathname);
 
   return (
-    <AppRouteModal label={gt`Settings`} fullWindow={expanded}>
-      <div className="relative flex min-h-0 flex-1" onKeyDown={onKeyDown}>
-        {expanded ? null : <SettingsSidebarNav pathname={navPathname} />}
+    <AppRouteModal label={gt`Settings`}>
+      <div className="relative flex min-h-0 flex-1">
+        <SettingsSidebarNav pathname={navPathname} />
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
             <SettingsBreadcrumb pathname={pathname} />
@@ -191,11 +183,6 @@ function SettingsContentLayout() {
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
                 />
-              ) : null}
-              {pathname === "/settings/accounts" ? (
-                <Suspense fallback={null}>
-                  <AccountsHeaderAction />
-                </Suspense>
               ) : null}
               <AppRouteModalClose />
             </div>
