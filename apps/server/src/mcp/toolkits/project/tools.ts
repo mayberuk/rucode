@@ -195,7 +195,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     reviewPullRequest: Schema.optional(
       Schema.String.annotate({
-        description: "Review PR URL. Settles on merge.",
+        description: "Dedicated review PR URL. Settles on merge.",
       }),
     ),
     title: TrimmedNonEmptyString,
@@ -245,7 +245,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         ),
         orchestratorSession: Schema.optional(
           Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({
-            description: "Your id for this run.",
+            description: "Your run ID.",
           }),
         ),
       }).annotate({
