@@ -563,3 +563,40 @@ export function questionsStillWait(
   }
   return waiting.length > 0 || !thread.dismissedQuestionKeys?.length;
 }
+
+/** A run's questions are recorded just after it ends, and until then none of them is open. */
+const RECORDING_MS = 10_000;
+
+/**
+ * Whether the reply's questions ended without the person writing here, such as on a coordinator's
+ * card. A message they type leaves the buttons, since it can be about something else.
+ */
+export function questionsEndedElsewhere(
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  messageId: string,
+  {
+    thread,
+    runs,
+  }: {
+    readonly thread: Pick<OrchestrationV2AppThread, "openQuestions">;
+    readonly runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "completedAt">>;
+  },
+  nowMs: number,
+): boolean {
+  const index = items.findLastIndex(
+    (item) => item.type === "assistant_message" && item.messageId === messageId,
+  );
+  const reply = items[index];
+  // A server that records no questions never sends the list, not even an empty one.
+  if (reply?.type !== "assistant_message" || thread.openQuestions === undefined) return false;
+  const run = runs.find(({ id }) => id === reply.runId);
+  if (run?.status !== "completed" || run.completedAt === null) return false;
+  if (nowMs - run.completedAt.epochMilliseconds < RECORDING_MS) return false;
+  if (thread.openQuestions.some(({ text }) => reply.text.includes(text))) return false;
+  const later = items.slice(index + 1);
+  // Only a run's last reply is read for questions.
+  if (later.some((item) => item.type === "assistant_message" && item.runId === reply.runId))
+    return false;
+  const next = later.find((item) => item.type === "user_message");
+  return next?.createdBy !== "user" || next.scheduledTaskId !== undefined;
+}

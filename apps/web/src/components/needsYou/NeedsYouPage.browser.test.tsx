@@ -799,27 +799,29 @@ describe("chats waiting for you", () => {
   };
   const main = () => page.elementLocator(pageRoot());
 
-  it("lists every one below the questions, and counts and quotes those without a listed one", async () => {
+  it("lists every one below the questions, and says what each waits for", async () => {
+    const row = (title: string, words: string) =>
+      main().getByRole("link", { name: new RegExp(`^${title}\\s*${words}`) });
+    const inList = "Its question is in the list above";
+    const fix = [{ threadId: WORK, title: "Fix" }];
     await using app = await openPage(
-      inbox({ questions: [question("q1", { threads: [{ threadId: WORK, title: "Fix" }] })] }),
+      inbox({ questions: [question("q1", { threads: fix, question: "What about work?" })] }),
       { shells: { [WORK]: asks("work"), [OTHER]: asks("other") } },
     );
     await expect
       .element(main().getByRole("heading", { name: "Chats waiting for you" }))
       .toBeVisible();
-    await expect.element(main().getByRole("link", { name: /^Fix retries/ })).toBeVisible();
-    await expect.element(main().getByText("What about other?")).toBeVisible();
-    await expect.element(main().getByText("What about work?")).not.toBeInTheDocument();
+    await expect.element(row("Fix retries", inList)).toBeVisible();
+    await expect.element(row("Review retries", "What about other")).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
       .toBeVisible();
 
     // The coordinator asks what is on its card, whichever chat the card is about.
-    const about = { threads: [{ threadId: WORK, title: "Fix" }], askedBy: ThreadId.make(OTHER) };
-    await app.push(inbox({ questions: [question("q1", { source: "call", ...about })] }));
-    await expect.element(main().getByText("What about work?")).toBeVisible();
-    await expect.element(main().getByRole("link", { name: /^Review retries/ })).toBeVisible();
-    await expect.element(main().getByText("What about other?")).not.toBeInTheDocument();
+    const card = { threads: fix, askedBy: ThreadId.make(OTHER), question: "What about other?" };
+    await app.push(inbox({ questions: [question("q1", { ...card, source: "call" })] }));
+    await expect.element(row("Fix retries", "What about work")).toBeVisible();
+    await expect.element(row("Review retries", inList)).toBeVisible();
 
     await app.push(inbox());
     await expect.element(main().getByText("What about other?")).toBeVisible();

@@ -7123,6 +7123,8 @@
   "c437138069a08cb9": "Esta imagem é grande demais ou não tem dimensões utilizáveis. Tente salvá-la.",
   "4f4ef19ac038646d": "Não é possível copiar imagens neste navegador.",
   "d884ad0270324bcf": "Não foi possível converter a imagem para PNG.",
+  "baeff93131507369": [["count", "plural", { "one": "A pergunta está na lista acima", "other": "As perguntas estão na lista acima" }]],
+  "29ca3818c57b094e": "Uma etapa que só você pode fazer",
   "a809f20f1d0a53ca": [["count", "plural", { "one": [["count"], " etapa vai precisar de você depois"], "many": [["count"], " de etapas vão precisar de você depois"], "other": [["count"], " etapas vão precisar de você depois"] }]],
   "49907284853c4fab": "Mais antigas",
   "515c5861d39582e7": "Carregando entradas mais antigas",

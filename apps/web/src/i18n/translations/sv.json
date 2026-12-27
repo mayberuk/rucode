@@ -6910,6 +6910,8 @@
   "c437138069a08cb9": "Den här bilden är för stor eller saknar användbara mått. Försök spara den i stället.",
   "4f4ef19ac038646d": "Det går inte att kopiera bilder i den här webbläsaren.",
   "d884ad0270324bcf": "Bilden kunde inte konverteras till PNG.",
+  "baeff93131507369": [["count", "plural", { "one": "Frågan finns i listan ovan", "other": "Frågorna finns i listan ovan" }]],
+  "29ca3818c57b094e": "Ett steg som bara du kan göra",
   "a809f20f1d0a53ca": [["count", "plural", { "one": [["count"], " steg behöver dig senare"], "other": [["count"], " steg behöver dig senare"] }]],
   "49907284853c4fab": "Äldre",
   "515c5861d39582e7": "Läser in äldre poster",

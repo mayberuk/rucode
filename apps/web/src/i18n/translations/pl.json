@@ -7724,6 +7724,8 @@
   "c437138069a08cb9": "Ten obraz jest zbyt duży lub nie ma użytecznych wymiarów. Spróbuj go zapisać.",
   "4f4ef19ac038646d": "Kopiowanie obrazów jest niedostępne w tej przeglądarce.",
   "d884ad0270324bcf": "Nie udało się przekonwertować obrazu na PNG.",
+  "baeff93131507369": [["count", "plural", { "one": "Pytanie jest na liście powyżej", "few": "Pytania są na liście powyżej", "many": "Pytania są na liście powyżej", "other": "Pytania są na liście powyżej" }]],
+  "29ca3818c57b094e": "Krok, który możesz wykonać tylko Ty",
   "a809f20f1d0a53ca": [["count", "plural", { "one": [["count"], " krok będzie cię później potrzebować"], "few": [["count"], " kroki będą cię później potrzebować"], "many": [["count"], " kroków będzie cię później potrzebować"], "other": [["count"], " kroku będzie cię później potrzebować"] }]],
   "49907284853c4fab": "Starsze",
   "515c5861d39582e7": "Wczytywanie starszych wpisów",

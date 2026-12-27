@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  hasListedQuestion,
+  listedQuestionsOf,
   combineQuestionInboxes,
   olderAfterRead,
   soonestFirst,
@@ -332,12 +332,12 @@ it("finds a chat's listed question by its machine and thread, but not among step
       }),
     },
   ]);
-  expect(hasListedQuestion(view, thread(home, "thread-1"))).toBe(true);
-  expect(hasListedQuestion(view, thread(work, "thread-1"))).toBe(false);
-  expect(hasListedQuestion(view, thread(home, "b"))).toBe(false);
+  expect(listedQuestionsOf(view, thread(home, "thread-1"))).toHaveLength(1);
+  expect(listedQuestionsOf(view, thread(work, "thread-1"))).toHaveLength(0);
+  expect(listedQuestionsOf(view, thread(home, "b"))).toHaveLength(0);
   // A card is asked by the coordinator, not by the chat it is about.
-  expect(hasListedQuestion(view, thread(home, "coordinator"))).toBe(true);
-  expect(hasListedQuestion(view, thread(home, "driver"))).toBe(false);
+  expect(listedQuestionsOf(view, thread(home, "coordinator"))).toHaveLength(1);
+  expect(listedQuestionsOf(view, thread(home, "driver"))).toHaveLength(0);
 });
 
 it("keeps the older entries of an environment whose read failed, and replaces the others", () => {

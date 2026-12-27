@@ -9,6 +9,7 @@ import {
   type ConfirmSection,
   parseConfirmSection,
   parseSentAnswers,
+  questionsEndedElsewhere,
   splitSentAnswerText,
 } from "./confirmBlock.logic";
 
@@ -49,11 +50,17 @@ const unloadedConfirmMessageId = Atom.make<MessageId | null | undefined>(undefin
 export const answerableConfirmMessageIdAtom = Atom.family((key: string | null) =>
   key === null
     ? unloadedConfirmMessageId
-    : Atom.make((get) =>
-        get(environmentThreadDetails.statusAtom(parseThreadKey(key))) === "live"
-          ? get(confirmHistory(key)).answerableMessageId
-          : undefined,
-      ).pipe(Atom.setIdleTTL(0)),
+    : Atom.make((get) => {
+        const ref = parseThreadKey(key);
+        if (get(environmentThreadDetails.statusAtom(ref)) !== "live") return undefined;
+        const messageId = get(confirmHistory(key)).answerableMessageId;
+        const projection = get(environmentThreadDetails.quietThreadAtom(ref))?.projection;
+        if (messageId === null || !projection) return messageId;
+        const items = get(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)).map(
+          ({ item }) => item,
+        );
+        return questionsEndedElsewhere(items, messageId, projection, Date.now()) ? null : messageId;
+      }).pipe(Atom.setIdleTTL(0)),
 );
 
 const sentQuestions = Atom.family((key: string) =>
