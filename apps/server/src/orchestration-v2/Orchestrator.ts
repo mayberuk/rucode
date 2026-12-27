@@ -15602,6 +15602,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId: command.runId,
               completedAt: completedAt.value,
               answered,
+              messageId: command.messageId,
             });
       if (questionStatesEqual(previous, next)) return;
       yield* emitQuestions(command, thread, next, events, answeredHere);
@@ -15638,7 +15639,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const { thread } = yield* loadProjectionForCommand(command, []);
       const previous = threadQuestionState(thread);
-      const next = syncCalls(previous, command.waitingCalls, command.closedOnCards);
+      const next = syncCalls(previous, command.waitingCalls, command.settledQuestions);
       const overseenBy = thread.overseenByThreadId ?? null;
       if (overseenBy === command.overseenByThreadId && questionStatesEqual(previous, next)) return;
       yield* emitQuestions(

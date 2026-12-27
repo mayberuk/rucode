@@ -41,6 +41,7 @@ import { CoordinatorTile } from "./CoordinatorTile";
 import { DockedShelves, type DockedShelvesProps } from "./DockedShelves";
 import { DriverFoldList } from "./DriverRow";
 import { LivePillBadge } from "./LivePillBadge";
+import { useOpenAsk } from "./useOpenAsk";
 import type { WorkspaceArrangementState } from "./useWorkspaceArrangement";
 
 /** Below this the tiles leave out costs and pill durations: a 248 px sidebar, but not a 300 px one. */
@@ -105,6 +106,7 @@ export function WorkspaceList({
 }: WorkspaceListProps) {
   const gt = useGT();
   const navigate = useNavigate();
+  const openAsk = useOpenAsk();
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   const driverListId = useId();
   const compact = useIsCompact(frame);
@@ -215,6 +217,11 @@ export function WorkspaceList({
             expanded={driversOpen}
             driverListId={driverListId}
             onToggleDrivers={workspace.toggleDrivers}
+            onOpenAsk={
+              coordinator?.ask == null
+                ? undefined
+                : openAsk(coordinator.thread, coordinator.ask, true)
+            }
             onOpenWorkspaceSettings={() =>
               void navigate({ to: "/settings/general", hash: "workspaces" })
             }
@@ -236,6 +243,7 @@ export function WorkspaceList({
             ask={ask}
             nowMs={rowNowMs}
             compact={compact}
+            onOpen={openAsk(thread, ask)}
             {...(canDismissIn.has(thread.environmentId)
               ? {
                   onDismiss: () => void workspace.dismissQuestion(thread),

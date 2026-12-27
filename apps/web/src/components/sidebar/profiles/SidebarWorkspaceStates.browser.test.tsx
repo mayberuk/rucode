@@ -25,6 +25,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
+import { assistantCitationFromLocation } from "~/lib/assistantCitationNavigation";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useThreadSelectionStore } from "~/threadSelectionStore";
 import { useUiStateStore } from "~/uiStateStore";
@@ -449,6 +450,7 @@ async function openScene(
       for (const queue of subscribers) Queue.failCauseUnsafe(queue, Cause.fail(error));
     },
     path: () => app.router.state.location.pathname,
+    quoted: () => assistantCitationFromLocation(app.router.state.location.href),
     /** Sends a new report and waits until the client holds it. */
     report: async (next: CoordinatorSnapshot) => {
       const feed = coordinatorSnapshotAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} });
@@ -1332,6 +1334,27 @@ const tagCommands = () =>
   dispatchedCommands().flatMap((command) =>
     command.type === "thread.tag.set" ? [[command.threadId, command.tag, command.tagged]] : [],
   );
+
+it("opens a chat at the message that asks when its question is clicked", async () => {
+  const messageId = MessageId.make("coordinator-assistant-0");
+  const asking = withShell(coordinator, {
+    openQuestions: coordinator.shell!.openQuestions!.map((open) => ({ ...open, messageId })),
+  });
+  const scene = await openScene({
+    threads: [asking, spendChat, maybeAsking([])],
+    records: [],
+  });
+  await using _scene = scene.disposal;
+  await expectRows(["coordinator", "sort", "spend", "router"]);
+
+  await button("Should I port the tests too?").click();
+  await vi.waitFor(() => expect(scene.path()).toBe(`/${ENVIRONMENT_ID}/sort`));
+  expect(scene.quoted()).toMatchObject({ threadId: "sort", messageId: "sort-assistant-0" });
+
+  await button("Merge the 1.5.0 release?").click();
+  await vi.waitFor(() => expect(scene.path()).toBe(`/coordinator/${ENVIRONMENT_ID}`));
+  expect(scene.quoted()).toMatchObject({ threadId: "coordinator", messageId });
+});
 
 it("dismisses a possible question for this answer only, and keeps one dismissal", async () => {
   const scene = await openScene({

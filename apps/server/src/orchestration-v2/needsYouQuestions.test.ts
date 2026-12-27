@@ -1,4 +1,4 @@
-import { CoordinatorCallId, RunId } from "@t3tools/contracts";
+import { CoordinatorCallId, MessageId, RunId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -273,7 +273,7 @@ describe("recordAsks", () => {
     const previous: QuestionState = {
       openQuestions: [{ ...deploy, firstAskedAt: earlier, runId: firstRun }],
       dismissedQuestionKeys: [shipping.key],
-      possibleQuestionAt: earlier,
+      possibleQuestionAt: null,
     };
     const run = { runId: nextRun, completedAt: later, answered: false };
     expect(recordAsks(previous, { questions: [], possibleQuestion: false }, run)).toStrictEqual(
@@ -288,6 +288,35 @@ describe("recordAsks", () => {
         { ...preview, firstAskedAt: later, runId: nextRun },
       ],
     });
+  });
+
+  it("withdraws a guessed question once a run the person did not start stops asking it", () => {
+    const run = { runId: nextRun, completedAt: later, answered: false };
+    const previous = { ...empty, possibleQuestionAt: earlier };
+    expect(recordAsks(previous, { questions: [], possibleQuestion: true }, run)).toStrictEqual(
+      previous,
+    );
+    expect(recordAsks(previous, { questions: [], possibleQuestion: false }, run)).toStrictEqual(
+      empty,
+    );
+  });
+
+  it("points a repeated question at the message that asks it now", () => {
+    const messageId = MessageId.make("message-2");
+    const recorded = recordAsks(
+      { ...empty, openQuestions: [{ ...deploy, firstAskedAt: earlier, runId: firstRun }] },
+      { questions: [deploy], possibleQuestion: false },
+      { runId: nextRun, completedAt: later, answered: false, messageId },
+    );
+    expect(shellQuestions(recorded).openQuestions).toStrictEqual([
+      {
+        key: deploy.key,
+        summary: deploy.summary,
+        kind: deploy.kind,
+        firstAskedAt: earlier,
+        messageId,
+      },
+    ]);
   });
 
   it("bounds stored text without changing the key calculated from the full question", () => {
