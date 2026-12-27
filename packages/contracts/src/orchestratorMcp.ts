@@ -404,6 +404,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   usage: Schema.optional(OrchestratorMcpDelegatedTaskUsage),
   failure: Schema.optional(Schema.NullOr(OrchestratorMcpDelegatedTaskFailure)),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
+  accountNotice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -461,6 +462,7 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
+  accountNotice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 

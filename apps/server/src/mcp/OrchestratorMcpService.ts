@@ -89,7 +89,13 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
 import { poolResolver } from "@t3tools/shared/accountPoolBook";
-import { crossingAccepted, crossesOwner, resolveThreadPool } from "@t3tools/shared/accountPools";
+import {
+  crossingAccepted,
+  crossesOwner,
+  poolCandidates,
+  resolveThreadPool,
+  type AccountBlock,
+} from "@t3tools/shared/accountPools";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { foldSearchText } from "@t3tools/shared/path";
@@ -143,6 +149,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+import type * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import { primaryPools } from "../accounts/pools/AccountPoolStore.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -1721,6 +1728,68 @@ function poolLabel({ provider, settings: { name, owner } }: PoolBookPool) {
   return `${owner === "personal" ? "Personal" : "Work"} ${provider === "claudeAgent" ? "Claude" : "Codex"}`;
 }
 
+function instanceAccountKey(
+  { book, registry }: AccountSwitchingState.AccountSwitchingSnapshot,
+  instanceId: ProviderInstanceId,
+) {
+  const local = (id: ProviderInstanceId) =>
+    book.instances.find(
+      (row) => row.environmentId === registry.environmentId && row.instanceId === id,
+    );
+  const instance = local(instanceId);
+  const login = instance?.sharesLoginOf ? local(instance.sharesLoginOf) : instance;
+  return (
+    login?.accountKey ??
+    registry.signIns.find((row) => row.instanceId === (instance?.sharesLoginOf ?? instanceId))
+      ?.accountKey
+  );
+}
+
+const PASSED_OVER: Partial<Record<AccountBlock, string>> = {
+  limited: "is at its usage limit",
+  keepReached: "has only the usage its pool keeps in reserve",
+  signedOut: "is not signed in",
+  otherLogin: "is signed in as a different account",
+  checking: "has not had its sign-in checked yet",
+  notAllowedHere: "is not allowed for automatic use on this machine",
+};
+
+/** Says why a new thread is not running on the instance the agent named; nothing when it is. */
+const namedAccountNotice = Effect.fn("OrchestratorMcpService.namedAccountNotice")(function* (
+  target: OrchestratorMcpTarget | undefined,
+  run: Pick<OrchestrationV2Run, "accountWait" | "modelSelection">,
+) {
+  const asked = target?.providerInstanceId;
+  if (!asked || target.account || target.pool) return;
+  const { instanceId: used, model } = run.modelSelection;
+  const { current } = yield* AccountTurnPlanner.AccountTurnPlannerSlot;
+  if (!current?.waitSnapshot || (used === asked && !run.accountWait)) return;
+  const snapshot = yield* current.waitSnapshot;
+  const { book, registry, readings } = snapshot;
+  const key = instanceAccountKey(snapshot, asked);
+  if (key && !run.accountWait && instanceAccountKey(snapshot, used) === key) return;
+  const poolId = key && primaryPools(book).get(key)?.id;
+  const block =
+    poolId &&
+    poolCandidates({
+      book,
+      readings,
+      signIns: registry.signIns,
+      turnedOff: new Set(),
+      withoutModel: new Set(),
+      withoutMemory: new Set(),
+      model,
+      now: yield* DateTime.now,
+      poolId,
+    }).find((candidate) => candidate.accountKey === key)?.block;
+  const reason = key
+    ? ((block && PASSED_OVER[block]) ?? "was not picked by its account pool")
+    : "is not signed in";
+  return run.accountWait
+    ? `Asked for ${asked}; the run is on ${used} but waiting to start: ${asked} ${reason}.`
+    : `Asked for ${asked} but using ${used}: ${asked} ${reason}.`;
+});
+
 export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAccountChoice")(
   function* (
     target: AccountTarget,
@@ -1746,7 +1815,8 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       if (target.account === undefined && target.pool === undefined) return {};
       return yield* invalidAccountChoice("Account pools are unavailable on this machine.");
     }
-    const { book, registry } = yield* current.waitSnapshot;
+    const snapshot = yield* current.waitSnapshot;
+    const { book, registry } = snapshot;
     const accounts = book.accounts.filter((account) => !account.existence.removed);
     const pools = book.pools.filter((pool) => !pool.existence.removed);
     const resolve = poolResolver(book);
@@ -1755,12 +1825,7 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
         (row) => row.environmentId === registry.environmentId && row.instanceId === id,
       );
     const instance = instanceOf(selection.instanceId);
-    const login = instance?.sharesLoginOf ? instanceOf(instance.sharesLoginOf) : instance;
-    const key =
-      login?.accountKey ??
-      registry.signIns.find(
-        (row) => row.instanceId === (instance?.sharesLoginOf ?? selection.instanceId),
-      )?.accountKey;
+    const key = instanceAccountKey(snapshot, selection.instanceId);
     const bound = accounts.find((row) => row.key === key);
     const pool =
       target.pool === undefined
@@ -4071,6 +4136,11 @@ const make = Effect.gen(function* () {
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,
           );
+          // A retry replays the first call's events, and today's readings may not explain them.
+          const accountNotice =
+            childRunEvent?.event.type === "run.created" && !isRetryOfAcceptedDelegation
+              ? yield* namedAccountNotice(input.target, childRunEvent.event.payload)
+              : undefined;
           if (
             childThreadId !== null &&
             childRunEvent?.event.type === "run.created" &&
@@ -4082,9 +4152,10 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
+          const reply = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          return { ...reply, ...(accountNotice && { accountNotice }) };
         }),
       );
     }),
@@ -4539,6 +4610,10 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
+              const accountNotice =
+                launch.isRetry || created.replayed
+                  ? undefined
+                  : yield* namedAccountNotice(request.target, run ?? projection.thread);
               // A retry leaves the thread's group to the user. One that raced the first call
               // only shows as a replay.
               if (!launch.isRetry && !created.replayed)
@@ -4561,6 +4636,7 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                ...(accountNotice && { accountNotice }),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
