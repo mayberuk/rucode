@@ -400,7 +400,7 @@ describe("NoteIntake", () => {
       assert.deepInclude(added, {
         said,
         body: said,
-        title: "also the sidebar flickers whenever I switch between threads, that is distracting",
+        title: "also the sidebar flickers whenever I switch between threads, that is…",
         status: "open",
         filling: true,
         writeUp: null,
@@ -1074,7 +1074,7 @@ describe("NoteIntake", () => {
       assert.isFalse(yield* fs.exists(folder));
       const longest = yield* intake.add({ ...input, said: "x".repeat(65_536) });
       assert.strictEqual(longest.said.length, 65_536);
-      assert.strictEqual(longest.title, "x".repeat(80));
+      assert.strictEqual(longest.title, `${"x".repeat(79)}…`);
     }).pipe(Effect.provide(layerServer)),
   );
 

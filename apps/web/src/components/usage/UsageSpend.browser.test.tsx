@@ -893,10 +893,11 @@ describe("the page's environments", () => {
     );
     await using _screen = await render(<UsagePage />, { router: "/usage?view=cost" });
     await expect.element(page.getByText("1 of 2 machines reporting")).toBeVisible();
+    const filter = page.getByRole("button", { name: /^All environments/ });
     await expect
-      .element(page.getByLabelText("Some environments could not report usage"))
+      .element(filter.getByLabelText("Some environments could not report usage"))
       .toBeVisible();
-    await page.getByRole("button", { name: /^All environments/ }).click();
+    await filter.click();
     await expect
       .element(page.getByRole("menuitemcheckbox", { name: /MacBook/ }))
       .toHaveTextContent("MacBookUnavailable");

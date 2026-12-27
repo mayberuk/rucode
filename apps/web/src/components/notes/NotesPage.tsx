@@ -247,7 +247,7 @@ function ListHeader(props: {
           disabled={!props.canOpenFive}
           onClick={props.onFive}
         >
-          {gt`Five at a time`}
+          {gt`Review five at a time`}
         </Button>
       </div>
     </WorkspacePageHeader>
@@ -319,7 +319,7 @@ function FiveDisconnected({ onDone }: { onDone: () => void }) {
   });
   return (
     <section
-      aria-label={gt`Five at a time`}
+      aria-label={gt`Review five at a time`}
       className="flex h-full min-h-0 w-full min-w-0 flex-col bg-background text-foreground"
     >
       <WorkspacePageHeader electron={isElectron}>
@@ -332,7 +332,7 @@ function FiveDisconnected({ onDone }: { onDone: () => void }) {
         >
           <ArrowLeftIcon />
         </Button>
-        <h1 className="truncate font-medium text-sm">{gt`Five at a time`}</h1>
+        <h1 className="truncate font-medium text-sm">{gt`Review five at a time`}</h1>
       </WorkspacePageHeader>
       <NotesDisconnected />
     </section>

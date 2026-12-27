@@ -41,7 +41,7 @@ again, and the note says so. A report also waits for you to choose **Start it** 
 or by an outside agent wait too, and a merged pull request counts by the access of the thread that
 fixed it, not by who merged.
 
-Choose **Five at a time** to go through open notes one by one: **Start it**, **Later** or
+Choose **Review five at a time** to go through open notes one by one: **Start it**, **Later** or
 **Close it**.
 
 ## Someday and reminders
