@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { undoSecondsLeft } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  type ListedQuestion,
+  undoSecondsLeft,
+} from "@t3tools/client-runtime/state/question-inbox-view";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -9,7 +12,6 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  type QuestionInboxItem,
   type ReadyToTryItem,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -44,7 +46,6 @@ import {
   liveRequest,
   needsYouLabel,
   needsYouSpoken,
-  nightWord,
   rowRefusal,
   type RowRequest,
   showsSettled,
@@ -183,7 +184,7 @@ export interface RowNotice {
 }
 
 export function QuestionRow(
-  props: RowPlace & { readonly item: QuestionInboxItem; readonly now: number },
+  props: RowPlace & { readonly item: ListedQuestion; readonly now: number },
 ) {
   const { item, environmentId } = props;
   const gt = useGT();
@@ -308,13 +309,15 @@ export function QuestionRow(
               </View>
             ))}
           </View>
-          <Button
-            tone="text"
-            size="compact"
-            label={gt`Not needed`}
-            disabled={disabled}
-            onPress={() => void send(() => notNeeded(target))}
-          />
+          {item.cannotClose ? null : (
+            <Button
+              tone="text"
+              size="compact"
+              label={gt`Not needed`}
+              disabled={disabled}
+              onPress={() => void send(() => notNeeded(target))}
+            />
+          )}
         </>
       ) : null}
       {recording ? (
@@ -388,22 +391,11 @@ export function ReadyRow(
     report(result, gt`Couldn't unsettle the thread`);
   };
   const link = webLink(item.link);
-  const night = nightWord(item);
   return (
     <View className="gap-1.5 border-b border-border-subtle px-5 py-4">
       <Text className="font-t3-medium text-base text-foreground">
         {item.what ?? item.threadTitle}
       </Text>
-      {night === null ? null : (
-        <Text
-          className={cn(
-            "text-xs",
-            item.failed ? "text-danger-foreground" : "text-foreground-muted",
-          )}
-        >
-          {m(night)}
-        </Text>
-      )}
       {item.how ? <Text className="text-sm text-foreground">{item.how}</Text> : null}
       {link === null ? null : (
         <TextLink

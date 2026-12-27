@@ -52,12 +52,6 @@ export class ReadyToTry extends Context.Reference<{
     threadId: ThreadId,
     report: ReadyToTryReport,
   ) => Effect.Effect<void, QuestionInboxError>;
-  /** Lists a finish that nobody was told about, unless the thread's own report is still open. */
-  readonly noteFinished: (
-    threadId: ThreadId,
-    completedAt: DateTime.Utc,
-    options?: { readonly failed: boolean },
-  ) => Effect.Effect<void, QuestionInboxError>;
   readonly markDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   /** Every entry ever stored, oldest first; the older ones have `agedOutAt`. */
@@ -66,7 +60,6 @@ export class ReadyToTry extends Context.Reference<{
 }>("t3/questions/ReadyToTry", {
   defaultValue: () => ({
     report: () => notAvailable,
-    noteFinished: () => notAvailable,
     markDone: () => notAvailable,
     undoDone: () => notAvailable,
     list: Effect.succeed([]),
@@ -97,22 +90,6 @@ const replace = (entries: Entries, old: StoredReady, next: StoredReady) =>
 const withNewCurrent = (entries: Entries, next: StoredReady) => {
   const current = currentOf(entries, next.threadId);
   return [...entries.filter((entry) => entry !== current), next];
-};
-
-const withFinish = (entries: Entries, finish: StoredReady, now: DateTime.Utc) => {
-  const finishedMs = Date.parse(finish.reportedAt);
-  // A restart reads old finishes again; one the person has already dealt with must not come back.
-  const isKnown = entries.some(
-    (entry) =>
-      entry.threadId === finish.threadId &&
-      (Date.parse(entry.reportedAt) >= finishedMs ||
-        (entry.doneAt !== null && Date.parse(entry.doneAt) >= finishedMs)),
-  );
-  if (isKnown) return entries;
-  const current = currentOf(entries, finish.threadId);
-  if (current?.source !== "report") return withNewCurrent(entries, finish);
-  if (current.doneAt === null) return entries;
-  return [...replace(entries, current, { ...current, agedOutAt: DateTime.formatIso(now) }), finish];
 };
 
 const withoutDone = (entries: Entries, threadId: ThreadId) => {
@@ -160,7 +137,8 @@ const make = Effect.gen(function* () {
     if (loaded !== null) return loaded;
     loaded = yield* fs.readFileString(filePath).pipe(
       Effect.flatMap((contents) => decodeReadyFile(contents)),
-      Effect.map((file): Entries => file.entries),
+      // An earlier version also listed chats that finished overnight.
+      Effect.map((file): Entries => file.entries.filter(({ source }) => source === "report")),
       Effect.catchTags({
         PlatformError: (error) =>
           error.reason._tag === "NotFound" ? Effect.succeed<Entries>([]) : setAside(error),
@@ -255,31 +233,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const noteFinished = Effect.fn("ReadyToTry.noteFinished")(function* (
-    threadId: ThreadId,
-    completedAt: DateTime.Utc,
-    options?: { readonly failed: boolean },
-  ) {
-    yield* change(threadId, (entries, now) =>
-      withFinish(
-        ageOut(entries, now),
-        {
-          threadId,
-          source: "night",
-          failed: options?.failed ?? false,
-          what: null,
-          how: null,
-          link: null,
-          installedOn: [],
-          reportedAt: DateTime.formatIso(completedAt),
-          doneAt: null,
-          agedOutAt: null,
-        },
-        now,
-      ),
-    );
-  });
-
   const markDone = Effect.fn("ReadyToTry.markDone")((threadId: ThreadId) =>
     change(threadId, (entries, now) => {
       const current = currentOf(entries, threadId);
@@ -309,7 +262,19 @@ const make = Effect.gen(function* () {
       Effect.withSpan("ReadyToTry.list"),
     );
 
-  return { report, noteFinished, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
+  return { report, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
 });
 
-export const layer = Layer.effect(ReadyToTry, make);
+/**
+ * What the reference reads. No layer type shows a reference, so this shows that a server has it.
+ *
+ * @public for the test that checks what the composed server provides.
+ */
+export class ReadyToTryStore extends Context.Service<
+  ReadyToTryStore,
+  Effect.Success<typeof ReadyToTry>
+>()("t3/questions/ReadyToTry/ReadyToTryStore") {}
+
+export const layer = Layer.effect(ReadyToTry, ReadyToTryStore).pipe(
+  Layer.provideMerge(Layer.effect(ReadyToTryStore, make)),
+);

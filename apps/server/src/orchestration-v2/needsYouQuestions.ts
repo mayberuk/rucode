@@ -9,6 +9,7 @@ import {
   type RunId,
   RuntimeRequestId,
 } from "@t3tools/contracts";
+import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";
 
 export interface DetectedQuestion {
@@ -36,6 +37,8 @@ const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
 export const CALL_KEY = "call-";
 const REQUEST_PREFIX = "question:";
+/** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
+export const SHELL_QUESTION_MAX_CHARS = 200;
 
 function summarizeQuestion(text: string): string {
   if (text.length <= SUMMARY_LENGTH) return text;
@@ -157,7 +160,9 @@ export function carryQuestions(previous: QuestionState, runId: RunId): QuestionS
   return {
     ...previous,
     openQuestions: previous.openQuestions.map((question) =>
-      isCallKey(question.key) ? question : { ...question, runId },
+      isCallKey(question.key) || question.runId === undefined
+        ? question
+        : { ...question, runId, writtenInRunId: question.writtenInRunId ?? question.runId },
     ),
   };
 }
@@ -177,17 +182,25 @@ export function callQuestion(call: {
   };
 }
 
-/** Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet. */
+/**
+ * Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet.
+ * A question closed on a card is not dismissed, since a later run can ask it again.
+ */
 export function syncCalls(
   previous: QuestionState,
   waiting: ReadonlyArray<OrchestrationV2OpenQuestion>,
+  closedOnCards: ReadonlyArray<{ readonly key: string; readonly runId: RunId }> = [],
 ): QuestionState {
   const waitingKeys = new Set(waiting.map(({ key }) => key));
   const dismissedKeys = new Set(previous.dismissedQuestionKeys);
   return {
     ...previous,
     openQuestions: oldestFirst([
-      ...previous.openQuestions.filter(({ key }) => !isCallKey(key)),
+      ...previous.openQuestions.filter(
+        ({ key, runId }) =>
+          !isCallKey(key) &&
+          !closedOnCards.some((closed) => closed.key === key && closed.runId === runId),
+      ),
       ...waiting.filter(({ key }) => !dismissedKeys.has(key)),
     ]),
     dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
@@ -253,12 +266,15 @@ export function dismissQuestion(previous: QuestionState, key: string): QuestionS
 
 export function shellQuestions(state: QuestionState) {
   return {
-    openQuestions: state.openQuestions.slice(0, 3).map(({ key, summary, kind, firstAskedAt }) => ({
-      key,
-      summary,
-      kind,
-      firstAskedAt,
-    })),
+    openQuestions: state.openQuestions
+      .slice(0, 3)
+      .map(({ key, summary, text, kind, firstAskedAt }) => ({
+        key,
+        summary,
+        ...(text === summary ? {} : { text: truncate(text, SHELL_QUESTION_MAX_CHARS) }),
+        kind,
+        firstAskedAt,
+      })),
     openQuestionCount: state.openQuestions.length,
     possibleQuestionAt: state.possibleQuestionAt,
   };

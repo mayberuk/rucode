@@ -33,7 +33,6 @@ import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
-  callsNeedingYou,
   coordinatedMark,
   coordinatedRecord,
   coordinatorRowLabel,
@@ -43,7 +42,7 @@ import {
   type CoordinatorRowState,
   type RunMarkSummary,
 } from "./coordinatorSidebar.logic";
-import { CoordinatorCallsBadge, SidebarCoordinatorCard } from "./SidebarCoordinatorCard";
+import { SidebarCoordinatorCard } from "./SidebarCoordinatorCard";
 import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
 
 const RUN_MARK_CLASS: Record<RunMark, string> = {
@@ -153,7 +152,6 @@ function PinnedRow({
     feed.kind === "live" &&
     shell !== null &&
     resolveSidebarThreadStatus(withoutCallCards(shell) ?? shell) === "working";
-  const calls = feed.kind === "live" ? callsNeedingYou(feed) : null;
   const localLastVisitedAt = useUiStateStore(
     (state) =>
       state.threadLastVisitedAtById[scopedThreadKey(scopeThreadRef(environmentId, threadId))],
@@ -185,9 +183,9 @@ function PinnedRow({
       since: formatDayAwareTimestamp(lostAt, timestampFormat, now.getTime(), undefined, m),
     };
   } else if (feed.kind !== "live") state = { kind: "loading" };
-  else if (overseenCount(feed) === 0) state = { kind: "empty", calls };
+  else if (overseenCount(feed) === 0) state = { kind: "empty" };
   else {
-    state = { kind: "runs", summary: runMarkSummary(feed, now), calls };
+    state = { kind: "runs", summary: runMarkSummary(feed, now) };
   }
 
   const openCoordinator = () =>
@@ -266,7 +264,6 @@ function PinnedRow({
             </span>
           )}
           {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
-          {calls === null ? null : <CoordinatorCallsBadge count={calls} />}
         </PreviewCardTrigger>
         <PreviewCardPopup side="right" align="start" sideOffset={12}>
           <SidebarCoordinatorCard

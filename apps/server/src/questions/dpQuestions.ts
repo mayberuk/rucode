@@ -12,8 +12,23 @@ export interface DpQuestion {
   readonly question: string;
   readonly for: "person" | "coordinator" | "agent";
   readonly initiative: string | null;
+  readonly part: string | null;
   readonly decision: { readonly dir: string; readonly id: string } | null;
-  readonly options: ReadonlyArray<{ readonly key: string; readonly label: string }>;
+  readonly options: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    /** What happens after this answer. */
+    readonly effect?: string | null | undefined;
+  }>;
+  readonly why: string | null;
+  /** The page to look at before answering. */
+  readonly open: { readonly url: string; readonly label: string | null } | null;
+  /** Raised ahead of time: nobody can do it yet. */
+  readonly later: boolean;
+  /** What has to happen before it can be done. */
+  readonly waitsFor: string | null;
+  /** The answer dp picks itself at `at`. */
+  readonly fallback: { readonly key: string; readonly at: string } | null;
   /** The kind of protected question this is. */
   readonly protected: string | null;
   /** dp settles this one only by the person's own act, never by a quoted chat message. */
@@ -61,8 +76,19 @@ const ListedQuestion = Schema.Struct({
   question: Schema.String,
   for: Schema.Literals(["person", "coordinator", "agent"]),
   initiative: maybe(Schema.String),
+  part: maybe(Schema.String),
   decision: maybe(Schema.Struct({ dir: Schema.String, id: Schema.String })),
-  options: maybe(Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String }))),
+  options: maybe(
+    Schema.Array(
+      Schema.Struct({ key: Schema.String, label: Schema.String, effect: maybe(Schema.String) }),
+    ),
+  ),
+  why: maybe(Schema.String),
+  open: maybe(Schema.Struct({ url: Schema.String, label: maybe(Schema.String) })),
+  later: maybe(Schema.Boolean),
+  waitsFor: maybe(Schema.String),
+  atEnd: maybe(Schema.String),
+  defaultAt: maybe(Schema.String),
   protected: maybe(Schema.String),
   personOnly: maybe(Schema.Boolean),
   needsPerson: maybe(Schema.Boolean),
@@ -97,13 +123,26 @@ const messageLink = (link: string) => {
   return threadId && messageId && rest.length === 0 ? { threadId, messageId } : null;
 };
 
+/** dp takes its safe answer, "stop", for a protected question, whatever the agent would pick. */
+const fallbackOf = (listed: typeof ListedQuestion.Type): DpQuestion["fallback"] => {
+  const key = listed.protected ? "stop" : listed.wouldPick;
+  const at = listed.atEnd === "default" ? listed.endsAt : listed.defaultAt;
+  return at && listed.options?.some((option) => option.key === key) && key ? { key, at } : null;
+};
+
 const toQuestion = (listed: typeof ListedQuestion.Type): DpQuestion => ({
   id: listed.id,
   question: listed.question,
   for: listed.for,
   initiative: listed.initiative ?? null,
+  part: listed.part ?? null,
   decision: listed.decision ?? null,
   options: listed.options ?? [],
+  why: listed.why || null,
+  open: listed.open ? { url: listed.open.url, label: listed.open.label || null } : null,
+  later: listed.later === true,
+  waitsFor: listed.waitsFor || null,
+  fallback: fallbackOf(listed),
   protected: listed.protected ?? null,
   guarded: Boolean(listed.protected) || listed.personOnly === true || listed.needsPerson === true,
   estimateUsd: listed.estimateUsd ?? null,
@@ -204,6 +243,15 @@ const requireQuestionId = (id: string) =>
 const shellWord = (text: string) =>
   /^[\w.:-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
+const terminalAnswer = (question: Pick<DpQuestion, "id">, optionKey: string) =>
+  `dp question answer ${question.id} ${shellWord(optionKey)}`;
+
+/** The command for an answer that dp takes only from the person's own terminal, else null. */
+export const terminalOnlyAnswer = (question: DpQuestion, optionKey: string) =>
+  question.guarded && question.decision === null && QUESTION_ID.test(question.id)
+    ? terminalAnswer(question, optionKey)
+    : null;
+
 const quotedByPerson = (turn: QuotedTurnRef) => [
   "--actor",
   "person",
@@ -264,7 +312,7 @@ export const answerByButton = Effect.fn("Questions.answerByButton")(function* (
       error.code === "actor_unbound"
         ? new QuestionCommandError({
             code: error.code,
-            detail: `${error.detail.replace(/\.$/, "")}. To answer it, run this in a terminal: dp question answer ${question.id} ${shellWord(optionKey)}`,
+            detail: `${error.detail.replace(/\.$/, "")}. To answer it, run this in a terminal: ${terminalAnswer(question, optionKey)}`,
           })
         : error,
     ),

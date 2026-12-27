@@ -6019,8 +6019,6 @@
   "ed9297004f75496f": ["Det gick inte att läsa status för ", ["url"]],
   "51cdedee920b7620": ["Inte medräknade: ", ["coordinator"], " hos koordinatorn, ", ["agents"], " mellan agenter."],
   "511dafcc2fd4b29f": "Behövs inte",
-  "583e876dadac0e4c": "Misslyckades under natten",
-  "8e5783b5442b31e0": "Klart under natten",
   "f5e7433b460e2114": "Projektet lades inte till",
   "3b89afbe41e33667": "Sökväg till mappen",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],

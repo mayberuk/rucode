@@ -420,32 +420,27 @@ describe("the pending request", () => {
 });
 
 describe("shellQuestions", () => {
-  it("returns only the three oldest summaries and counts every open question", () => {
-    expect(
-      shellQuestions({
-        openQuestions: [
-          { ...deploy, firstAskedAt: earlier, runId: nextRun },
-          { ...preview, firstAskedAt: later, runId: nextRun },
-          { ...watching, firstAskedAt: later, runId: nextRun },
-          { ...shipping, firstAskedAt: later, runId: nextRun },
-        ],
-        dismissedQuestionKeys: [],
-        possibleQuestionAt: null,
-      }),
-    ).toStrictEqual({
+  it("returns the oldest questions, in full where the summary cuts them, and counts all", () => {
+    const shell = shellQuestions({
       openQuestions: [
-        { key: deploy.key, summary: "Deploy now?", kind: "just-confirm", firstAskedAt: earlier },
-        {
-          key: preview.key,
-          summary: "Use the preview?",
-          kind: "needs-your-call",
-          firstAskedAt: later,
-        },
-        { key: watching.key, summary: "Keep watching?", kind: "just-confirm", firstAskedAt: later },
+        { ...deploy, firstAskedAt: earlier, runId: nextRun },
+        { ...watching, text: "?".repeat(300), firstAskedAt: later, runId: nextRun },
+        ...Array.from({ length: 10 }, () => ({ ...shipping, firstAskedAt: later, runId: nextRun })),
       ],
-      openQuestionCount: 4,
+      dismissedQuestionKeys: [],
       possibleQuestionAt: null,
     });
+    expect(shell.openQuestions.slice(0, 2)).toStrictEqual([
+      { key: deploy.key, summary: "Deploy now?", kind: "just-confirm", firstAskedAt: earlier },
+      {
+        key: watching.key,
+        summary: "Keep watching?",
+        text: `${"?".repeat(200)}...`,
+        kind: "just-confirm",
+        firstAskedAt: later,
+      },
+    ]);
+    expect([shell.openQuestions.length, shell.openQuestionCount]).toEqual([3, 12]);
     expect(shellQuestions({ ...empty, possibleQuestionAt: earlier })).toStrictEqual({
       openQuestions: [],
       openQuestionCount: 0,

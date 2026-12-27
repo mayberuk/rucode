@@ -40,13 +40,16 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
+import { isInitiativeSlug } from "../pluginCards/live/dispatchLiveSummary.ts";
 import type { DpJsonRead } from "../pluginCards/runs/dpCommand.ts";
 import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWatcher.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { type DpQuestion, listQuestions } from "./dpQuestions.ts";
+import { type DpQuestion, listQuestions, terminalOnlyAnswer } from "./dpQuestions.ts";
+import { plainQuestion, workName } from "./plainQuestion.ts";
 import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
 import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
 
@@ -80,12 +83,13 @@ const AFTER_PENDING_MS = 1_000;
 
 // These follow the limits in the contract; a longer value would make the whole list unsendable.
 const QUESTIONS_MAX = 200;
-const PARKED_MAX = 50;
+const LATER_MAX = 100;
 const READY_MAX = 100;
 const THREADS_MAX = 20;
 const OPTIONS_MAX = 8;
 const QUESTION_MAX_LENGTH = 2000;
 const LABEL_MAX_LENGTH = 120;
+const FACT_MAX_LENGTH = 500;
 const QUOTE_MAX_LENGTH = 1000;
 
 const STATUS_OF_READ = {
@@ -126,6 +130,7 @@ const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string) =>
 const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const label = (text: string) => truncate(text, LABEL_MAX_LENGTH);
+const fact = (text: string) => truncate(text, FACT_MAX_LENGTH);
 
 const whereAsked = (places: ReadonlyArray<ThreadId>, titles: Titles) => ({
   threads: places
@@ -163,19 +168,47 @@ const questionItem = (
   question: DpQuestion,
   titles: Titles,
   progress: Progress,
+  workNames: Titles,
 ): QuestionInboxItem => {
-  const { pending } = question;
+  const { pending, open, fallback } = question;
+  const plain = plainQuestion(question);
   const labelOf = (key: string) =>
-    label(question.options.find((option) => option.key === key)?.label ?? key);
+    label(
+      [...plain.options, ...question.options].find((option) => option.key === key)?.label ?? key,
+    );
   return {
     id: question.id,
     source: "question",
-    question: truncate(question.question, QUESTION_MAX_LENGTH),
-    initiative: question.initiative,
-    options: question.options
+    question: truncate(plain.question, QUESTION_MAX_LENGTH),
+    initiative: question.initiative
+      ? label(workNames.get(question.initiative) ?? workName(question.initiative))
+      : null,
+    ...(question.initiative ? { initiativeSlug: question.initiative } : {}),
+    ...(plain.why === null ? {} : { why: fact(plain.why) }),
+    ...(open === null || !/^https?:\/\//i.test(open.url)
+      ? {}
+      : {
+          open: {
+            url: open.url,
+            ...(open.label === null ? {} : { label: label(open.label) }),
+          },
+        }),
+    ...(fallback === null ? {} : { fallback: { label: labelOf(fallback.key), at: fallback.at } }),
+    ...(question.waitsFor === null ? {} : { waitsFor: fact(question.waitsFor) }),
+    ...(plain.agentNotes ? { agentNotes: true } : {}),
+    options: plain.options
       .filter((option) => isOptionKey(option.key))
       .slice(0, OPTIONS_MAX)
-      .map((option) => ({ key: option.key, label: label(option.label) })),
+      .map((option) => {
+        const command = terminalOnlyAnswer(question, option.key);
+        return {
+          key: option.key,
+          label: label(option.label),
+          ...(option.effect ? { effect: fact(option.effect) } : {}),
+          ...(command === null ? {} : { command }),
+        };
+      }),
+    ...(question.decision === null ? {} : { final: true }),
     protected: question.protected !== null,
     estimateUsd: question.estimateUsd,
     raisedAt: question.raisedAt,
@@ -191,20 +224,33 @@ const questionItem = (
   };
 };
 
-const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): QuestionInboxItem => {
+const callItem = (
+  call: CoordinatorCall,
+  askedBy: ThreadId | null,
+  titles: Titles,
+  progress: Progress,
+): QuestionInboxItem => {
   const id = `call:${call.id}`;
   return {
     id,
     source: "call",
     question: call.question,
     initiative: null,
-    options: call.options,
+    // Its other reasons say why not, which would read as what the answer does.
+    options: call.options.map((option) =>
+      option.key === call.recommended && call.why[0] !== undefined
+        ? { ...option, effect: fact(call.why[0].text) }
+        : option,
+    ),
+    // The coordinator acts on the answer at once.
+    final: true,
     protected: false,
     estimateUsd: null,
     raisedAt: call.createdAt,
     endsAt: null,
     parkedAt: null,
     ...whereAsked(call.threadId === null ? [] : [call.threadId], titles),
+    ...(askedBy === null ? {} : { askedBy }),
     earlier: null,
     changed: null,
     wouldPick: call.recommended,
@@ -240,6 +286,7 @@ const make = Effect.gen(function* () {
   const answers = yield* QuestionAnswers;
   const readyToTry = yield* ReadyToTry;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dpServices = (yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner
@@ -253,7 +300,8 @@ const make = Effect.gen(function* () {
       HostProcess.Platform,
     ),
   );
-  const openFolder = path.join(yield* dispatchInitiativesRoot, ".questions", "open");
+  const initiativesRoot = yield* dispatchInitiativesRoot;
+  const openFolder = path.join(initiativesRoot, ".questions", "open");
   const watcher = yield* makeDirectoryWatcher({ debounce: FOLDER_DEBOUNCE });
   const pendingEnd = yield* FiberHandle.make<void>();
 
@@ -284,6 +332,18 @@ const make = Effect.gen(function* () {
     projections
       .getThreadTitles([...new Set(threadIds)])
       .pipe(Effect.map((titles): Titles => new Map(Object.entries(titles))));
+
+  const workNames = new Map<string, string>();
+  const readWorkNames = Effect.fnUntraced(function* (questions: ReadonlyArray<DpQuestion>) {
+    for (const slug of new Set(questions.map(({ initiative }) => initiative))) {
+      if (slug === null || workNames.has(slug) || !isInitiativeSlug(slug)) continue;
+      const ledger = yield* fs
+        .readFileString(path.join(initiativesRoot, slug, "ledger.jsonl"))
+        .pipe(Effect.orElseSucceed(() => ""));
+      const { title } = readLedgerActivity(ledger);
+      if (title !== null) workNames.set(slug, title);
+    }
+  });
 
   // `calls.list` stops at 100, which would make the total too low.
   const waitingCards = coordinatorStore
@@ -326,7 +386,10 @@ const make = Effect.gen(function* () {
 
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
-    const forPerson = listed.filter((question) => question.for === "person");
+    const isLater = (question: DpQuestion) => plainQuestion(question).later;
+    const all = listed.filter((question) => question.for === "person");
+    const later = all.filter(isLater);
+    const forPerson = all.filter((question) => !isLater(question));
     const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
       `${path.resolve(dir)}\n${id}`;
     const listedDecisions = new Set(
@@ -336,29 +399,38 @@ const make = Effect.gen(function* () {
       ({ dispatchDecision }) =>
         dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
     );
+    const coordinator = yield* registry.coordinatorThreadId;
     const { chiefThreadId } = yield* settings.getSettings;
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
     const ready = yield* readyItems(shown);
 
-    const open = newestFirst(
-      [
-        ...forPerson.filter((question) => question.parkedAt === null),
-        ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
-      ],
-      questionReachedAt,
-    );
+    // Time running out does not close a question, but a typed "yes" passes over it, so it is last.
+    const open = [
+      ...newestFirst(
+        [
+          ...forPerson.filter((question) => question.parkedAt === null),
+          ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
+        ],
+        questionReachedAt,
+      ),
+      ...newestFirst(
+        forPerson.filter((question) => question.parkedAt !== null),
+        questionReachedAt,
+      ),
+    ];
     const shownOpen = open.slice(0, QUESTIONS_MAX);
-    const shownParked = newestFirst(
-      forPerson.filter((question) => question.parkedAt !== null),
-      questionReachedAt,
-    ).slice(0, PARKED_MAX);
+    const shownLater = newestFirst(later, questionReachedAt).slice(0, LATER_MAX);
     const titles = yield* readTitles(
-      [...shownOpen, ...shownParked].flatMap((row) =>
+      [...shownOpen, ...shownLater].flatMap((row) =>
         "call" in row ? (row.call.threadId ?? []) : placesOf(row),
       ),
     );
+    yield* readWorkNames([
+      ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
+      ...shownLater,
+    ]);
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
 
@@ -367,10 +439,13 @@ const make = Effect.gen(function* () {
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
       questions: shownOpen.map((row) =>
-        "call" in row ? callItem(row.call, titles, progress) : questionItem(row, titles, progress),
+        "call" in row
+          ? callItem(row.call, coordinator, titles, progress)
+          : questionItem(row, titles, progress, workNames),
       ),
       questionTotal: open.length,
-      parked: shownParked.map((question) => questionItem(question, titles, progress)),
+      parked: [],
+      later: shownLater.map((question) => questionItem(question, titles, progress, workNames)),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

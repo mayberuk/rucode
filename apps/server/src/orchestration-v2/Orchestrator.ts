@@ -15272,7 +15272,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const { thread } = yield* loadProjectionForCommand(command, []);
       const previous = threadQuestionState(thread);
-      const next = syncCalls(previous, command.waitingCalls);
+      const next = syncCalls(previous, command.waitingCalls, command.closedOnCards);
       const overseenBy = thread.overseenByThreadId ?? null;
       if (overseenBy === command.overseenByThreadId && questionStatesEqual(previous, next)) return;
       yield* emitQuestions(

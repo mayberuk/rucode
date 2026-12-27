@@ -629,6 +629,8 @@ export type ThreadGroup = typeof ThreadGroup.Type;
 const OrchestrationV2OpenQuestionSummary = Schema.Struct({
   key: Schema.String.check(Schema.isMaxLength(16)),
   summary: Schema.String.check(Schema.isMaxLength(64)),
+  /** The question's own words where `summary` cuts them. Absent from older servers. */
+  text: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   kind: Schema.Literals(["just-confirm", "needs-your-call"]),
   firstAskedAt: Schema.DateTimeUtc,
 });
@@ -638,6 +640,8 @@ export const OrchestrationV2OpenQuestion = Schema.Struct({
   text: Schema.String.check(Schema.isMaxLength(500)),
   /** Absent for a coordinator's call card, which waits for the person whatever its runs do. */
   runId: Schema.optional(RunId),
+  /** The run that wrote it, once a later run without a reply took it over as `runId`. */
+  writtenInRunId: Schema.optionalKey(RunId),
 });
 export type OrchestrationV2OpenQuestion = typeof OrchestrationV2OpenQuestion.Type;
 
@@ -2936,6 +2940,8 @@ export const OrchestrationV2PendingRuntimeRequestSummary = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
   /** False for async questions the run keeps working past. Absent from older servers. */
   blocking: Schema.optional(Schema.Boolean),
+  /** The first question it asks, shortened. Absent from older servers. */
+  question: Schema.optional(Schema.String),
   /** Secret and link cards: only the user can answer them, never a coordinating agent. */
   userOnly: Schema.optional(Schema.Boolean),
   /**
@@ -4553,6 +4559,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     overseenByThreadId: Schema.NullOr(ThreadId),
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
+    /** Questions the person settled on a card, each with the run that asked it. */
+    closedOnCards: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push
