@@ -361,7 +361,8 @@ function InboxPage(props: {
   );
 }
 
-const readEverything = (inbox: Inbox) => inbox.read && inbox.loading.length === 0 && !inbox.failed;
+const readEverything = (inbox: Inbox) =>
+  inbox.read && inbox.loading.length === 0 && !inbox.failed && inbox.offline.length === 0;
 
 function ReadyView() {
   const gt = useGT();

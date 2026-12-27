@@ -160,7 +160,9 @@ export function carryQuestions(previous: QuestionState, runId: RunId): QuestionS
   return {
     ...previous,
     openQuestions: previous.openQuestions.map((question) =>
-      isCallKey(question.key) ? question : { ...question, runId },
+      isCallKey(question.key) || question.runId === undefined
+        ? question
+        : { ...question, runId, writtenInRunId: question.writtenInRunId ?? question.runId },
     ),
   };
 }

@@ -46,16 +46,16 @@ const make = Effect.gen(function* () {
   const closedOnCards = Effect.fn("ThreadCoordination.closedOnCards")(function* (
     thread: OrchestrationV2AppThread,
   ) {
-    const asked = (thread.openQuestions ?? []).flatMap(({ key, runId }) =>
-      runId === undefined ? [] : [{ key, runId }],
+    const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, writtenInRunId }) =>
+      runId === undefined ? [] : [{ key, runId, writtenIn: writtenInRunId ?? runId }],
     );
     return yield* Effect.filter(
       asked,
-      Effect.fnUntraced(function* ({ key, runId }) {
+      Effect.fnUntraced(function* ({ key, writtenIn }) {
         const { runs, turnItems } = yield* projections.getThreadRecords(
           thread.id,
           ["runs", "turnItems"],
-          { runIds: [runId], turnItemRunId: runId, turnItemTypes: ["assistant_message"] },
+          { runIds: [writtenIn], turnItemRunId: writtenIn, turnItemTypes: ["assistant_message"] },
         );
         const { questions } = detectRunAsks(turnItems);
         const run = runs[0];

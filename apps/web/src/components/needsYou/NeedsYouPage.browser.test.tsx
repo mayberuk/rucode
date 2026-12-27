@@ -1249,6 +1249,17 @@ describe("states", () => {
       await expect.element(button("Retry")).not.toBeInTheDocument();
     });
 
+    it("stops saying that nothing is waiting, which it can no longer know", async () => {
+      let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
+      await using _app = await openPage(inbox(), {
+        beforeOpen: async () => (second = await laptop(inbox())()),
+      });
+      await expect.element(text("Nothing needs you right now")).toBeVisible();
+      await act(() => second.drop());
+      await expect.element(text(LAST_SEEN)).toBeVisible();
+      await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
+    });
+
     it("shows the fresh list once it is back, with the open question still open", async () => {
       const { app, drop, reconnect } = await openWithLaptop();
       await using _app = app;
