@@ -173,7 +173,13 @@ const SETTLED_STATUSES: ReadonlySet<string> = new Set(["gate-pass", "mr-open", "
 const WAITING_STATUSES: ReadonlySet<string> = new Set(["planned", "briefed", "specced", "queued"]);
 
 /** A stopped run leaves its branch waiting again, so the status alone doesn't prove nothing ran. */
-function branchUnstarted({ status, startedAt, gate, cost, phases }: PluginInitiativePart): boolean {
+export function branchUnstarted({
+  status,
+  startedAt,
+  gate,
+  cost,
+  phases,
+}: PluginInitiativePart): boolean {
   return (
     WAITING_STATUSES.has(status) &&
     startedAt === null &&

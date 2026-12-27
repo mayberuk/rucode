@@ -1069,6 +1069,7 @@ it.each<{
   sentence: string;
   summary: string;
   row: string;
+  bar: string;
 }>([
   {
     name: "an approval nobody gave",
@@ -1076,6 +1077,7 @@ it.each<{
     sentence: "Approve stage 1 in the initiative's chat.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative · up next 0 of 1 settled",
+    bar: "1 branch: 1 not started",
   },
   {
     name: "an approval a person already gave",
@@ -1083,6 +1085,7 @@ it.each<{
     sentence: "Branch 1 starts next.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative · up next 0 of 1 settled",
+    bar: "1 branch: 1 not started",
   },
   {
     name: "the lowest of several approvals, with a gap in the stage numbers",
@@ -1093,6 +1096,7 @@ it.each<{
     sentence: "Approve stage 1 in the initiative's chat.",
     summary: "Stage 3 · 0 of 2 merged",
     row: "Stage 3 in the initiative · up next 0 of 1 settled",
+    bar: "2 branches: 2 not started",
   },
   {
     name: "a branch whose run stopped",
@@ -1108,6 +1112,7 @@ it.each<{
     sentence: "Branch 1 is next.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative · in progress 0 of 1 settled",
+    bar: "1 branch: 1 in progress",
   },
   {
     name: "a branch whose stage the run has not opened",
@@ -1115,6 +1120,7 @@ it.each<{
     sentence: "Branch 1 is next.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative · up next 0 of 1 settled",
+    bar: "1 branch: 1 not started",
   },
   {
     name: "a branch behind an earlier stage that is still waiting",
@@ -1122,6 +1128,7 @@ it.each<{
     sentence: "Branch 2 is next.",
     summary: "Stage 2 of 2 · 0 of 2 merged",
     row: "Stage 2 in the initiative · up next 0 of 1 settled",
+    bar: "2 branches: 2 not started",
   },
   {
     name: "a closed initiative with an unfinished branch",
@@ -1130,6 +1137,7 @@ it.each<{
     sentence: "This initiative is closed.",
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative 0 of 1 settled",
+    bar: "1 branch: 1 not started",
   },
 ])(
   "promises no more than the records show for $name",
@@ -1172,6 +1180,7 @@ it.each<{
     await expect
       .element(screen.getByRole("button", { name: shown.row, exact: true }))
       .toBeVisible();
+    await expect.element(screen.getByRole("img", { name: shown.bar, exact: true })).toBeVisible();
   },
 );
 

@@ -28,6 +28,7 @@ import {
   partBucketLabel,
   type PartBucket,
 } from "../initiativeProgress.logic";
+import { branchUnstarted } from "./board.logic";
 import { PART_STATUS_LOOK, type BoardLook } from "./boardLook";
 
 const BUCKET_LOOK: Readonly<Record<PartBucket, BoardLook & { readonly segment: string }>> = {
@@ -80,7 +81,11 @@ export function PartsBar({
     waiting: [],
     notStarted: [],
   };
-  for (const { id, status } of parts) partsByBucket[partBucket(status, waiting.has(id))].push(id);
+  for (const part of parts) {
+    const bucket = partBucket(part.status, waiting.has(part.id));
+    const stopped = bucket === "notStarted" && !branchUnstarted(part);
+    partsByBucket[stopped ? "progress" : bucket].push(part.id);
+  }
   const buckets = PART_BUCKET_ORDER.filter((bucket) => partsByBucket[bucket].length > 0).map(
     (bucket) => ({
       bucket,
