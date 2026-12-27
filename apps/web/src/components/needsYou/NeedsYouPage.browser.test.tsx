@@ -1075,6 +1075,45 @@ describe("states", () => {
     await expect.element(skeleton).not.toBeInTheDocument();
   });
 
+  it("says how many questions are cut off and unreadable, and nothing once whole", async () => {
+    const q1 = question("q1");
+    await using app = await openPage(inbox({ questions: [q1], questionTotal: 3, unreadable: 2 }));
+    const line = text(
+      "Showing 1 of 3 questions. Answer some to see the rest. " +
+        "Couldn't read 2 more. Ask a chat to list your open questions.",
+    );
+    await expect.element(line).toBeVisible();
+
+    await app.push(inbox({ questions: [q1] }));
+
+    await expect.element(page.getByText(/Showing \d+ of/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/Couldn't read/)).not.toBeInTheDocument();
+  });
+
+  it("counts an older server's parked questions once, cut off or not", async () => {
+    // Its total leaves out the ones whose time ran out, which it sends apart.
+    const older = {
+      questions: [question("q1")],
+      parked: [question("p1", { parkedAt: fromNow(-HOUR) })],
+    };
+    await using app = await openPage(inbox({ ...older, questionTotal: 2 }));
+    await expect
+      .element(text("Showing 2 of 3 questions. Answer some to see the rest."))
+      .toBeVisible();
+
+    await app.push(inbox({ ...older, questionTotal: 1 }));
+
+    await expect.element(page.getByText(/Showing \d+ of/)).not.toBeInTheDocument();
+  });
+
+  it("does not say nothing needs the person while a question cannot be read", async () => {
+    await using _app = await openPage(inbox({ unreadable: 1 }));
+    await expect
+      .element(text("Couldn't read 1 question. Ask a chat to list your open questions."))
+      .toBeVisible();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
+  });
+
   it("asks for an update instead of loading forever on a server without the list", async () => {
     await using _app = await openPage(null, {
       subscribe: () => Stream.die("Unknown request tag: questionInbox.subscribe"),

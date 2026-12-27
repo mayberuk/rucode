@@ -43,6 +43,7 @@ const inboxAtom = Atom.family((key: string) =>
       ...combined,
       questions: [...combined.questions, ...combined.parked],
       needsYou: combined.needsYou + combined.parked.length,
+      questionTotal: combined.questionTotal + combined.parked.length,
     };
     // A null list is a server without the call; no list at all is still loading.
     const outdated = reads.filter((read) => read.state === null);

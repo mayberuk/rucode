@@ -435,6 +435,47 @@ function ReadyView() {
   );
 }
 
+/** What the list leaves out, and how the person can reach it. */
+function MissingQuestions({ view }: { view: Inbox["view"] }) {
+  const gt = useGT();
+  const shown = view.questions.length;
+  const total = view.questionTotal;
+  const cut = total - shown;
+  const count = view.unreadable;
+  if (cut <= 0 && count === 0) return null;
+  return (
+    <p role="status" className="pt-3 pb-4 text-sm text-warning-foreground">
+      {cut > 0
+        ? gt`${plural(
+            { count: total },
+            {
+              one: part`Showing ${{ shown }} of ${{ count: total }} question. Answer some to see the rest.`,
+              other: part`Showing ${{ shown }} of ${{ count: total }} questions. Answer some to see the rest.`,
+            },
+          )}`
+        : null}
+      {cut > 0 && count > 0 ? " " : null}
+      {count === 0
+        ? null
+        : shown > 0
+          ? gt`${plural(
+              { count },
+              {
+                one: part`Couldn't read ${{ count }} more. Ask a chat to list your open questions.`,
+                other: part`Couldn't read ${{ count }} more. Ask a chat to list your open questions.`,
+              },
+            )}`
+          : gt`${plural(
+              { count },
+              {
+                one: part`Couldn't read ${{ count }} question. Ask a chat to list your open questions.`,
+                other: part`Couldn't read ${{ count }} questions. Ask a chat to list your open questions.`,
+              },
+            )}`}
+    </p>
+  );
+}
+
 function QuestionsView() {
   const gt = useGT();
   const { chats, count, inbox } = useNeedsYouCount();
@@ -507,7 +548,11 @@ function QuestionsView() {
   };
 
   const later = withGone(view.later, true);
-  const nothingWaiting = chats.length === 0 && view.questions.length === 0 && readEverything(inbox);
+  const nothingWaiting =
+    chats.length === 0 &&
+    view.questions.length === 0 &&
+    view.unreadable === 0 &&
+    readEverything(inbox);
 
   return (
     <InboxPage inbox={inbox} view="needs-you" title={gt`Needs you`} count={count}>
@@ -517,6 +562,7 @@ function QuestionsView() {
           <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
         </div>
       ) : null}
+      <MissingQuestions view={view} />
       {groups.map((group) => (
         <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
           {group.title ? (

@@ -162,7 +162,8 @@ const make = Effect.gen(function* () {
   const states = new Map<ThreadId, TidyingState>();
   // A launcher keeps every driver it ever had, so ended ones are read once.
   const endedDrivers = new Map<ThreadId, number>();
-  // A queued follow-up is presented as the latest run and has no start time, so starts are kept.
+  // A queued follow-up is presented as the latest run and has no start time, so a driver once seen
+  // started stays so.
   const startedDrivers = new Set<ThreadId>();
   // Applied when a launcher is next checked: dropping the entry as the event arrives would let a
   // check already under way put its older reading back.
@@ -401,15 +402,17 @@ const make = Effect.gen(function* () {
         continue;
       }
       open += 1;
-      // A run still preparing or starting can fail without ever having run.
-      if (
-        shell.latestRunStartedAt != null ||
-        shell.activityRunStatus === "running" ||
-        shell.activityRunStatus === "waiting"
-      ) {
+      // A run still preparing or starting can fail without ever having run. The stored runs
+      // answer for a start from before a server restart.
+      if (!startedDrivers.has(driverId)) {
+        const started =
+          shell.latestRunStartedAt != null ||
+          shell.activityRunStatus === "running" ||
+          shell.activityRunStatus === "waiting" ||
+          (yield* projections.hasStartedRun(driverId));
+        if (!started) continue;
         startedDrivers.add(driverId);
       }
-      if (!startedDrivers.has(driverId)) continue;
       const expectedAt = parsedMs(launch.doneBy);
       if (expectedAt > Date.parse(launch.recordedAt)) {
         latestExpectedAt = Math.max(latestExpectedAt, expectedAt);
