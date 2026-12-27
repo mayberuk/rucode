@@ -65,6 +65,7 @@ export function PluginCardTimelineRow({
     ? cardSummary(row.card, (iso) => formatShortTimestamp(iso, timestampFormat), messages)
     : null;
   const fixedLoop = loop?.state === "fixed" && loop.gateFailedAt === null;
+  const foldableLoop = asLine && loop?.state === "fixed";
   const Icon = fixedLoop ? CheckIcon : KIND_ICONS[row.card.kind];
   return (
     <div className={cn("min-w-0", !asLine && "mt-4")}>
@@ -72,7 +73,7 @@ export function PluginCardTimelineRow({
         <WorkLogButton
           aria-expanded={!row.collapsed}
           onClick={() => onToggleWorkGroup(row.id, row.id)}
-          wrapLabel={fixedLoop}
+          wrapLabel={foldableLoop}
           icon={
             <Icon
               aria-hidden
@@ -83,7 +84,9 @@ export function PluginCardTimelineRow({
             />
           }
           label={
-            <span className={fixedLoop ? "block max-sm:min-h-11 max-sm:py-2.5" : "block truncate"}>
+            <span
+              className={foldableLoop ? "block max-sm:min-h-11 max-sm:py-2.5" : "block truncate"}
+            >
               {summary.label}
             </span>
           }
@@ -102,7 +105,7 @@ export function PluginCardTimelineRow({
                   {summary.outcome.label}
                 </span>
               )}
-              {fixedLoop ? (
+              {foldableLoop ? (
                 <ChevronDownIcon
                   aria-hidden
                   className={cn(

@@ -5571,7 +5571,7 @@
   "d953677bb0d9bf59": "Übergeordneten Thread in diesem Chat öffnen",
   "9700c9049eca60f7": "Verwandte Threads",
   "a0670e2dc3d3c7af": ["Auf ", ["label"], " öffnen"],
-  "b497c836b7945405": ["Führt aus für ", ["title"]],
+  "b497c836b7945405": ["Ausführender Thread für ", ["title"]],
   "658f0fb266dfb29d": "Der übergeordnete Thread konnte nicht geöffnet werden",
   "7b4623d8a8c40d19": "Thread konnte nicht geöffnet werden",
   "7e2cba596d81ca14": "Der übergeordnete Thread wurde gelöscht",

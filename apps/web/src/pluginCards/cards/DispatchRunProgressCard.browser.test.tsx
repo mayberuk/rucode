@@ -85,10 +85,12 @@ const rows = (container: HTMLElement) => [
 
 it("uses the loop in place of the ordinary run progress and its abort reason", async () => {
   setup();
+  const reason = "The run stopped after its second review";
   await using screen = await render(
     element(
       runCard([child()], {
         outcome: "aborted",
+        reason,
         fixLoop: {
           state: "working",
           step: 3,
@@ -114,6 +116,7 @@ it("uses the loop in place of the ordinary run progress and its abort reason", a
   await expect.element(screen.getByText("Try 1, fixing now · 5 min")).toBeVisible();
   expect(rows(screen.container)).toHaveLength(0);
   expect(screen.container.textContent).not.toMatch(/Plan|Build|Aborted/);
+  expect(screen.getByText(reason, { exact: true }).elements()).toEqual([]);
 });
 
 describe("DispatchRunProgressCard children", () => {

@@ -65,7 +65,7 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
       if (card.data.fixLoop !== undefined) {
         const { state, gateFailedAt } = card.data.fixLoop;
         if (state !== "fixed") return "active";
-        return gateFailedAt === null ? "background" : "failed";
+        return gateFailedAt !== null && !passedLater(card.data, cards) ? "failed" : "background";
       }
       return card.data.outcome !== "running" &&
         card.data.outcome !== "passed" &&

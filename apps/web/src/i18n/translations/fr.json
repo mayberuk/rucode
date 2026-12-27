@@ -14164,7 +14164,7 @@
   "a0b979dd8add3f28": ["Étape ", ["step"], " corrigée au premier essai"],
   "2ee13036134a57f9": ["Étape ", ["step"], " corrigée au deuxième essai"],
   "99c74ba79a3fb5a4": ["Étape ", ["step"], " corrigée au troisième essai"],
-  "2b90ae9204ffcdab": ["Étape ", ["step"], " corrigée à la tentative ", ["tries"]],
+  "2b90ae9204ffcdab": ["Étape ", ["step"], " corrigée à la ", ["tries"], "e tentative"],
   "f27ffbcf2c0676cd": "vient de commencer",
   "b2d0e2bf9adf6bad": "moins d’une minute",
   "3d799f1cb8173d21": [["minutes"], " min"],

@@ -8,6 +8,7 @@ import {
   WS_METHODS,
   type DispatchFixLoop,
   type DispatchFixTry,
+  type PluginCard,
   type QuestionInboxItem,
   type QuestionInboxState,
 } from "@t3tools/contracts";
@@ -240,7 +241,13 @@ function runCard(fixLoop: DispatchFixLoop) {
   } as const;
 }
 
-function Timeline({ value }: { value: DispatchFixLoop }) {
+function Timeline({
+  value,
+  otherCards,
+}: {
+  value: DispatchFixLoop;
+  otherCards: readonly PluginCard[];
+}) {
   const [expanded, setExpanded] = useState(false);
   const card = runCard(value);
   return (
@@ -259,7 +266,7 @@ function Timeline({ value }: { value: DispatchFixLoop }) {
           id: `plugin-card:${card.id}`,
           createdAt: start,
           card,
-          presence: cardPresence(card, [card]),
+          presence: cardPresence(card, [card, ...otherCards]),
           collapsed: !expanded,
         }}
       />
@@ -267,12 +274,12 @@ function Timeline({ value }: { value: DispatchFixLoop }) {
   );
 }
 
-function card(value: DispatchFixLoop, timeline = false) {
+function card(value: DispatchFixLoop, timeline = false, otherCards: readonly PluginCard[] = []) {
   return (
     <AppAtomRegistryProvider>
       <div className="chat-content-lane px-3 pt-3">
         {timeline ? (
-          <Timeline value={value} />
+          <Timeline value={value} otherCards={otherCards} />
         ) : (
           <DispatchRunProgressCard
             card={runCard(value)}
@@ -594,6 +601,63 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
   await expect.element(summary).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("list").elements()).toEqual([]);
   expect(screen.container.querySelector("time")).toBeNull();
+});
+
+it("folds an old gate failure once a newer run of the same part passes", async () => {
+  await using _phone = await phone();
+  using _view = setup();
+  const old = { ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" };
+  const later = runCard(fixed);
+  const passed = {
+    ...later,
+    id: "dispatch.runProgress:ticket-later",
+    data: { ...later.data, runId: "later", outcome: "passed", startedAt: "2026-12-05T10:02:00Z" },
+  } as const;
+  await using screen = await render(card(old, true));
+  const gateFailure = screen
+    .getByText("Fixed, but the step’s checks failed", { exact: true })
+    .last();
+  await expect.element(gateFailure).toBeVisible();
+  await screen.rerender(card(old, true, [passed]));
+  const folded = screen.getByRole("button").element();
+  expect(folded.getAttribute("aria-expanded")).toBe("false");
+  expect(folded.querySelector(".lucide-chevron-down")).not.toBeNull();
+  expect(screen.getByRole("list").elements()).toEqual([]);
+  await tap(folded);
+  await expect.element(gateFailure).toBeVisible();
+});
+
+it.each([
+  ["fr", "Étape 3 corrigée à la 4e tentative"],
+  ["ru", "Шаг 3 исправлен на 4-й попытке"],
+] as const)("uses a natural ordinal for the fourth try in %s", async (locale, label) => {
+  using _view = setup();
+  const value = {
+    ...fixed,
+    faults: [
+      {
+        ...fixed.faults[0]!,
+        tries: [attempt({ number: 4, state: "fixed", endedAt: fixed.endedAt })],
+      },
+    ],
+  };
+  await using screen = await render(card(value, true), { locale });
+  await expect.element(screen.getByRole("button", { name: new RegExp(label) })).toBeVisible();
+});
+
+it.each([
+  ["es", asked, "Se consultó al coordinador", "Se consultó al coordinador · 2 min"],
+  [
+    "sv",
+    loop({ state: "stopped" }),
+    "Fixaren stannade. Den fortsätter när utföraren startar om den.",
+    "Fixaren stannade. Den fortsätter när utföraren startar om den.",
+  ],
+] as const)("states who did what in %s", async (locale, value, status, visible) => {
+  using _view = setup();
+  await using screen = await render(card(value), { locale });
+  expect(screen.getByRole("status").element().textContent).toBe(status);
+  await expect.element(screen.getByText(visible, { exact: true }).last()).toBeVisible();
 });
 
 it("renders each fault with its own task name and ordered trail", async () => {

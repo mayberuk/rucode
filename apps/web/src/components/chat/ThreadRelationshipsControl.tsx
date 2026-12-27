@@ -515,16 +515,18 @@ function LinkedRelationshipRow(props: {
   readonly fallbackLabel?: string | undefined;
   readonly anyInstanceBadge: boolean;
   readonly relationshipLabel?: string | undefined;
-  readonly isPlanning?: boolean;
+  readonly driverLink?: "plan" | "driver";
   readonly wrapOnPhone?: boolean | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const { link, isPlanning, relationshipLabel, wrapOnPhone } = props;
-  const related = relationshipLabel !== undefined || isPlanning === true;
+  const { link, driverLink, relationshipLabel, wrapOnPhone } = props;
+  const related = relationshipLabel !== undefined || driverLink !== undefined;
   const environmentLabel = useEnvironmentLabel(link.environmentId);
-  const { connection } = useEnvironmentConnection(related ? link.environmentId : null);
+  const { connection } = useEnvironmentConnection(
+    driverLink === undefined ? null : link.environmentId,
+  );
   const linkedRef = scopeThreadRef(link.environmentId, link.threadId);
   // The title it had when it was linked, until this client sees the thread itself.
   const linkedTitle = useQuietThreadShellSelector(linkedRef, selectShellTitle);
@@ -536,7 +538,8 @@ function LinkedRelationshipRow(props: {
   const unavailable =
     related &&
     link.environmentId !== props.childRef.environmentId &&
-    (environmentLabel === null || (connection !== null && connection.phase !== "connected"));
+    (environmentLabel === null ||
+      (driverLink !== undefined && connection !== null && connection.phase !== "connected"));
   const unavailableHint = gt`Connect to the linked environment to open this thread`;
   // The thread may have been deleted there since it was linked, and the shell can't tell a
   // deleted thread from one this client never loaded, so ask its environment.
@@ -604,7 +607,7 @@ function LinkedRelationshipRow(props: {
             status={null}
           />
           <RelationshipRowTitle
-            title={isPlanning ? gt`Driver for ${{ title }}` : title}
+            title={driverLink === "plan" ? gt`Driver for ${{ title }}` : title}
             label={relationshipLabel}
             wrapOnPhone={wrapOnPhone}
           />
@@ -721,9 +724,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const relationshipShells = useThreadRelationshipShells(ref);
-  const remoteDrivers = useRemoteDriverShells(ref);
   const threadHasSubagents = useThreadHasSubagents(ref);
   const hiddenKeys = useHiddenThreadKeys();
+  const remoteDrivers = useRemoteDriverShells(ref).filter(
+    ({ environmentId, id }) => !hiddenKeys.has(threadKey({ environmentId, threadId: id })),
+  );
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
   const archived = useArchivedThreadSnapshots([props.environmentId]);
@@ -1588,7 +1593,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                 <LinkedRelationshipRow
                   childRef={ref}
                   link={remotePlanning}
-                  isPlanning
+                  driverLink="plan"
                   anyInstanceBadge={hasInstanceBadge(providerEntries)}
                   wrapOnPhone
                 />
@@ -1598,6 +1603,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                   key={threadKey({ environmentId, threadId: id })}
                   childRef={ref}
                   link={{ environmentId, threadId: id, title }}
+                  driverLink="driver"
                   relationshipLabel={driverLabel}
                   anyInstanceBadge={hasInstanceBadge(providerEntries)}
                   wrapOnPhone
