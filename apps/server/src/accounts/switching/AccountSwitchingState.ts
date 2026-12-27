@@ -39,8 +39,8 @@ export interface AccountSwitchingSnapshot {
   readonly settings: AccountSwitchingSettings;
   /** When `readings` were last asked for, whether or not the ledger answered. */
   readonly readAt: DateTime.Utc;
-  /** Undo removed the pools, so no pool holds a switch and the machine's setting decides. */
-  readonly poolsUndone?: boolean;
+  /** The pools are derived or read-only, so turning the machine's setting off never reached them. */
+  readonly machineSwitchDecides?: boolean;
 }
 
 export type AccountSwitchingRefreshReason =
@@ -131,7 +131,7 @@ const make = Effect.gen(function* () {
     const snapshot = {
       ...current,
       book,
-      poolsUndone: poolState === "undone",
+      machineSwitchDecides: poolState !== "ready",
       providers: yield* providers.getProviders,
     };
     if (Option.isNone(limits)) return snapshot;

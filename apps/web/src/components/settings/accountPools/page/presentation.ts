@@ -12,7 +12,12 @@ import type {
   MachineAccountScope,
   ProviderInstanceId,
 } from "@t3tools/contracts";
-import { choosePoolAccount, poolCandidates, resolveThreadPool } from "@t3tools/shared/accountPools";
+import {
+  choosePoolAccount,
+  poolCandidates,
+  resolveThreadPool,
+  signInsOutsideScope,
+} from "@t3tools/shared/accountPools";
 import type { AccountFleetSignIn } from "@t3tools/shared/accountRegistry";
 import type * as DateTime from "effect/DateTime";
 import { useState } from "react";
@@ -95,9 +100,11 @@ export const providerName = (provider: AccountProvider) =>
 function machineDefaults(
   { facts, pools }: PageModel,
   environmentId: EnvironmentId,
+  scope: Machine["scope"],
 ): Machine["defaults"] {
   if (!facts) return [];
   const signIns = facts.signIns.filter((s) => s.environmentId === environmentId);
+  const turnedOff = signInsOutsideScope(facts.book, scope ?? "any", signIns);
   return [...new Set(pools.map((pool) => pool.provider))].flatMap((provider) => {
     const choice = resolveThreadPool({
       book: facts.book,
@@ -109,7 +116,7 @@ function machineDefaults(
     });
     const pool = pools.find((p) => p.id === choice?.poolId);
     if (!pool) return [];
-    const candidates = poolCandidates({ ...facts, signIns, poolId: pool.id });
+    const candidates = poolCandidates({ ...facts, signIns, turnedOff, poolId: pool.id });
     const next = choosePoolAccount(
       pool.settings.switchAutomatically ? candidates : candidates.filter((c) => !c.backup),
     );
@@ -125,14 +132,14 @@ export function usePageMachines(model: PageModel, info: PageProps["machineInfo"]
   const seen = new Map(last?.seen);
   const machines = model.machines.map((machine) => {
     const { environmentId } = machine;
+    const about = info(environmentId);
     const notUpdated = isNotUpdated(machine);
     // An offline machine's sign-ins are gone, so its line can only come from when it was connected.
     const noPools = hasNoPools(machine);
     const defaults = noPools
       ? []
       : ((notUpdated ? last?.seen.get(environmentId) : undefined) ??
-        machineDefaults(model, environmentId));
-    const about = info(environmentId);
+        machineDefaults(model, environmentId, about.scope));
     if (!hasUnknownSignIns({ ...machine, ...about }) && model.facts) {
       seen.set(environmentId, defaults);
     }

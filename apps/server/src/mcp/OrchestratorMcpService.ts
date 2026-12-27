@@ -88,7 +88,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { poolResolver } from "@t3tools/shared/accountPoolBook";
+import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
 import {
   crossingAccepted,
   crossesOwner,
@@ -151,7 +151,6 @@ import {
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import type * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
-import { primaryPools } from "../accounts/pools/AccountPoolStore.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

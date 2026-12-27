@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
+import { primaryPools } from "@t3tools/shared/accountPoolBook";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -3522,7 +3523,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 
 function accountForClient(
   entry: AccountRegistryEntry,
-  selected: ReturnType<typeof AccountPoolStore.primaryPools>,
+  selected: ReturnType<typeof primaryPools>,
 ): AccountRegistryEntry {
   const poolId = selected.get(entry.key)?.id ?? null;
   return { ...entry, poolOverride: poolId === derivedPoolKey(entry) ? null : poolId };
@@ -3534,7 +3535,7 @@ function accountsForClient(
 ): AccountRegistrySnapshot {
   if (state === "notConverted" || state === "converting" || state === "undone")
     return { ...registry, hasPools: true };
-  const selected = AccountPoolStore.primaryPools(book);
+  const selected = primaryPools(book);
   const members = new Map<string, AccountKey[]>();
   for (const [key, pool] of selected) {
     const keys = members.get(pool.id) ?? [];
@@ -3571,7 +3572,7 @@ const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession)
       const accounts = yield* AccountRegistry.AccountRegistry;
       const pools = yield* AccountPoolStore.AccountPoolStore;
       const withPool = (entry: AccountRegistryEntry, { book }: AccountPoolSnapshot) =>
-        accountForClient(entry, AccountPoolStore.primaryPools(book));
+        accountForClient(entry, primaryPools(book));
       return {
         [WS_METHODS.accountsSubscribe]: () =>
           Stream.zipLatestWith(accounts.subscribe(), pools.subscribe(), accountsForClient).pipe(

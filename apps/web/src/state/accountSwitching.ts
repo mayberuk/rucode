@@ -7,7 +7,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
-import type { PoolTurnInput } from "@t3tools/shared/accountPools";
+import {
+  signInsOutsideScope,
+  startedThreadPool,
+  type PoolTurnInput,
+} from "@t3tools/shared/accountPools";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ComposerAccount } from "../components/chat/ComposerAccountMenu";
 import type { ProviderInstanceEntry } from "../providerInstances";
@@ -485,24 +489,15 @@ export function useComposerAccounts(options: {
           : [],
       );
   const draft = draftAccountFor(draftLaunchAccount(options.draft), book, provider);
-  const thread = shell ?? {
-    accountChoice: draft.choice,
-    accountPool: draft.poolId ? { poolId: draft.poolId, from: "thread" as const } : undefined,
-    acceptedCrossings: draft.crossings?.map((answer) => ({ ...answer, at: now })),
-  };
-  const turnedOff = new Set(
-    entries.filter((entry) => !entry.enabled).map((entry) => entry.instanceId),
-  );
-  if (local && local.machineScope !== "any") {
-    for (const signIn of local.signIns) {
-      const owner = book.accounts.find((row) => row.key === signIn.accountKey)?.owner;
-      if (
-        !signIn.boundaryOverride &&
-        local.machineScope !== (owner === "personal" ? "personal" : "work")
-      )
-        turnedOff.add(signIn.instanceId);
-    }
-  }
+  const thread = shell
+    ? { ...shell, accountPool: startedThreadPool(book, shell, key) }
+    : {
+        accountChoice: draft.choice,
+        accountPool: draft.poolId ? { poolId: draft.poolId, from: "thread" as const } : undefined,
+        acceptedCrossings: draft.crossings?.map((answer) => ({ ...answer, at: now })),
+      };
+  const turnedOff = signInsOutsideScope(book, local?.machineScope ?? "any", local?.signIns ?? []);
+  for (const entry of entries) if (!entry.enabled) turnedOff.add(entry.instanceId);
   const facts: PoolTurnInput = {
     environmentId,
     provider,

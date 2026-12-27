@@ -9,6 +9,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { poolForecast } from "@t3tools/client-runtime/state/accountPoolPage";
+import { signInsOutsideScope } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useMessages } from "gt-react";
 import {
@@ -60,7 +61,8 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
   for (const machine of concerned.length ? known : [null]) {
     // A thread only moves to an account signed in on its own machine.
     const signIns = facts.signIns.filter((s) => s.environmentId === machine?.environmentId);
-    const forecast = poolForecast({ ...model, facts: { ...facts, signIns } }, pool.id);
+    const turnedOff = signInsOutsideScope(facts.book, machine?.scope ?? "any", signIns);
+    const forecast = poolForecast({ ...model, facts: { ...facts, signIns, turnedOff } }, pool.id);
     if (forecast._tag !== "ready") return null;
     const runs = forecast.runs.filter((run) => DateTime.isLessThan(run.from, end));
     const key = JSON.stringify(

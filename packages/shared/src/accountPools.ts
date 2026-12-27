@@ -12,6 +12,7 @@ import {
   type ConfirmedLimit,
   type CrossingTarget,
   type EnvironmentId,
+  type MachineAccountScope,
   type PoolBookAccount,
   type PoolBookMembership,
   type PoolBookPool,
@@ -25,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { poolResolver } from "./accountPoolBook.ts";
+import { poolResolver, primaryPools } from "./accountPoolBook.ts";
 import { blockingWindows, resetPeriod, USAGE_STALE_AFTER_MINUTES } from "./usageInsights.ts";
 import { windowLimitsModel } from "./usageLimits.ts";
 
@@ -170,6 +171,22 @@ function allowanceOf(
   };
 }
 
+/** The sign-ins a machine kept to personal or work accounts may not use. */
+export function signInsOutsideScope(
+  book: AccountPoolBook,
+  scope: MachineAccountScope,
+  signIns: ReadonlyArray<AccountSignIn>,
+) {
+  const outside = new Set<ProviderInstanceId>();
+  if (scope === "any") return outside;
+  for (const { accountKey, instanceId, boundaryOverride } of signIns) {
+    const owner = book.accounts.find((account) => account.key === accountKey)?.owner;
+    const allowed = owner !== undefined && scope === (owner === "personal" ? "personal" : "work");
+    if (!boundaryOverride && !allowed) outside.add(instanceId);
+  }
+  return outside;
+}
+
 function signInBlock(signIn: AccountSignIn, facts: PoolAccountFacts): AccountBlock | null {
   if (signIn.status === "mismatch") return "otherLogin";
   if (signIn.status === "signedOut" || signIn.status === "expired") return "signedOut";
@@ -267,9 +284,9 @@ function membershipAccepted(book: AccountPoolBook, row: PoolBookMembership, pool
   const account = accountOf(book, row.accountKey);
   if (!accepted && source?.settings.owner !== account?.owner) return false;
 
-  // membershipRows already resolved this path. An ownerless step cannot establish consent.
+  // membershipRows already resolved this path. A yes holds only between the owners it named.
   while (source && source.id !== pool.id) {
-    if (source.settings.owner === null) return false;
+    if (source.settings.owner !== pool.settings.owner) return false;
     const next = source.existence.replacedBy;
     source = book.pools.find((entry) => entry.id === next);
   }
@@ -387,6 +404,17 @@ function matchThreadPool(input: ThreadPoolInput) {
 
 export function resolveThreadPool(input: ThreadPoolInput): ThreadPoolChoice | null {
   return matchThreadPool(input)?.choice ?? null;
+}
+
+/** The pool of a thread that has started: the recorded one, else the primary pool of its account. */
+export function startedThreadPool(
+  book: AccountPoolBook,
+  thread: Pick<PoolThread, "accountPool">,
+  accountKey: AccountKey | null,
+): ThreadPoolChoice | undefined {
+  if (thread.accountPool) return thread.accountPool;
+  const primary = accountKey === null ? undefined : primaryPools(book).get(accountKey);
+  return primary && { poolId: primary.id, from: "account" };
 }
 
 export type PoolTurnPlan = (

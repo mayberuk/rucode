@@ -38,15 +38,16 @@ import {
   planPoolTurn,
   poolCandidates,
   resolveThreadPool,
+  signInsOutsideScope,
+  startedThreadPool,
   type PoolTurnInput,
   type PoolThread,
 } from "@t3tools/shared/accountPools";
-import { poolResolver } from "@t3tools/shared/accountPoolBook";
+import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
 import { resetPeriod, blockingWindows } from "@t3tools/shared/usageInsights";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Option from "effect/Option";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
 import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
 import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as Context from "effect/Context";
@@ -237,7 +238,7 @@ function binding({ registry, book }: Snapshot, id: ProviderInstanceId) {
     registry.signIns.find((s) => s.instanceId === (copy?.sharesLoginOf ?? id))?.accountKey;
   const account = book.accounts.find((a) => a.key === key);
   const poolId = copy?.poolId ?? login?.poolId;
-  const primary = account && AccountPoolStore.primaryPools(book).get(account.key);
+  const primary = account && primaryPools(book).get(account.key);
   return { account, poolId, primary };
 }
 
@@ -380,12 +381,6 @@ const contextTokensOf = (thread: TurnStartInput["thread"]) => {
 
 const signedIn = (s: AccountSignIn) =>
   (s.status === "signedIn" || s.status === "expiring") && s.eligibleForAutomatic;
-const allowedHere = (snapshot: Snapshot, s: AccountSignIn) => {
-  const scope = snapshot.registry.machineScope;
-  if (scope === "any" || s.boundaryOverride) return true;
-  const account = snapshot.book.accounts.find((a) => a.key === s.accountKey);
-  return account !== undefined && scope === (account.owner === "personal" ? "personal" : "work");
-};
 
 function checkTarget(
   snapshot: Snapshot,
@@ -396,7 +391,8 @@ function checkTarget(
   const account = snapshot.book.accounts.find((a) => a.key === key && !a.existence.removed);
   if (!account || account.provider !== provider) return refusal("outsidePool", account);
   const copies = snapshot.registry.signIns.filter((s) => s.accountKey === key);
-  const eligible = copies.filter((s) => signedIn(s) && allowedHere(snapshot, s));
+  const outside = signInsOutsideScope(snapshot.book, snapshot.registry.machineScope, copies);
+  const eligible = copies.filter((s) => signedIn(s) && !outside.has(s.instanceId));
   if (!eligible.length)
     return refusal(
       copies.some((s) => s.status === "mismatch") ? "signInMismatch" : "notSignedInHere",
@@ -543,13 +539,12 @@ const make = Effect.gen(function* () {
       launch.launchesAlike,
     );
     const model = selection.model;
-    const turnedOff = new Set<ProviderInstanceId>();
+    const turnedOff = signInsOutsideScope(book, registry.machineScope, registry.signIns);
     const withoutModel = new Set<ProviderInstanceId>();
     for (const signIn of preferred.signIns) {
       const id = signIn.instanceId;
       const provider = providers.find((p) => p.instanceId === id);
-      if (!allowedHere(snapshot, signIn) || disabled(id) || provider?.enabled === false)
-        turnedOff.add(id);
+      if (disabled(id) || provider?.enabled === false) turnedOff.add(id);
       if (
         provider?.models?.length &&
         !provider.modelsIncomplete &&
@@ -681,7 +676,7 @@ const make = Effect.gen(function* () {
         );
     }
     if (
-      snapshot.poolsUndone &&
+      snapshot.machineSwitchDecides &&
       !launch.settings.accountSwitching.automatic &&
       choice._tag !== "pinned" &&
       choice._tag !== "picked"
@@ -762,13 +757,12 @@ const make = Effect.gen(function* () {
     "AccountTurnPlanner.validateAccountMode",
   )(function* (thread, mode, disabled) {
     const snapshot = yield* state.snapshot;
-    const { account, primary } = binding(snapshot, thread.modelSelection.instanceId);
+    const { account } = binding(snapshot, thread.modelSelection.instanceId);
     if (!account) return yield* refusal("unboundThread", null);
     if (mode._tag === "automatic") return;
     const error = checkTarget(snapshot, account.provider, mode.accountKey, disabled);
     if (error) return yield* error;
-    const pool =
-      thread.accountPool ?? (primary && { poolId: primary.id, from: "account" as const });
+    const pool = startedThreadPool(snapshot.book, thread, account.key);
     if (
       pool &&
       crossesOwner(snapshot.book, mode.accountKey, pool.poolId) &&
@@ -822,7 +816,7 @@ const make = Effect.gen(function* () {
         : false;
     const snapshot = yield* state.snapshot;
     const { registry, book, readings } = snapshot;
-    const { account, primary } = binding(snapshot, current);
+    const { account } = binding(snapshot, current);
     if (!account)
       return thread.thread.accountPool
         ? {
@@ -830,8 +824,7 @@ const make = Effect.gen(function* () {
             wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
           }
         : { _tag: "stay" };
-    const accountPool =
-      thread.thread.accountPool ?? (primary && { poolId: primary.id, from: "account" as const });
+    const accountPool = startedThreadPool(book, thread.thread, account.key);
     if (!accountPool)
       return {
         _tag: "wait",
@@ -923,7 +916,7 @@ const make = Effect.gen(function* () {
     );
     // As before pools, switching off moves a thread only to an account someone named.
     if (
-      snapshot.poolsUndone &&
+      snapshot.machineSwitchDecides &&
       !launch.settings.accountSwitching.automatic &&
       choice._tag !== "pinned" &&
       !(plan._tag === "move" && (plan.cause === "picked" || plan.cause === "returnedAfterReset"))

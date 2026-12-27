@@ -460,6 +460,9 @@ describe("accountMenuModel", () => {
     const one = { signIns: [signIn(home)] };
     expect(menu(one).showChip).toBe(false);
     expect(
+      menu({ ...one, thread: { accountChoice: { _tag: "pinned", accountKey: home } } }),
+    ).toMatchObject({ showChip: true, pin: { accountKey: home, checked: true } });
+    expect(
       menu({
         signIns: [signIn(home), signIn(spare)],
         readings: [reading(spare, 100)],

@@ -13,6 +13,7 @@ import {
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { signInsOutsideScope, startedThreadPool } from "@t3tools/shared/accountPools";
 import {
   collectProviderUsageLimits,
   type LimitPace,
@@ -659,12 +660,11 @@ function ThreadDetailsAccountRows({
     book.pools.find((row) => row.id === thread?.accountPool?.poolId)?.provider;
   if (thread === null) return null;
   if (provider !== "claudeAgent" && provider !== "codex") return null;
-  const primary = fleet.pools.find(
-    ({ accountKeys }) => accountKey !== null && accountKeys.includes(accountKey),
-  );
-  const accountPool =
-    thread.accountPool ?? (primary && { poolId: primary.key, from: "account" as const });
+  const accountPool = startedThreadPool(book, thread, accountKey);
   if (accountPool === undefined) return null;
+  const scope = fleet.machines.find((row) => row.environmentId === environmentId)?.machineScope;
+  const turnedOff = signInsOutsideScope(book, scope ?? "any", signIns);
+  for (const row of providers) if (!row.enabled) turnedOff.add(row.instanceId);
 
   const details = threadDetailsAccount(
     {
@@ -685,7 +685,7 @@ function ThreadDetailsAccountRows({
       now: DateTime.makeUnsafe(now),
       signIns,
       readings,
-      turnedOff: new Set(providers.filter((row) => !row.enabled).map((row) => row.instanceId)),
+      turnedOff,
       withoutModel: new Set(
         providers
           .filter(

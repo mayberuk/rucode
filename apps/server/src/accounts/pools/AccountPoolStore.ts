@@ -13,7 +13,6 @@ import {
   type AccountSignIn,
   type EnvironmentId,
   type PoolBookAccount,
-  type PoolBookPool,
   type PoolBookStamp,
   type ProviderInstanceId,
   type ServerSettings,
@@ -24,6 +23,7 @@ import {
   emptyPoolBook,
   mergePoolBooks,
   poolResolver,
+  primaryPools,
 } from "@t3tools/shared/accountPoolBook";
 import { derivedPoolKey, effectivePoolKey, poolScopeOf } from "@t3tools/shared/accountRegistry";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -159,29 +159,6 @@ function fromRegistry(data: Registry, environmentId: EnvironmentId): AccountPool
       };
     }),
   };
-}
-
-export function primaryPools(book: AccountPoolBook) {
-  const resolvePool = poolResolver(book);
-  const accounts = new Map(
-    book.accounts.filter((a) => !a.existence.removed).map((a) => [a.key, a]),
-  );
-  const selected = new Map<AccountKey, PoolBookPool>();
-  for (const member of book.memberships) {
-    if (member.existence.removed) continue;
-    const account = accounts.get(member.accountKey);
-    const pool = resolvePool(member.poolId);
-    if (!account || !pool || pool.provider !== account.provider) continue;
-    const current = selected.get(account.key);
-    const own = pool.settings.owner === account.owner;
-    if (
-      !current ||
-      (own === (current.settings.owner === account.owner) ? pool.id < current.id : own)
-    ) {
-      selected.set(account.key, pool);
-    }
-  }
-  return selected;
 }
 
 function withLoginOwners(book: AccountPoolBook, registry: Registry): AccountPoolBook {

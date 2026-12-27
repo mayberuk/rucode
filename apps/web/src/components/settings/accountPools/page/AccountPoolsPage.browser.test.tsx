@@ -947,6 +947,35 @@ it.each([false, true])(
   },
 );
 
+it("keeps accounts a machine may not use out of its next account and its forecast", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    signIns: input.signIns.map((entry) => ({
+      ...entry,
+      boundaryOverride: entry.accountKey === spare,
+    })),
+  });
+  await using _screen = await render(
+    <Harness
+      model={model}
+      machineInfo={(id) => ({
+        label: id === laptop ? "Laptop" : "Studio",
+        threads: 4,
+        scope: "work",
+        manageable: true,
+      })}
+    />,
+  );
+  await expect.element(button("Laptop")).toBeVisible();
+  expect(line()?.getAttribute("stroke")).toBe("#1597a6");
+  await button("Personal").click();
+  await expect.element(panel().getByRole("img")).toBeVisible();
+  const forecast = panel().getByRole("img").element().getAttribute("aria-label");
+  expect(forecast).toContain("Spare from");
+  expect(forecast).not.toContain("Home");
+});
+
 it("shows one unnamed forecast when the machines agree, and says which account runs first", async () => {
   await page.viewport(1280, 800);
   await using _screen = await render(<Harness initial={{ _tag: "pool", poolId: personal }} />);

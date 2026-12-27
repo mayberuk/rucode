@@ -3,6 +3,7 @@ import {
   COMPANY_BACKUP_KEEP,
   DEFAULT_KEEP,
   type AccountKeepAmount,
+  type AccountKey,
   type AccountPoolBook,
   type AccountPoolEdit,
   type AccountPoolKey,
@@ -39,6 +40,30 @@ export function poolResolver(book: AccountPoolBook) {
     }
     return pool;
   };
+}
+
+/** The pool each account belongs to first: one of its own owner before any other. */
+export function primaryPools(book: AccountPoolBook) {
+  const resolvePool = poolResolver(book);
+  const accounts = new Map(
+    book.accounts.filter((a) => !a.existence.removed).map((a) => [a.key, a]),
+  );
+  const selected = new Map<AccountKey, PoolBookPool>();
+  for (const member of book.memberships) {
+    if (member.existence.removed) continue;
+    const account = accounts.get(member.accountKey);
+    const pool = resolvePool(member.poolId);
+    if (!account || !pool || pool.provider !== account.provider) continue;
+    const current = selected.get(account.key);
+    const own = pool.settings.owner === account.owner;
+    if (
+      !current ||
+      (own === (current.settings.owner === account.owner) ? pool.id < current.id : own)
+    ) {
+      selected.set(account.key, pool);
+    }
+  }
+  return selected;
 }
 
 function mergeRows<T>(

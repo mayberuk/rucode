@@ -515,11 +515,39 @@ describe("poolCandidates", () => {
       hours(20),
     ],
     [
-      "another owner's account handed over by a deleted pool",
+      "an account handed over to another owner by a deleted pool",
       {
         book: bookOf({
           pools: [pool(home, { owner: "org:acme" }), pool(second, { replacedBy: home })],
           memberships: [member(a, { poolId: second })],
+        }),
+      },
+      "notAllowedHere",
+      null,
+    ],
+    [
+      "another owner's account agreed to in a pool whose replacement has a third owner",
+      {
+        book: bookOf({
+          pools: [
+            pool(home, { owner: "org:other" }),
+            pool(second, { owner: "org:acme", replacedBy: home }),
+          ],
+          memberships: [member(a, { poolId: second, accepted: true })],
+        }),
+      },
+      "notAllowedHere",
+      null,
+    ],
+    [
+      "another owner's account agreed to in a pool replaced by one of the same owner",
+      {
+        book: bookOf({
+          pools: [
+            pool(home, { owner: "org:acme" }),
+            pool(second, { owner: "org:acme", replacedBy: home }),
+          ],
+          memberships: [member(a, { poolId: second, accepted: true })],
         }),
       },
       null,

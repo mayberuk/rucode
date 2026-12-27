@@ -270,7 +270,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     choice,
     showChip:
       pools.length > 1 ||
-      pinnedRow?.selectable === false ||
+      choice._tag === "pinned" ||
       rows.filter((row) => row.selectable).length !== 1,
     automaticChecked: explicit === null,
     sections: sections.filter((section) => section.rows.length > 0),

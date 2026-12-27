@@ -11,9 +11,9 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { poolResolver } from "@t3tools/shared/accountPoolBook";
+import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
 import * as Option from "effect/Option";
-import { AccountPoolStore, primaryPools } from "../../accounts/pools/AccountPoolStore.ts";
+import { AccountPoolStore } from "../../accounts/pools/AccountPoolStore.ts";
 import { ServerEnvironmentIdentity } from "../../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";

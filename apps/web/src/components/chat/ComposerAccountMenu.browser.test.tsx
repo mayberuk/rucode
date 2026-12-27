@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   type AccountPoolBook,
   type AccountSignIn,
+  type MachineAccountScope,
   type PoolBookAccount,
   type PoolBookMembership,
   type UsageAccountReading,
@@ -34,6 +35,9 @@ import { useState } from "react";
 import { useAccountPoolNotice } from "./accountPoolNotices";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { AccountMoveMarker } from "./AccountMoveMarker";
+import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
+import { environmentThreadShells } from "../../state/threads";
+import { makeThreadFixture } from "../../test-fixtures";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
 const reset = DateTime.add(now, { hours: 5 });
@@ -598,6 +602,7 @@ function mockMachine(
   phase: "connected" | "offline",
   fleet: object,
   signIns: ReadonlyArray<AccountSignIn>,
+  machineScope: MachineAccountScope = "any",
 ) {
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -618,7 +623,18 @@ function mockMachine(
   );
   vi.spyOn(accountEnvironment, "snapshot").mockReturnValue(
     Atom.make(
-      AsyncResult.success({ environmentId, accounts: [], pools: [], signIns, machineScope: "any" }),
+      AsyncResult.success({
+        environmentId,
+        accounts: book.accounts.map(({ key, provider, settings }) => ({
+          key,
+          provider,
+          label: settings.name,
+          updatedAt: now,
+        })),
+        pools: [],
+        signIns,
+        machineScope,
+      }),
     ) as never,
   );
   vi.spyOn(accountPools.fleetAtom, "read").mockReturnValue(fleet as never);
@@ -694,12 +710,88 @@ it("still lets a thread be moved and pinned while the pool book is read-only", a
   await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeEnabled();
 });
 
-const connectedWith = (shown: AccountPoolBook, signIns: ReadonlyArray<AccountSignIn>) =>
+const connectedWith = (
+  shown: AccountPoolBook,
+  signIns: ReadonlyArray<AccountSignIn>,
+  machineScope?: MachineAccountScope,
+) =>
   mockMachine(
     "connected",
     { book: shown, knownBook: shown, machines: [{ environmentId, snapshot: { book: shown } }] },
     signIns,
+    machineScope,
   );
+
+it("previews a thread with no recorded pool in its account's own pool, and asks before it leaves", async () => {
+  await page.viewport(1080, 844);
+  const personal = book.pools[0]!;
+  connectedWith(
+    {
+      ...book,
+      pools: [
+        personal,
+        {
+          ...personal,
+          id: office,
+          settings: { ...personal.settings, name: "Office", owner: "org:acme" },
+        },
+      ],
+      memberships: [member(home), { ...member(work), poolId: office }],
+    },
+    [signIn(home), signIn(work)],
+  );
+  await using _screen = await renderShellMenu({
+    ...pickedShell,
+    providerInstanceId: instance(work),
+    accountChoice: undefined,
+    accountPool: undefined,
+  });
+  await button(/Choose account.*Acme/).click();
+  await button(/^Home/).click();
+  await expect.element(button("Use Home")).toBeVisible();
+  await button("Cancel").click();
+  await button(/Pool.*Office/).click();
+  await button("Personal").click();
+  await expect.element(button("Use Personal")).toBeVisible();
+});
+
+it.each([
+  ["personal", false, "Waits for Home"],
+  ["personal", true, "Acme"],
+  ["any", false, "Acme"],
+] as const)(
+  "on a machine for %s accounts, with an exception: %s, Thread Details says what follows is %s",
+  async (machineScope, boundaryOverride, following) => {
+    const accepted = { removed: false, crossingAcceptedAt: 1, stamp };
+    connectedWith(
+      { ...book, memberships: [member(home), { ...member(work), existence: accepted }] },
+      [signIn(home), { ...signIn(work), boundaryOverride }],
+      machineScope,
+    );
+    const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+    const thread = makeThreadFixture({
+      environmentId,
+      id: threadId,
+      accountPool: { poolId, from: "thread" },
+    });
+    const registry = AtomRegistry.make({ initialValues: [[shell, thread]] });
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <ThreadDetailsUsage
+          {...{ threadId, environmentId }}
+          cwd={null}
+          providerInstanceId={instance(home)}
+          model={null}
+          sources={[]}
+          showLimits={false}
+        />
+      </RegistryContext>,
+    );
+    await expect.element(screen.getByText("After that")).toBeVisible();
+    const row = [...screen.container.querySelectorAll("dl > div")][1]!;
+    expect(row.querySelector("dd > span")?.textContent).toBe(following);
+  },
+);
 
 it("keeps a former pool member picked again after its removal", async () => {
   await page.viewport(1080, 844);

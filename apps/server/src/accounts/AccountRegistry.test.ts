@@ -16,6 +16,7 @@ import {
   type ServerSettings,
   type AccountRegistrySnapshot,
 } from "@t3tools/contracts";
+import { primaryPools } from "@t3tools/shared/accountPoolBook";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -565,7 +566,7 @@ it.effect("pool regression follows replacements and stops at a cycle", () =>
       existence: { ...replaced.existence, replacedBy: oldKey },
     };
     const select = (end: typeof custom) =>
-      AccountPoolStore.primaryPools({
+      primaryPools({
         ...book,
         pools: [
           first,
@@ -598,7 +599,7 @@ it.effect("pool regression imports a login added by an older server", () =>
     });
     const again = yield* start();
     const { book } = yield* again.pools.read;
-    expect(AccountPoolStore.primaryPools(book).get(accountKey)?.id).toBe(custom);
+    expect(primaryPools(book).get(accountKey)?.id).toBe(custom);
     expect(book.instances).toMatchObject([{ instanceId, accountKey, poolId: custom }]);
     yield* again.registry.update({ accountKey, label: "Edited" });
     expect((yield* again.pools.read).book.accounts[0]?.settings.name).toBe("Edited");
@@ -2040,109 +2041,124 @@ it.effect("registry moves and renames persist without a pool file until reconver
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("after Undo, switching off keeps turns on the account they name", () =>
-  Effect.gen(function* () {
-    const spareId = ProviderInstanceId.make("claudeAgent_account_2");
-    const t = yield* start([provider(instanceId)], {}, undefined, true);
-    yield* ready(t);
-    t.results.set(spareId, { ...login, accountKey: otherKey });
-    yield* t.publish([provider(instanceId), provider(spareId)]);
-    yield* t.snapshot((s) => s.signIns.filter((i) => i.status === "signedIn").length === 2);
-    yield* t.pools.undoConversion();
-    const reading = (key: AccountKey, usedPercent: number) => ({
-      accountKey: key,
-      providerInstanceIds: [],
-      windows: [
-        {
-          windowId: "session",
-          kind: "session" as const,
-          label: "5-hour",
-          usedPercent,
-          resetsAt: null,
-          windowDurationMins: 300,
-          observedAt: now,
-          stale: false,
-          pointsPerHour: null,
-          pace: null,
-          runsOutAt: null,
-          unusedAtResetPercent: null,
-        },
-      ],
-      limitedUntil: null,
-      activeSessions: 0,
-      lastReadingAt: now,
-    });
-    const services = yield* Layer.build(
-      AccountTurnPlanner.layerWithServices.pipe(
-        Layer.provide(AccountSwitchingState.layer),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeedContext(t.context),
-            Layer.mock(UsageInsights.UsageInsights)({
-              read: () =>
-                Effect.succeed({
-                  environmentId,
-                  asOf: now,
-                  status: {
-                    state: "ready",
-                    reason: null,
-                    lastIngestAt: null,
-                    otelReceiver: "off",
-                  },
-                  body: {
-                    _tag: "accounts",
-                    result: [reading(accountKey, 100), reading(otherKey, 10)],
-                  },
-                }),
-            }),
-            Layer.mock(ClaudeTranscriptOverlay.ClaudeTranscriptOverlay)({
-              ensure: () => Effect.succeed([]),
-            }),
-            Layer.mock(ProviderInstanceRegistryMutator)({ rebuild: () => Effect.void }),
-            Layer.mock(ProjectStore.ProjectStoreV2)({}),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
-            Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
-            Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({ prepare: () => Effect.succeed(null) }),
-            SecureRandom.layerWebCrypto,
+it.effect.each([
+  ["undone", "stay", instanceId],
+  ["notConverted", "stay", instanceId],
+  ["readOnly", "stay", instanceId],
+  ["ready", "move", ProviderInstanceId.make("claudeAgent_account_2")],
+] as const)(
+  "while pools are %s, switching the machine off makes a turn %s",
+  ([state, turn, runsOn]) =>
+    Effect.gen(function* () {
+      const spareId = ProviderInstanceId.make("claudeAgent_account_2");
+      const t = yield* start([provider(instanceId)], {}, undefined, state !== "notConverted");
+      if (state !== "notConverted") yield* ready(t);
+      t.results.set(spareId, { ...login, accountKey: otherKey });
+      yield* t.publish([provider(instanceId), provider(spareId)]);
+      yield* t.snapshot((s) => s.signIns.filter((i) => i.status === "signedIn").length === 2);
+      if (state === "undone") yield* t.pools.undoConversion();
+      if (state === "readOnly") {
+        yield* t.fs.writeFileString(t.path.join(t.stateDir, "accounts", "pools.json"), "{");
+        const edit = { _tag: "setPoolSwitch", poolId: poolKey, switchAutomatically: true } as const;
+        yield* Effect.flip(t.pools.edit(edit, "person"));
+      }
+      expect((yield* t.pools.read).state).toBe(state);
+      const reading = (key: AccountKey, usedPercent: number) => ({
+        accountKey: key,
+        providerInstanceIds: [],
+        windows: [
+          {
+            windowId: "session",
+            kind: "session" as const,
+            label: "5-hour",
+            usedPercent,
+            resetsAt: null,
+            windowDurationMins: 300,
+            observedAt: now,
+            stale: false,
+            pointsPerHour: null,
+            pace: null,
+            runsOutAt: null,
+            unusedAtResetPercent: null,
+          },
+        ],
+        limitedUntil: null,
+        activeSessions: 0,
+        lastReadingAt: now,
+      });
+      const services = yield* Layer.build(
+        AccountTurnPlanner.layerWithServices.pipe(
+          Layer.provide(AccountSwitchingState.layer),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeedContext(t.context),
+              Layer.mock(UsageInsights.UsageInsights)({
+                read: () =>
+                  Effect.succeed({
+                    environmentId,
+                    asOf: now,
+                    status: {
+                      state: "ready",
+                      reason: null,
+                      lastIngestAt: null,
+                      otelReceiver: "off",
+                    },
+                    body: {
+                      _tag: "accounts",
+                      result: [reading(accountKey, 100), reading(otherKey, 10)],
+                    },
+                  }),
+              }),
+              Layer.mock(ClaudeTranscriptOverlay.ClaudeTranscriptOverlay)({
+                ensure: () => Effect.succeed([]),
+              }),
+              Layer.mock(ProviderInstanceRegistryMutator)({ rebuild: () => Effect.void }),
+              Layer.mock(ProjectStore.ProjectStoreV2)({}),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+              Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
+              Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({
+                prepare: () => Effect.succeed(null),
+              }),
+              SecureRandom.layerWebCrypto,
+            ),
           ),
         ),
-      ),
-    );
-    // Past the age at which the switching state reads usage again.
-    yield* TestClock.adjust("2 minutes");
-    const planner = Context.get(services, AccountTurnPlanner.AccountTurnPlanner);
-    const modelSelection = { instanceId, model: "opus" };
-    const turnStart = planner.planTurnStart({
-      thread: {
-        thread: { id: ThreadId.make("thread"), worktreePath: "/project", title: "Thread" },
-        runs: [],
-        messages: [],
-        providerThreads: [],
-        providerTurns: [],
-        turnItems: [],
-      } as unknown as AccountTurnPlanner.TurnStartInput["thread"],
-      run: { id: RunId.make("run"), modelSelection, message: { text: "Keep going" } },
-      isInstanceDisabled: () => false,
-    });
-    const newThread = planner.planThreadCreate({
-      modelSelection,
-      accountMode: undefined,
-      isInstanceDisabled: () => false,
-    });
-    expect(yield* turnStart).toMatchObject({
-      _tag: "move",
-      modelSelection: { instanceId: spareId },
-    });
-    expect((yield* newThread).modelSelection.instanceId).toBe(spareId);
-    yield* t.settings.updateSettings({
-      accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
-    });
-    expect((yield* turnStart)._tag).toBe("stay");
-    expect((yield* newThread).modelSelection.instanceId).toBe(instanceId);
-  }).pipe(
-    Effect.provide(layer),
-    Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
-  ),
+      );
+      // Past the age at which the switching state reads usage again.
+      yield* TestClock.adjust("2 minutes");
+      const planner = Context.get(services, AccountTurnPlanner.AccountTurnPlanner);
+      const modelSelection = { instanceId, model: "opus" };
+      const turnStart = planner.planTurnStart({
+        thread: {
+          thread: { id: ThreadId.make("thread"), worktreePath: "/project", title: "Thread" },
+          runs: [],
+          messages: [],
+          providerThreads: [],
+          providerTurns: [],
+          turnItems: [],
+        } as unknown as AccountTurnPlanner.TurnStartInput["thread"],
+        run: { id: RunId.make("run"), modelSelection, message: { text: "Keep going" } },
+        isInstanceDisabled: () => false,
+      });
+      const newThread = planner.planThreadCreate({
+        modelSelection,
+        accountMode: undefined,
+        isInstanceDisabled: () => false,
+      });
+      expect(yield* turnStart).toMatchObject({
+        _tag: "move",
+        modelSelection: { instanceId: spareId },
+      });
+      expect((yield* newThread).modelSelection.instanceId).toBe(spareId);
+      yield* t.settings.updateSettings({
+        accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
+      });
+      expect((yield* turnStart)._tag).toBe(turn);
+      expect((yield* newThread).modelSelection.instanceId).toBe(runsOn);
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+    ),
 );
 
 it.effect("Undo keeps a pending sign-in and refuses unsupported pool moves", () =>
