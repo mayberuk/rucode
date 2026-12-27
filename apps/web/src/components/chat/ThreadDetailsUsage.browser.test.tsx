@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -14,6 +17,8 @@ import {
   USAGE_CONTRACT_VERSION,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,7 +34,10 @@ import {
 } from "~/hooks/useSettings";
 import { applyThemePalette } from "~/themePalette";
 
-import { ThreadDetailsUsageMeter } from "./ThreadDetailsUsage";
+import { accountPools } from "../../state/accountPools";
+import { environmentThreadShells } from "../../state/threads";
+import { makeThreadFixture } from "../../test-fixtures";
+import { ThreadDetailsUsage, ThreadDetailsUsageMeter } from "./ThreadDetailsUsage";
 
 const state = vi.hoisted(() => ({
   query: vi.fn<typeof import("~/state/server").serverEnvironment.usageSummary>(),
@@ -610,4 +618,102 @@ it.each([
   await expect
     .element(popup().getByText(footer === estimated ? /Last reading/ : estimated))
     .not.toBeInTheDocument();
+});
+
+const detailsAccount = AccountKey.make("details-account");
+const detailsPool = AccountPoolKey.make("details-pool");
+const detailsName = "ClaudeAccountNameWithoutWordBreaks";
+const detailsPoolName = "TeamPoolNameWithoutWordBreaks";
+
+it("renders the full account, what follows, and the pool source at phone width", async () => {
+  const stamp = { at: 1, by: environmentId };
+  const existence = { removed: false, stamp };
+  const book = {
+    ...emptyPoolBook(),
+    instances: [
+      {
+        accountKey: detailsAccount,
+        instanceId: claude.instanceId,
+        environmentId,
+        poolId: detailsPool,
+        sharesLoginOf: null,
+        stamp,
+      },
+    ],
+    pools: [
+      {
+        id: detailsPool,
+        provider: "claudeAgent",
+        existence: { ...existence, replacedBy: null },
+        settings: {
+          name: detailsPoolName,
+          owner: "personal",
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+    ],
+    accounts: [
+      {
+        key: detailsAccount,
+        provider: "claudeAgent",
+        kind: "plan",
+        owner: "personal",
+        existence,
+        settings: { name: detailsName, color: "#135790", icon: "house", stamp },
+      },
+    ],
+  } as const;
+  const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        accountPools.fleetAtom,
+        syncPoolBooks([{ environmentId, snapshot: { state: "ready", book, conversion: null } }]),
+        { skipInitialRun: true },
+      ],
+      [
+        shell,
+        makeThreadFixture({
+          environmentId,
+          id: threadId,
+          accountChoice: { _tag: "pinned", accountKey: detailsAccount },
+          accountPool: { poolId: detailsPool, from: "project" },
+        }),
+        { skipInitialRun: true },
+      ],
+    ],
+  });
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  registry.mount(shell);
+  registry.mount(accountPools.fleetAtom);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(390, 844);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <div className="w-full max-w-[390px]">
+        <style>{appCss}</style>
+        <ThreadDetailsUsage
+          {...{ threadId, environmentId }}
+          cwd={null}
+          providerInstanceId={claude.instanceId}
+          model={null}
+          sources={[]}
+          showLimits={false}
+        />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText(detailsPoolName, { exact: true })).toBeVisible();
+  const rows = [...screen.container.querySelectorAll("dl > div")];
+  expect(rows.map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+    ["Account", `${detailsName}Pinned`],
+    ["After that", `This thread waits for ${detailsName}`],
+    ["Pool", `${detailsPoolName}Project default`],
+  ]);
+  for (const row of rows) expect(row.scrollWidth).toBe(row.clientWidth);
 });

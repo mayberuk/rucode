@@ -6,6 +6,7 @@ import { cn } from "~/lib/utils";
 type InputProps = Omit<InputPrimitive.Props & React.RefAttributes<HTMLInputElement>, "size"> & {
   size?: "sm" | "compact" | "default" | "lg" | number;
   font?: "default" | "mono";
+  variant?: "default" | "contrast";
   unstyled?: boolean;
   nativeInput?: boolean;
 };
@@ -14,6 +15,7 @@ function Input({
   className,
   size = "default",
   font = "default",
+  variant = "default",
   unstyled = false,
   nativeInput = false,
   ...props
@@ -67,6 +69,7 @@ function Input({
           !unstyled &&
             size === "compact" &&
             "rounded-md before:rounded-[calc(var(--radius-md)-1px)]",
+          !unstyled && variant === "contrast" && "border-foreground/60",
           font === "mono" && "font-mono tabular-nums",
           className,
         ) || undefined

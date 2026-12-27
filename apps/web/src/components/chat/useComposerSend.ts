@@ -101,6 +101,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
+  type DraftAccount,
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
@@ -308,8 +309,7 @@ interface ComposerSendInput {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
-  /** The pin a new thread launches with; absent leaves the account to the pool. */
-  readonly draftAccountMode?: ThreadAccountMode | undefined;
+  readonly draftAccount?: DraftAccount | { accountMode: ThreadAccountMode };
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
@@ -426,7 +426,7 @@ export function useComposerSend(input: ComposerSendInput) {
     currentRouteThreadKeyRef,
     draftId,
     draftThread,
-    draftAccountMode,
+    draftAccount,
     activeThread,
     activeThreadKey,
     activeThreadBranch,
@@ -2135,7 +2135,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
-                      ...(draftAccountMode ? { accountMode: draftAccountMode } : {}),
+                      ...draftAccount,
                     },
                   }
                 : {

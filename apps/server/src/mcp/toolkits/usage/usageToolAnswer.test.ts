@@ -3,6 +3,8 @@ import {
   AccountKey,
   AccountPoolKey,
   EnvironmentId,
+  DEFAULT_KEEP,
+  type AccountPoolSnapshot,
   PluginCardError,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -33,6 +35,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { AccountPoolStore } from "../../../accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
@@ -284,6 +287,7 @@ const ledger = (
 
 interface World {
   readonly registry?: AccountRegistrySnapshot;
+  readonly poolSnapshot?: AccountPoolSnapshot;
   readonly accounts?: UsageFleetRead;
   readonly activity?: UsageFleetRead;
   readonly ledger?: (query: UsageLedgerQuery) => UsageFleetRead;
@@ -331,6 +335,9 @@ const world = (input: World) =>
     Layer.mock(AccountRegistry.AccountRegistry)({
       subscribe: () => Stream.make(input.registry ?? registry),
     }),
+    input.poolSnapshot
+      ? Layer.mock(AccountPoolStore)({ read: Effect.succeed(input.poolSnapshot) })
+      : Layer.empty,
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: input.shell ?? (() => unexpected("thread shell read")),
       listAppOwnedChildThreadIds: (threadId) => {
@@ -453,6 +460,74 @@ describe("usageToolAnswer pools", () => {
     }),
   );
 
+  it.effect("reports each account in every pool the person put it in", () =>
+    Effect.gen(function* () {
+      const stamp = { by: LOCAL, at: 0 };
+      const focus = AccountPoolKey.make("pool:focus");
+      const rotation = AccountPoolKey.make("pool:rotation");
+      const result = yield* ask(
+        {},
+        {
+          poolSnapshot: {
+            state: "ready",
+            conversion: null,
+            book: {
+              version: 1,
+              accounts: registry.accounts
+                .filter(({ key }) => key === MAIN || key === SPARE)
+                .map(({ key, label, icon, color }) => ({
+                  key,
+                  provider: "codex",
+                  kind: "plan",
+                  owner: "personal",
+                  existence: { removed: false, stamp },
+                  settings: { name: label, icon, color, stamp },
+                })),
+              pools: [
+                { id: focus, name: "Focus" },
+                { id: rotation, name: "Rotation" },
+              ].map(({ id, name }) => ({
+                id,
+                provider: "codex",
+                existence: { removed: false, replacedBy: null, stamp },
+                settings: {
+                  name,
+                  owner: "personal",
+                  switchAutomatically: true,
+                  keep: DEFAULT_KEEP,
+                  stamp,
+                },
+              })),
+              memberships: [
+                { poolId: focus, accountKey: MAIN },
+                { poolId: rotation, accountKey: MAIN },
+                { poolId: rotation, accountKey: SPARE },
+              ].map((row) => ({
+                ...row,
+                existence: { removed: false, crossingAcceptedAt: null, stamp },
+                settings: { backup: false, order: 0, keep: null, stamp },
+              })),
+              machineDefaults: [],
+              instances: [],
+            },
+          },
+        },
+      );
+      assert.deepStrictEqual(
+        result.pools?.map(({ poolKey, name, accounts, coveredUntil }) => [
+          poolKey,
+          name,
+          accounts.map(({ accountKey }) => accountKey),
+          coveredUntil,
+        ]),
+        [
+          [focus, "Focus", [MAIN], at("2026-10-05T00:00:00Z")],
+          [rotation, "Rotation", [MAIN, SPARE], at("2026-10-04T12:00:00Z")],
+        ],
+      );
+    }),
+  );
+
   // Main burns 30 points an hour with 35 left: out at 15:10, back at 15:40. Spare has room.
   const runningOut = [
     window("session", 65, "2026-10-03T15:40:00Z", {
@@ -461,28 +536,25 @@ describe("usageToolAnswer pools", () => {
     }),
     window("weekly", 60, "2026-10-05T00:00:00Z"),
   ];
-  it.effect.each([
-    { name: "on", automatic: true, coveredUntil: at("2026-10-04T12:00:00Z"), gap: null },
-    {
-      name: "off",
-      automatic: false,
-      coveredUntil: null,
-      gap: { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") },
-    },
-  ])("covers a running pool with switching $name", ({ automatic, coveredUntil, gap }) =>
-    Effect.gen(function* () {
-      const result = yield* ask(
-        { pool: PERSONAL_POOL },
-        {
-          settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
-          accounts: accountsRead([reading(MAIN, runningOut, 1), reading(SPARE, spareWindows)], []),
-        },
-      );
-      assert.deepStrictEqual(
-        [result.pools![0]!.coveredUntil, result.pools![0]!.gap],
-        [coveredUntil, gap],
-      );
-    }),
+  it.effect.each([{ automatic: true }, { automatic: false }])(
+    "reports a pool's usage gap with automatic switching set to $automatic",
+    ({ automatic }) =>
+      Effect.gen(function* () {
+        const result = yield* ask(
+          { pool: PERSONAL_POOL },
+          {
+            settings: ServerSettings.layerTest({ accountSwitching: { automatic } }),
+            accounts: accountsRead(
+              [reading(MAIN, runningOut, 1), reading(SPARE, spareWindows)],
+              [],
+            ),
+          },
+        );
+        assert.deepStrictEqual(
+          [result.pools![0]!.coveredUntil, result.pools![0]!.gap],
+          [null, { start: at("2026-10-03T15:10:00Z"), end: at("2026-10-03T15:40:00Z") }],
+        );
+      }),
   );
 
   it.effect("refuses when the switching rules cannot be read", () =>
@@ -1092,9 +1164,40 @@ describe("usageToolAnswer spend", () => {
     Effect.gen(function* () {
       const result = yield* ask(
         { ...extra, spend: { groupBy: "model", range: "24h" } },
-        { ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]]) },
+        {
+          ledger: () => fleetRead([[LOCAL, ledger([], totals(0, 0))]]),
+          accounts: {
+            ...accountsRead(),
+            answers: [
+              {
+                ...accountsRead().answers[0]!,
+                expiredAllowance: [
+                  {
+                    accountKey: MAIN,
+                    resetsAt: at("2026-10-02T08:00:00Z"),
+                    leftPercent: 15,
+                    sampleAgeMs: 60_000,
+                  },
+                ],
+              },
+            ],
+          },
+        },
       );
       assert.strictEqual(result.pools !== null, withPools);
+      assert.deepStrictEqual(
+        result.expiredAllowance,
+        withPools
+          ? [
+              {
+                accountKey: MAIN,
+                resetsAt: at("2026-10-02T08:00:00Z"),
+                leftPercent: 15,
+                sampleAgeMs: 60_000,
+              },
+            ]
+          : undefined,
+      );
       assert.strictEqual(
         result.hint,
         withPools

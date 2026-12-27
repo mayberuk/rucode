@@ -20,7 +20,10 @@ import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
 import * as ServerConfig from "../config.ts";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -37,9 +40,16 @@ import {
 } from "./threadAccess.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 
+import {
+  accountChoiceActor,
+  accountChoiceFailure,
+  resolveAccountChoice,
+} from "./OrchestratorMcpService.ts";
+
 const TITLE_MAX_LENGTH = 512;
 const CONTINUED_SUFFIX = " (cont.)";
 
+const isDispatchError = Schema.is(OrchestratorDispatchError);
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
 const invalid = (message: string) =>
@@ -166,6 +176,8 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
     readonly title: string;
     readonly file: string;
     readonly content: string;
+    readonly account?: string | undefined;
+    readonly pool?: string | undefined;
   },
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -173,8 +185,19 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   // finds the same thread; the key already names the source thread and the file.
   const commandId = CommandId.make(`mcp:fresh-handoff:${input.key}`);
   const threadId = ThreadId.make(commandId);
+  const choosing =
+    (input.account !== undefined || input.pool !== undefined) &&
+    !(yield* (yield* readCaller()).threads.hasReceipt(commandId));
+  const actor = choosing ? yield* accountChoiceActor(scope) : "agent";
+  const account = choosing
+    ? yield* resolveAccountChoice(input, source.modelSelection, {
+        parentPool: source.accountPool,
+        person: actor === "user",
+      })
+    : {};
   const launched = yield* launches
     .launch({
+      ...account,
       commandId,
       threadId,
       projectId: source.projectId,
@@ -202,7 +225,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
         }),
         attachments: [],
       },
-      createdBy: "agent",
+      createdBy: actor,
       creationSource: "mcp",
       // The continuation stays inside whatever link fence held the thread it continues.
       ...(source.linkOrigin === undefined ? {} : { linkOrigin: source.linkOrigin }),
@@ -219,7 +242,9 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
           ? invalid(error.message)
           : isAboveCeilingError(error.cause)
             ? invalid(error.cause.message)
-            : unavailable(),
+            : isDispatchError(error.cause)
+              ? accountChoiceFailure(dispatchFailure(error.cause))
+              : unavailable(),
       ),
     );
   const thread = launched.projection.thread;
@@ -242,6 +267,8 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     readonly content: string;
     readonly repositoryKey: string | undefined;
     readonly targetProjectId: ProjectId | undefined;
+    readonly account?: string | undefined;
+    readonly pool?: string | undefined;
   },
 ) {
   if (scope.linkedEnvironments === false) {
@@ -271,6 +298,8 @@ const launchThere = Effect.fn("ThreadFreshHandoff.launchThere")(function* (
     {
       projectId,
       title: input.title,
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.pool === undefined ? {} : { pool: input.pool }),
       message: freshHandoffStartPrompt({
         sourceTitle: source.title,
         file: input.file,
@@ -326,8 +355,9 @@ export const freshHandoff = Effect.fn("ThreadFreshHandoff.start")(function* (
   const target = PeerForwarding.remoteTarget(scope, input.targetEnvironmentId);
   const started =
     target === undefined
-      ? yield* launchHere(scope, source, { key, title, file: absolutePath, content })
+      ? yield* launchHere(scope, source, { ...input, key, title, file: absolutePath, content })
       : yield* launchThere(scope, target, source, {
+          ...input,
           key,
           title,
           file: absolutePath,

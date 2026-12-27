@@ -1,5 +1,10 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
+import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
+import { AsyncResult } from "effect/reactivity";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -100,7 +105,11 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
-import { parseTimestampDate } from "../../timestampFormat";
+import { accountEnvironment } from "../../state/accounts";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { formatUpcomingTimestamp, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -809,6 +818,58 @@ export function ThreadTopStatusLabel(props: {
   );
 }
 
+const NO_WAIT_BOOK = emptyPoolBook();
+
+function ThreadAccountWaitLabel({
+  thread,
+  timestampFormat,
+  id,
+}: {
+  readonly id: string;
+  readonly thread: SidebarThreadSummary;
+  readonly timestampFormat: TimestampFormat;
+}) {
+  const m = useMessages();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const book = useAtomValue(accountPools.fleetAtom, ({ book }) => book);
+  const registry = useAtomValue(accountEnvironment.snapshot(thread.environmentId));
+  const result = accountWaitRow({ thread, book: book ?? NO_WAIT_BOOK });
+  if (result._tag !== "ready" || result.row === null) return null;
+  const { name, until, accountKey } = result.row;
+  let account = name;
+  if (account === null && accountKey !== null) {
+    const fleet = mergeAccountFleet(AsyncResult.isSuccess(registry) ? [registry.value] : []);
+    const entry = fleetAccount(fleet, accountKey);
+    account = entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
+  }
+  return (
+    <span
+      id={id}
+      className="inline-flex min-w-0 items-start gap-1 font-medium text-muted-foreground"
+    >
+      <ClockIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+      <span dir="auto" className="min-w-0 text-pretty whitespace-normal wrap-anywhere">
+        {account === null
+          ? m(accountPoolCopy.sidebar.waiting)
+          : until === null
+            ? m(accountPoolCopy.sidebar.waitsFor(account))
+            : m(
+                accountPoolCopy.waitingBox.sendsWhenBack(
+                  account,
+                  formatUpcomingTimestamp(
+                    DateTime.formatIso(until),
+                    timestampFormat,
+                    now,
+                    undefined,
+                    m,
+                  ),
+                ),
+              )}
+      </span>
+    </span>
+  );
+}
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   /** Set on Chief's row only: what its labels show, as `ChiefLabels` takes it. */
@@ -992,6 +1053,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const hasAsk = props.askLine != null;
   const hasPill = props.statusPill != null;
   const pillId = useId();
+  const accountWaitId = useId();
   const askId = useId();
   const gt = useGT();
   const messages = useMessages();
@@ -1722,12 +1784,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       />
     );
   // A waiting row names what it waits on in place of the word, so the title keeps its room.
+  const accountWaitStatus =
+    thread.accountWait && status === "waiting" && !pendingSync && !hasPill ? (
+      <ThreadAccountWaitLabel
+        id={accountWaitId}
+        thread={thread}
+        timestampFormat={props.timestampFormat}
+      />
+    ) : null;
   const watcherReplacesWaiting =
     status === "waiting" && watcherTag !== null && !pendingSync && !isWokeStatus;
-  const looseWatcherTag = watcherReplacesWaiting ? null : watcherTag;
+  const looseWatcherTag = watcherReplacesWaiting || accountWaitStatus ? null : watcherTag;
   // Built beside `statusNode`, not inside it, so upstream's status markup stays unedited.
   const watcherStatusNode =
-    watcherReplacesWaiting && topStatus ? (
+    watcherReplacesWaiting && topStatus && !accountWaitStatus ? (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
         <TopStatusIcon icon={topStatus.icon} />
         <span className="sr-only">{topStatus.label}</span>
@@ -1741,9 +1811,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     <span id={pillId} className="contents">
       {props.statusPill}
     </span>
-  ) : shownTopStatus ? (
-    <ThreadTopStatusLabel topStatus={shownTopStatus} status={status} thread={thread} />
-  ) : null;
+  ) : (
+    (accountWaitStatus ??
+    (shownTopStatus ? (
+      <ThreadTopStatusLabel topStatus={shownTopStatus} status={status} thread={thread} />
+    ) : null))
+  );
   const roleTag = props.roleLabel ? (
     <span className="shrink-0 font-medium text-sidebar-foreground/80 text-xs">
       · {props.roleLabel}
@@ -1827,7 +1900,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       case "time":
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
-          <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
+          <span
+            className={cn(
+              "min-w-0 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5",
+              accountWaitStatus ? "shrink" : "shrink-[0.01] truncate",
+            )}
+          >
             {inTerminalTag}
             {looseWatcherTag}
             {watcherStatusNode ?? statusNode ?? timeOrSilence(activityTime)}
@@ -1970,6 +2048,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
+        accountWaitStatus && tokensFor("bottom").some(({ id }) => id === "time") && "h-auto",
         titleLine === "bottom" &&
           !inFolderVariant &&
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
@@ -2078,6 +2157,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
+              aria-describedby={accountWaitStatus ? accountWaitId : undefined}
               aria-current={accessibility.current}
               data-testid={
                 outline
@@ -2107,7 +2187,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+          <div
+            className={
+              stacked
+                ? cn("flex min-w-0 items-center gap-2.5", accountWaitStatus ? "min-h-6" : "h-6")
+                : "contents"
+            }
+          >
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2154,7 +2240,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "relative flex h-6 shrink-0 items-center justify-end",
+                  "relative flex items-center justify-end",
+                  accountWaitStatus ? "min-h-6 min-w-0 max-w-[60%]" : "h-6 shrink-0",
                   outline ? "-ml-2.5 *:not-empty:ml-2.5" : "ml-auto min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -2185,41 +2272,44 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : shownTopStatus &&
-                    (inFolder || isWokeStatus || sidebarStatusCountsAsWaiting(status)) ? (
-                    // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone unless
-                    // the thread waits on an answer.
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs font-medium",
-                        shownTopStatus.className,
-                      )}
-                    >
-                      <TopStatusIcon icon={shownTopStatus.icon} />
-                      {folderCarriesWatcher ? (
-                        <>
-                          <span className="sr-only">{shownTopStatus.label}</span>
-                          {watcherTag}
-                        </>
-                      ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
-                        shownTopStatus.label
-                      ) : null}
-                    </span>
                   ) : (
-                    timeOrSilence(
-                      outline ? null : (
-                        <span className="text-xs">
-                          <RelativeTimeLabel
-                            timestamp={
-                              variantAction === "unsettle"
-                                ? resolveSettledThreadTimestamp(thread)
-                                : resolveThreadActivityTimestamp(thread)
-                            }
-                          />
-                        </span>
-                      ),
-                    )
+                    (accountWaitStatus ??
+                    (shownTopStatus &&
+                    (inFolder || isWokeStatus || sidebarStatusCountsAsWaiting(status)) ? (
+                      // Folder rows have no status line, so the status takes the time slot.
+                      // Outline rows keep the room for the title and show the icon alone unless
+                      // the thread waits on an answer.
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 text-xs font-medium",
+                          shownTopStatus.className,
+                        )}
+                      >
+                        <TopStatusIcon icon={shownTopStatus.icon} />
+                        {folderCarriesWatcher ? (
+                          <>
+                            <span className="sr-only">{shownTopStatus.label}</span>
+                            {watcherTag}
+                          </>
+                        ) : !outline || sidebarStatusCountsAsWaiting(status) ? (
+                          shownTopStatus.label
+                        ) : null}
+                      </span>
+                    ) : (
+                      timeOrSilence(
+                        outline ? null : (
+                          <span className="text-xs">
+                            <RelativeTimeLabel
+                              timestamp={
+                                variantAction === "unsettle"
+                                  ? resolveSettledThreadTimestamp(thread)
+                                  : resolveThreadActivityTimestamp(thread)
+                              }
+                            />
+                          </span>
+                        ),
+                      )
+                    )))
                   )}
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
@@ -2342,7 +2432,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             aria-label={accessibility.label}
             // The label replaces the row's contents for a screen reader, so these are added back.
             aria-describedby={
-              [hasPill && pillId, hasAsk && askId].filter(Boolean).join(" ") || undefined
+              [hasPill && pillId, hasAsk && askId, accountWaitStatus && accountWaitId]
+                .filter(Boolean)
+                .join(" ") || undefined
             }
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
@@ -2363,14 +2455,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
+            titleGrows || accountWaitStatus
+              ? "min-h-(--sidebar-card-height)"
+              : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
           <div
             className={cn(
               "flex min-w-0 gap-1.5",
-              titleWraps && titleLine === "top" ? "h-10 items-start" : "h-5 items-center",
+              accountWaitStatus
+                ? "min-h-5 items-start"
+                : titleWraps && titleLine === "top"
+                  ? "h-10 items-start"
+                  : "h-5 items-center",
             )}
           >
             {/* Clipped, so a crowded line cannot push the status slot and its hover controls out of
@@ -2396,7 +2494,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  "group/sidebar-status-slot relative ml-auto flex items-stretch justify-end text-xs",
+                  accountWaitStatus ? "min-h-5 min-w-0 max-w-[72%]" : "h-5 shrink-0",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2412,7 +2511,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
                         ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    "flex min-w-0 items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
                   {statusInSlot ? inTerminalTag : null}
@@ -2495,11 +2594,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               className={cn(
                 "mt-1 flex min-w-0 gap-1.5 overflow-x-clip",
                 LINE_BADGE_ROOM_CLASS_NAME,
-                titleWraps && titleLine === "middle"
-                  ? titleGrows
-                    ? "min-h-5 items-start"
-                    : "h-10 items-start"
-                  : "h-5 items-center",
+                accountWaitStatus && tokensFor("middle").some(({ id }) => id === "time")
+                  ? "min-h-5 items-start"
+                  : titleWraps && titleLine === "middle"
+                    ? titleGrows
+                      ? "min-h-5 items-start"
+                      : "h-10 items-start"
+                    : "h-5 items-center",
               )}
             >
               {titleLineItems}

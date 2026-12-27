@@ -36,6 +36,9 @@ import {
   type PreviewAnnotationPayload,
   RuntimeMode,
   ThreadAccountMode,
+  ThreadAccountChoice,
+  CrossingAnswer,
+  AccountPoolKey,
   ThreadContextRecord,
   ThreadGroup,
   sameThreadGroup,
@@ -486,9 +489,21 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
   LegacyV2StoreFields;
 
 const [, DraftPinnedAccountMode] = ThreadAccountMode.members;
-/** A draft is automatic unless pinned; it can never hold a return, which only a moved thread has. */
 export type DraftAccountMode = typeof DraftPinnedAccountMode.Type;
 const isDraftAccountMode = Schema.is(DraftPinnedAccountMode);
+
+const [automaticChoice, pickedChoice, pinnedChoice] = ThreadAccountChoice.members;
+const DraftAccount = Schema.Struct({
+  choice: Schema.optionalKey(Schema.Union([automaticChoice, pickedChoice, pinnedChoice])),
+  poolId: Schema.optionalKey(AccountPoolKey),
+  crossing: Schema.optionalKey(CrossingAnswer),
+});
+export type DraftAccount = typeof DraftAccount.Type;
+const isDraftAccount = Schema.is(DraftAccount);
+
+export function draftLaunchAccount(draft: DraftSessionState | undefined | null): DraftAccount {
+  return draft?.account ?? (draft?.accountMode ? { choice: draft.accountMode } : {});
+}
 
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
@@ -511,6 +526,7 @@ const PersistedDraftThreadState = Schema.Struct({
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   group: Schema.optionalKey(ThreadGroup),
   accountMode: Schema.optionalKey(DraftPinnedAccountMode),
+  account: Schema.optionalKey(DraftAccount),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -637,6 +653,7 @@ export interface DraftSessionState {
   group?: ThreadGroup;
   /** The account the thread launches pinned to. A pin names a sign-in, so it stays on its machine. */
   accountMode?: DraftAccountMode;
+  account?: DraftAccount;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -797,7 +814,7 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
-  /** Stores a pin; any other mode returns the draft to automatic. */
+  setDraftAccountChoice: (target: ComposerThreadTarget, update: DraftAccount) => void;
   setDraftAccountMode: (threadRef: ComposerThreadTarget, accountMode: ThreadAccountMode) => void;
   addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => boolean;
   addImages: (
@@ -1958,6 +1975,9 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
+    ...(existingThread?.account && existingThread.environmentId === projectRef.environmentId
+      ? { account: existingThread.account }
+      : {}),
     ...(existingThread?.accountMode !== undefined &&
     existingThread.environmentId === projectRef.environmentId
       ? { accountMode: existingThread.accountMode }
@@ -2026,6 +2046,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     sameThreadGroup(left.group, right.group) &&
+    left.account === right.account &&
     left.accountMode?.accountKey === right.accountMode?.accountKey &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2222,6 +2243,9 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
+        ...(isDraftAccount(candidateDraftThread.account)
+          ? { account: candidateDraftThread.account }
+          : {}),
         ...(isDraftAccountMode(candidateDraftThread.accountMode)
           ? { accountMode: candidateDraftThread.accountMode }
           : {}),
@@ -3107,6 +3131,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    ...(persistedDraftThread.account ? { account: persistedDraftThread.account } : {}),
     ...(persistedDraftThread.accountMode ? { accountMode: persistedDraftThread.accountMode } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3411,6 +3436,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(existing.account && nextProjectRef.environmentId === existing.environmentId
+                ? { account: existing.account }
+                : {}),
               ...(existing.accountMode !== undefined &&
               nextProjectRef.environmentId === existing.environmentId
                 ? { accountMode: existing.accountMode }
@@ -3920,6 +3948,37 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        setDraftAccountChoice: (target, update) => {
+          const key = resolveComposerDraftKey(get(), target);
+          if (!key) return;
+          set((state) => {
+            const draft = state.draftThreadsByThreadKey[key];
+            if (!draft) return state;
+            const { accountMode: _old, ...rest } = draft;
+            const previous = draft.account;
+            const accepted = previous?.crossing;
+            const keepAnswer =
+              accepted?.target._tag === "pool" ||
+              (accepted?.target._tag === "account" &&
+                update.choice &&
+                update.choice._tag !== "automatic" &&
+                update.choice.accountKey === accepted.target.accountKey);
+            const account =
+              update.poolId !== undefined
+                ? update
+                : {
+                    ...(previous?.poolId ? { poolId: previous.poolId } : {}),
+                    ...(keepAnswer ? { crossing: accepted } : {}),
+                    ...update,
+                  };
+            return {
+              draftThreadsByThreadKey: {
+                ...state.draftThreadsByThreadKey,
+                [key]: { ...rest, account },
+              },
+            };
+          });
+        },
         setDraftAccountMode: (threadRef, accountMode) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
@@ -3928,10 +3987,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           const pin = isDraftAccountMode(accountMode) ? accountMode : undefined;
           set((state) => {
             const existing = state.draftThreadsByThreadKey[threadKey];
-            if (!existing || existing.accountMode?.accountKey === pin?.accountKey) {
+            if (
+              !existing ||
+              (!existing.account && existing.accountMode?.accountKey === pin?.accountKey)
+            ) {
               return state;
             }
-            const { accountMode: _previous, ...rest } = existing;
+            const { accountMode: _previous, account: _account, ...rest } = existing;
             return {
               draftThreadsByThreadKey: {
                 ...state.draftThreadsByThreadKey,

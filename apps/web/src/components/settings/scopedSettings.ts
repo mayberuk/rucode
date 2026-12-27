@@ -1,5 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  type AccountPoolKey,
+  type AccountProvider,
   ClientSettingsSchema,
   DEFAULT_SERVER_SETTINGS,
   type ClientSettingsPatch,
@@ -34,7 +36,10 @@ import { type M, mSource, getMessages, msg } from "gt-react";
 import { resolveVersionMismatch } from "../../versionSkew";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
-export type ScopedSettingsPatch = ServerSettingsPatch & ClientSettingsPatch;
+export type ScopedSettingsPatch = ServerSettingsPatch &
+  ClientSettingsPatch & {
+    readonly accountPools?: Partial<Record<AccountProvider, AccountPoolKey | null>>;
+  };
 
 interface ScopedSettingsEnvironment {
   readonly environmentId: EnvironmentId;
@@ -106,7 +111,25 @@ export function settlePendingScopedWrites(
       return pendingWriteApplies(write, current) ? [write] : [];
     }
     if (saved === undefined || current === undefined || Equal.equals(current, saved)) return [];
-    return [{ ...write, settledOver: current }];
+    const projectOverrides = write.patch.projectSettingsOverrides;
+    return [
+      {
+        ...write,
+        settledOver: current,
+        patch:
+          projectOverrides === undefined
+            ? write.patch
+            : {
+                ...write.patch,
+                projectSettingsOverrides: Object.fromEntries(
+                  Object.keys(projectOverrides).map((id) => [
+                    id,
+                    saved.projectSettingsOverrides[id] ?? null,
+                  ]),
+                ),
+              },
+      },
+    ];
   });
 }
 
@@ -336,9 +359,10 @@ export function planScopedSettingsPatch(
   );
   const serverPatch = Object.fromEntries(
     Object.entries(patch).filter(([key]) => SERVER_KEYS.has(key)),
-  ) as ServerSettingsPatch;
+  ) as ScopedSettingsPatch;
   const serverKeys = Object.keys(serverPatch);
   const selection = selectScopedSettingsEnvironments(scope, environments, null);
+  const { accountPools, ...environmentPatch } = serverPatch;
   const writeTargets = options?.includeConfigPending
     ? selection.environments.filter((environment) => environment.connection.phase === "connected")
     : selection.connectedEnvironments;
@@ -364,6 +388,17 @@ export function planScopedSettingsPatch(
               const effective = resolveProjectSettings(settings, projectId).settings;
               const next: Record<string, unknown> = { ...current };
               for (const [key, value] of Object.entries<unknown>(serverPatch)) {
+                if (key === "accountPools" && accountPools) {
+                  const pools = { ...current.accountPools };
+                  for (const provider of ["claudeAgent", "codex"] as const) {
+                    const poolId = accountPools[provider];
+                    if (poolId === null) delete pools[provider];
+                    else if (poolId !== undefined) pools[provider] = poolId;
+                  }
+                  if (Object.keys(pools).length === 0) delete next[key];
+                  else next[key] = pools;
+                  continue;
+                }
                 if (key === "worktreeCleanup" && serverPatch.worktreeCleanup != null) {
                   next[key] =
                     serverPatch.worktreeCleanup.mode === "custom"
@@ -402,9 +437,11 @@ export function planScopedSettingsPatch(
                 next[key] =
                   isPlainObject(value) && isPlainObject(base) ? { ...base, ...value } : value;
               }
-              return next as ProjectSettingsOverrides;
+              return accountPools && Object.keys(next).length === 0
+                ? null
+                : (next as ProjectSettingsOverrides);
             })
-        : scope.kind === "all" || scope.kind === "environment"
+        : accountPools === undefined && (scope.kind === "all" || scope.kind === "environment")
           ? writeTargets.map((environment) => {
               const previous = environment.serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS;
               return {
@@ -433,7 +470,7 @@ export function planScopedSettingsPatch(
                           },
                         },
                       }
-                    : serverPatch,
+                    : environmentPatch,
                 ),
               };
             })
@@ -643,6 +680,20 @@ function droppedSettingKeys(write: ScopedServerWrite, saved: ServerSettings | un
       )
         ? [key]
         : [];
+    }
+    if (key === "projectSettingsOverrides" && write.patch.projectSettingsOverrides) {
+      const poolsOf = (settings: ServerSettings, id: string) =>
+        settings.projectSettingsOverrides[id]?.accountPools;
+      if (
+        Object.entries(write.patch.projectSettingsOverrides).some(([id, entry]) => {
+          const before = poolsOf(write.previous, id);
+          const after = poolsOf(saved, id);
+          return (
+            !Equal.equals(before, entry?.accountPools) && !Equal.equals(after, entry?.accountPools)
+          );
+        })
+      )
+        return [key];
     }
     return writeWasDropped(
       value,

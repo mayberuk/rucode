@@ -1,5 +1,13 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@t3tools/contracts";
+import type {
+  AccountPoolBook,
+  AccountPoolKey,
+  AccountProvider,
+  ModelSelection,
+  ProjectId,
+  ServerProvider,
+} from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { mSource, msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";
@@ -60,4 +68,34 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
   if (!entry) return resolve(msg("This provider is not available on this environment."));
   if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
+}
+
+export function projectPoolOptions(
+  book: AccountPoolBook,
+  provider: AccountProvider,
+  saved: readonly (AccountPoolKey | undefined)[],
+) {
+  const resolve = poolResolver(book);
+  const selections = saved.map((id) => {
+    const pool = id === undefined ? undefined : resolve(id);
+    return pool?.provider === provider ? pool.id : null;
+  });
+  return {
+    value: selections.every((id) => id === selections[0]) ? (selections[0] ?? null) : undefined,
+    options: book.pools.flatMap(({ id, provider: kind, existence, settings }) =>
+      kind === provider && !existence.removed ? [{ value: id, label: settings.name }] : [],
+    ),
+  };
+}
+
+export function accountPoolLabel(
+  book: AccountPoolBook,
+  poolId: AccountPoolKey,
+  provider: AccountProvider,
+) {
+  const pools = book.pools.filter((pool) => !pool.existence.removed && pool.provider === provider);
+  const index = pools.findIndex((pool) => pool.id === poolId);
+  return (
+    pools[index]?.settings.name ?? `${provider === "claudeAgent" ? "Claude" : "Codex"} ${index + 1}`
+  );
 }

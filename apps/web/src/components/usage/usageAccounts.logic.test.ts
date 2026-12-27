@@ -1,5 +1,7 @@
 import {
   AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
@@ -21,6 +23,7 @@ import {
   type AccountFleetAccount,
   type AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -45,6 +48,7 @@ import {
   selectedLoad,
   windowMovementText,
   usagePlanName,
+  usageAccountPools,
   withLiveReadings,
 } from "./usageAccounts.logic";
 
@@ -1055,4 +1059,71 @@ describe("accountLimitPresentations", () => {
       ]),
     ).toEqual([[devbox, ["codex-pro"]]]);
   });
+});
+
+it("reads memberships from the book, follows replacements, and keeps a unique account roster", () => {
+  const accountRow = account("acct-unique", "Old name", []);
+  const stamp = { at: 1, by: devbox };
+  const existence = { removed: false, stamp };
+  const removed = AccountPoolKey.make("removed");
+  const first = AccountPoolKey.make("first");
+  const second = AccountPoolKey.make("second");
+  const settings = { owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp };
+  const result = usageAccountPools(
+    {
+      ...emptyPoolBook(),
+      accounts: [
+        {
+          key: accountRow.key,
+          provider: "claudeAgent",
+          kind: "plan",
+          owner: "personal",
+          existence,
+          settings: { name: "New name", icon: "house", color: "#135790", stamp },
+        },
+      ],
+      pools: [
+        {
+          id: removed,
+          provider: "claudeAgent",
+          existence: { removed: true, replacedBy: first, stamp },
+          settings: { ...settings, name: "Removed" },
+        },
+        {
+          id: first,
+          provider: "claudeAgent",
+          existence: { ...existence, replacedBy: null },
+          settings: { ...settings, name: "First" },
+        },
+        {
+          id: second,
+          provider: "claudeAgent",
+          existence: { ...existence, replacedBy: null },
+          settings: { ...settings, name: "Second" },
+        },
+      ],
+      memberships: [removed, second].map((poolId) => ({
+        poolId,
+        accountKey: accountRow.key,
+        existence: { ...existence, crossingAcceptedAt: null },
+        settings: { backup: false, order: 0, keep: null, stamp },
+      })),
+    },
+    fleetOf(accountRow),
+    [],
+    now,
+  );
+  expect(
+    result.groups.map(({ key, name, accounts }) => ({
+      key,
+      name,
+      accounts: accounts.map(({ key, label }) => [key, label]),
+    })),
+  ).toEqual([
+    { key: first, name: "First", accounts: [[accountRow.key, "New name"]] },
+    { key: second, name: "Second", accounts: [[accountRow.key, "New name"]] },
+  ]);
+  expect(result.accounts.map(({ key, label }) => [key, label])).toEqual([
+    [accountRow.key, "New name"],
+  ]);
 });

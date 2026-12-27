@@ -2,6 +2,8 @@ import {
   AccountKey,
   AccountPoolKey,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  DEFAULT_KEEP,
+  type AccountPoolBook,
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
@@ -25,6 +27,8 @@ import type {
   AccountFleetAccount,
   AccountFleetSignIn,
 } from "@t3tools/shared/accountRegistry";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -39,6 +43,7 @@ import type { UsageFleetView } from "../../state/usageInsights";
 
 const devboxId = vi.hoisted(() => "devbox-biruk");
 const state = vi.hoisted(() => ({
+  book: null as AccountPoolBook | null,
   accounts: null as unknown,
   activity: null as unknown,
   window: (() => null) as (query: unknown) => unknown,
@@ -616,6 +621,7 @@ function setup({
   readonly rules?: AccountSwitchingSettings | null;
   readonly switchList?: AccountSwitchListView;
 } = {}) {
+  state.book = null;
   state.accounts = accounts;
   state.activity = fleetView(activity);
   state.window = (query) => fleetView(windows[(query as UsageWindowQuery).accountKey] ?? null);
@@ -847,8 +853,9 @@ describe("UsageAccountsView", () => {
       });
       const row = accountRow(screen.container, "acct-pro");
       const button = row.querySelector("button[aria-expanded]");
-      const [name, plan] = Array.from(button?.querySelectorAll("span.truncate") ?? []);
-      expect(textOf(plan ?? null)).toBe("ChatGPT Self Serve Business Prolite");
+      const name = button?.querySelector("span[dir=auto]");
+      expect(textOf(name ?? null)).toBe("Research account");
+      expect(button?.textContent).toContain("ChatGPT Self Serve Business Prolite");
       expect(name?.scrollWidth).toBeLessThanOrEqual((name?.clientWidth ?? 0) + 1);
     } finally {
       await page.viewport(1280, 800);
@@ -941,6 +948,11 @@ describe("UsageAccountsView", () => {
 
   it("lists seven consumers under Show all, folding the four loose threads into one row", async () => {
     setup();
+    const viewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+    await page.viewport(390, 844);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
     await using screen = await renderView();
     const rowKeys = () =>
       Array.from(screen.container.querySelectorAll("[data-activity-row]"), textOf);
@@ -960,6 +972,11 @@ describe("UsageAccountsView", () => {
       "4 threads outside initiatives12% of Main · 10% of Pro · 6% of Work$4.65/h",
     ]);
     expect(rowKeys().some((text) => text.includes("Refactor the usage ledger reader"))).toBe(false);
+    for (const text of ["52% of Work's 5-hour window", "12% of Main · 10% of Pro · 6% of Work"]) {
+      const reason = screen.getByText(text, { exact: true }).element();
+      expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth + 1);
+      expect(getComputedStyle(reason).whiteSpace).toBe("normal");
+    }
   });
 
   it("offers Sign in again on Plus and opens the dialog for its expired sign-in", async () => {
@@ -1589,4 +1606,95 @@ describe("UsageAccountsView", () => {
     );
     expect(notices.some((notice) => notice.startsWith("CLI Proxy"))).toBe(true);
   });
+});
+
+vi.mock(import("../../state/accountPools"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    accountPools: {
+      ...actual.accountPools,
+      fleetAtom: Atom.make(() =>
+        syncPoolBooks(
+          state.book
+            ? [
+                {
+                  environmentId: devbox,
+                  snapshot: { state: "ready", book: state.book, conversion: null },
+                },
+              ]
+            : [],
+        ),
+      ).pipe(Atom.setIdleTTL(0)),
+    },
+  };
+});
+
+it("shows a shared account in both named pools and counts it once", async () => {
+  setup();
+  const accountKey = AccountKey.make("acct-main");
+  state.activity = fleetView({
+    ...activity,
+    rows: activity.rows.flatMap((row) => {
+      const accounts = row.accounts.filter((account) => account.accountKey === accountKey);
+      return accounts.length === 0 ? [] : [{ ...row, accounts }];
+    }),
+  });
+  const stamp = { at: 1, by: devbox };
+  const existence = { removed: false, stamp };
+  const pools = ["Daily work", "Side projects"].map((name, index) => ({
+    id: AccountPoolKey.make(`user-pool-${index}`),
+    provider: "claudeAgent" as const,
+    existence: { ...existence, replacedBy: null },
+    settings: { name, owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp },
+  }));
+  state.book = {
+    ...emptyPoolBook(),
+    pools,
+    accounts: [
+      {
+        key: accountKey,
+        provider: "claudeAgent",
+        kind: "plan",
+        owner: "personal",
+        existence,
+        settings: { name: "Shared Claude", color: "#135790", icon: "house", stamp },
+      },
+    ],
+    memberships: pools.map(({ id: poolId }) => ({
+      poolId,
+      accountKey,
+      existence: { ...existence, crossingAcceptedAt: null },
+      settings: { backup: false, order: 0, keep: null, stamp },
+    })),
+  };
+  await using screen = await renderView();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Daily work" })
+        .getByRole("button", { name: "Shared Claude Max", exact: true }),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Side projects" })
+        .getByRole("button", { name: "Shared Claude Max", exact: true }),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByText("1 account", { exact: true })).toBeVisible();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  const side = screen.getByRole("region", { name: "Side projects" });
+  await expect.element(daily.getByText("9 sessions", { exact: true })).toBeVisible();
+  await expect.element(daily.getByText("resets 15:40", { exact: true })).toBeVisible();
+  await expect.element(side.getByText("In Daily work", { exact: true })).toBeVisible();
+  await expect
+    .element(side.getByRole("button", { name: /What used Shared Claude/ }))
+    .not.toBeInTheDocument();
+  expect(
+    [...screen.container.querySelectorAll("[data-account-row]")].map((row) =>
+      row.getAttribute("data-account-row"),
+    ),
+  ).toEqual([accountKey, accountKey]);
 });

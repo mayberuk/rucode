@@ -1,0 +1,518 @@
+import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import type { AccountKey, AccountRunWait, ThreadAccountChoice } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { useGT, useMessages } from "gt-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsUpDownIcon,
+  PinIcon,
+  ShuffleIcon,
+} from "lucide-react";
+import { useState, type RefObject, type KeyboardEvent } from "react";
+import type { DraftAccount } from "../../composerDraftStore";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { usePrimarySettings } from "../../hooks/useSettings";
+import type { MessageResolver } from "../../i18n/messages";
+import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { AccountSwatch } from "../settings/AccountAppearancePicker";
+import { Button } from "../ui/button";
+import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
+import { Dialog } from "@base-ui/react/dialog";
+import { Sheet, SheetPopup, SheetTitle, SheetHeader } from "../ui/sheet";
+import { Switch } from "../ui/switch";
+import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
+import { useComposerMenuProps } from "./composerEventScope";
+import { useComposerMenuState } from "./useComposerMenuState";
+
+const confirmLabel = copy.dialogs.useAccount;
+
+type Menu = ReturnType<typeof accountMenuModel>;
+type Ready = Extract<Menu, { _tag: "ready" }>;
+type Crossing = NonNullable<Ready["pools"][number]["crossing"]>;
+export interface ComposerAccount {
+  input: Parameters<typeof accountMenuModel>[0] & {
+    thread: { accountWait?: AccountRunWait | undefined };
+  };
+  menu: Menu;
+  offline: boolean;
+  disabled: boolean;
+  machine: string;
+  currentName?: string | undefined;
+  onSettings: () => void;
+  error: string | null;
+  onChange: (update: DraftAccount) => void;
+  onManage: (key: AccountKey | null) => void;
+  onChooseModel: () => void;
+  onRetry: () => void;
+}
+
+function bottomText(
+  menu: Ready,
+  name: (key: AccountKey | null) => string,
+  time: (at: DateTime.Utc) => string,
+  m: MessageResolver,
+) {
+  const line = menu.bottomLine;
+  if (!line) return null;
+  if (line._tag === "wait") return m(copy.waitingBox.reasons[line.wait.reason]);
+  const account = name(line.accountKey);
+  switch (line._tag) {
+    case "unavailable":
+      return m(
+        line.reason === "accountNotFound"
+          ? copy.errors.reasons.accountNotFound
+          : copy.accountDetails.blocks[line.reason],
+      );
+    case "runsNow":
+      return m(copy.menu.runsNow(account));
+    case "next": {
+      const current = menu.sections
+        .flatMap((section) => section.rows)
+        .find((row) => row.accountKey === menu.nextAccountKey);
+      const next = m(copy.threadDetails.afterThat) + ", " + account;
+      return current?.keep._tag === "percent"
+        ? name(current.accountKey) +
+            " " +
+            m(copy.poolDetails.keeps(current.keep.left)) +
+            " · " +
+            next
+        : next;
+    }
+    case "picked":
+      return line.percent === null
+        ? m(copy.menu.runsNow(account))
+        : m(copy.menu.picked(account, line.percent));
+    case "spendKept":
+      return line.percent === null
+        ? m(copy.menu.runsNow(account))
+        : m(copy.menu.spendKept(account, Math.round(line.percent)));
+    case "pinned":
+      return m(copy.menu.pinned(account));
+    case "backTo":
+      return line.at
+        ? m(copy.menu.backTo(account, time(line.at)))
+        : m(copy.menu.waitsAfterThis(account));
+    case "onlySignedIn":
+      return m(copy.menu.onlySignedIn(account));
+    case "waitsAfterThis":
+      return m(copy.menu.waitsAfterThis(account));
+  }
+}
+
+function focusWarning(element: HTMLParagraphElement | null) {
+  element?.focus();
+}
+
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const targets = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      "button:enabled,[role=switch]:not([data-disabled])",
+    ),
+  );
+  const index = targets.indexOf(event.target as HTMLElement);
+  event.preventDefault();
+  targets[
+    (index + targets.length + (event.key === "ArrowDown" ? 1 : -1)) % targets.length
+  ]?.focus();
+}
+
+function AccountRows({ account, close }: { account: ComposerAccount; close: () => void }) {
+  const { menu, input, onChange, offline, error } = account;
+  const disabled = account.disabled || offline;
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const time = (at: DateTime.Utc) =>
+    formatUpcomingTimestamp(
+      DateTime.formatIso(at),
+      timestampFormat,
+      DateTime.toEpochMillis(input.now),
+      undefined,
+      m,
+    );
+  const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState<ThreadAccountChoice>();
+  const [ask, setAsk] = useState<{ crossing: Crossing; update: DraftAccount; name: string } | null>(
+    null,
+  );
+  const manage = (key: AccountKey | null) => {
+    close();
+    account.onManage(key);
+  };
+  const name = (key: AccountKey | null) =>
+    input.book.accounts.find((row) => row.key === key)?.settings.name ?? m(copy.page.account);
+  const retry = (
+    <Button variant="outline" size="sm" onClick={() => account.onRetry()}>
+      {m(copy.page.retry)}
+    </Button>
+  );
+  const issue = offline ? (
+    <div role="status" className="px-2 py-1.5 text-xs text-foreground/85">
+      {m(copy.addAccount.offline)} · {m(copy.errors.reasons.bookReadOnly)}
+    </div>
+  ) : error ? (
+    <div role="alert" className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+      <span dir="auto">{error}</span>
+      {retry}
+    </div>
+  ) : null;
+  if (menu._tag !== "ready")
+    return (
+      <div className="flex flex-col gap-2 p-2 text-sm">
+        {issue}
+        {menu._tag === "empty" ? (
+          <Button disabled={disabled} onClick={() => manage(null)}>
+            {m(copy.poolDetails.addAccount)}
+          </Button>
+        ) : offline ? null : menu._tag === "loading" ? (
+          <span role="status">{m(copy.page.loading)}</span>
+        ) : (
+          <div role="alert" className="flex items-center justify-between gap-2">
+            <span>
+              {m(menu._tag === "failed" ? copy.page.failed : copy.errors.editOutcomeUnknown)}
+            </span>
+            {retry}
+          </div>
+        )}
+      </div>
+    );
+  const pool = menu.details.pool?.name ?? m(copy.menu.pool);
+  const select = (update: DraftAccount, crossing: Crossing | null, label: string) => {
+    if (disabled) return;
+    setPreview(undefined);
+    setExpanded(false);
+    if (crossing) setAsk({ crossing, update, name: label });
+    else {
+      setAsk(null);
+      onChange(update);
+    }
+  };
+  if (ask)
+    return (
+      <div className="p-3 text-sm wrap-anywhere">
+        {issue}
+        <p role="alert" dir="auto" ref={focusWarning} tabIndex={-1}>
+          {m(
+            ask.crossing.warning === "personalToCompany"
+              ? copy.dialogs.personalToCompany
+              : copy.dialogs.companyInThread(ask.name, pool),
+          )}
+        </p>
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={() => setAsk(null)}>
+            {m(copy.dialogs.cancel)}
+          </Button>
+          <div className="flex max-w-full flex-col">
+            <Button
+              size="multiline"
+              disabled={disabled}
+              onClick={() => {
+                setAsk(null);
+                onChange({ ...ask.update, crossing: ask.crossing.answer });
+              }}
+            >
+              <span dir="auto" className="min-w-0 wrap-anywhere">
+                {m(confirmLabel(ask.name))}
+              </span>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  const details =
+    preview && !(menu.automaticChecked && preview._tag === "automatic")
+      ? accountMenuModel({ ...input, preview })
+      : menu;
+  const pin = menu.pin;
+  const pinRow =
+    pin &&
+    menu.sections
+      .flatMap((section) => section.rows)
+      .find((row) => row.accountKey === pin.accountKey);
+  const automatic = { _tag: "automatic" } as const;
+  const rowClass = "flex min-h-9 w-full min-w-0 items-center gap-2 text-start sm:min-h-5";
+  return (
+    <div
+      className="flex flex-col gap-0.5 wrap-anywhere"
+      onKeyDown={moveFocus}
+      onPointerLeave={() => setPreview(undefined)}
+    >
+      {issue}
+      <Button
+        variant="ghost"
+        size="sm-multiline"
+        disabled={disabled}
+        aria-pressed={menu.automaticChecked}
+        onClick={() => select({ choice: automatic }, null, "")}
+        onPointerMove={(event) => {
+          if (event.pointerType === "mouse") setPreview(automatic);
+        }}
+        onFocus={(event) => {
+          if (
+            event.relatedTarget &&
+            event.currentTarget.parentElement?.contains(event.relatedTarget)
+          )
+            setPreview(automatic);
+        }}
+        onBlur={() => setPreview(undefined)}
+      >
+        <span className={rowClass}>
+          <ShuffleIcon />
+          <span className="flex-1">{m(copy.menu.automatic)}</span>
+          {menu.automaticChecked ? <CheckIcon /> : null}
+        </span>
+      </Button>
+      {menu.sections.map((section) => (
+        <div key={section._tag} className="border-t border-border pt-0.5">
+          {section._tag === "pool" ? null : (
+            <div dir="auto" className="px-2.5 py-1 text-xs text-foreground/85">
+              {section._tag === "backup"
+                ? m(copy.poolDetails.backup)
+                : m(copy.menu.outsidePool(pool))}
+            </div>
+          )}
+          {section.rows.map((row) => {
+            const label = name(row.accountKey);
+            const choice = { _tag: "picked", accountKey: row.accountKey } as const;
+            const selected = row.mark === "picked" || row.mark === "pinned";
+            const fix =
+              row.fix === "signIn"
+                ? { label: m(copy.accountDetails.signIn), run: () => manage(row.accountKey) }
+                : row.fix === "retry"
+                  ? { label: m(copy.page.retry), run: () => account.onRetry() }
+                  : row.fix === "settings"
+                    ? {
+                        label: m(copy.page.title),
+                        run: () => {
+                          close();
+                          account.onSettings();
+                        },
+                      }
+                    : row.fix === "chooseModel"
+                      ? {
+                          label: gt`Choose model`,
+                          run: () => {
+                            close();
+                            account.onChooseModel();
+                          },
+                        }
+                      : null;
+            return (
+              <div key={row.accountKey} className="flex items-center gap-1">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Button
+                    variant="ghost"
+                    size="sm-multiline"
+                    disabled={disabled || !row.selectable}
+                    aria-pressed={selected}
+                    onPointerMove={(event) => {
+                      if (event.pointerType === "mouse") setPreview(selected ? undefined : choice);
+                    }}
+                    onFocus={(event) => {
+                      if (event.currentTarget.matches(":focus-visible"))
+                        setPreview(selected ? undefined : choice);
+                    }}
+                    onBlur={() => setPreview(undefined)}
+                    onClick={() => {
+                      if (!selected || row.crossing) select({ choice }, row.crossing, label);
+                    }}
+                  >
+                    <span className={rowClass}>
+                      <AccountSwatch icon={row.icon} color={row.color} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span dir="auto">{label}</span>
+                        {row.mark === "nextTurn" ? (
+                          <span className="flex items-center gap-1.5 text-xs font-normal text-foreground/85">
+                            <span aria-hidden className="size-2 rounded-full bg-warning" />
+                            {m(copy.menu.nextTurn)}
+                          </span>
+                        ) : null}
+                      </span>
+                      {row.backAt || (row.selectable && row.percent !== null) ? (
+                        <span className="max-w-32 text-end text-xs font-normal text-foreground/85 tabular-nums">
+                          {row.backAt
+                            ? m(copy.accountDetails.back(time(row.backAt)))
+                            : m(copy.accountDetails.left(Math.round(row.percent!)))}
+                        </span>
+                      ) : null}
+                      <span className="grid size-4 shrink-0 place-items-center">
+                        {row.mark === "picked" ? (
+                          <CheckIcon />
+                        ) : row.mark === "pinned" ? (
+                          <PinIcon />
+                        ) : null}
+                      </span>
+                    </span>
+                  </Button>
+                  {row.reason ? (
+                    <span className="ps-8 pe-2 pb-1.5 text-xs text-foreground/85">
+                      {m(copy.accountDetails.blocks[row.reason])}
+                    </span>
+                  ) : null}
+                </div>
+                {fix ? (
+                  <Button size="xs" variant="outline" disabled={disabled} onClick={fix.run}>
+                    {fix.label}
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+      <div
+        className="flex flex-col border-t border-border pt-0.5"
+        onPointerEnter={() => setPreview(undefined)}
+      >
+        <Button
+          size="sm-multiline"
+          variant="ghost"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className={rowClass}>
+            {m(copy.menu.pool)}
+            <span dir="auto" className="ms-auto min-w-0 text-xs text-foreground/85">
+              {pool}
+            </span>
+            {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
+          </span>
+        </Button>
+        {expanded
+          ? menu.pools.map((entry) => (
+              <Button
+                key={entry.poolId}
+                size="sm-multiline"
+                variant="ghost"
+                disabled={disabled || entry.selected}
+                aria-pressed={entry.selected}
+                onClick={() =>
+                  select({ poolId: entry.poolId }, entry.crossing, entry.name ?? m(copy.menu.pool))
+                }
+              >
+                <span className={rowClass}>
+                  <span dir="auto" className="flex-1 ps-4">
+                    {entry.name ?? m(copy.menu.pool)}
+                  </span>
+                  {entry.selected ? <CheckIcon /> : null}
+                </span>
+              </Button>
+            ))
+          : null}
+      </div>
+
+      <div
+        dir="auto"
+        aria-live="polite"
+        className="border-t border-border px-2.5 py-2 text-xs text-foreground/85"
+      >
+        {details._tag === "ready" ? bottomText(details, name, time, m) : null}
+      </div>
+      {pin ? (
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2.5 text-sm sm:min-h-8">
+          <span className="flex min-w-0 flex-col py-1">
+            <span dir="auto">{m(copy.menu.pinTo(name(pin.accountKey)))}</span>
+            {!pin.checked ? (
+              <span dir="auto" className="text-xs text-foreground/85">
+                {m(copy.menu.pinned(name(pin.accountKey)))}
+              </span>
+            ) : null}
+          </span>
+          <Switch
+            aria-label={m(copy.menu.pinTo(name(pin.accountKey)))}
+            checked={pin.checked}
+            disabled={disabled}
+            onCheckedChange={() =>
+              select(
+                { choice: { ...pin.choice, _tag: pin.checked ? "picked" : "pinned" } },
+                pinRow?.crossing ?? null,
+                name(pin.accountKey),
+              )
+            }
+          />
+        </label>
+      ) : null}
+    </div>
+  );
+}
+
+export function ComposerAccountMenu({
+  account,
+  hidden,
+  size = "sm",
+  banner = false,
+  overflow,
+}: {
+  account: ComposerAccount;
+  hidden?: boolean;
+  size?: ComposerControlSize;
+  banner?: boolean;
+  overflow?: {
+    anchor: RefObject<HTMLButtonElement | null>;
+    open: boolean;
+    setOpen: (open: boolean) => void;
+  };
+}) {
+  const phone = useMediaQuery("max-sm");
+  const props = useComposerMenuProps();
+  const [localOpen, setLocalOpen] = useComposerMenuState(hidden);
+  const open = overflow?.open ?? localOpen;
+  const setOpen = overflow?.setOpen ?? setLocalOpen;
+  const m = useMessages();
+  const { menu, input } = account;
+  if (!banner && menu._tag === "ready" && !menu.showChip && !account.offline && !account.error)
+    return null;
+  const key = menu._tag === "ready" ? menu.details.account : input.currentAccountKey;
+  const details = input.book.accounts.find((row) => row.key === key)?.settings;
+  const name = details?.name ?? account.currentName ?? m(copy.page.account);
+  const title = m(copy.banners.chooseAccount);
+  const trigger = banner ? (
+    <Button size="xs" variant="outline">
+      {title}
+    </Button>
+  ) : (
+    <ComposerControl size={size} data-composer-account-chip="" aria-label={title + " · " + name}>
+      {details ? <AccountSwatch icon={details.icon} color={details.color} /> : <ShuffleIcon />}
+      <span dir="auto" data-composer-control-label className="max-w-28 truncate">
+        {name}
+      </span>
+      {menu._tag === "ready" && menu.pin?.checked ? <PinIcon /> : null}
+      <ChevronsUpDownIcon data-composer-control-chevron className="size-3.5" />
+    </ComposerControl>
+  );
+  const body = <AccountRows account={account} close={() => setOpen(false)} />;
+  return phone ? (
+    <Sheet open={open} onOpenChange={setOpen}>
+      {overflow ? null : <Dialog.Trigger render={trigger} />}
+      <SheetPopup side="bottom" {...props}>
+        <SheetHeader>
+          <SheetTitle>{title}</SheetTitle>
+        </SheetHeader>
+        <div className="max-h-[75dvh] overflow-y-auto overscroll-contain px-3 pb-safe">
+          <div className="pb-2">{body}</div>
+        </div>
+      </SheetPopup>
+    </Sheet>
+  ) : (
+    <Popover open={open} onOpenChange={setOpen}>
+      {overflow ? null : <PopoverTrigger render={trigger} />}
+      <PopoverPopup
+        width="md"
+        padding="none"
+        side="top"
+        align="start"
+        aria-label={title}
+        {...(overflow ? { anchor: overflow.anchor } : {})}
+        {...props}
+      >
+        <div className="max-h-[min(75dvh,var(--available-height))] overflow-y-auto overscroll-contain p-1">
+          {body}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}

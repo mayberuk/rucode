@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
+  type AccountPoolBook,
   type EnvironmentId,
   type ProviderInstanceId,
   type ServerProvider,
@@ -26,6 +27,7 @@ import { makeWindow } from "@t3tools/shared/usageFormat";
 import { Link } from "@tanstack/react-router";
 import { groupBy } from "effect/Array";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
@@ -35,6 +37,10 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { useAccountFleetWithReadings } from "../../state/accountSwitching";
+import { useQuietThreadShell } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
@@ -46,6 +52,7 @@ import { useThreadInitiative } from "../../pluginCards/live/liveAtoms";
 import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -66,6 +73,7 @@ import {
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
+  threadDetailsAccount,
   usageEstimateSplit,
   type UsageEstimateSegment,
   type UsageWindowSplit,
@@ -608,25 +616,160 @@ function openUsageLimits() {
   saveUsagePagePreferences({ ...readUsagePagePreferences(), metric: "accounts" });
 }
 
+function ThreadDetailsAccountRows({
+  book,
+  environmentId,
+  threadId,
+  providerInstanceId,
+  providers,
+  model,
+  now,
+}: {
+  readonly book: AccountPoolBook;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly providers: readonly ServerProvider[];
+  readonly model: string | null;
+  readonly now: number;
+}) {
+  const m = useMessages();
+  const thread = useQuietThreadShell({ environmentId, threadId });
+  const machine = useEnvironment(environmentId);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const { fleet, readings } = useAccountFleetWithReadings();
+  const instanceId = providerInstanceId ?? thread?.modelSelection.instanceId;
+  const signIns = fleet.accounts.flatMap((account) =>
+    account.signIns.filter((signIn) => signIn.environmentId === environmentId),
+  );
+  const instance = book.instances.find(
+    (row) => row.environmentId === environmentId && row.instanceId === instanceId,
+  );
+  const loginId = instance?.sharesLoginOf ?? instanceId;
+  const accountKey =
+    book.instances.find((row) => row.environmentId === environmentId && row.instanceId === loginId)
+      ?.accountKey ??
+    signIns.find((row) => row.instanceId === loginId)?.accountKey ??
+    null;
+  const account = book.accounts.find((row) => row.key === accountKey && !row.existence.removed);
+  const provider =
+    account?.provider ??
+    providers.find((row) => row.instanceId === instanceId)?.driver ??
+    book.pools.find((row) => row.id === thread?.accountPool?.poolId)?.provider;
+  if (thread === null) return null;
+  if (provider !== "claudeAgent" && provider !== "codex") return null;
+  const primary = fleet.pools.find(
+    ({ accountKeys }) => accountKey !== null && accountKeys.includes(accountKey),
+  );
+  const accountPool =
+    thread.accountPool ?? (primary && { poolId: primary.key, from: "account" as const });
+  if (accountPool === undefined) return null;
+
+  const details = threadDetailsAccount(
+    {
+      book,
+      model,
+      environmentId,
+      provider: provider === "claudeAgent" ? "claudeAgent" : "codex",
+      thread: { ...thread, accountPool },
+      currentAccountKey: accountKey,
+      parentPoolId: null,
+      projectPoolId: null,
+      lastRunEndedAt: thread.latestRun?.completedAt
+        ? DateTime.makeUnsafe(thread.latestRun.completedAt)
+        : null,
+      backgroundWork: (thread.pendingBackgroundTasks?.length ?? 0) > 0,
+      midTurnLimit: null,
+      choiceMadeAt: null,
+      now: DateTime.makeUnsafe(now),
+      signIns,
+      readings,
+      turnedOff: new Set(providers.filter((row) => !row.enabled).map((row) => row.instanceId)),
+      withoutModel: new Set(
+        providers
+          .filter(
+            (row) =>
+              model !== null &&
+              model !== "default" &&
+              row.models.length > 0 &&
+              !row.modelsIncomplete &&
+              !row.models.some(
+                (candidate) => candidate.slug === model || candidate.aliases?.includes(model),
+              ),
+          )
+          .map((row) => row.instanceId),
+      ),
+      withoutMemory: new Set(),
+    },
+    machine?.label ?? m(msg("Machine")),
+    (at) => formatUpcomingTimestamp(DateTime.formatIso(at), timestampFormat, now, undefined, m),
+    (key) => {
+      const entry = fleetAccount(fleet, key);
+      return entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
+    },
+    m,
+  );
+  if (details === null) return null;
+  const copy = accountPoolCopy.threadDetails;
+  const rows = [
+    { title: m(copy.account), value: details.account, note: details.accountState },
+    { title: m(copy.afterThat), value: details.afterThat, note: null },
+    { title: m(copy.pool), value: details.pool, note: details.poolSource },
+  ];
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-account-heading"
+      title={m(copy.account)}
+      showHeading={false}
+    >
+      <dl className="grid gap-0.5 px-2.5 text-xs">
+        {rows.map(({ title, value, note }) => (
+          <div
+            key={title}
+            className="grid min-h-8 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-baseline gap-x-2 py-1.5"
+          >
+            <dt className="text-muted-foreground">{title}</dt>
+            <dd className="m-0 min-w-0 text-end wrap-anywhere">
+              <span dir="auto">{value ?? m(msg("Unavailable"))}</span>
+              {note ? (
+                <span dir="auto" className="block text-muted-foreground">
+                  {note}
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </ThreadDetailsSection>
+  );
+}
+
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
   model,
   sources,
   cwd,
+  threadId,
+  showLimits = true,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
+  readonly threadId?: ThreadId;
+  readonly showLimits?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const book = useAtomValue(accountPools.fleetAtom, ({ book }) => book);
   const providers = useProvidersForCwd(environmentId, cwd);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const limitsRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
-  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
+  const resolved = showLimits
+    ? resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now)
+    : null;
+  const quotas = showLimits ? resolveThreadHttpQuotas(providerInstanceId, sources) : [];
 
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   const limits = resolved?.kind === "instance" ? resolved.limits : undefined;
@@ -674,9 +817,15 @@ export function ThreadDetailsUsage({
     ]);
   }
   const collapsed = collapsedGroups(saved);
-  if (!resolved && quotas.length === 0) return null;
+  const accountRows =
+    book && threadId !== undefined ? (
+      <ThreadDetailsAccountRows
+        {...{ book, environmentId, threadId, providerInstanceId, providers, model, now }}
+      />
+    ) : null;
+  if (!resolved && quotas.length === 0) return accountRows;
 
-  return (
+  const limitsContent = (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt`Usage limits`}
@@ -813,6 +962,12 @@ export function ThreadDetailsUsage({
         })}
       </div>
     </ThreadDetailsSection>
+  );
+  return (
+    <>
+      {accountRows}
+      {limitsContent}
+    </>
   );
 }
 

@@ -1,0 +1,501 @@
+import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
+  ThreadId,
+  ProviderInstanceId,
+  type AccountPoolBook,
+  type AccountSignIn,
+  type PoolBookAccount,
+  type PoolBookMembership,
+  type UsageAccountReading,
+} from "@t3tools/contracts";
+import "~/index.css";
+import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import type { PoolTurnInput } from "@t3tools/shared/accountPools";
+import * as DateTime from "effect/DateTime";
+import { it, expect, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
+import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
+import { AsyncResult } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import { saveThreadAccountChoice } from "../../state/accountSwitching";
+import { useState } from "react";
+import { useAccountPoolNotice } from "./accountPoolNotices";
+import { ComposerBannerStack } from "./ComposerBannerStack";
+import { AccountMoveMarker } from "./AccountMoveMarker";
+import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
+const reset = DateTime.add(now, { hours: 5 });
+const environmentId = EnvironmentId.make("laptop");
+const stamp = { by: environmentId, at: 1 };
+const poolId = AccountPoolKey.make("1");
+const office = AccountPoolKey.make("2");
+const home = AccountKey.make("a");
+const spare = AccountKey.make("b");
+const work = AccountKey.make("c");
+const instance = (key: AccountKey) => ProviderInstanceId.make(key);
+const account = (key: AccountKey, name: string, owner = "personal"): PoolBookAccount => ({
+  key,
+  provider: "claudeAgent",
+  kind: "plan",
+  owner,
+  existence: { removed: false, stamp },
+  settings: { name, icon: "house", color: "#aaaaaa", stamp },
+});
+const member = (accountKey: AccountKey, backup = false): PoolBookMembership => ({
+  accountKey,
+  poolId,
+  existence: { removed: false, crossingAcceptedAt: null, stamp },
+  settings: { backup, order: 0, keep: backup ? { _tag: "percent", left: 10 } : null, stamp },
+});
+const book: AccountPoolBook = {
+  version: 1,
+  accounts: [account(home, "Home"), account(spare, "Spare"), account(work, "Acme", "org:acme")],
+  pools: [
+    {
+      id: poolId,
+      provider: "claudeAgent",
+      existence: { removed: false, replacedBy: null, stamp },
+      settings: {
+        name: "Personal",
+        owner: "personal",
+        switchAutomatically: true,
+        keep: { _tag: "percent", left: 2 },
+        stamp,
+      },
+    },
+  ],
+  memberships: [member(home), member(spare, true)],
+  machineDefaults: [{ environmentId, provider: "claudeAgent", poolId, stamp }],
+  instances: [],
+};
+const signIn = (
+  accountKey: AccountKey,
+  status: AccountSignIn["status"] = "signedIn",
+): AccountSignIn => ({
+  accountKey,
+  instanceId: instance(accountKey),
+  origin: "addAccount",
+  status,
+  mismatchKind: null,
+  observedAccountKey: accountKey,
+  loginExpiresAt: null,
+  boundaryOverride: false,
+  eligibleForAutomatic: true,
+  checkedAt: now,
+});
+const reading = (accountKey: AccountKey, usedPercent: number): UsageAccountReading => ({
+  accountKey,
+  providerInstanceIds: [instance(accountKey)],
+  activeSessions: 0,
+  lastReadingAt: now,
+  limitedUntil: null,
+  windows: [
+    {
+      windowId: "seven_day",
+      kind: "weekly",
+      label: "Week",
+      usedPercent,
+      resetsAt: reset,
+      windowDurationMins: 10080,
+      observedAt: now,
+      stale: false,
+      pointsPerHour: null,
+      pace: null,
+      runsOutAt: null,
+      unusedAtResetPercent: null,
+    },
+  ],
+});
+const input: PoolTurnInput = {
+  environmentId,
+  book,
+  provider: "claudeAgent",
+  signIns: [signIn(home), signIn(spare), signIn(work)],
+  readings: [reading(home, 40), reading(spare, 20)],
+  model: "opus",
+  turnedOff: new Set(),
+  withoutModel: new Set(),
+  withoutMemory: new Set(),
+  now,
+  thread: {},
+  currentAccountKey: home,
+  projectPoolId: null,
+  parentPoolId: null,
+  choiceMadeAt: null,
+  lastRunEndedAt: now,
+  backgroundWork: false,
+  midTurnLimit: null,
+};
+
+function setup() {
+  const onChange = vi.fn(),
+    onRetry = vi.fn(),
+    onManage = vi.fn();
+  const props = (
+    facts: Partial<ComposerAccount["input"]> = {},
+    options: Partial<ComposerAccount> = {},
+  ) => {
+    const source = { ...input, ...facts };
+    return {
+      input: source,
+      menu: accountMenuModel(source),
+      machine: "Laptop",
+      offline: false,
+      disabled: false,
+      error: null,
+      onChange,
+      onManage,
+      onRetry,
+      onChooseModel: vi.fn(),
+      onSettings: vi.fn(),
+      ...options,
+    } satisfies ComposerAccount;
+  };
+  const view = (...args: Parameters<typeof props>) => (
+    <ComposerAccountMenu account={props(...args)} />
+  );
+  return { onChange, onRetry, onManage, view, props };
+}
+
+const button = (name: string | RegExp) => page.getByRole("button", { name });
+const picked = { _tag: "picked", accountKey: spare } as const;
+const pinned = { _tag: "pinned", accountKey: spare } as const;
+it("marks Automatic's next turn, then checks the confirmed pick and exposes Pin and Automatic", async () => {
+  const { view, onChange } = setup();
+  await using screen = await render(view());
+  await button(/Home/).click();
+  await expect.element(button(/^Home/).getByText("Next turn")).toBeVisible();
+  await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Home keeps 2% · After that, Spare")).toBeVisible();
+  const row = button(/^Spare/);
+  await row.click();
+  expect(onChange.mock.calls).toEqual([[{ choice: picked }]]);
+  await screen.rerender(view({ thread: { accountChoice: picked } }));
+  await expect.element(row).toHaveAttribute("aria-pressed", "true");
+  expect(row.element().querySelectorAll(".lucide-check")).toHaveLength(1);
+  await expect.element(page.getByText("Stays on Spare to 10%, then Automatic")).toBeVisible();
+  const pin = page.getByRole("switch", { name: "Pin to Spare" });
+  await expect.element(page.getByText("Uses all of Spare, then waits for it")).toBeVisible();
+  await pin.click();
+  expect(onChange).toHaveBeenLastCalledWith({ choice: pinned });
+  await screen.rerender(view({ thread: { accountChoice: pinned } }));
+  await expect.element(pin).toHaveAttribute("aria-checked", "true");
+  await pin.click();
+  expect(onChange).toHaveBeenLastCalledWith({ choice: picked });
+  await button("Automatic").click();
+  expect(onChange).toHaveBeenLastCalledWith({ choice: { _tag: "automatic" } });
+});
+
+it("keeps the warning and both decisions inside the phone sheet and sends only on Use", async () => {
+  await page.viewport(390, 844);
+  const { view, onChange } = setup();
+  await using _screen = await render(view());
+  await button(/Home/).click();
+  const sheet = page.getByRole("dialog");
+  await expect.element(sheet).toHaveAttribute("data-slot", "sheet-popup");
+  await expect.element(page.getByText("Home keeps 2% · After that, Spare")).toBeVisible();
+  const acme = button(/^Acme/);
+  expect(acme.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+  await acme.click();
+  const warning = page.getByText(
+    "Acme's admins may be able to read this conversation, and Personal's project memory. Acme may also get usage records for that work.",
+    { exact: true },
+  );
+  await expect.element(warning).toBeVisible();
+  await expect.element(button("Automatic")).not.toBeInTheDocument();
+  await expect.element(warning).toHaveFocus();
+  expect(sheet.element().scrollWidth).toBeLessThanOrEqual(390);
+  expect(warning.element().scrollHeight).toBeLessThanOrEqual(warning.element().clientHeight);
+  await button("Cancel").click();
+  await expect.element(warning).not.toBeInTheDocument();
+  await acme.click();
+  expect(onChange).not.toHaveBeenCalled();
+  await button("Use Acme").click();
+  expect(onChange.mock.calls).toEqual([
+    [
+      {
+        choice: { _tag: "picked", accountKey: work },
+        crossing: {
+          target: { _tag: "account", accountKey: work },
+          fromOwner: "personal",
+          toOwner: "org:acme",
+        },
+      },
+    ],
+  ]);
+});
+it("fits the confirmation for a long company name inside the sheet", async () => {
+  await page.viewport(390, 844);
+  const { view } = setup();
+  const name = "Acme Software Engineering International";
+  await using _screen = await render(
+    view({
+      book: {
+        ...book,
+        accounts: [account(home, "Home"), account(spare, "Spare"), account(work, name, "org:acme")],
+      },
+    }),
+  );
+  await button(/Home/).click();
+  await button(/^Acme/).click();
+  const confirm = button("Use " + name);
+  await expect.element(confirm).toBeVisible();
+  const rect = confirm.element().getBoundingClientRect();
+  expect(rect.left).toBeGreaterThanOrEqual(12);
+  expect(rect.right).toBeLessThanOrEqual(378);
+  expect(confirm.element().scrollWidth).toBeLessThanOrEqual(confirm.element().clientWidth);
+});
+
+it("confirms a different owner's pool and sends only its target, without the old pin", async () => {
+  const { view, onChange } = setup();
+  const personal = book.pools[0]!;
+  await using _screen = await render(
+    view({
+      thread: { accountChoice: pinned, accountPool: { poolId, from: "thread" } },
+      book: {
+        ...book,
+        pools: [
+          personal,
+          {
+            ...personal,
+            id: office,
+            settings: { ...personal.settings, name: "Office", owner: "org:office" },
+          },
+        ],
+      },
+    }),
+  );
+  await button(/Spare/).click();
+  await button(/Pool.*Personal/).click();
+  await button("Office").click();
+  expect(onChange).not.toHaveBeenCalled();
+  await button("Use Office").click();
+  expect(onChange.mock.calls).toEqual([
+    [
+      {
+        poolId: office,
+        crossing: {
+          target: { _tag: "pool", poolId: office },
+          fromOwner: "personal",
+          toOwner: "org:office",
+        },
+      },
+    ],
+  ]);
+});
+
+it("keeps signed out rows and sign-in reachable, and hides the chip with one possible account", async () => {
+  const { view, onManage } = setup();
+  await using screen = await render(view({ signIns: [signIn(home)] }));
+  await expect.element(button(/Home/)).not.toBeInTheDocument();
+  await screen.rerender(view({ signIns: [signIn(home), signIn(work)] }));
+  await button(/Home/).click();
+  await expect.element(button(/^Spare/)).toBeDisabled();
+  await expect.element(button(/^Spare/)).not.toHaveTextContent("80% left");
+  await expect.element(page.getByText("This account is signed out on this machine.")).toBeVisible();
+  await button(/Sign in/).click();
+  expect(onManage.mock.calls).toEqual([[spare]]);
+});
+it("retains Home during loading and failure, retries, then offers Add account for an empty book", async () => {
+  const { view, onManage, onRetry } = setup();
+  await using screen = await render(view({ state: "loading" }));
+  await button(/Home/).click();
+  await expect.element(page.getByText("Loading account pools…")).toBeVisible();
+  await screen.rerender(view());
+  await expect.element(button(/^Spare/)).toBeVisible();
+  await screen.rerender(view({ state: "failed" }));
+  await expect.element(page.getByText("Could not load account pools.")).toBeVisible();
+  await button("Retry").click();
+  expect(onRetry.mock.calls).toEqual([[]]);
+  await screen.rerender(view({ book: { ...book, accounts: [] } }));
+  await button("Add account").click();
+  expect(onManage.mock.calls).toEqual([[null]]);
+});
+
+it("keeps the last pick visible offline and prevents changing it", async () => {
+  const { view } = setup();
+  await using _screen = await render(
+    view({ thread: { accountChoice: picked } }, { offline: true }),
+  );
+  await button(/Spare/).click();
+  await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .element(page.getByText("Offline · Account pool changes cannot be saved on this machine."))
+    .toBeVisible();
+  await expect.element(button("Automatic")).toBeDisabled();
+  await expect.element(page.getByRole("switch")).toBeDisabled();
+});
+
+it.each([390, 1080])("opens the same choices from overflow at %i", async (width) => {
+  await page.viewport(width, 844);
+  const { props, onChange } = setup();
+  await using _screen = await render(
+    <CompactComposerControlsMenu
+      account={props()}
+      runtimeMode="full-access"
+      runtimeModeOptions={[]}
+      showPermissions={false}
+      onRuntimeModeChange={() => {
+        throw new Error("permissions changed");
+      }}
+    />,
+  );
+  await button("More composer controls").click();
+  await page.getByRole("menuitem", { name: "Home" }).click();
+  await expect.element(button("Automatic")).toBeVisible();
+  expect(document.querySelector('[data-slot="sheet-popup"]') !== null).toBe(width === 390);
+  await button(/^Spare/).click();
+  expect(onChange.mock.calls).toEqual([[{ choice: picked }]]);
+});
+
+const threadId = ThreadId.make("thread");
+function ThreadMenu({ send }: { send: Parameters<typeof saveThreadAccountChoice>[2] }) {
+  const [error, setError] = useState<string | null>(null);
+  const { view } = setup();
+  return view(
+    { thread: { accountChoice: picked } },
+    {
+      error,
+      onChange: async (update) => {
+        setError(await saveThreadAccountChoice({ environmentId, threadId }, update, send));
+      },
+    },
+  );
+}
+it.each([
+  [
+    "refused",
+    AsyncResult.fail(new Error("Review the warning and confirm again.")),
+    "Review the warning and confirm again.",
+  ],
+  [
+    "unknown",
+    AsyncResult.failure(Cause.die(new Error("Lost connection"))),
+    "The change may not have been saved.",
+  ],
+] as const)(
+  "keeps the confirmed choice when the command result is %s",
+  async (_, result, reason) => {
+    const send = vi.fn().mockResolvedValueOnce(result);
+    await using _screen = await render(<ThreadMenu send={send} />);
+    await button(/Spare/).click();
+    (button("Automatic").element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText(reason, { exact: true })).toBeVisible();
+    expect(send.mock.calls).toEqual([
+      [{ environmentId, input: { threadId, choice: { _tag: "automatic" } } }],
+    ]);
+    await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
+  },
+);
+
+function Notice({
+  account,
+  usedTokens,
+  compact,
+}: {
+  account: ComposerAccount;
+  usedTokens: number;
+  compact: (message: "/compact") => void;
+}) {
+  const notice = useAccountPoolNotice(account, { usedTokens }, false, compact);
+  return <ComposerBannerStack items={notice ? [notice] : []} />;
+}
+
+it("offers shortening at the token boundary only while the old account can run", async () => {
+  const { props, onChange } = setup();
+  const compact = vi.fn();
+  const view = (used: number, tokens: number) => (
+    <Notice
+      account={props({ readings: [reading(home, used), reading(spare, 20)] })}
+      usedTokens={tokens}
+      compact={compact}
+    />
+  );
+  await using screen = await render(view(98, 199999));
+  const shorten = button("Shorten this conversation first?");
+  await expect.element(shorten).not.toBeInTheDocument();
+  await screen.rerender(view(98, 200000));
+  await shorten.click();
+  expect(compact.mock.calls).toEqual([["/compact"]]);
+  await screen.rerender(view(100, 200000));
+  await expect.element(shorten).not.toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
+});
+it("offers sign in for the first unavailable member when the wait names no account", async () => {
+  const { props, onManage } = setup();
+  await using _screen = await render(
+    <Notice
+      account={props({ signIns: [] })}
+      usedTokens={0}
+      compact={() => {
+        throw new Error("unexpected compact");
+      }}
+    />,
+  );
+  await button("Sign in").click();
+  expect(onManage.mock.calls).toEqual([[home]]);
+});
+it("opens account settings for a machine restriction and the model picker for a missing model", async () => {
+  const { view } = setup();
+  const onSettings = vi.fn(),
+    onChooseModel = vi.fn();
+  await using _screen = await render(
+    view(
+      {
+        turnedOff: new Set([instance(work)]),
+        withoutModel: new Set([instance(spare)]),
+        book: { ...book, pools: [...book.pools, { ...book.pools[0]!, id: office }] },
+      },
+      { onSettings, onChooseModel },
+    ),
+  );
+  await button(/Home/).click();
+  await expect.element(page.getByText("This account cannot run on this machine.")).toBeVisible();
+  await button("Accounts").click();
+  expect(onSettings.mock.calls).toEqual([[]]);
+  await button("Choose account · Home").click();
+  await expect.element(page.getByText("This account cannot use this model.")).toBeVisible();
+  await button("Choose model").click();
+  expect(onChooseModel.mock.calls).toEqual([[]]);
+});
+
+it("lets a local move pick the previous account or pin the destination", async () => {
+  const { props, onChange } = setup();
+  const record = {
+    switchId: "move",
+    environmentId,
+    threadId,
+    runId: null,
+    threadTitle: null,
+    provider: "claudeAgent",
+    poolKey: poolId,
+    fromAccountKey: home,
+    toAccountKey: spare,
+    fromInstanceId: instance(home),
+    toInstanceId: instance(spare),
+    at: now,
+    reason: "pinned",
+    cause: "picked",
+    trigger: null,
+    method: "nativeResume",
+    contextTokens: null,
+    compactedFromTokens: null,
+    savedMinutes: null,
+    firstTurnCacheWriteTokens: null,
+    settledAt: null,
+  } as const;
+  await using screen = await render(
+    <AccountMoveMarker record={record} book={book} account={props()} />,
+  );
+  await screen.getByText("Moved from Home to Spare").click();
+  await button("Use Home").click();
+  await button("Pin to Spare").click();
+  expect(onChange.mock.calls).toEqual([
+    [{ choice: { _tag: "picked", accountKey: home } }],
+    [{ choice: pinned }],
+  ]);
+});

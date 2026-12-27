@@ -22,6 +22,7 @@ import {
   type OrchestratorMcpThreadStatus,
   type OrchestratorMcpThreadTimelineItem,
 } from "@t3tools/contracts";
+import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -41,6 +42,7 @@ import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import { PERSON_CLI_BROWSER } from "../mcp/OrchestratorMcpService.ts";
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -293,6 +295,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     }
     const origin = runtimeState.value.origin;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const environment = yield* HostProcess.Environment;
     const issued = yield* Effect.acquireRelease(
       environmentAuth.issueMcpClientSession({
         label: flags.clientLabel ?? "t3 thread cli",
@@ -300,7 +303,10 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         // the project's default mode, never at this ceiling by default.
         access: "full-access",
         peerLink: false,
-        client: { deviceType: "bot" },
+        client: {
+          deviceType: "bot",
+          ...(environment[AGENT_SESSION_MARKER] === "1" ? {} : { browser: PERSON_CLI_BROWSER }),
+        },
       }),
       (session) =>
         environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
@@ -1151,8 +1157,28 @@ const threadListCommand = Command.make("list", {
   ),
 );
 
+const accountChoiceFlags = {
+  account: Flag.String("account").pipe(
+    Flag.withDescription("Account name or id to start on."),
+    Flag.optional,
+  ),
+  pool: Flag.String("pool").pipe(
+    Flag.withDescription("Name or id of the pool to follow."),
+    Flag.optional,
+  ),
+};
+
+const accountChoiceArgs = (flags: {
+  account: Option.Option<string>;
+  pool: Option.Option<string>;
+}) => ({
+  ...(Option.isSome(flags.account) && { account: flags.account.value }),
+  ...(Option.isSome(flags.pool) && { pool: flags.pool.value }),
+});
+
 const threadStartCommand = Command.make("start", {
   ...projectLocationFlags,
+  ...accountChoiceFlags,
   project: Argument.String("project").pipe(
     Argument.withDescription("Project id or a path inside the project, such as ."),
   ),
@@ -1216,6 +1242,7 @@ const threadStartCommand = Command.make("start", {
             "t3_thread_launch",
             {
               projectId: project.id,
+              ...accountChoiceArgs(flags),
               title,
               ...(flags.generateTitle || launch.generateTitle ? { generateTitle: true } : {}),
               message,
@@ -1483,6 +1510,7 @@ const threadShowCommand = Command.make("show", {
 
 const threadHandoffCommand = Command.make("handoff", {
   ...projectLocationFlags,
+  ...accountChoiceFlags,
   file: Flag.String("file").pipe(
     Flag.withDescription("The handoff file the thread's agent wrote. Relative to this directory."),
   ),
@@ -1553,6 +1581,7 @@ const threadHandoffCommand = Command.make("handoff", {
             {
               threadId,
               file,
+              ...accountChoiceArgs(flags),
               ...(title === undefined ? {} : { title }),
               ...(environment === undefined ? {} : { targetEnvironmentId: environment }),
               ...(targetProjectId === undefined ? {} : { targetProjectId }),
@@ -1571,6 +1600,7 @@ const ThreadConfigured = Schema.Struct({ sequence: NonNegativeInt });
 
 const threadConfigureCommand = Command.make("configure", {
   ...projectLocationFlags,
+  ...accountChoiceFlags,
   thread: threadArgument,
   provider: providerFlag,
   model: Flag.String("model").pipe(
@@ -1590,10 +1620,14 @@ const threadConfigureCommand = Command.make("configure", {
       yield* withThreadTools(
         flags,
         Effect.fn("cli.thread.configure")(function* (tools) {
-          if (modelSelection !== undefined) {
+          if (
+            modelSelection !== undefined ||
+            Option.isSome(flags.account) ||
+            Option.isSome(flags.pool)
+          ) {
             yield* tools.call(
               "t3_thread_configure",
-              { threadId, modelSelection },
+              { threadId, ...accountChoiceArgs(flags), ...(modelSelection && { modelSelection }) },
               ThreadConfigured,
             );
           }

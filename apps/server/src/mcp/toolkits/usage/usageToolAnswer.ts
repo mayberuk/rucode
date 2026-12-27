@@ -1,5 +1,8 @@
 import {
   OrchestratorMcpFailure,
+  type AccountKey,
+  type AccountPoolBook,
+  type AccountPoolKey,
   ThreadId,
   USAGE_GROUP_NONE,
   USAGE_GROUP_OTHER,
@@ -27,11 +30,7 @@ import {
   type AccountFleetAccount,
   type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
-import {
-  canThreadSwitch,
-  forecastSwitchingCoverage,
-  threadAccountChipData,
-} from "@t3tools/shared/accountSwitching";
+import { canThreadSwitch, threadAccountChipData } from "@t3tools/shared/accountSwitching";
 import {
   forecastPoolCoverage,
   headroomAt,
@@ -42,12 +41,14 @@ import {
   pickPauseCandidate,
   resetPeriod,
 } from "@t3tools/shared/usageInsights";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { AccountPoolStore } from "../../../accounts/pools/AccountPoolStore.ts";
 import * as AccountRegistry from "../../../accounts/AccountRegistry.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PluginCards from "../../../pluginCards/core/PluginCards.ts";
@@ -108,8 +109,67 @@ const toolAccount = (
   activeSessions: reading?.activeSessions ?? 0,
 });
 
-const membersOf = (pool: AccountFleetPool, fleet: AccountFleet) =>
-  fleet.accounts.filter((account) => effectivePoolKey(account) === pool.key);
+function withPoolBook(fleet: AccountFleet, book: AccountPoolBook): AccountFleet {
+  const resolve = poolResolver(book);
+  const members = new Map<AccountPoolKey, Set<AccountKey>>();
+  for (const row of book.memberships) {
+    const pool = resolve(row.poolId);
+    if (row.existence.removed || pool === undefined) continue;
+    const keys = members.get(pool.id) ?? new Set<AccountKey>();
+    keys.add(row.accountKey);
+    members.set(pool.id, keys);
+  }
+  const local = new Map(fleet.accounts.map((account) => [account.key, account]));
+  return {
+    ...fleet,
+    accounts: book.accounts
+      .filter((account) => !account.existence.removed)
+      .map(({ key, provider, owner, settings, existence }) => {
+        const entry = local.get(key);
+        const organizationId = owner === "personal" ? null : owner.slice(4);
+        return {
+          ...entry,
+          key,
+          provider,
+          organizationId,
+          scope: organizationId === null ? "personal" : "work",
+          planKind: organizationId === null ? "individual" : "organization",
+          plan: entry?.plan ?? null,
+          label: settings.name,
+          icon: settings.icon,
+          color: settings.color,
+          createdAt: entry?.createdAt ?? DateTime.makeUnsafe(existence.stamp.at),
+          updatedAt: DateTime.makeUnsafe(settings.stamp.at),
+          poolOverride: entry?.poolOverride ?? null,
+          signIns: entry?.signIns ?? [],
+        };
+      }),
+    pools: book.pools
+      .filter((pool) => !pool.existence.removed)
+      .map(({ id, provider, settings }) => {
+        const organizationId = settings.owner?.startsWith("org:") ? settings.owner.slice(4) : null;
+        return {
+          key: id,
+          provider,
+          scope: organizationId === null ? "personal" : "work",
+          organizationId,
+          name: settings.name,
+          nameUpdatedAt: DateTime.makeUnsafe(settings.stamp.at),
+          accountKeys: [...(members.get(id) ?? [])],
+        };
+      }),
+  };
+}
+
+const membersOf = (pool: AccountFleetPool, fleet: AccountFleet) => {
+  const members = new Set(pool.accountKeys);
+  return fleet.accounts.filter((account) => members.has(account.key));
+};
+
+const poolFleet = (pool: AccountFleetPool, fleet: AccountFleet): AccountFleet => ({
+  ...fleet,
+  accounts: membersOf(pool, fleet).map((account) => ({ ...account, poolOverride: pool.key })),
+});
 
 /** The pause command the dispatch plugin's live summary on this machine offers per initiative. */
 const pauseCommands = Effect.gen(function* () {
@@ -141,7 +201,7 @@ const burningOn = Effect.fn("usageToolAnswer.burning")(function* (
   const burning = pools.flatMap((pool): Array<UsageToolBurning> => {
     const keys = new Set(membersOf(pool, fleet).map((account) => account.key));
     const candidate = pickPauseCandidate(
-      forecastPoolCoverage(pool, fleet, readings, now),
+      forecastPoolCoverage(pool, poolFleet(pool, fleet), readings, now),
       activity,
     );
     const rows = activity.rows.flatMap((row) => {
@@ -391,7 +451,21 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     Effect.mapError(() => failure("orchestration_error", "Unable to read the switching rules.")),
   );
   const snapshot = yield* registry.subscribe().pipe(Stream.runHead);
-  const fleet = mergeAccountFleet(Option.toArray(snapshot));
+  const legacyFleet = mergeAccountFleet(Option.toArray(snapshot));
+  const poolStore = yield* Effect.serviceOption(AccountPoolStore);
+  const poolSnapshot = Option.isSome(poolStore) ? yield* poolStore.value.read : undefined;
+  const fleet =
+    poolSnapshot?.state === "ready" || poolSnapshot?.state === "readOnly"
+      ? withPoolBook(legacyFleet, poolSnapshot.book)
+      : {
+          ...legacyFleet,
+          pools: legacyFleet.pools.map((pool) => ({
+            ...pool,
+            accountKeys: legacyFleet.accounts
+              .filter((account) => effectivePoolKey(account) === pool.key)
+              .map((account) => account.key),
+          })),
+        };
   const pools =
     input.pool === undefined ? fleet.pools : fleet.pools.filter((pool) => pool.key === input.pool);
   if (input.pool !== undefined && pools.length === 0) {
@@ -447,7 +521,7 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     input.pool === undefined
       ? null
       : new Set(membersOf(pools[0]!, fleet).map((account) => account.key));
-  for (const answer of accountsRead.answers) {
+  for (const answer of spendOnly ? [] : accountsRead.answers) {
     for (const week of answer.expiredAllowance ?? []) {
       if (selected && !selected.has(week.accountKey)) continue;
       const key = `${week.accountKey}:${resetPeriod(week.resetsAt)}`;
@@ -464,7 +538,8 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
     pools: spendOnly
       ? null
       : pools.map((pool) => {
-          const coverage = forecastSwitchingCoverage(pool, fleet, readings, settings, now);
+          const scoped = poolFleet(pool, fleet);
+          const coverage = forecastPoolCoverage(pool, scoped, readings, now);
           return {
             poolKey: pool.key,
             name: pool.name,
@@ -473,8 +548,8 @@ export const usageToolAnswer = Effect.fn("usageToolAnswer")(function* (input: Us
             coveredUntil: coverage.coveredUntil,
             gap: coverage.gap,
             headroomAt:
-              percent === undefined ? null : headroomAt(pool, fleet, readings, percent, now),
-            accounts: membersOf(pool, fleet).map((account) =>
+              percent === undefined ? null : headroomAt(pool, scoped, readings, percent, now),
+            accounts: scoped.accounts.map((account) =>
               toolAccount(
                 account,
                 readings.find((reading) => reading.accountKey === account.key),

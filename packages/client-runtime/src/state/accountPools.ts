@@ -298,6 +298,7 @@ export function createAccountPoolAtoms<R, E>(
     fleetAtom,
     sync,
     edit,
+    save,
     refresh,
     permissionAtom: save.permissionAtom,
     undoConversion: command(WS_METHODS.accountsPoolsUndoConversion),

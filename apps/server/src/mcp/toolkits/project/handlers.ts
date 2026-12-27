@@ -22,7 +22,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorRuntimeModeAboveCeilingError,
+} from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -73,6 +76,7 @@ import {
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
 
+const isAccountRefusal = Schema.is(OrchestratorDispatchError);
 const isLaunchRefusal = Schema.is(
   Schema.Union([LaunchFenceHeldError, OrchestratorRuntimeModeAboveCeilingError]),
 );
@@ -665,8 +669,23 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      const explicitInstance =
+        input.modelSelection !== undefined &&
+        input.delegatedFrom === undefined &&
+        input.workflowRun === undefined;
+      const choosing =
+        !replaying && (explicitInstance || input.account !== undefined || input.pool !== undefined);
+      const actor = choosing ? yield* OrchestrationMcp.accountChoiceActor(scope) : "agent";
+      const account = choosing
+        ? yield* OrchestrationMcp.resolveAccountChoice(input, modelSelection, {
+            explicitInstance,
+            person: actor === "user",
+            projectPools: projectSettings?.accountPools,
+          })
+        : {};
       const launchedFrom = McpInvocationContext.callerThread(scope);
       const result = yield* ThreadMessageIntake.launchThread({
+        ...account,
         commandId,
         threadId,
         projectId,
@@ -696,7 +715,7 @@ const launchesThread = McpToolAccess.startsThreads(
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
               },
             }),
-        createdBy: "agent",
+        createdBy: actor,
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
@@ -720,8 +739,11 @@ const launchesThread = McpToolAccess.startsThreads(
           if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
             return dispatchFailure(error);
           }
-          if (error._tag === "ThreadLaunchError" && isLaunchRefusal(error.cause)) {
-            return dispatchFailure(error.cause);
+          if (
+            error._tag === "ThreadLaunchError" &&
+            (isLaunchRefusal(error.cause) || (choosing && isAccountRefusal(error.cause)))
+          ) {
+            return OrchestrationMcp.accountChoiceFailure(dispatchFailure(error.cause));
           }
           return unavailable();
         }),

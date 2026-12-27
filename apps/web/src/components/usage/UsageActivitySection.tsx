@@ -27,7 +27,9 @@ function ActivityRow({
   row,
   lookOf,
   pauseCandidates,
+  neutralBars,
 }: {
+  readonly neutralBars: boolean;
   readonly row: ActivityRowView;
   readonly lookOf: (accountKey: AccountKey) => ActivityAccountLook;
   readonly pauseCandidates: ReadonlySet<string>;
@@ -41,9 +43,9 @@ function ActivityRow({
   return (
     <li
       data-activity-row={row.key}
-      className="grid min-h-10 grid-cols-[minmax(0,1fr)_minmax(3rem,6rem)_minmax(0,14rem)_4.5rem] items-center gap-x-4 border-b border-border/50 px-2 py-1"
+      className="grid min-h-10 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-border/50 px-2 py-1 md:grid-cols-[minmax(0,1fr)_minmax(3rem,6rem)_minmax(0,14rem)_4.5rem]"
     >
-      <span className="flex min-w-0 items-center gap-2 text-sm">
+      <span className="flex min-w-0 items-center gap-2 text-sm max-md:flex-wrap max-md:[&_.truncate]:whitespace-normal max-md:[&_.truncate]:wrap-anywhere">
         {row.consumer === null ? (
           <>
             <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -69,20 +71,34 @@ function ActivityRow({
           </>
         )}
       </span>
-      <span aria-hidden className="flex h-0.5 overflow-hidden rounded-full bg-muted">
+      <span
+        aria-hidden
+        className="flex h-0.5 overflow-hidden rounded-full bg-muted max-md:col-span-2 max-md:row-start-3"
+      >
         {row.shares.map((share) => (
           <span
             key={share.accountKey}
-            className="block h-0.5"
+            className={
+              neutralBars
+                ? "block h-0.5 border-r border-background bg-foreground/75 last:border-0"
+                : "block h-0.5"
+            }
             style={{
               // A row on several accounts splits one bar by its points on each.
               width: `${((share.points ?? 0) / Math.max(total, 100)) * 100}%`,
-              backgroundColor: unknown ? neutralInk(34) : lookOf(share.accountKey).color,
+              backgroundColor: neutralBars
+                ? undefined
+                : unknown
+                  ? neutralInk(34)
+                  : lookOf(share.accountKey).color,
             }}
           />
         ))}
       </span>
-      <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
+      <span
+        dir="auto"
+        className="min-w-0 text-xs text-muted-foreground tabular-nums max-md:col-span-2 max-md:row-start-2 max-md:wrap-anywhere max-md:ps-5.5 md:truncate"
+      >
         {row.shares
           .map((share) => {
             const account = lookOf(share.accountKey).name;
@@ -93,7 +109,7 @@ function ActivityRow({
           })
           .join(" · ")}
       </span>
-      <span className="text-end text-xs text-foreground/80 tabular-nums">
+      <span className="text-end text-xs text-foreground/80 tabular-nums max-md:col-start-2 max-md:row-start-1">
         {row.costPerHourUsd > 0 ? gt`${{ cost: formatUsd(row.costPerHourUsd, locale) }}/h` : null}
       </span>
     </li>
@@ -110,6 +126,7 @@ export function UsageActivitySection({
   environmentIds,
   lookOf,
   pauseCandidates,
+  neutralBars = false,
   footer = null,
 }: {
   readonly activity: UsageFleetView<UsageActivityResult>;
@@ -117,6 +134,7 @@ export function UsageActivitySection({
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
   readonly lookOf: (accountKey: AccountKey) => ActivityAccountLook;
   readonly pauseCandidates: ReadonlySet<string>;
+  readonly neutralBars?: boolean;
   readonly footer?: ReactNode;
 }) {
   const gt = useGT();
@@ -180,6 +198,7 @@ export function UsageActivitySection({
                 row={row}
                 lookOf={lookOf}
                 pauseCandidates={pauseCandidates}
+                neutralBars={neutralBars}
               />
             ))}
           </ul>

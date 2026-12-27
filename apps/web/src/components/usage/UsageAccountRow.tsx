@@ -26,6 +26,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { accountEnvironment } from "../../state/accounts";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { accountRowStatus } from "../settings/accountsSettings.logic";
@@ -101,23 +102,29 @@ function Meter({
   color,
   faded,
   nowMs,
+  showPace,
 }: {
   readonly window: UsageWindowForecast;
   readonly color: string;
   readonly faded: boolean;
   readonly nowMs: number;
+  readonly showPace: boolean;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const server = toServerWindow(window);
   const displayed = usageLimitDisplayPercent(remainingPercent(server), showUsed);
-  const timeLeft = paceRemainingPercent(server, nowMs);
+  const timeLeft = showPace ? paceRemainingPercent(server, nowMs) : null;
   return (
     <span aria-hidden className="relative block h-4">
       <span className="absolute inset-x-0 inset-y-[5px] rounded-full bg-muted" />
       {displayed > 0 ? (
         <span
-          className={cn("absolute inset-y-[5px] left-0 rounded-full", faded && "opacity-40")}
-          style={{ width: `${displayed}%`, backgroundColor: color }}
+          className={cn(
+            "absolute inset-y-[5px] left-0 rounded-full",
+            faded && "opacity-40",
+            !showPace && "bg-foreground/75",
+          )}
+          style={{ width: `${displayed}%`, backgroundColor: showPace ? color : undefined }}
         />
       ) : null}
       {timeLeft === null || faded ? null : (
@@ -149,6 +156,7 @@ export function UsageAccountRow({
   context,
   switching,
   initiallyOpen,
+  firstPool,
   onSignInAgain,
 }: {
   readonly account: AccountFleetAccount;
@@ -164,6 +172,7 @@ export function UsageAccountRow({
   readonly switching: AccountRowSwitching;
   /** Opens expanded and scrolls into view, for a link to this account. */
   readonly initiallyOpen: boolean;
+  readonly firstPool?: string | null;
   readonly onSignInAgain: (target: SignInAgainTarget) => void;
 }) {
   const gt = useGT();
@@ -180,7 +189,8 @@ export function UsageAccountRow({
   const clock = { ...context.clock, locale };
   const nowMs = DateTime.toEpochMillis(context.now);
   const plan = usagePlanName(account);
-  const meterWindow = "window" in state ? state.window : null;
+  const sharedPool = firstPool != null;
+  const meterWindow = !sharedPool && "window" in state ? state.window : null;
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
       ? accountRowStatus(account, context.now, m)
@@ -222,12 +232,24 @@ export function UsageAccountRow({
             </span>
           </span>
           {meterWindow.resetsAt === null ? null : (
-            <span className="shrink-0 text-muted-foreground tabular-nums">
-              {dayClockText(meterWindow.resetsAt, context.now, clock)}
+            <span className="min-w-0 max-w-full text-muted-foreground wrap-anywhere tabular-nums">
+              {firstPool === undefined
+                ? dayClockText(meterWindow.resetsAt, context.now, clock)
+                : m(
+                    accountPoolCopy.accountDetails.resets(
+                      dayClockText(meterWindow.resetsAt, context.now, clock),
+                    ),
+                  )}
             </span>
           )}
         </span>
-        <Meter window={meterWindow} color={account.color} faded={meterWindow.stale} nowMs={nowMs} />
+        <Meter
+          window={meterWindow}
+          color={account.color}
+          faded={meterWindow.stale}
+          nowMs={nowMs}
+          showPace={firstPool === undefined}
+        />
       </UsageWindowContributors>
     );
 
@@ -248,14 +270,14 @@ export function UsageAccountRow({
           ) : null}
           <span
             className={cn(
-              "truncate",
+              "min-w-0 wrap-anywhere",
               signInStatus?.attention ? "text-warning-foreground" : "text-muted-foreground",
             )}
           >
             {signInStatus?.text}
           </span>
           {state.window?.stale ? (
-            <span className="truncate text-muted-foreground">
+            <span className="min-w-0 text-muted-foreground wrap-anywhere">
               {readingStatusText(
                 { kind: "stale", window: state.window },
                 context.now,
@@ -279,7 +301,7 @@ export function UsageAccountRow({
     case "noReading":
       if (switching.next) {
         status = (
-          <span className="truncate text-xs text-muted-foreground">
+          <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
             {gt({ context: "the account new threads start on" })`Next`}
           </span>
         );
@@ -288,8 +310,16 @@ export function UsageAccountRow({
     case "stale":
     case "live":
       status = (
-        <span className="truncate text-xs text-muted-foreground">
-          {readingStatusText(state, context.now, clock, showUsed, m, switching.next)}
+        <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
+          {readingStatusText(
+            state,
+            context.now,
+            clock,
+            showUsed,
+            m,
+            switching.next,
+            firstPool !== undefined,
+          )}
         </span>
       );
       break;
@@ -313,15 +343,27 @@ export function UsageAccountRow({
             )}
           />
           <AccountSwatch icon={account.icon} color={account.color} />
-          <span className="max-w-full shrink-0 truncate text-sm text-foreground">{name}</span>
-          {plan === null ? null : (
-            <span className="truncate text-xs text-muted-foreground">{plan}</span>
-          )}
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            <span dir="auto" className="min-w-0 text-sm text-foreground wrap-anywhere">
+              {name}
+            </span>
+            {plan === null ? null : (
+              <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">{plan}</span>
+            )}
+          </span>
         </button>
-        {middle}
-        <span className="flex min-w-0 justify-end max-md:col-span-2 max-md:justify-start max-md:ps-5.5">
-          {status}
-        </span>
+        {sharedPool ? (
+          <span dir="auto" className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
+            {m(accountPoolCopy.accountDetails.inPool(firstPool))}
+          </span>
+        ) : (
+          <>
+            {middle}
+            <span className="flex min-w-0 justify-end max-md:col-span-2 max-md:justify-start max-md:ps-5.5">
+              {status}
+            </span>
+          </>
+        )}
       </div>
       {open ? (
         <AccountDetail
@@ -376,7 +418,7 @@ function AccountDetail({
   return (
     <div
       id={id}
-      className="grid gap-x-10 gap-y-4 ps-14 pe-2 pt-1 pb-4 md:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]"
+      className="grid min-w-0 gap-x-10 gap-y-4 ps-7 pe-2 pt-1 pb-4 sm:ps-14 md:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]"
     >
       <div className="flex min-w-0 flex-col gap-2">
         {windows.length === 0 ? (

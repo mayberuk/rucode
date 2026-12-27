@@ -1,13 +1,20 @@
+import { useAtomValue } from "@effect/atom-react";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
+  type AccountPoolKey,
   DEFAULT_SERVER_SETTINGS,
+  type AccountProvider,
+  type EnvironmentId,
   type ModelSelection,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { ChevronDownIcon } from "lucide-react";
+import { useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import {
@@ -19,6 +26,9 @@ import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { accountPools } from "../../state/accountPools";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
@@ -29,10 +39,18 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import { useRetainedValue } from "../Sidebar.logic";
+import { Button } from "../ui/button";
+import { useReadTimedOut } from "../usage/UsageSpendView";
+import {
+  accountPoolLabel,
+  projectPoolOptions,
+  resolveDefaultModelSettingsPresentation,
+} from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
 import { useSearchableSetting } from "./settingsSearch";
+import { applyPendingScopedWrites, pendingScopedWritesAtom } from "./scopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -368,6 +386,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       {category === "project" ? (
         <>
           {modelRow}
+          {isProjectScope ? <ProjectPoolSettings /> : null}
           {fallbackRow}
           {workspaceRow}
         </>
@@ -635,6 +654,231 @@ export function WorktreeSubmodulesRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+const POOL_SETTING_KEYS = ["accountPools"] as const;
+const NO_POOL_BOOK = emptyPoolBook();
+
+function ProjectPoolSettings() {
+  const { scope, environments, connectedEnvironments } = useSettingsScope();
+  const sync = useAtomValue(accountPools.fleetAtom);
+  const previousBook = useRetainedValue("project-pools", sync.book);
+  const machines = sync.machines.filter(({ environmentId }) =>
+    scope.environmentIds.includes(environmentId),
+  );
+  const localSnapshot = machines.find(
+    ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "readOnly",
+  )?.snapshot;
+  const displayBook =
+    sync.book ??
+    (localSnapshot && typeof localSnapshot !== "string" ? localSnapshot.book : previousBook);
+  const key = JSON.stringify(scope.members.map(({ environmentId, id }) => [environmentId, id]));
+  const writes = useAtomValue(pendingScopedWritesAtom);
+  const confirmed = applyPendingScopedWrites(
+    environments,
+    writes.filter(({ settledOver }) => settledOver !== undefined),
+  );
+  const current = scope.members.map(({ environmentId, id }) => {
+    const settings = confirmed.find((machine) => machine.environmentId === environmentId)
+      ?.serverConfig?.settings;
+    return settings === undefined
+      ? undefined
+      : (settings.projectSettingsOverrides[id]?.accountPools ?? {});
+  });
+  const retained = useRetainedValue(
+    key,
+    current.every((pools) => pools !== undefined) ? JSON.stringify(current) : null,
+  );
+  const saved =
+    retained === null
+      ? []
+      : (JSON.parse(retained) as Array<Partial<Record<AccountProvider, AccountPoolKey>>>);
+  const offline = scope.environmentIds.some(
+    (id) => !connectedEnvironments.some(({ environmentId }) => environmentId === id),
+  );
+  const loading =
+    !offline &&
+    (machines.length === 0 ||
+      machines.some(
+        ({ snapshot }) =>
+          snapshot === "loading" ||
+          (typeof snapshot !== "string" && snapshot.state === "converting"),
+      ));
+  const timedOut = useReadTimedOut(loading);
+  const failed =
+    !offline &&
+    (timedOut ||
+      (!loading &&
+        machines.some(
+          ({ snapshot }) =>
+            typeof snapshot === "string" ||
+            (snapshot.state !== "ready" && snapshot.state !== "readOnly"),
+        )));
+  return (
+    <>
+      {(["claudeAgent", "codex"] as const).map((provider) => (
+        <ProjectPoolRow
+          key={JSON.stringify([key, provider])}
+          provider={provider}
+          book={displayBook ?? NO_POOL_BOOK}
+          saved={saved.map((entry) => entry[provider])}
+          environmentIds={scope.environmentIds}
+          offline={offline}
+          loading={loading && !timedOut}
+          failed={failed}
+        />
+      ))}
+    </>
+  );
+}
+
+function ProjectPoolRow({
+  provider,
+  book,
+  saved,
+  environmentIds,
+  offline,
+  loading,
+  failed,
+}: {
+  readonly provider: AccountProvider;
+  readonly book: typeof NO_POOL_BOOK;
+  readonly saved: readonly (AccountPoolKey | undefined)[];
+  readonly environmentIds: readonly EnvironmentId[];
+  readonly offline: boolean;
+  readonly loading: boolean;
+  readonly failed: boolean;
+}) {
+  const m = useMessages();
+  const update = useUpdateScopedSettings();
+  const [failedToSave, setFailedToSave] = useState(false);
+  const { value, options } = projectPoolOptions(book, provider, saved);
+  const copy = accountPoolCopy.projectSettings;
+  const title = m(provider === "claudeAgent" ? copy.claudePool : copy.codexPool);
+  const inherit = m(copy.sameAsMachine);
+  const optionLabel = (option: (typeof options)[number]) =>
+    option.label ?? accountPoolLabel(book, option.value, provider);
+  const inheritedPool =
+    offline && value === null
+      ? projectPoolOptions(
+          book,
+          provider,
+          environmentIds.map(
+            (environmentId) =>
+              book.machineDefaults.find(
+                (row) => row.environmentId === environmentId && row.provider === provider,
+              )?.poolId,
+          ),
+        ).value
+      : null;
+  const selected = options.find((option) => option.value === (value ?? inheritedPool));
+  const selectedLabel = selected
+    ? optionLabel(selected)
+    : value === undefined
+      ? m(msg({ context: "values differ across targets" })`Mixed`)
+      : inherit;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={POOL_SETTING_KEYS}
+      settingField={provider}
+      className="[&_svg.lucide-layers]:text-muted-foreground"
+      mixed={value === undefined}
+      onResetOverride={() => {
+        setFailedToSave(false);
+        update({ accountPools: { [provider]: null } }, { onFailed: () => setFailedToSave(true) });
+      }}
+      title={title}
+      status={
+        failedToSave ? (
+          <span role="alert">{m(accountPoolCopy.errors.editOutcomeUnknown)}</span>
+        ) : null
+      }
+      control={
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:max-w-64">
+          <Select
+            value={value === undefined ? null : value === null ? "inherit" : `pool:${value}`}
+            disabled={offline || loading || failed || options.length === 0}
+            onValueChange={(next) => {
+              if (next === null) return;
+              const poolId =
+                next === "inherit"
+                  ? null
+                  : options.find(({ value }) => `pool:${value}` === next)?.value;
+              if (poolId === undefined) return;
+              setFailedToSave(false);
+              update(
+                { accountPools: { [provider]: poolId } },
+                { onFailed: () => setFailedToSave(true) },
+              );
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={title}
+              className="after:inset-0"
+              icon={
+                <ChevronDownIcon aria-hidden className="size-3.5 text-foreground opacity-100" />
+              }
+            >
+              <SelectValue className="min-w-0 whitespace-normal wrap-anywhere">
+                <span dir="auto" className="block min-w-0 whitespace-normal wrap-anywhere">
+                  {loading && !selected
+                    ? m(accountPoolCopy.page.loading)
+                    : failed && !selected
+                      ? m(accountPoolCopy.page.failed)
+                      : selectedLabel}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem value="inherit">{inherit}</SelectItem>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={`pool:${option.value}`}>
+                  <span dir="auto" className="min-w-0 whitespace-normal wrap-anywhere">
+                    {optionLabel(option)}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {failed ? (
+            <>
+              {selected ? (
+                <span role="alert" className="text-xs text-muted-foreground">
+                  {m(accountPoolCopy.page.failed)}
+                </span>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => accountPools.refresh(appAtomRegistry)}
+              >
+                {m(accountPoolCopy.page.retry)}
+              </Button>
+            </>
+          ) : !offline && !loading && options.length === 0 ? (
+            <>
+              <span className="text-xs text-muted-foreground">{m(accountPoolCopy.page.empty)}</span>
+              <Button
+                size="sm"
+                variant="link"
+                render={
+                  <Link
+                    to="/settings/accounts"
+                    search={{ project: undefined, machine: undefined, checkout: undefined }}
+                  />
+                }
+              >
+                {m(accountPoolCopy.page.title)}
+              </Button>
+            </>
+          ) : null}
+        </div>
       }
     />
   );

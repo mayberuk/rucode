@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
@@ -8,12 +9,14 @@ import type { AccountProvider, EnvironmentId, ProviderInstanceId } from "@t3tool
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { CircleCheckIcon, CopyIcon, ExternalLinkIcon, HourglassIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { isWebUrl } from "@t3tools/shared/url";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { ensureLocalApi } from "../../localApi";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -65,6 +68,7 @@ export function AccountSignInPanel({
   requireFreshFlow,
   cancelStartedFlowOnUnmount,
   allowStart = true,
+  inSequence = false,
   onSignedIn,
 }: {
   readonly environmentId: EnvironmentId;
@@ -75,9 +79,12 @@ export function AccountSignInPanel({
   readonly requireFreshFlow: boolean;
   readonly cancelStartedFlowOnUnmount: boolean;
   readonly allowStart?: boolean;
+  readonly inSequence?: boolean;
   readonly onSignedIn: () => void;
 }) {
   const gt = useGT();
+  const callbackId = useId();
+  const ownerDocument = useOwnerWindow().document;
   const m = useMessages();
   const query = useEnvironmentQuery(
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } }),
@@ -88,7 +95,9 @@ export function AccountSignInPanel({
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, commands);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderAuth, commands);
   const [draft, setDraft] = useState("");
-  const [sentCallback, setSentCallback] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<"code" | "callback" | null>(null);
+  const [unknownAt, setUnknownAt] = useState<number | null>(null);
+  const checked = useStableCallback(() => query.refresh());
   const [opened, setOpened] = useState(false);
   const [pasteInstead, setPasteInstead] = useState(false);
   const [sawFlow, setSawFlow] = useState(false);
@@ -116,7 +125,8 @@ export function AccountSignInPanel({
     const result = await command();
     setPending(false);
     if (result._tag === "Success") return result.value;
-    if (!isAtomCommandInterrupted(result)) {
+    if (inSequence && isAtomCommandOutcomeUnknown(result)) setUnknownAt(query.dataUpdatedAt);
+    else if (!isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setError(thrownErrorMessage(failure, m) ?? gt`Provider sign-in failed. Try again.`);
     }
@@ -136,9 +146,10 @@ export function AccountSignInPanel({
     setPasteInstead(viaPasteSwitch);
     setSawFlow(false);
     setDraft("");
-    setSentCallback(null);
+    setSubmitted(null);
     setOpened(false);
     setStartError(null);
+    setUnknownAt(null);
     return run(() =>
       start({ environmentId, input: { instanceId, callbackMode } }).then((result) => {
         if (result._tag === "Success") adoptStartedFlow(result.value.flowId);
@@ -154,6 +165,7 @@ export function AccountSignInPanel({
       input: { instanceId, callbackMode: readProviderAuthCallbackMode(environmentId) },
     }).then((result) => {
       if (result._tag === "Success") adoptStartedFlow(result.value.flowId);
+      else if (inSequence && isAtomCommandOutcomeUnknown(result)) setUnknownAt(query.dataUpdatedAt);
       else if (!isAtomCommandInterrupted(result))
         setStartError(
           thrownErrorMessage(squashAtomCommandFailure(result), m) ??
@@ -211,6 +223,16 @@ export function AccountSignInPanel({
         .catch(() => undefined);
   }, [browserUrl]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sign-in may settle while the phone is locked
+  useEffect(() => {
+    if (!inSequence) return;
+    const resume = () => {
+      if (ownerDocument.visibilityState === "visible") checked();
+    };
+    ownerDocument.addEventListener("visibilitychange", resume);
+    return () => ownerDocument.removeEventListener("visibilitychange", resume);
+  }, [inSequence, checked, ownerDocument]);
+
   async function openLink(url: string) {
     if (!isWebUrl(url)) {
       setError(gt`This sign-in link is not a web address, so it was not opened.`);
@@ -232,14 +254,14 @@ export function AccountSignInPanel({
 
   async function send(value: string) {
     const trimmed = value.trim();
-    if (!flowId || trimmed.length === 0) return;
+    if (!flowId || pending || trimmed.length === 0) return;
     const callback = isLoopbackCallbackAddress(trimmed);
-    if (callback) setSentCallback(trimmed);
+    setDraft("");
+    setSubmitted(callback ? "callback" : "code");
     const done = await run(() =>
       complete({ environmentId, input: { instanceId, flowId, callbackUrl: trimmed } }),
     );
-    if (done === null) setSentCallback(null);
-    else if (!callback) setDraft("");
+    if (done === null) setSubmitted(null);
   }
 
   async function pasteAddressInstead() {
@@ -266,14 +288,35 @@ export function AccountSignInPanel({
   if (active && !sawFlow) setSawFlow(true);
   else if (!active && phase !== null && phase !== "idle" && sawFlow) setSawFlow(false);
 
-  const finishing = sentCallback !== null && phase === "waiting" && error === null;
-  const flowLost = sawFlow && phase === "idle" && !pending;
+  const finishing =
+    (submitted === "callback" || (inSequence && submitted === "code")) &&
+    phase === "waiting" &&
+    error === null;
+  const unknown =
+    inSequence &&
+    (query.error !== null || (unknownAt !== null && unknownAt === query.dataUpdatedAt));
+  const flowLost = (sawFlow || (unknownAt !== null && !unknown)) && phase === "idle" && !pending;
   const failed =
     startError !== null || phase === "failed" || (phase === "cancelled" && !pending) || flowLost;
   const pasteField =
     browserUrl !== null && interaction?.type === "browser" && interaction.acceptsCallback === true;
   const acceptsAddress =
     provider !== "claudeAgent" || (browserUrl !== null && redirectsToLoopbackHttp(browserUrl));
+
+  if (unknown) {
+    return (
+      <div className="grid gap-2">
+        <p role="alert" className="text-sm wrap-anywhere">
+          {m(accountPoolCopy.errors.editOutcomeUnknown)}
+        </p>
+        {allowStart ? (
+          <Button size="sm" variant="outline" disabled={query.isPending} onClick={checked}>
+            <T>Check again</T>
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   if (query.error && !auth) {
     return (
@@ -291,7 +334,7 @@ export function AccountSignInPanel({
   }
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 gap-3 wrap-anywhere">
       {!failed && (phase === null || phase === "starting" || phase === "idle") ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
@@ -312,7 +355,7 @@ export function AccountSignInPanel({
 
       {failed ? (
         <div className="grid gap-2">
-          <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+          <p role="alert" className="text-sm text-error-foreground [overflow-wrap:anywhere]">
             {startError ?? auth?.message ?? gt`The sign-in did not finish.`}
           </p>
           {allowStart ? (
@@ -332,7 +375,7 @@ export function AccountSignInPanel({
       {phase === "verifying" ? (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
-          {sentCallback !== null ? (
+          {submitted === "callback" ? (
             <T>
               Callback link · finishing sign-in on <Var>{environmentLabel}</Var>
             </T>
@@ -379,9 +422,9 @@ export function AccountSignInPanel({
           ) : null}
           {allowStart ? (
             <Button
-              size="xs"
+              size="xs-multiline"
               variant="ghost-muted"
-              className="w-fit"
+              className="w-fit max-w-full"
               disabled={pending}
               onClick={() => void pasteAddressInstead()}
             >
@@ -394,95 +437,116 @@ export function AccountSignInPanel({
       {phase === "waiting" && browserUrl !== null ? (
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => void openLink(browserUrl)}>
+            <Button
+              size="sm-touch"
+              variant={
+                inSequence && !opened && !draft.trim() && !submitted ? "secondary" : "outline"
+              }
+              onClick={() => void openLink(browserUrl)}
+            >
               <ExternalLinkIcon aria-hidden />
-              <T>
-                Open <Var>{linkLabel(browserUrl, false)}</Var>
-              </T>
+              {inSequence ? (
+                m(accountPoolCopy.addAccount.openSignIn)
+              ) : (
+                <T>
+                  Open <Var>{linkLabel(browserUrl, false)}</Var>
+                </T>
+              )}
             </Button>
             <Button
-              size="icon-sm"
+              size={inSequence ? "sm-touch" : "icon-sm"}
               variant="ghost-muted"
               aria-label={gt`Copy sign-in link`}
               onClick={() => copy(browserUrl)}
             >
-              <CopyIcon />
+              <CopyIcon aria-hidden />
+              {inSequence ? <T>Copy link</T> : null}
             </Button>
           </div>
-          {allowStart && provider === "claudeAgent" && !acceptsAddress && !pasteInstead ? (
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              className="w-fit"
-              disabled={pending}
-              onClick={() => void pasteAddressInstead()}
-            >
-              <T>Browser ended on localhost? Paste the address instead</T>
-            </Button>
-          ) : null}
           {pasteField ? (
             <form
-              className="grid gap-2 text-sm leading-normal"
+              className="grid min-w-0 gap-2 text-sm leading-normal"
               onSubmit={(event) => {
                 event.preventDefault();
                 void send(draft);
               }}
             >
-              <label className="grid gap-1">
+              <label htmlFor={callbackId}>
                 {provider === "claudeAgent" && !pasteInstead
                   ? acceptsAddress
                     ? gt`Paste the code, or the address the browser ended on`
                     : gt`Paste the code`
                   : gt`Address the browser ended on`}
-                <Input
-                  size="sm"
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={draft}
-                  disabled={pending || finishing}
-                  maxLength={16_384}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    // Typing adds one character at a time and must never send a partial address.
-                    const insertedAtOnce = value.length - draft.length > 1;
-                    setDraft(value);
-                    if (insertedAtOnce && acceptsAddress && isCompleteCallbackAddress(value))
-                      void send(value);
-                  }}
-                />
               </label>
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    variant={inSequence ? "contrast" : "default"}
+                    id={callbackId}
+                    size="sm"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={draft}
+                    disabled={pending || finishing}
+                    maxLength={16_384}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      // Typing adds one character at a time and must never send a partial address.
+                      const insertedAtOnce = value.length - draft.length > 1;
+                      if (insertedAtOnce && acceptsAddress && isCompleteCallbackAddress(value))
+                        void send(value);
+                      else setDraft(value);
+                    }}
+                  />
+                </div>
+                {!finishing && (inSequence || draft.trim()) ? (
+                  <Button
+                    type="submit"
+                    size={inSequence ? "sm-touch" : "sm"}
+                    variant={inSequence && draft.trim() ? "secondary" : "outline"}
+                    disabled={pending || !draft.trim()}
+                  >
+                    <T>Continue</T>
+                  </Button>
+                ) : null}
+              </div>
               {finishing ? (
                 <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
                   <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
+                  {submitted === "callback" ? (
+                    <T>
+                      Callback link · finishing sign-in on <Var>{environmentLabel}</Var>
+                    </T>
+                  ) : (
+                    <T>
+                      Finishing sign-in on <Var>{environmentLabel}</Var>…
+                    </T>
+                  )}
+                </p>
+              ) : acceptsAddress ? (
+                <p className="text-xs text-muted-foreground">
                   <T>
-                    Callback link · finishing sign-in on <Var>{environmentLabel}</Var>
+                    If the page didn't load (localhost:…), copy its address from the address bar.
                   </T>
                 </p>
-              ) : (
-                <>
-                  {acceptsAddress ? (
-                    <p className="text-xs text-muted-foreground">
-                      <T>
-                        If the page didn't load (localhost:…), copy its address from the address
-                        bar.
-                      </T>
-                    </p>
-                  ) : null}
-                  {draft.trim() ? (
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="outline"
-                      className="w-fit"
-                      disabled={pending}
-                    >
-                      <T>Continue</T>
-                    </Button>
-                  ) : null}
-                </>
-              )}
+              ) : null}
             </form>
+          ) : null}
+          {allowStart && provider === "claudeAgent" && !acceptsAddress && !pasteInstead ? (
+            <Button
+              size="xs-multiline"
+              variant={inSequence ? "outline" : "ghost-muted"}
+              className="w-fit max-w-full"
+              disabled={pending}
+              onClick={() => void pasteAddressInstead()}
+            >
+              {inSequence ? (
+                gt`Paste the URL from the sign-in tab`
+              ) : (
+                <T>Browser ended on localhost? Paste the address instead</T>
+              )}
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -493,24 +557,26 @@ export function AccountSignInPanel({
         </p>
       ) : null}
 
-      <div className="grid gap-1 border-t border-border/50 pt-4 text-xs text-muted-foreground">
-        {homePath ? (
+      {!inSequence || homePath ? (
+        <div className="grid gap-1 border-t border-border/50 pt-4 text-xs text-muted-foreground">
+          {homePath ? (
+            <p>
+              <T>
+                New folder on <Var>{environmentLabel}</Var>:{" "}
+                <code className="font-mono text-foreground [overflow-wrap:anywhere]">
+                  <Var>{homePath}</Var>
+                </code>
+              </T>
+            </p>
+          ) : null}
           <p>
             <T>
-              New folder on <Var>{environmentLabel}</Var>:{" "}
-              <code className="font-mono text-foreground [overflow-wrap:anywhere]">
-                <Var>{homePath}</Var>
-              </code>
+              RuCode runs the unmodified CLI sign-in on <Var>{environmentLabel}</Var>. RuCode never
+              sees your password.
             </T>
           </p>
-        ) : null}
-        <p>
-          <T>
-            RuCode runs the unmodified CLI sign-in on <Var>{environmentLabel}</Var>. RuCode never
-            sees your password.
-          </T>
-        </p>
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -21,6 +21,7 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { vi } from "vite-plus/test";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import {
   AcpMcpBridgeError,
   type McpToolSession,
@@ -1013,14 +1014,23 @@ it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new th
       message: "Started the fresh thread.",
     };
     const calls: Array<{ readonly tool: string; readonly args: unknown }> = [];
+    const sessionBrowsers: Array<string | undefined> = [];
     const session = vi.fn<typeof mcpToolSession>(() =>
-      Effect.succeed({
-        call: (tool, args) => {
-          calls.push({ tool, args });
-          return tool === "t3_thread_fresh_handoff"
-            ? Effect.succeed({ structuredContent: started })
-            : Effect.die(`unexpected ${tool} call`);
-        },
+      Effect.gen(function* () {
+        const auth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+        if (Option.isNone(auth)) return yield* Effect.die("Expected authenticated CLI session");
+        const active = yield* auth.value.listSessions().pipe(Effect.orDie);
+        const cli = active.filter(({ client }) => client.label === "t3 thread cli");
+        assert.strictEqual(cli.length, 1);
+        sessionBrowsers.push(cli[0]!.client.browser);
+        return {
+          call: (tool, args) => {
+            calls.push({ tool, args });
+            return tool === "t3_thread_fresh_handoff"
+              ? Effect.succeed({ structuredContent: started })
+              : Effect.die(`unexpected ${tool} call`);
+          },
+        };
       }),
     );
     const handoff = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) =>
@@ -1075,8 +1085,10 @@ it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new th
         "environment-laptop",
         "--project",
         " project-laptop ",
+        "--pool",
+        "Travel pool",
       ],
-      { T3CODE_THREAD_ID: "thread-src" },
+      { T3CODE_THREAD_ID: "thread-src", RUCODE_AGENT_SESSION: "1" },
     );
     assert.deepStrictEqual(calls.at(-1), {
       tool: "t3_thread_fresh_handoff",
@@ -1085,9 +1097,15 @@ it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new th
         file: path.join(cwd, "handoff.md"),
         targetEnvironmentId: "environment-laptop",
         targetProjectId: "project-laptop",
+        pool: "Travel pool",
       },
     });
 
+    assert.deepStrictEqual(sessionBrowsers, [
+      "RuCode terminal CLI",
+      "RuCode terminal CLI",
+      undefined,
+    ]);
     const sessions = session.mock.calls.length;
     for (const env of [{}, { T3CODE_THREAD_ID: "  " }]) {
       const error = yield* handoff(["--file", "handoff.md"], env).pipe(Effect.flip);
@@ -1135,6 +1153,8 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
       "gpt-5.5",
       "--option",
       "reasoningEffort=high",
+      "--account",
+      "Personal spare",
       "--base-dir",
       baseDir,
     ]).pipe(
@@ -1159,6 +1179,7 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
     assert.deepStrictEqual(calls, [
       {
         threadId,
+        account: "Personal spare",
         modelSelection: {
           instanceId: "codex",
           model: "gpt-5.5",
@@ -1447,6 +1468,14 @@ it.live("start binds an existing checkout and records its branch", () =>
         JSON.stringify({ threadId, projectId, runId }),
       );
     }
+    yield* start(["--account", "Personal spare", "--pool", "Travel pool"]);
+    assert.deepStrictEqual(launches.at(-1), {
+      projectId,
+      title: "Inspect this checkout",
+      message: "Inspect this checkout",
+      account: "Personal spare",
+      pool: "Travel pool",
+    });
     yield* start(["--existing-worktree", worktree, "--branch", "other"]);
     assert.deepStrictEqual(launches.at(-1)?.workspaceStrategy, {
       type: "existing_worktree",

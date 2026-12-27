@@ -1,4 +1,8 @@
 import {
+  AccountKey,
+  AccountPoolKey,
+  DEFAULT_KEEP,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -8,11 +12,14 @@ import {
   type UsageLimitSourceSnapshot,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   poolSources,
   resolveThreadDetailsLimits,
+  threadDetailsAccount,
   usageEstimateSplit,
 } from "./ThreadDetailsUsage.logic";
 
@@ -283,5 +290,76 @@ describe("usageEstimateSplit", () => {
     expect(usageEstimateSplit(estimate([{ ...window, buckets: [] }]), instanceId, "alpha")).toEqual(
       new Map(),
     );
+  });
+});
+
+it("shows the pinned account, its wait, and the recorded project pool after replacement", () => {
+  const accountKey = AccountKey.make("spare");
+  const source = AccountPoolKey.make("old-team");
+  const poolId = AccountPoolKey.make("new-team");
+  const environmentId = EnvironmentId.make("studio");
+  const stamp = { at: 0, by: environmentId };
+  const settings = { owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp };
+  expect(
+    threadDetailsAccount(
+      {
+        book: {
+          ...emptyPoolBook(),
+          pools: [
+            {
+              id: source,
+              provider: "claudeAgent",
+              settings: { ...settings, name: "Old team" },
+              existence: { removed: true, replacedBy: poolId, stamp },
+            },
+            {
+              id: poolId,
+              provider: "claudeAgent",
+              settings: { ...settings, name: "New team" },
+              existence: { removed: false, replacedBy: null, stamp },
+            },
+          ],
+          accounts: [
+            {
+              key: accountKey,
+              provider: "claudeAgent",
+              kind: "plan",
+              owner: "personal",
+              existence: { removed: false, stamp },
+              settings: { name: "Spare Claude", icon: "house", color: "#135790", stamp },
+            },
+          ],
+        },
+        thread: {
+          accountChoice: { _tag: "pinned", accountKey },
+          accountPool: { poolId: source, from: "project" },
+        },
+        environmentId,
+        provider: "claudeAgent",
+        parentPoolId: null,
+        projectPoolId: null,
+        currentAccountKey: accountKey,
+        lastRunEndedAt: null,
+        choiceMadeAt: null,
+        backgroundWork: false,
+        midTurnLimit: null,
+        model: null,
+        signIns: [],
+        readings: [],
+        turnedOff: new Set(),
+        withoutModel: new Set(),
+        withoutMemory: new Set(),
+        now: DateTime.makeUnsafe(now),
+      },
+      "Studio",
+      () => "",
+      () => "Unknown account",
+    ),
+  ).toEqual({
+    account: "Spare Claude",
+    afterThat: "This thread waits for Spare Claude",
+    accountState: "Pinned",
+    pool: "New team",
+    poolSource: "Project default",
   });
 });

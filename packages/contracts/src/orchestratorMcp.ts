@@ -127,7 +127,17 @@ export const OrchestratorMcpModelSelection = Schema.Any.check(
   Schema.makeFilter(() => true, { toJsonSchema: () => OrchestratorMcpModelSelectionJsonSchema }),
 ).pipe(Schema.decodeTo(ModelSelection, SchemaTransformation.passthrough({ strict: false })));
 
+export const orchestratorMcpAccountFields = {
+  account: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Account name or id to start on until its keep amount.",
+  }),
+  pool: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Name or id of the pool to follow.",
+  }),
+};
+
 export const OrchestratorMcpTarget = Schema.Struct({
+  ...orchestratorMcpAccountFields,
   providerInstanceId: Schema.optional(
     ProviderInstanceId.annotate({
       description: "Provider instance id from `orchestrator_capabilities`.",
@@ -1070,6 +1080,7 @@ export const OrchestratorMcpThreadHandoffResult = Schema.Struct({
 export type OrchestratorMcpThreadHandoffResult = typeof OrchestratorMcpThreadHandoffResult.Type;
 
 export const OrchestratorMcpThreadFreshHandoffInput = Schema.Struct({
+  ...orchestratorMcpAccountFields,
   file: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)).annotate({
     description:
       "Path of the handoff file you wrote: absolute, or relative to the thread's checkout.",

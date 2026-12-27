@@ -28,6 +28,9 @@ import {
   type RefObject,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { modelAccountLine } from "@t3tools/client-runtime/state/accountMenu";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
+import { missingModelInstances } from "../../state/accountSwitching";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
@@ -364,6 +367,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   terminalOpen: boolean;
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
+  accountInput?: import("./ComposerAccountMenu").ComposerAccount["input"] | undefined;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
@@ -384,7 +388,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     keybindings: providedKeybindings,
     modelOptionsByInstance,
     instanceEntries,
-    getModelDisabledReason,
+    accountInput,
     onInstanceModelChange,
     onToggleModel,
     onRequestClose,
@@ -531,6 +535,45 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
   };
 
+  const accountLines = new Map<string, { text: string; disabled: boolean }>();
+  if (accountInput) {
+    for (const entry of instanceEntries) {
+      if (entry.driverKind !== accountInput.provider) continue;
+      for (const option of modelOptionsByInstance.get(entry.instanceId) ?? []) {
+        const model = option.slug;
+        const line = modelAccountLine({
+          ...accountInput,
+          model,
+          withoutModel: missingModelInstances(instanceEntries, model),
+        });
+        const key = modelPickerModelKey(entry.instanceId, model);
+        if (line._tag === "runsOn") {
+          accountLines.set(key, {
+            text: messages(
+              accountPoolCopy.modelPicker.runsOn(
+                line.name ?? messages(accountPoolCopy.page.account),
+              ),
+            ),
+            disabled: false,
+          });
+        } else if (line._tag === "unavailable") {
+          const disabled = line.reason === "pinnedModelMissing";
+          const text =
+            line.reason === "pinnedModelMissing"
+              ? accountPoolCopy.modelPicker.pinnedModelMissing(
+                  line.name ?? messages(accountPoolCopy.page.account),
+                  option.name,
+                )
+              : accountPoolCopy.waitingBox.reasons[line.reason];
+          accountLines.set(key, { text: messages(text), disabled });
+        }
+      }
+    }
+  }
+  const getModelDisabledReason = (id: ProviderInstanceId, slug: string) => {
+    const line = accountLines.get(modelPickerModelKey(id, slug));
+    return line?.disabled ? line.text : (props.getModelDisabledReason?.(id, slug) ?? null);
+  };
   const handleModelSelect = (
     modelSlug: string,
     instanceId: ProviderInstanceId,
@@ -906,6 +949,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
   );
   const modelListExtraData = {
+    accountLines,
     badgedInstanceIds,
     badgeTextByInstanceId,
     favoritesSet,
@@ -1235,6 +1279,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     index={index}
                     slug={model.slug}
                     name={model.name}
+                    accountLine={accountLines.get(modelKey)?.text}
                     subProvider={model.subProvider}
                     instanceId={model.instanceId}
                     driverKind={model.driverKind}

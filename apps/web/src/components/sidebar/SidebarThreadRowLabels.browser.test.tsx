@@ -1,9 +1,15 @@
 import "~/index.css";
 
-import { secondTick } from "@t3tools/client-runtime/clock";
-import { RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
+import { AccountKey, EnvironmentId, RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
+import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { accountPools } from "../../state/accountPools";
 import { makeThreadFixture } from "../../test-fixtures";
 import { act, fakeTimers, render } from "../../../test/render";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -147,4 +153,57 @@ describe("SidebarThreadRow watcher label", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(labels(screen.container)).toEqual(["CI · 15m"]);
   });
+});
+
+const waitKey = AccountKey.make("spare-key");
+const stamp = { at: 0, by: EnvironmentId.make("sidebar-machine") };
+const waitBook = {
+  ...emptyPoolBook(),
+  accounts: [
+    {
+      key: waitKey,
+      provider: "claudeAgent",
+      kind: "plan",
+      owner: "personal",
+      existence: { removed: false, stamp },
+      settings: { name: "Spare Claude", icon: "house", color: "#135790", stamp },
+    },
+  ],
+} as const;
+
+it("uses the status slot for the waiting account and reset, then clears it on resume", async () => {
+  const atLocal = (hour: number, minute: number) => new Date(2026, 11, 22, hour, minute);
+  using _minute = vi
+    .spyOn(minuteTick, "getSnapshot")
+    .mockReturnValue(atLocal(10, 30).toISOString().slice(0, 16));
+  const sync = syncPoolBooks([
+    { environmentId: stamp.by, snapshot: { state: "ready", book: waitBook, conversion: null } },
+  ]);
+  const registry = AtomRegistry.make({
+    initialValues: [[accountPools.fleetAtom, sync, { skipInitialRun: true }]],
+  });
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const withPools = (thread: ReturnType<typeof makeThreadFixture>) => (
+    <RegistryContext.Provider value={registry}>{row(thread)}</RegistryContext.Provider>
+  );
+  const waiting = makeThreadFixture({
+    title: "Retry the export",
+    accountWait: {
+      reason: "pinnedLimit",
+      accountKey: waitKey,
+      until: DateTime.makeUnsafe(atLocal(11, 15)),
+      canSpendKept: false,
+    },
+  });
+  await using screen = await render(withPools(waiting));
+  const label = "Sends when Spare Claude is back, 11:15";
+  await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Retry the export, Waiting", exact: true }))
+    .toHaveAccessibleDescription(label);
+
+  await screen.rerender(
+    withPools(makeThreadFixture({ title: waiting.title, latestRun: run(null) })),
+  );
+  await expect.element(screen.getByText(/Spare Claude/)).not.toBeInTheDocument();
 });
