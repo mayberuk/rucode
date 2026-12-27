@@ -243,7 +243,7 @@ function nowLine(
         return line(WrenchIcon, resolve(msg("The main agent fixes it next")));
       if (choice !== undefined)
         return line(WrenchIcon, resolve(msg("The main agent carries on next")));
-      // No question was raised, so nobody else has been asked.
+      // No question was raised, so there is no decision to wait for.
       if (loop.asked?.decision == null)
         return line(
           CircleStopIcon,
@@ -252,9 +252,7 @@ function nowLine(
       const startedAt = loop.asked?.at ?? loop.startedAt;
       return line(
         MessageSquareIcon,
-        view.withAgent
-          ? resolve(msg("Another agent is deciding what to do next"))
-          : resolve(msg("The fix is waiting for a decision")),
+        resolve(msg("The fix is waiting for a decision")),
         fixMinutesLabel(fixLoopMinutes({ ...loop, startedAt, endedAt: null }, now), resolve),
       );
     }

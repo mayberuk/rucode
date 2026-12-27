@@ -13511,7 +13511,6 @@
   "3d4b84ff1937d255": "The main agent fixes it next",
   "7b1144e3ada83fb9": "The main agent carries on next",
   "077696ed9993d45a": "The fix is stuck. The main agent has to decide what to do next.",
-  "42f5b78af7d77a8c": "Another agent is deciding what to do next",
   "d4c005af7411e4ea": "The fix is waiting for a decision",
   "749cae3b42e7b9fa": "The review’s results could not be read, so the fix could not start.",
   "51984e1031469559": "The fix could not start.",

@@ -572,19 +572,13 @@ const CASES: ReadonlyArray<Case> = [
     lines: [work, sentence, "Try 1, still there · 89 min", "Try 2, fixing now · 1 h 52 min"],
   },
   {
-    state: "another agent decides",
+    state: "a long wait for a decision",
     loop: step({
       state: "asked",
       faults: twoFailed,
       asked: { ...askedNow, at: "2026-12-05T08:30:00Z" },
     }),
-    inbox: inbox([]),
-    lines: [
-      work,
-      sentence,
-      ...twoFailedLines,
-      "Another agent is deciding what to do next · 1 h 30 min",
-    ],
+    lines: [work, sentence, ...twoFailedLines, "The fix is waiting for a decision · 1 h 30 min"],
   },
   {
     state: "waits for the person",
@@ -785,11 +779,10 @@ const CASES: ReadonlyArray<Case> = [
       asked: { ...askedNow, reason: "no-start" },
       faults: [bug([], { kind: "review-timed-out", text: "" })],
     }),
-    inbox: inbox([]),
     lines: [
       work,
       "The review ran out of time, so nothing was checked.",
-      "Another agent is deciding what to do next · under a minute",
+      "The fix is waiting for a decision · under a minute",
     ],
   },
   {
@@ -962,17 +955,9 @@ it("keeps live status text readable in every built-in appearance", async () => {
   }
 });
 
-it("says another agent decides once the person's list is read without the question", async () => {
-  using _view = setup(inbox([]));
-  await using screen = await render(card(asked));
-  await expect
-    .element(screen.getByText("Another agent is deciding what to do next · 2 min", { exact: true }))
-    .toBeVisible();
-  expect(screen.getByRole("link").elements()).toEqual([]);
-});
-
 it.each([
   ["loading", null],
+  ["read without the question", inbox([])],
   ["missing", "missing"],
   ["failed", "failed"],
   ["unknown", { ...inbox(), asOf: null }],
@@ -992,7 +977,7 @@ it("says the fix is stuck when no question could be raised", async () => {
   await expect
     .element(screen.getByRole("status"))
     .toHaveTextContent("The fix is stuck. The main agent has to decide what to do next.");
-  expect(screen.container.textContent).not.toContain("Another agent");
+  expect(screen.container.textContent).not.toContain("waiting for a decision");
   expect(screen.getByRole("link").elements()).toEqual([]);
 });
 
@@ -1000,7 +985,7 @@ it("keeps Answer on a question past its deadline", async () => {
   using _view = setup({ ...inbox([]), parked: [{ ...question, parkedAt: askedAt }] });
   await using screen = await render(card(asked));
   await expect.element(screen.getByRole("link", { name: "Answer" })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Another agent");
+  expect(screen.container.textContent).not.toContain("waiting for a decision");
 });
 
 const DISPATCH_WORDS = "its review has no answer: the reviewer settled as deadline";
@@ -1238,8 +1223,8 @@ it.each([
   [
     "es",
     asked,
-    "Otro agente está decidiendo qué hacer ahora",
-    "Otro agente está decidiendo qué hacer ahora · 2 min",
+    "La corrección está esperando una decisión",
+    "La corrección está esperando una decisión · 2 min",
   ],
   [
     "sv",
@@ -1308,12 +1293,5 @@ it("announces a changed try or moment once without reading the passing minutes",
   const reviewing = [{ ...asked.faults[0]!, tries: [attempt({ state: "reviewing" })] }];
   await screen.rerender(card(loop({ faults: reviewing })));
   await screen.rerender(card(asked));
-  // The list is first asked for once the fix waits on an answer.
-  await expect
-    .poll(() => changes)
-    .toEqual([
-      "Try 2, reviewer checking",
-      "The fix is waiting for a decision",
-      "Another agent is deciding what to do next",
-    ]);
+  expect(changes).toEqual(["Try 2, reviewer checking", "The fix is waiting for a decision"]);
 });
