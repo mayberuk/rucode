@@ -154,6 +154,13 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
         (record.doneBy ?? undefined) !== doneBy
       )
         notDone.push("This call repeated an earlier launch, whose record stays as it was.");
+      if (driverDoneBy !== undefined && record.doneBy != null && record.launcherThreadId !== null) {
+        const launcher = yield* threads
+          .getThreadShell(record.launcherThreadId)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (launcher === null || launcher?.deletedAt != null)
+          notDone.push("The launching thread is not on this machine, so it will not sleep.");
+      }
       const tidying = yield* Effect.serviceOption(LauncherTidying.LauncherTidying);
       if (Option.isSome(tidying)) yield* tidying.value.launched(thread.id, record);
     }

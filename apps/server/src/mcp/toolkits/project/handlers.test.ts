@@ -1629,9 +1629,28 @@ it.effect("a timed launch from a linked machine keeps the remote planner's machi
       doneBy: expectedTime,
       recorded: true,
       filed: false,
-      notDoneReason: null,
+      notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
     });
     expect(launch.dispatched).toEqual([]);
+  }),
+);
+
+it.effect("a timed launch explains when the named launcher is missing", () =>
+  Effect.gen(function* () {
+    const launcherThreadId = ThreadId.make("thread:missing-planner");
+    const launch = yield* launchForInitiative(
+      { callerThread: launcherThread, threadGroups: true, coordinatorStore: true },
+      {
+        driverDoneBy: expectedTime,
+        initiative: { initiativeId: "rucode-small-fixes", launcherThreadId },
+      },
+    );
+    expect(launch.result?.launchRecord).toMatchObject({
+      launcherThreadId,
+      doneBy: expectedTime,
+      recorded: true,
+      notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
+    });
   }),
 );
 
