@@ -6,9 +6,11 @@ import {
   type ThreadAccountChoice,
   type ServerProvider,
   AccountPoolKey,
+  CommandId,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   MessageId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -27,6 +29,7 @@ import {
   type UsageAccountReading,
   type UsageWindowForecast,
 } from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -37,7 +40,12 @@ import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
+import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -237,6 +245,7 @@ const layerFor = (input: {
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly prepare?: ClaudePoolMemory.ClaudePoolMemory["Service"]["prepare"];
   readonly instances?: ServerSettingsValue["providerInstances"];
+  readonly machineSwitchOff?: boolean;
 }) =>
   AccountTurnPlanner.layerWithServices.pipe(
     Layer.provide(
@@ -276,7 +285,12 @@ const layerFor = (input: {
           }),
       }),
     ),
-    Layer.provide(ServerSettings.layerTest({ providerInstances: input.instances ?? {} })),
+    Layer.provide(
+      ServerSettings.layerTest({
+        providerInstances: input.instances ?? {},
+        accountSwitching: { automatic: !input.machineSwitchOff },
+      }),
+    ),
     Layer.provide(
       Layer.succeed(AccountSwitchingState.AccountSwitchingState, {
         snapshot: Effect.succeed({
@@ -285,6 +299,7 @@ const layerFor = (input: {
           providers: input.providers ?? [],
           readings: input.readings,
           settings: input.settings ?? DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+          ...(input.machineSwitchOff && { machineSwitchDecides: true }),
           readAt: now,
         }),
         refresh: () => Effect.die("The planner never asks the state to refresh."),
@@ -2086,4 +2101,90 @@ it.effect.each([99, 100])(
         );
       }),
     ),
+);
+
+const workProject = ProjectId.make("project:work");
+const adapterFor = (instanceId: ProviderInstanceId) =>
+  ({
+    instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("The effect worker is off, so no provider session opens"),
+  }) as ProviderAdapter.ProviderAdapter["Service"];
+
+it.effect("with the switch off, work created on a personal login is refused until a yes", () =>
+  withPlanner(layerFor({ readings: [], machineSwitchOff: true }), () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      const send = (id: string) =>
+        orchestrator.dispatch({
+          ...by,
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          messageId: MessageId.make(id),
+          text: "Start",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Work",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* send("first");
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.accountPool, { poolId: otherPoolKey, from: "project" });
+      assert.equal(thread.providerInstanceId, mainInstance);
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("yes"),
+        choice: { _tag: "picked", accountKey: mainKey },
+        crossings: [
+          {
+            target: { _tag: "account", accountKey: mainKey },
+            fromOwner: "org:work",
+            toOwner: "personal",
+          },
+        ],
+      });
+      yield* send("second");
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        runs.map((run) => [run.status, run.providerInstanceId]),
+        [
+          ["failed", mainInstance],
+          ["starting", mainInstance],
+        ],
+      );
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-turn-planner" },
+          ProviderAdapterRegistry.layerFromAdapters([
+            adapterFor(mainInstance),
+            adapterFor(workInstance),
+          ]),
+          {
+            databaseLayer: SqlitePersistence.layerMemory,
+            runEffectWorker: false,
+            settings: {
+              projectSettingsOverrides: {
+                [workProject]: { accountPools: { codex: otherPoolKey } },
+              },
+            },
+          },
+        ),
+      ),
+    ),
+  ),
 );

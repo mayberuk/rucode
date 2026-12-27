@@ -226,6 +226,12 @@ export class AccountTurnPlannerSlot extends Context.Reference<{
 }>("t3/accounts/switching/AccountTurnPlannerSlot", { defaultValue: () => ({ current: null }) }) {}
 
 type Snapshot = AccountSwitchingState.AccountSwitchingSnapshot;
+
+const needsYes = (book: Snapshot["book"], thread: PoolThread, accountKey: AccountKey) =>
+  !!thread.accountPool &&
+  crossesOwner(book, accountKey, thread.accountPool.poolId) &&
+  !crossingAccepted(book, thread, { _tag: "account", accountKey });
+
 function binding({ registry, book }: Snapshot, id: ProviderInstanceId) {
   const local = (instanceId: ProviderInstanceId) =>
     book.instances.find(
@@ -675,12 +681,9 @@ const make = Effect.gen(function* () {
           bound.account,
         );
     }
-    if (
-      snapshot.machineSwitchDecides &&
-      !launch.settings.accountSwitching.automatic &&
-      choice._tag !== "pinned" &&
-      choice._tag !== "picked"
-    )
+    const switchOff = snapshot.machineSwitchDecides && !launch.settings.accountSwitching.automatic;
+    const heldPick = switchOff && choice._tag === "picked" ? choice : null;
+    if (switchOff && choice._tag !== "pinned" && !heldPick)
       return {
         ...start(modelSelection.instanceId),
         accountPool,
@@ -726,7 +729,15 @@ const make = Effect.gen(function* () {
       cwd = Option.getOrUndefined(project)?.workspaceRoot ?? null;
     }
     const { plan, instanceId } = yield* choose(
-      { ...turn, thread: { ...turn.thread, accountChoice } },
+      {
+        ...turn,
+        thread: {
+          ...turn.thread,
+          accountChoice: heldPick
+            ? { _tag: "pinned", accountKey: heldPick.accountKey }
+            : accountChoice,
+        },
+      },
       poolId,
       launch,
       cwd,
@@ -745,8 +756,10 @@ const make = Effect.gen(function* () {
     )
       return yield* refusal("signInMismatch", bound.account);
     if (plan.endsChoice) accountChoice = { _tag: "automatic" };
+    if (plan._tag === "wait" && heldPick) accountChoice = heldPick;
+    const pickedCopy = available.signIns.find((s) => s.accountKey === heldPick?.accountKey);
     return {
-      ...start(instanceId ?? modelSelection.instanceId),
+      ...start(instanceId ?? pickedCopy?.instanceId ?? modelSelection.instanceId),
       accountPool,
       ...(accountChoice && { accountChoice }),
       ...(plan._tag === "wait" && { wait: plan.wait }),
@@ -763,15 +776,7 @@ const make = Effect.gen(function* () {
     const error = checkTarget(snapshot, account.provider, mode.accountKey, disabled);
     if (error) return yield* error;
     const pool = startedThreadPool(snapshot.book, thread, account.key);
-    if (
-      pool &&
-      crossesOwner(snapshot.book, mode.accountKey, pool.poolId) &&
-      !crossingAccepted(
-        snapshot.book,
-        { ...thread, accountPool: pool },
-        { _tag: "account", accountKey: mode.accountKey },
-      )
-    )
+    if (needsYes(snapshot.book, { ...thread, accountPool: pool }, mode.accountKey))
       return yield* refusal("crossingNotAccepted", account);
   });
 
@@ -856,6 +861,10 @@ const make = Effect.gen(function* () {
         unpinned = true;
       }
     }
+    const switchOff = snapshot.machineSwitchDecides && !launch.settings.accountSwitching.automatic;
+    // Without this the first turn would end the wait a new thread's used-up pick began.
+    const firstPick = switchOff && choice._tag === "picked" && !lastEnded ? choice : null;
+    if (firstPick) choice = { _tag: "pinned", accountKey: firstPick.accountKey };
     const stored =
       mid && failed && alreadyMoved
         ? yield* ledger.midTurnWait(failed.id).pipe(Effect.orDie)
@@ -916,14 +925,15 @@ const make = Effect.gen(function* () {
     );
     // As before pools, switching off moves a thread only to an account someone named.
     if (
-      snapshot.machineSwitchDecides &&
-      !launch.settings.accountSwitching.automatic &&
+      switchOff &&
       choice._tag !== "pinned" &&
       !(plan._tag === "move" && (plan.cause === "picked" || plan.cause === "returnedAfterReset"))
-    )
-      return mismatch
-        ? { ...assign, _tag: "refuse", error: refusal("signInMismatch", account) }
-        : { ...fields, _tag: "stay" };
+    ) {
+      if (mismatch) return { ...assign, _tag: "refuse", error: refusal("signInMismatch", account) };
+      if (needsYes(book, projected, account.key))
+        return { ...assign, _tag: "refuse", error: refusal("crossingNotAccepted", account) };
+      return { ...fields, _tag: "stay" };
+    }
     if (plan._tag === "wait") {
       if (
         plan.wait.reason === "crossingNeedsYes" &&
@@ -950,7 +960,8 @@ const make = Effect.gen(function* () {
         wait: { reason: "signedOut", accountKey: account.key, until: null, canSpendKept: false },
       };
     const to = plan._tag === "move" ? plan.to.accountKey : account.key;
-    const cause = plan._tag === "move" ? (plan.cause ?? "poolChanged") : "signInLost";
+    const moveCause = plan._tag === "move" ? (plan.cause ?? "poolChanged") : "signInLost";
+    const cause = firstPick && moveCause === "pinned" ? "picked" : moveCause;
     const crossedOwner = book.accounts.find((a) => a.key === to)?.owner !== account.owner;
     const reading = readings.find((r) => r.accountKey === account.key);
     const window = blockingWindows(reading?.windows ?? [])
