@@ -21,16 +21,22 @@ const review = [
   `- Phone: ${image}`,
   "- Data shown: the longest question the server writes, none, and a failed read",
   `- Reader: a fresh agent, on 20261226, at ${seen}`,
+  "- Serious faults: none",
+  "- Small faults left: the last row sits close to the edge",
   "- Five seconds: two merges wait for me, and pressing Merge on either one lands it",
-  "- Verdict: pass",
 ].join("\n");
+const verdictOnly = review.replace(/- S(erious|mall) faults.*\n/g, "").concat("\n- Verdict: pass");
+const withFaults = (...lines) =>
+  review.replace("Serious faults: none", ["Serious faults:", ...lines].join("\n  "));
 const nothing =
   "## UI review\n**No visible change**: the button keeps its look, its handler moved.";
 const run = (now, body, then = now) =>
   evaluate({
     files: changedLines(now),
     body,
+    head: latest,
     filesAt: (commit) => ({ [seen]: changedLines(then), [latest]: changedLines(now) })[commit],
+    contains: (tip, commit) => tip === commit || tip === latest,
   });
 
 test("a UI change needs a review or a stated reason, whatever else the PR text claims", () => {
@@ -45,6 +51,7 @@ test("a UI change needs a review or a stated reason, whatever else the PR text c
 test("each part of the review is required", () => {
   for (const line of review.split("\n").slice(1)) {
     const name = line.slice(2, line.indexOf(":"));
+    if (name === "Small faults left") continue;
     assert.match(
       run(screen, review.replace(line, `- ${name}:`)).message,
       new RegExp(`- ${name}: `),
@@ -64,14 +71,19 @@ test("the way out needs a reason, no verdict beside it and no added text", () =>
   assert.equal(run(screen, `${nothing}\n- Verdict: fail`).ok, false);
 });
 
-test("a verdict other than one pass fails", () => {
+test("a review from before faults were listed needs one passing verdict", () => {
+  assert.equal(run(screen, verdictOnly).ok, true);
+  assert.equal(run(screen, `${review}\n- Verdict: not ready`).ok, false);
   for (const verdict of [
     "fail",
     "pass or fail",
     "fail. No visible change: so what",
     "pass\n- Verdict: fail",
   ])
-    assert.equal(run(screen, review.replace("Verdict: pass", `Verdict: ${verdict}`)).ok, false);
+    assert.equal(
+      run(screen, verdictOnly.replace("Verdict: pass", `Verdict: ${verdict}`)).ok,
+      false,
+    );
 });
 
 test("a UI change after the reader needs a new reader or a reason tied to the latest commit", () => {
@@ -85,13 +97,47 @@ test("a UI change after the reader needs a new reader or a reason tied to the la
   assert.match(run(screen, review.replace(seen, "deadbeef")).message, /Reader: who read it/);
 });
 
+test("a serious fault is open until a later fix was checked against a picture", () => {
+  const fixed = `Fixed in ${latest}, checked by a second agent against the After picture.`;
+  const after = catalog('+  "b": "Merge the page?",');
+  const now = (...lines) => run(after, withFaults(...lines), screen);
+  const url = `https://github.com/o/r/commit/${latest}`;
+  const linked = `Fixed in [${latest}](${url}), checked by B against ${image}`;
+  assert.equal(now(`1. The question is cut off. ${fixed}`, "", `2. No Close. ${linked}`).ok, true);
+  for (const open of [
+    "1. The question is cut off.",
+    `1. The question is cut off. Fixed in ${latest}.`,
+    `1. The question is cut off. Fixed in ${latest}, not checked by anyone against a picture.`,
+    `1. The question is cut off. ${fixed.replace(latest, seen)}`,
+    `1. The question is cut off. Fixed in ${latest}, not yet checked by B against a picture.`,
+    `1. The question is cut off. Fixed in ${latest}, to be checked by B against new pictures.`,
+    `1. No Close. ${fixed} 2. The question is cut off.`,
+    "(2) The question is cut off.",
+    "| The question is cut off | open |",
+    "2. Five seconds: the question is cut off.",
+    "- none, but the question is cut off",
+  ]) {
+    assert.equal(now(open).ok, false, open);
+    assert.match(now(`1. No Close. ${fixed}`, open).message, /is open until/, open);
+  }
+  assert.equal(
+    run(screen, `${withFaults("1. The question is cut off.")}\n- Verdict: pass`).ok,
+    false,
+  );
+  assert.equal(
+    run(screen, `${verdictOnly}\n- Serious faults (1): the question is cut off`).ok,
+    false,
+  );
+  assert.equal(run(screen, `${nothing}\n- Serious faults: the question is cut off`).ok, false);
+});
+
 test("Markdown variations of the same answers are read", () => {
   const written = review
     .replace("## UI review", "### UI review:")
     .replaceAll("\n- ", "\n- [x] ")
-    .replace("Verdict: pass", "**Verdict:** **pass**")
+    .replace("Serious faults: none", "**Serious faults:** **None.**")
     .replace("a failed read", "a failed read\n  After: a refresh, it is the same");
-  assert.equal(run(screen, written).message, run(screen, review).message);
+  assert.equal(run(screen, written).ok, true);
 });
 
 test("in a repository: pictures count, and only commits from upstream's main are exempt", () => {
@@ -117,6 +163,14 @@ test("in a repository: pictures count, and only commits from upstream's main are
     assert.equal(check(picture), false);
     assert.equal(check(picture, read), true);
     assert.equal(check(replaced, read), false);
+    const checked = (commit) =>
+      read.replace(
+        "faults: none",
+        `faults: Blurred. Fixed in ${commit}, checked by B against After`,
+      );
+    assert.equal(check(replaced, checked(replaced)), true);
+    assert.equal(check(picture, checked(base)), false);
+    assert.equal(check(picture, checked(replaced)), false);
 
     const ledger = ".agents/skills/upstream-sync/ledger/2026-12-30.md";
     const sync = commit(ledger, `- Upstream: x main at ${replaced}\n`);
