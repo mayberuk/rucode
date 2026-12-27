@@ -88,9 +88,14 @@ export interface NotesStore {
   ) => Effect.Effect<Note, NoteError>;
   /**
    * Moves the repeat `key`, with the repeats it had collected, to `into` or to whichever note
-   * `into` has joined. Returns that note. Safe to run again after it stopped half way.
+   * `into` has joined. Returns that note. With `requireOpen`, the words can land on the target
+   * while the repeat stays visible because its status changed. Safe to run again after a stop.
    */
-  readonly join: (key: string, into: string) => Effect.Effect<Note, NoteError>;
+  readonly join: (
+    key: string,
+    into: string,
+    options?: { readonly requireOpen: boolean },
+  ) => Effect.Effect<Note, NoteError>;
 }
 
 const KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
@@ -848,7 +853,7 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
       return yield* withAttachments(folder, listed).pipe(Effect.mapError(toNoteError));
     }),
 
-    join: Effect.fn("NotesStore.join")(function* (key, into) {
+    join: Effect.fn("NotesStore.join")(function* (key, into, options) {
       // Not `get`: an update refuses broken front matter, whose raw text would pass for the words.
       const repeat = yield* notes.update(key, () => null);
       const seen = new Set([key]);
@@ -882,7 +887,11 @@ export const make = Effect.fn("NotesIssueTracker.make")(function* (
         const added = [own, ...repeat.also].filter((entry) => !known.has(entry.key));
         return added.length === 0 ? null : { also: [...note.also, ...added] };
       });
-      yield* notes.update(key, (note) => (note.joined === target ? null : { joined: target }));
+      yield* notes.update(key, (note) =>
+        note.joined === target || (options?.requireOpen && note.status !== "open")
+          ? null
+          : { joined: target },
+      );
       return kept;
     }, Semaphore.withPermit(joining)),
   };

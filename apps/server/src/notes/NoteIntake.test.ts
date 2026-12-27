@@ -163,10 +163,15 @@ const setup = Effect.gen(function* () {
     now: () => DateTime.toDateUtc(DateTime.makeUnsafe(time.at)),
   });
   const written = yield* Queue.unbounded<Note>();
+  const hooks: { beforeJoin?: (key: string) => Effect.Effect<unknown, NoteError> } = {};
   const observed: NotesDriver.NotesStore = {
     ...notes,
     update: (key, change) =>
       notes.update(key, change).pipe(Effect.tap((note) => Queue.offer(written, note))),
+    join: (...args) =>
+      Effect.suspend(() => hooks.beforeJoin?.(args[0]) ?? Effect.void).pipe(
+        Effect.andThen(notes.join(...args)),
+      ),
   };
   const calls: Array<NoteWriteUpGenerationInput> = [];
   const model: { answer: Answer | null } = { answer: () => Effect.succeed(problem) };
@@ -242,6 +247,7 @@ const setup = Effect.gen(function* () {
     path,
     folder,
     notes,
+    hooks,
     time,
     calls,
     model,
@@ -600,6 +606,36 @@ describe("NoteIntake", () => {
     }).pipe(Effect.provide(layerServer)),
   );
 
+  it.effect("keeps a repeat visible when it is picked up during an automatic join", () =>
+    Effect.gen(function* () {
+      const { model, notes, hooks, startServer, filled, stored } = yield* setup;
+      const older = yield* stored("The sidebar flickers", "2039-12-01T00:00:00.000Z", {
+        writeUp: problemLines,
+      });
+      const picked = { threadId: ThreadId.make("thread:work") };
+      hooks.beforeJoin = (key) => notes.update(key, () => ({ status: "picked-up", picked }));
+      model.answer = () => Effect.succeed({ ...problem, repeatOf: older.key });
+      const intake = yield* startServer;
+      const said = "The sidebar flickers again";
+      const { key, created } = yield* intake.add({ said, flag: false, by: "user" });
+
+      assert.deepInclude(yield* filled(key), {
+        said,
+        status: "picked-up",
+        picked,
+        joined: null,
+        writeUp: problemLines,
+      });
+      assert.sameMembers(
+        (yield* notes.list).map((note) => note.key),
+        [key, older.key],
+      );
+      assert.deepStrictEqual((yield* notes.get(older.key)).also, [
+        { key, text: said, source: null, at: created },
+      ]);
+    }).pipe(Effect.provide(layerServer)),
+  );
+
   it.effect("marks only a fixed problem reported after it was closed for the check", () =>
     Effect.gen(function* () {
       const { model, notes, time, startServer, filled, stored } = yield* setup;
@@ -833,26 +869,37 @@ describe("NoteIntake", () => {
         { status: "closed" },
         true,
       );
+      const picked = yield* stored(
+        "flickers some more",
+        "2039-12-05T00:00:00.000Z",
+        { status: "picked-up", picked: { threadId: ThreadId.make("thread:work") } },
+        true,
+      );
       const entry = (note: Note) => ({
         key: note.key,
         text: note.said,
         source: null,
         at: note.created,
       });
-      yield* notes.update(older.key, () => ({ also: [entry(repeat), entry(hidden)] }));
+      const collected = [entry(repeat), entry(hidden), entry(picked)];
+      yield* notes.update(older.key, () => ({ also: collected }));
       yield* notes.update(hidden.key, () => ({ joined: older.key }));
 
       yield* startServer;
       yield* filled(repeat.key);
+      yield* filled(picked.key);
 
-      assert.deepStrictEqual((yield* notes.get(older.key)).also, [entry(repeat), entry(hidden)]);
-      const left = yield* Effect.forEach([repeat, hidden, dismissed], ({ key }) => notes.get(key));
+      assert.deepStrictEqual((yield* notes.get(older.key)).also, collected);
+      const left = yield* Effect.forEach([repeat, hidden, dismissed, picked], ({ key }) =>
+        notes.get(key),
+      );
       assert.deepStrictEqual(
         left.map(({ said, joined, filling, status }) => ({ said, joined, filling, status })),
         [
           { said: "flickers again", joined: older.key, filling: false, status: "open" },
           { said: "flickers too", joined: older.key, filling: false, status: "open" },
           { said: "never mind", joined: null, filling: false, status: "closed" },
+          { said: "flickers some more", joined: null, filling: false, status: "picked-up" },
         ],
       );
       assert.deepStrictEqual(calls, []);
