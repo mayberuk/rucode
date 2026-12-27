@@ -14,9 +14,8 @@ import {
 } from "../../../test/fakeEnvironment";
 
 await installFakeDriver();
-const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
-await loadRoutes("/settings/general");
 
 /** A server that keeps what is saved to it, so that a second `open` is a reload. */
 async function settingsServer(initial: ServerSettingsPatch = {}) {
