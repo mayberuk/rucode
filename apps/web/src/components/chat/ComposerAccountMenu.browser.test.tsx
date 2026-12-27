@@ -370,8 +370,8 @@ it("says where each pool leads before a tap", async () => {
   await expect.element(button("Claude 2")).toHaveAccessibleDescription("Next turn runs on Spare");
 });
 
-it("fits long account and pool names in the phone sheet", async () => {
-  await page.viewport(390, 844);
+it.each([390, 1280])("gives long names room and one type size at %i px", async (width) => {
+  await page.viewport(width, 844);
   const { view } = setup();
   const [personal] = book.pools;
   await using _screen = await render(
@@ -381,6 +381,7 @@ it("fits long account and pool names in the phone sheet", async () => {
         accounts: [
           account(home, "Genevieve Okonkwo-Bright personal Max"),
           account(spare, "Weekend experiments and open source work"),
+          account(work, "Northwind Research Platform team seat 04"),
         ],
         pools: [
           {
@@ -390,7 +391,7 @@ it("fits long account and pool names in the phone sheet", async () => {
           { ...personal!, id: office, settings: { ...personal!.settings, name: null } },
         ],
       },
-      readings: [reading(home, 100), reading(spare, 99)],
+      readings: [reading(home, 100), reading(spare, 99), reading(work, 35)],
     }),
   );
   await button(/Genevieve/).click();
@@ -404,6 +405,19 @@ it("fits long account and pool names in the phone sheet", async () => {
     },
   );
   expect(outside).toEqual([]);
+  const names = [
+    "Genevieve Okonkwo-Bright personal Max",
+    "Northwind Research Platform team seat 04",
+  ];
+  const styles = names.map((name) => {
+    const element = page.getByRole("dialog").getByText(name, { exact: true }).element();
+    const { fontSize, lineHeight } = getComputedStyle(element);
+    expect(element.getBoundingClientRect().height).toBeLessThanOrEqual(
+      2 * Number.parseFloat(lineHeight) + 1,
+    );
+    return fontSize;
+  });
+  expect(new Set(styles).size).toBe(1);
 });
 it("says that picking an account at its kept amount uses the rest, and sends that", async () => {
   const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
@@ -821,7 +835,7 @@ it.each([
 );
 
 it.each([
-  ["personal", false, "Waits until Home is back"],
+  ["personal", false, "Waits until Home is back."],
   ["personal", true, "Acme"],
   ["any", false, "Acme"],
 ] as const)(

@@ -11871,7 +11871,7 @@
   "a696a3141a8919ee": "Igual que en la máquina",
   "fab6582b833e7aeb": "Las cuentas que pueden usar los hilos nuevos de este proyecto.",
   "f39b728579e8a271": "Después",
-  "e26b80139180ecad": ["Espera hasta que vuelva ", ["account"]],
+  "e6fe79b52b7fadb5": ["Espera hasta que vuelva ", ["account"], "."],
   "2c5e968ca9475e2f": [["account"], " si vuelve a estar disponible, o ", ["backup"]],
   "0cebdba09bd7a6b9": ["Predeterminado en ", ["machine"]],
   "ae4ea6adee0a9045": "Opción predeterminada del proyecto",

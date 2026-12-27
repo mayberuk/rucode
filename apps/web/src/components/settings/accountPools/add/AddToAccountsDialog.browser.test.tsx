@@ -749,6 +749,13 @@ it("keeps a full-length account name and a long machine label inside the phone d
   const viewport = dialog().element().querySelector('[data-slot="scroll-area-viewport"]');
   if (!viewport) throw new Error("The phone dialog has no scroll viewport.");
   expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+  const pool = dialog().getByRole("combobox", { name: "Pool", exact: true });
+  await expect.element(pool).toHaveTextContent("RuCode picks the pool after you sign in.");
+  for (const element of pool
+    .element()
+    .querySelectorAll("[data-slot=select-value], [data-slot=select-value] *")) {
+    expect(element.scrollWidth, element.outerHTML).toBeLessThanOrEqual(element.clientWidth);
+  }
   expect(test.progress).toEqual([]);
 });
 

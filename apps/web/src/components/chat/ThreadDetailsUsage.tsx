@@ -496,7 +496,7 @@ function UsageMeter({
     .join(". ");
 
   return (
-    <div className="px-1.5 pt-0.5 pb-1">
+    <div className="flex flex-col items-start px-1.5 pt-0.5 pb-1">
       <Popover
         handle={handle}
         onOpenChange={(open) => {
@@ -524,7 +524,7 @@ function UsageMeter({
           id={triggerId}
           handle={handle}
           openOnHover
-          render={<Button size="xs" variant="ghost" />}
+          render={<Button size="xs-multiline" variant="ghost" />}
           aria-label={accessibleName}
           onFocus={(event) => {
             if (
@@ -539,9 +539,12 @@ function UsageMeter({
           {header.length === 0 ? (
             <span className="text-muted-foreground">{notice === null ? title : unavailable}</span>
           ) : (
-            <span className="flex items-center gap-3 tabular-nums">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-3 tabular-nums">
               {header.map(({ row, shortLabel, amount, resetHint }) => (
-                <span key={row.window.id} className="inline-flex items-center gap-1.25">
+                <span
+                  key={row.window.id}
+                  className="inline-flex items-center gap-1.25 whitespace-nowrap"
+                >
                   <span className="max-w-16 truncate text-muted-foreground">{shortLabel}</span>
                   <UsageMeterTrack row={row} stale={stale} showUsed={showUsed} compact />
                   <span className={meterPercentClass(row, stale)}>{amount}</span>

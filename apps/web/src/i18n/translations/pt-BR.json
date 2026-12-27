@@ -11828,7 +11828,7 @@
   "a696a3141a8919ee": "Igual ao da máquina",
   "fab6582b833e7aeb": "As contas que as novas conversas deste projeto podem usar.",
   "f39b728579e8a271": "Depois",
-  "e26b80139180ecad": ["Aguarda até ", ["account"], " voltar"],
+  "e6fe79b52b7fadb5": ["Aguarda até ", ["account"], " voltar."],
   "2c5e968ca9475e2f": [["account"], " se já tiver voltado, ou ", ["backup"]],
   "0cebdba09bd7a6b9": ["Padrão de ", ["machine"]],
   "ae4ea6adee0a9045": "Padrão do projeto",

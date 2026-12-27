@@ -180,17 +180,32 @@ export function PoolRow({ pool, display, canvas, onHover, ...props }: RowProps &
       <IconSlot>
         <Provider className="size-4" />
       </IconSlot>
-      <span dir="auto" className="line-clamp-2 min-w-0 flex-1 font-medium wrap-break-word">
-        {poolLabel(pool)}
-      </span>
-      {usedBy && (
+      <span className="@container min-w-0 flex-1">
         <span
-          dir="auto"
-          className="max-w-1/2 shrink-0 text-end text-xs text-muted-foreground wrap-break-word"
+          className={cn(
+            "flex",
+            canvas ? "items-center gap-2.5" : "flex-col @xl:flex-row @xl:items-center @xl:gap-2.5",
+          )}
         >
-          {usedBy}
+          <span
+            dir="auto"
+            className={cn("min-w-0 flex-1 font-medium wrap-break-word", canvas && "line-clamp-2")}
+          >
+            {poolLabel(pool)}
+          </span>
+          {usedBy && (
+            <span
+              dir="auto"
+              className={cn(
+                "text-xs text-muted-foreground wrap-break-word",
+                canvas ? "max-w-1/2 shrink-0 text-end" : "@xl:max-w-1/2 @xl:shrink-0 @xl:text-end",
+              )}
+            >
+              {usedBy}
+            </span>
+          )}
         </span>
-      )}
+      </span>
       {!canvas && <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-foreground/85" />}
     </button>
   );
@@ -240,11 +255,24 @@ export function MemberRow({
     >
       <AccountSwatch {...account.settings} size="lg" />
       <span className="@container min-w-0 flex-1">
-        <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 @xl:grid-cols-[minmax(0,1fr)_8rem_8.5rem_9rem]">
-          <span dir="auto" className="line-clamp-2 wrap-break-word @xl:order-1">
+        <span
+          className={cn(
+            "grid items-center gap-x-3 gap-y-0.5 @xl:grid-cols-[minmax(0,1fr)_8rem_8.5rem_9rem]",
+            canvas ? "grid-cols-[minmax(0,1fr)_auto]" : "@sm:grid-cols-[minmax(0,1fr)_auto]",
+          )}
+        >
+          <span
+            dir="auto"
+            className={cn("min-w-0 wrap-break-word @xl:order-1", canvas && "line-clamp-2")}
+          >
             {accountLabel(account)}
           </span>
-          <span className="text-end whitespace-nowrap tabular-nums @xl:order-3 @xl:text-start">
+          <span
+            className={cn(
+              "whitespace-nowrap tabular-nums @xl:order-3 @xl:text-start",
+              canvas ? "text-end" : "@sm:text-end",
+            )}
+          >
             {usage && <AccountStateText id={`${id}-usage`} text={usage} />}
           </span>
           <span className="flex min-w-0 items-center text-xs @xl:order-2">
@@ -269,7 +297,10 @@ export function MemberRow({
           </span>
           <span
             aria-hidden
-            className="text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums @xl:order-4"
+            className={cn(
+              "text-xs whitespace-nowrap text-muted-foreground tabular-nums @xl:order-4 @xl:text-end",
+              canvas ? "text-end" : "@sm:text-end",
+            )}
           >
             {usage?.when}
           </span>

@@ -119,7 +119,10 @@ export function AccountAdditionFields({
             >
               <SelectTrigger aria-labelledby={`${scopeId}-pool`}>
                 <SelectValue>
-                  <span dir="auto" className="text-foreground">
+                  <span
+                    dir="auto"
+                    className="block py-1 text-foreground wrap-break-word whitespace-normal"
+                  >
                     {pool ? poolName(pool) : m(copy.addAccount.poolAfterSignIn)}
                   </span>
                 </SelectValue>

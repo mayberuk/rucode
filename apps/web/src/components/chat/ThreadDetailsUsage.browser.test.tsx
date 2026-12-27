@@ -731,6 +731,16 @@ it.each(["ready", "readOnly", "offline"] as const)(
   },
 );
 
+it("keeps both limits whole in the narrow details panel", async () => {
+  using fixture = setup(AsyncResult.success(summary()));
+  await using screen = await render(<div className="w-70">{fixture.meter()}</div>);
+  const edge = screen.container.firstElementChild!.getBoundingClientRect().right;
+  for (const text of ["58% left", "82% left", "Tue"]) {
+    const element = screen.getByText(text, { exact: true }).element();
+    expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+  }
+});
+
 it("shows the thread's meters only while it has an account", async () => {
   const stamp = { at: 1, by: environmentId };
   const book = {

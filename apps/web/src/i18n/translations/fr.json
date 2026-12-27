@@ -11943,7 +11943,7 @@
   "a696a3141a8919ee": "Identique à la machine",
   "fab6582b833e7aeb": "Les comptes que les nouveaux fils de ce projet peuvent utiliser.",
   "f39b728579e8a271": "Ensuite",
-  "e26b80139180ecad": ["Attend le retour de ", ["account"]],
+  "e6fe79b52b7fadb5": ["Attend le retour de ", ["account"], "."],
   "2c5e968ca9475e2f": [["account"], " si le compte est de retour, sinon ", ["backup"]],
   "0cebdba09bd7a6b9": ["Valeur par défaut de ", ["machine"]],
   "ae4ea6adee0a9045": "Valeur par défaut du projet",

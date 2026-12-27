@@ -352,13 +352,15 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
             const contents = (
               <span className={rowClass}>
                 <AccountSwatch icon={row.icon} color={row.color} />
-                <span dir="auto" className="min-w-0 flex-1">
-                  {label}
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                  <span dir="auto" className="min-w-0 flex-auto">
+                    {label}
+                  </span>
+                  <AccountStateText
+                    text={{ short: (row.reason && text.when) || text.short, long: text.long }}
+                    className="shrink-0 text-xs font-normal whitespace-nowrap text-foreground/85 tabular-nums"
+                  />
                 </span>
-                <AccountStateText
-                  text={{ short: (row.reason && text.when) || text.short, long: text.long }}
-                  className="shrink-0 text-xs font-normal whitespace-nowrap text-foreground/85 tabular-nums"
-                />
                 <span className="grid size-4 shrink-0 place-items-center">
                   {row.mark === "picked" ? (
                     <CheckIcon />
@@ -397,7 +399,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                       {contents}
                     </Button>
                   ) : (
-                    <div className="px-2.5 py-1 text-sm font-medium">{contents}</div>
+                    <div className="px-2.5 py-1 text-base font-medium sm:text-sm">{contents}</div>
                   )}
                 </div>
                 {fix ? (

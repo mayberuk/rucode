@@ -241,14 +241,18 @@ function InPool({ display, pool, row }: { display: Display; pool: Pool; row: Mem
         <h4 dir="auto" className="text-xs font-medium text-foreground/80">
           {m(copy.accountDetails.inPool(poolLabel(pool)))}
         </h4>
-        <Button
-          size="sm-touch"
-          variant="ghost-muted"
-          disabled={disabled}
-          onClick={() => onEdit({ _tag: "removeMember", poolId, accountKey })}
-        >
-          {m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
-        </Button>
+        <div className="flex max-w-full flex-col">
+          <Button
+            size="sm-multiline"
+            variant="ghost-muted"
+            disabled={disabled}
+            onClick={() => onEdit({ _tag: "removeMember", poolId, accountKey })}
+          >
+            <span dir="auto" className="min-w-0 wrap-break-word">
+              {m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
+            </span>
+          </Button>
+        </div>
       </div>
       <SettingSwitch
         label={m(copy.poolDetails.backup)}

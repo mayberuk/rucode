@@ -240,7 +240,7 @@ export const accountPoolCopy = {
     account: msg("Account"),
     afterThat: msg("After that"),
     pool: msg("Pool"),
-    waitsUntilBack: (account: string) => msg`Waits until ${{ account }} is back`,
+    waitsUntilBack: (account: string) => msg`Waits until ${{ account }} is back.`,
     nextIfBack: (account: string, backup: string) =>
       msg`${{ account }} if it’s back, or ${{ backup }}`,
     machineDefault: (machine: string) => msg`${{ machine }} default`,

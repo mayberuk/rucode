@@ -896,8 +896,16 @@ it("keeps long pool and account names distinguishable in the phone list", async 
   });
   await using screen = await render(<Harness model={model} />);
   for (const text of [label, name, "Used by Laptop"]) {
-    fits(screen.getByText(text, { exact: true }).last().element());
+    const element = screen.getByText(text, { exact: true }).last().element();
+    fits(element);
+    expect(element.scrollHeight).toBeLessThanOrEqual(element.clientHeight);
   }
+  const top = (text: string | RegExp) =>
+    screen.getByText(text).last().element().getBoundingClientRect().top;
+  const bottom = (text: string) =>
+    screen.getByText(text, { exact: true }).last().element().getBoundingClientRect().bottom;
+  expect(top("Used by Laptop")).toBeGreaterThanOrEqual(bottom(label));
+  expect(top(/% left$/)).toBeGreaterThanOrEqual(bottom(name));
 });
 
 it.each([false, true])(
@@ -1209,6 +1217,14 @@ it("fits the longest names and their actions on a phone", async () => {
     expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
     const rect = element.getBoundingClientRect();
     expect(rect.right, element.outerHTML.slice(0, 500)).toBeLessThanOrEqual(window.innerWidth);
+  }
+  await tap(screen.getByRole("button", { name: `${long} in ${long}`, exact: true }));
+  await expect.element(sheet().getByRole("button", { name: `Remove from ${long}` })).toBeVisible();
+  const edge = sheet().element().getBoundingClientRect();
+  for (const control of sheet().element().querySelectorAll("button, [role=switch]")) {
+    expect(control.getBoundingClientRect().right, control.outerHTML).toBeLessThanOrEqual(
+      edge.right,
+    );
   }
 });
 
