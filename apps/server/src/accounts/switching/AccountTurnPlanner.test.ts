@@ -1682,7 +1682,7 @@ it.effect("an unaccepted foreign membership cannot run automatically", () => {
       Effect.gen(function* () {
         assert.deepEqual(yield* planner.planTurnStart(turnWith({})), {
           _tag: "wait",
-          wait: { reason: "emptyPool", accountKey: workKey, until: null, canSpendKept: false },
+          wait: { reason: "notAllowedHere", accountKey: workKey, until: null, canSpendKept: false },
         });
       }),
   );
@@ -2170,6 +2170,39 @@ it.effect("the yes for a deleted pool's replacement is taken from the deleted po
   );
 });
 
+it.effect.each([
+  ["since removed from RuCode", spareKey, "Spare"],
+  ["nobody remembers", AccountKey.make("gone"), "The pinned account"],
+] as const)("refuses to move a thread pinned to an account %s", ([_, accountKey, name]) => {
+  const base = bookOf();
+  const book: AccountPoolBook = {
+    ...base,
+    accounts: base.accounts.map((account) =>
+      account.key === spareKey
+        ? { ...account, existence: { ...account.existence, removed: true } }
+        : account,
+    ),
+    pools: base.pools.map((pool) =>
+      pool.id === otherPoolKey ? { ...pool, settings: { ...pool.settings, name: "Work" } } : pool,
+    ),
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        planner.checkCrossing!({
+          modelSelection: selection(mainInstance),
+          choice: { _tag: "pinned", accountKey },
+          poolId: otherPoolKey,
+          keepsPin: true,
+          person: true,
+          thread: { accountPool: personal },
+        }),
+      );
+      assert.equal(error.message, `${name} is not in Work. Unpin it first.`);
+    }),
+  );
+});
+
 it.effect("an unknown pool cannot silently select a default", () =>
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {
@@ -2292,7 +2325,7 @@ it.effect("with the switch off, work created on a personal login is refused unti
 );
 
 const teamPool = AccountPoolKey.make("codex:team");
-const unpinFirst = "Spare is pinned to this thread and is not in that pool. Unpin it first.";
+const unpinFirst = "Spare is not in Team. Unpin it first.";
 
 it.effect.each([
   { name: "a pool that holds it", owner: "personal", members: [mainKey, spareKey], refused: null },
@@ -2326,7 +2359,7 @@ it.effect.each([
         id: teamPool,
         provider: "codex",
         existence: { ...existence, replacedBy: null },
-        settings: { ...base.pools[0]!.settings, owner },
+        settings: { ...base.pools[0]!.settings, name: "Team", owner },
       },
     ],
     memberships: [

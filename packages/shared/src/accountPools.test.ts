@@ -725,7 +725,7 @@ describe("planPoolTurn on Automatic", () => {
     [
       "never starts on an unchecked sign-in",
       { currentAccountKey: null, signIns: [unchecked] },
-      waits("signedOut"),
+      waits("checking"),
     ],
     [
       "leaves without the model",
@@ -814,6 +814,64 @@ describe("planPoolTurn on Automatic", () => {
       "waits in an empty pool even on an account that works",
       { book: bookOf({ memberships: [] }) },
       waits("emptyPool"),
+    ],
+    [
+      "waits for the sign-in check",
+      { currentAccountKey: null, signIns: [unchecked], book: bookOf({ memberships: [member(a)] }) },
+      waits("checking", a),
+    ],
+    [
+      "waits when signed in to someone else",
+      {
+        signIns: [signIn(a, { status: "mismatch" })],
+        book: bookOf({ memberships: [member(a)] }),
+      },
+      waits("otherLogin", a),
+    ],
+    [
+      "waits when no account is allowed here",
+      { turnedOff: new Set([a, b, c].map(instance)) },
+      waits("notAllowedHere"),
+    ],
+    [
+      "waits when the only kind of account cannot run",
+      {
+        book: bookOf({
+          accounts: [account(a, { kind: "apiCredit" })],
+          memberships: [member(a)],
+        }),
+      },
+      waits("kindUnsupported", a),
+    ],
+    [
+      "a limit in the turn still counts when no account in the pool is at one",
+      {
+        ...midTurn(true),
+        signIns: [signIn(a)],
+        book: bookOf({ memberships: [member(b)] }),
+      },
+      waits("limit", a, hours(4)),
+    ],
+    [
+      "switch off: an account taken out of a pool with others",
+      {
+        book: bookOf({
+          pools: [pool(home, { switchAutomatically: false })],
+          memberships: [member(a, { removedAt: 9 }), member(b)],
+        }),
+      },
+      waits("removedFromPool", a),
+    ],
+    [
+      "switch off: a new thread in a pool with only Backup accounts",
+      {
+        currentAccountKey: null,
+        book: bookOf({
+          pools: [pool(home, { switchAutomatically: false })],
+          memberships: [member(c, { backup: true })],
+        }),
+      },
+      waits("notAllowedHere"),
     ],
     [
       "switch off: starts above Backup",
@@ -1048,7 +1106,25 @@ describe("planPoolTurn with a choice", () => {
     [
       "a pin never runs on another provider's account",
       { ...pinned(b), book: bookOf({ accounts: [account(a), account(b, { provider: "codex" })] }) },
-      waits("pinnedSignedOut", b),
+      waits("removedFromPool", b),
+    ],
+    [
+      "a pin waits while its machine has another login",
+      { ...pinned(a), signIns: signInsWith(signIn(a, { status: "mismatch" })) },
+      waits("otherLogin", a),
+    ],
+    [
+      "a pin it has not reached waits for the sign-in check",
+      {
+        ...pinned(b),
+        signIns: signInsWith(signIn(b, { status: "unknown", eligibleForAutomatic: false })),
+      },
+      waits("checking", b),
+    ],
+    [
+      "a pin waits where its account is turned off",
+      { ...pinned(a), turnedOff: new Set([instance(a)]) },
+      waits("notAllowedHere", a),
     ],
     ["background work delays a pin", { ...pinned(b), backgroundWork: true }, stay],
     [

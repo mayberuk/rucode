@@ -490,11 +490,13 @@ const make = Effect.gen(function* () {
     const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
     const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
     const moved = keepsPin && choice?._tag === "pinned" && poolId !== recorded;
-    if (moved && pool && !activeMembership(book, pool.id, choice.accountKey))
+    if (moved && pool && !activeMembership(book, pool.id, choice.accountKey)) {
+      const name = book.accounts.find((row) => row.key === key)?.settings.name;
       return yield* new AccountPoolError({
         reason: "accountNotFound",
-        message: `${account?.settings.name} is pinned to this thread and is not in that pool. Unpin it first.`,
+        message: `${name ?? "The pinned account"} is not in ${pool.settings.name ?? "that pool"}. Unpin it first.`,
       });
+    }
     for (const { target, fromOwner, toOwner } of crossings) {
       if (target._tag === "account") {
         if (
@@ -844,7 +846,12 @@ const make = Effect.gen(function* () {
     if (!accountPool)
       return {
         _tag: "wait",
-        wait: { reason: "emptyPool", accountKey: account.key, until: null, canSpendKept: false },
+        wait: {
+          reason: "removedFromPool",
+          accountKey: account.key,
+          until: null,
+          canSpendKept: false,
+        },
       };
     const pool = poolResolver(book)(accountPool.poolId);
     if (!pool || pool.provider !== account.provider)

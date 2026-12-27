@@ -519,7 +519,11 @@ const WAIT_REASONS: ReadonlyArray<
   ["limit", ["limited", "keepReached"]],
   ["memoryUnavailable", ["memoryUnavailable"]],
   ["modelMissing", ["modelMissing"]],
-  ["signedOut", ["signedOut", "otherLogin", "checking"]],
+  ["checking", ["checking"]],
+  ["signedOut", ["signedOut"]],
+  ["otherLogin", ["otherLogin"]],
+  ["notAllowedHere", ["notAllowedHere", null]],
+  ["kindUnsupported", ["kindUnsupported"]],
 ];
 
 function waitForAny(candidates: ReadonlyArray<PoolCandidate>): PoolTurnPlan {
@@ -534,7 +538,7 @@ function waitForAny(candidates: ReadonlyArray<PoolCandidate>): PoolTurnPlan {
         millis(left.backAt!) - millis(right.backAt!) ||
         compareKeys(left.accountKey, right.accountKey),
     )[0];
-  const only = candidates.length === 1 ? candidates[0]! : null;
+  const only = candidates.length === 1 && candidates[0]!.block !== null ? candidates[0]! : null;
   return waitFor(
     reason,
     (first ?? only)?.accountKey ?? null,
@@ -559,14 +563,18 @@ function causeOfBlock(block: AccountBlock | null): AccountSwitchCause {
 }
 
 function pinnedWait(target: PoolCandidate | null, accountKey: AccountKey): PoolTurnPlan {
-  switch (target?.block) {
+  const block = target?.block;
+  switch (block) {
     case "limited":
-      return waitFor("pinnedLimit", accountKey, target.backAt);
-    case "modelMissing":
-    case "memoryUnavailable":
-      return waitFor(target.block, accountKey);
-    default:
+      return waitFor("pinnedLimit", accountKey, target?.backAt ?? null);
+    case "signedOut":
       return waitFor("pinnedSignedOut", accountKey);
+    case undefined:
+    case null:
+    case "keepReached":
+      return waitFor("removedFromPool", accountKey);
+    default:
+      return waitFor(block, accountKey);
   }
 }
 
@@ -694,7 +702,11 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
       const waiting = candidates.filter(
         ({ block }) => block === "limited" || block === "keepReached",
       );
-      return plan(waitForAny(waiting));
+      return plan(
+        waiting.length > 0
+          ? waitForAny(waiting)
+          : waitFor("limit", currentAccountKey, midTurnLimit.until),
+      );
     }
   }
 
@@ -709,7 +721,11 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   const here = candidates.find(({ accountKey }) => accountKey === currentAccountKey);
   if (!switches && currentAccountKey !== null) {
     if (!here && removedFromPool(currentAccountKey))
-      return plan(waitFor("emptyPool", currentAccountKey));
+      return plan(
+        candidates.length === 0
+          ? waitFor("emptyPool")
+          : waitFor("removedFromPool", currentAccountKey),
+      );
     const current = here ?? single(currentAccountKey);
     if (!current) return plan(waitFor("signedOut", currentAccountKey));
     if (!here && needsYes(currentAccountKey))
@@ -721,7 +737,7 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   if (here === undefined) {
     const open = switches ? candidates : candidates.filter((candidate) => !candidate.backup);
     const to = choosePoolAccount(open);
-    if (to === null) return plan(waitForAny(open));
+    if (to === null) return plan(waitForAny(open.length > 0 ? open : candidates));
     if (currentAccountKey === null) return plan(move(to, null));
     const outside = single(currentAccountKey);
     if (outside === null || removedFromPool(currentAccountKey))
