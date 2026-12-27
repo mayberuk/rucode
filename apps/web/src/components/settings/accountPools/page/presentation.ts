@@ -39,8 +39,8 @@ export interface PageProps {
   selection: Selection;
   onSelect: (next: Selection) => void;
   machineInfo: (id: EnvironmentId) => Pick<Machine, "label" | "threads" | "scope" | "manageable">;
-  accountName?: (key: AccountKey) => string;
-  poolName?: (key: AccountPoolKey) => string;
+  accountName?: (key: AccountKey) => string | undefined;
+  poolName?: (key: AccountPoolKey) => string | undefined;
   poolImpact: (id: AccountPoolKey) => { threads: number; projects: number; machines: number };
   accountThreads: (key: AccountKey) => number;
   when: (at: DateTime.Utc) => string;
@@ -72,7 +72,8 @@ export type Display = PageProps & {
 };
 
 /** Offline, loading, failed or too old: what this client knows about the machine is not current. */
-const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) => typeof snapshot === "string";
+export const isNotUpdated = ({ snapshot }: Pick<Machine, "snapshot">) =>
+  typeof snapshot === "string";
 
 /** Its sign-ins are unknown until its accounts arrive, which is also the only source of `scope`. */
 export const hasUnknownSignIns = (machine: Pick<Machine, "snapshot" | "scope">) =>

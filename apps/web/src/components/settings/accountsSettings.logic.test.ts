@@ -7,11 +7,7 @@ import {
   type AccountRegistrySnapshot,
   type AccountSignIn,
 } from "@t3tools/contracts";
-import type {
-  AccountAttentionItem,
-  AccountFleet,
-  AccountFleetAccount,
-} from "@t3tools/shared/accountRegistry";
+import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
@@ -19,18 +15,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   accountRowStatus,
-  accountSwitchingLine,
-  accountTitle,
-  attentionCopy,
-  environmentsHolding,
   fleetLoad,
-  fleetPageState,
-  hasOverride,
-  machineAccountCount,
-  movePatch,
-  moveTargets,
   poolGroups,
-  poolLine,
   type MachineSnapshotResult,
 } from "./accountsSettings.logic";
 
@@ -165,7 +151,7 @@ const snapshot = (
   signIns: [],
 });
 
-describe("fleetLoad and fleetPageState", () => {
+describe("fleetLoad", () => {
   const delivered = (
     environmentId: EnvironmentId,
     accounts: AccountRegistryEntry[] = [],
@@ -180,44 +166,6 @@ describe("fleetLoad and fleetPageState", () => {
   const failed = (environmentId: EnvironmentId): MachineSnapshotResult => ({
     environmentId,
     result: AsyncResult.failure(Cause.fail(new Error("Subscription closed"))),
-  });
-
-  it.each<[string, ReadonlyArray<MachineSnapshotResult>, number, string]>([
-    ["no connected machine", [], 0, "noMachines"],
-    ["every machine still loading", [loading(devboxBiruk), loading(macBook)], 2, "loading"],
-    [
-      "one machine delivered no accounts while another still loads",
-      [delivered(devboxBiruk), loading(macBook)],
-      2,
-      "loading",
-    ],
-    ["every machine failed", [failed(devboxBiruk), failed(macBook)], 2, "failed"],
-    [
-      "one machine failed while another still loads",
-      [failed(devboxBiruk), loading(macBook)],
-      2,
-      "failed",
-    ],
-    [
-      "the machines that answered hold no account",
-      [delivered(devboxBiruk), failed(macBook)],
-      2,
-      "empty",
-    ],
-    [
-      "one machine holds accounts while another still loads",
-      [delivered(devboxBiruk, [main]), loading(macBook)],
-      2,
-      "ready",
-    ],
-    [
-      "one machine holds accounts while another failed",
-      [failed(devboxBiruk), delivered(macBook, [work])],
-      2,
-      "ready",
-    ],
-  ])("%s", (_name, results, connected, expected) => {
-    expect(fleetPageState(fleetLoad(results), connected)).toBe(expected);
   });
 
   it("names each machine by what its subscription did", () => {
@@ -284,21 +232,6 @@ describe("poolGroups", () => {
     expect(
       groups.find((group) => group.key === personalClaude)?.accounts.map((a) => a.label),
     ).toEqual(["Spare"]);
-    expect(hasOverride(moved)).toBe(true);
-    expect(hasOverride(main)).toBe(false);
-  });
-});
-
-describe("account titles", () => {
-  it("numbers unnamed accounts of one provider and scope by creation", () => {
-    const first = { ...main, label: null };
-    const second = { ...spare, label: null };
-    const unnamedWork = { ...work, label: null };
-    const unnamed = { ...fleet, accounts: [second, unnamedWork, first, pro, plus] };
-    expect(accountTitle(first, unnamed)).toBe("Personal · Max");
-    expect(accountTitle(second, unnamed)).toBe("Personal 2 · Max");
-    expect(accountTitle(unnamedWork, unnamed)).toBe("Work · Team");
-    expect(accountTitle(pro, unnamed)).toBe("Pro · ChatGPT Pro");
   });
 });
 
@@ -349,161 +282,5 @@ describe("accountRowStatus", () => {
     ],
   ])("%s", (_name, account, expected) => {
     expect(accountRowStatus(account, now)).toEqual(expected);
-  });
-});
-
-describe("attentionCopy", () => {
-  const item = (kind: AccountAttentionItem["kind"], at: DateTime.Utc | null = null) => ({
-    kind,
-    environmentId: devboxBiruk,
-    instanceId: ProviderInstanceId.make("codex_account_1"),
-    accountKey: plusKey,
-    at,
-  });
-  const context: Parameters<typeof attentionCopy>[1] = {
-    account: "Plus",
-    machine: "MacBook",
-    mismatchKind: null,
-    now,
-    when: (at: DateTime.Utc) => `when ${DateTime.formatIso(at)}`,
-  };
-
-  it.each<[string, AccountAttentionItem, Partial<typeof context>, string, string]>([
-    [
-      "expired",
-      item("expired", DateTime.makeUnsafe("2026-12-16T21:10:00Z")),
-      {},
-      "Plus sign-in expired when 2026-12-16T21:10:00.000Z",
-      "signInAgain",
-    ],
-    ["expired without a time", item("expired"), {}, "Plus sign-in expired", "signInAgain"],
-    [
-      "expiring in two days",
-      item("expiring", DateTime.makeUnsafe("2026-12-19T20:05:00Z")),
-      { account: "Work" },
-      "Work expires in 2 days",
-      "signInAgain",
-    ],
-    [
-      "expiring in one day",
-      item("expiring", DateTime.makeUnsafe("2026-12-18T15:05:00Z")),
-      { account: "Work" },
-      "Work expires in 1 day",
-      "signInAgain",
-    ],
-    [
-      "expiring within a day",
-      item("expiring", DateTime.makeUnsafe("2026-12-18T14:04:00Z")),
-      { account: "Work" },
-      "Work expires in less than a day",
-      "signInAgain",
-    ],
-    [
-      "a different organization",
-      item("mismatch"),
-      { mismatchKind: "otherOrganization" },
-      "MacBook signed in to a different organization",
-      "review",
-    ],
-    [
-      "a different account",
-      item("mismatch"),
-      { mismatchKind: "otherAccount" },
-      "MacBook signed in to a different account",
-      "review",
-    ],
-    ["signed out", item("signedOut"), {}, "Plus signed out on MacBook", "signInAgain"],
-    ["unknown", item("unknown"), {}, "Couldn't check Plus on MacBook", "checkAgain"],
-  ])("%s", (_name, attention, overrides, title, action) => {
-    expect(attentionCopy(attention, { ...context, ...overrides })).toEqual({ title, action });
-  });
-});
-
-describe("moving an account", () => {
-  it("offers every other pool of the provider and its own derived pool", () => {
-    const groups = poolGroups(fleet);
-    expect(moveTargets(main, groups)).toEqual([workClaude]);
-    expect(moveTargets(pro, groups)).toEqual([]);
-    const moved = { ...main, poolOverride: workClaude, scope: "work" as const };
-    expect(
-      moveTargets(moved, poolGroups({ ...fleet, accounts: [moved, work, pro, plus] })),
-    ).toEqual([personalClaude]);
-  });
-
-  it("asks the server for an override only when the move crosses personal and work", () => {
-    expect(movePatch(main, workClaude)).toEqual({ poolKey: workClaude, poolOverride: true });
-    expect(movePatch(main, personalClaude)).toEqual({
-      poolKey: personalClaude,
-      poolOverride: false,
-    });
-    expect(movePatch(work, otherOrgClaude)).toEqual({
-      poolKey: otherOrgClaude,
-      poolOverride: false,
-    });
-  });
-});
-
-describe("fan-out targets and machine counts", () => {
-  const snapshots = [
-    { ...snapshot(devboxBiruk, [main, spare]), pools: [pool(personalClaude, [mainKey, spareKey])] },
-    { ...snapshot(devboxWork, [work]), pools: [pool(workClaude, [workKey])] },
-    { ...snapshot(macBook, [work]), pools: [pool(workClaude, [workKey])] },
-  ];
-
-  it("reaches every machine whose registry holds the account or pool", () => {
-    expect(environmentsHolding(snapshots, { accountKey: workKey })).toEqual([devboxWork, macBook]);
-    expect(environmentsHolding(snapshots, { accountKey: mainKey })).toEqual([devboxBiruk]);
-    expect(environmentsHolding(snapshots, { poolKey: workClaude })).toEqual([devboxWork, macBook]);
-    expect(environmentsHolding(snapshots, { poolKey: personalCodex })).toEqual([]);
-  });
-
-  it("counts each account signed in on a machine once", () => {
-    expect(machineAccountCount(fleet, devboxBiruk)).toBe(4);
-    expect(machineAccountCount(fleet, devboxWork)).toBe(1);
-    expect(machineAccountCount(fleet, macBook)).toBe(1);
-    expect(machineAccountCount(fleet, EnvironmentId.make("elsewhere"))).toBe(0);
-  });
-});
-
-describe("poolLine", () => {
-  it.each([
-    ["personal", "automatic", 2, "Personal accounts · Automatic"],
-    ["personal", "off", 2, "Personal accounts · Switching off"],
-    ["personal", "providerNotSwitchable", 2, "Personal accounts · Manual"],
-    ["work", "providerNotSwitchable", 1, "Work org · One account"],
-    ["work", "oneAccount", 1, "Work org · One account"],
-    ["work", null, 2, "Work org"],
-  ] as const)("reads a %s pool in state %s with %i accounts", (scope, state, count, line) => {
-    expect(poolLine(scope, state, count)).toBe(line);
-  });
-});
-
-describe("accountSwitchingLine", () => {
-  const move = {
-    fromAccountKey: mainKey,
-    toAccountKey: spareKey,
-    moveAtLeftPercent: 5,
-    at: DateTime.makeUnsafe("2026-12-17T14:45:00Z") as DateTime.Utc | null,
-  };
-  const line = (accountKey: AccountKey, moves = [move], newThreadKey = mainKey) =>
-    accountSwitchingLine({
-      accountKey,
-      newThreadKey,
-      moves,
-      nameOf: (key) => (key === spareKey ? "Spare" : "wrong account"),
-      when: (at) => DateTime.formatIso(at).slice(11, 16),
-    });
-
-  it("names the expected move ahead of New threads", () => {
-    expect(line(mainKey)).toBe("To Spare · at 5% left · about 14:45");
-  });
-
-  it("leaves out the time when the pace gives none", () => {
-    expect(line(mainKey, [{ ...move, at: null }])).toBe("To Spare · at 5% left");
-  });
-
-  it("marks only the account new threads go to", () => {
-    expect(line(mainKey, [])).toBe("New threads");
-    expect(line(spareKey, [])).toBeNull();
   });
 });

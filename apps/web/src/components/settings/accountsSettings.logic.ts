@@ -1,6 +1,4 @@
-import type { ExpectedPoolMove, PoolSwitchingState } from "@t3tools/shared/accountSwitching";
 import type {
-  AccountKey,
   AccountPoolKey,
   AccountProvider,
   AccountRegistrySnapshot,
@@ -8,10 +6,8 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import {
-  derivedPoolKey,
   effectivePoolKey,
   poolScopeOf,
-  type AccountAttentionItem,
   type AccountFleet,
   type AccountFleetAccount,
   type AccountFleetSignIn,
@@ -21,7 +17,7 @@ import { AsyncResult } from "effect/reactivity";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
-import { accountDisplayLabel, planDisplayName, poolDisplayName } from "./addAccountDialog.logic";
+import { poolDisplayName } from "./addAccountDialog.logic";
 
 const DAY_MS = 86_400_000;
 
@@ -46,33 +42,6 @@ export function fleetLoad(results: ReadonlyArray<MachineSnapshotResult>): FleetL
     else loading.push(environmentId);
   }
   return { snapshots, loading, failed };
-}
-
-export type FleetPageState = "noMachines" | "loading" | "failed" | "empty" | "ready";
-
-export function fleetPageState(load: FleetLoad, connectedCount: number): FleetPageState {
-  if (connectedCount === 0) return "noMachines";
-  const hasAccounts = load.snapshots.some((snapshot) => snapshot.accounts.length > 0);
-  if (hasAccounts) return "ready";
-  // A machine still loading may hold accounts, so empty waits for every machine to answer. A failed
-  // machine leaves the skeleton so its error and Retry show while the others load.
-  if (load.loading.length > 0) return load.failed.length > 0 ? "failed" : "loading";
-  if (load.snapshots.length === 0) return "failed";
-  return "empty";
-}
-
-/** The connected machines whose own registry holds this account or pool, which a fan-out edit reaches. */
-export function environmentsHolding(
-  snapshots: ReadonlyArray<AccountRegistrySnapshot>,
-  target: { readonly accountKey: AccountKey } | { readonly poolKey: AccountPoolKey },
-): ReadonlyArray<EnvironmentId> {
-  return snapshots
-    .filter((snapshot) =>
-      "accountKey" in target
-        ? snapshot.accounts.some((entry) => entry.key === target.accountKey)
-        : snapshot.pools.some((pool) => pool.key === target.poolKey),
-    )
-    .map((snapshot) => snapshot.environmentId);
 }
 
 export interface PoolGroup {
@@ -125,42 +94,7 @@ export function poolGroups(fleet: AccountFleet, resolve: MessageResolver = mSour
   );
 }
 
-/** The pools an account can move to: every other pool of its provider, plus its own derived pool. */
-export function moveTargets(
-  account: AccountFleetAccount,
-  groups: ReadonlyArray<PoolGroup>,
-): ReadonlyArray<AccountPoolKey> {
-  const current = effectivePoolKey(account);
-  const keys = groups
-    .filter((group) => group.provider === account.provider)
-    .map((group) => group.key);
-  const derived = derivedPoolKey(account);
-  return [...new Set([...keys, derived])].filter((key) => key !== current);
-}
-
-/** The update a move sends: crossing between personal and work needs the owner's override. */
-export function movePatch(account: AccountFleetAccount, poolKey: AccountPoolKey) {
-  return {
-    poolKey,
-    poolOverride: poolScopeOf(poolKey) !== poolScopeOf(derivedPoolKey(account)),
-  };
-}
-
-export function accountTitle(
-  account: AccountFleetAccount,
-  fleet: AccountFleet,
-  resolve: MessageResolver = mSource,
-): string {
-  const label = accountDisplayLabel(account, fleet, resolve);
-  const plan = planDisplayName(account.provider, account.plan);
-  return plan ? `${label} · ${plan}` : label;
-}
-
-export function hasOverride(account: AccountFleetAccount): boolean {
-  return account.poolOverride !== null || account.signIns.some((signIn) => signIn.boundaryOverride);
-}
-
-export interface AccountRowStatus {
+interface AccountRowStatus {
   readonly attention: boolean;
   readonly text: string;
 }
@@ -227,129 +161,4 @@ export function accountRowStatus(
       )}`,
     ),
   };
-}
-
-export type AttentionAction = "signInAgain" | "review" | "checkAgain";
-
-export interface AttentionCopy {
-  readonly title: string;
-  readonly action: AttentionAction;
-}
-
-export function attentionCopy(
-  item: AccountAttentionItem,
-  context: {
-    readonly account: string;
-    readonly machine: string;
-    readonly mismatchKind: AccountFleetSignIn["mismatchKind"];
-    readonly now: DateTime.Utc;
-    /** The expiry as the user reads times, such as "yesterday at 21:10". */
-    readonly when: (at: DateTime.Utc) => string;
-  },
-  resolve: MessageResolver = mSource,
-): AttentionCopy {
-  const { account, machine } = context;
-  switch (item.kind) {
-    case "expired":
-      return {
-        action: "signInAgain",
-        title:
-          item.at === null
-            ? resolve(msg`${{ account }} sign-in expired`)
-            : resolve(msg`${{ account }} sign-in expired ${{ when: context.when(item.at) }}`),
-      };
-    case "expiring": {
-      if (item.at === null)
-        return { action: "signInAgain", title: resolve(msg`${{ account }} expires soon`) };
-      const days = Math.floor(
-        (DateTime.toEpochMillis(item.at) - DateTime.toEpochMillis(context.now)) / DAY_MS,
-      );
-      return {
-        action: "signInAgain",
-        title:
-          days < 1
-            ? resolve(msg`${{ account }} expires in less than a day`)
-            : resolve(
-                msg`${plural(
-                  { count: days },
-                  {
-                    one: part`${{ account }} expires in ${{ count: days }} day`,
-                    other: part`${{ account }} expires in ${{ count: days }} days`,
-                  },
-                )}`,
-              ),
-      };
-    }
-    case "mismatch":
-      return {
-        action: "review",
-        title:
-          context.mismatchKind === "otherOrganization"
-            ? resolve(msg`${{ machine }} signed in to a different organization`)
-            : resolve(msg`${{ machine }} signed in to a different account`),
-      };
-    case "signedOut":
-      return {
-        action: "signInAgain",
-        title: resolve(msg`${{ account }} signed out on ${{ machine }}`),
-      };
-    case "unknown":
-      return {
-        action: "checkAgain",
-        title: resolve(msg`Couldn't check ${{ account }} on ${{ machine }}`),
-      };
-  }
-}
-
-/** How many accounts are signed in on a machine, counting each account once. */
-export function machineAccountCount(fleet: AccountFleet, environmentId: EnvironmentId): number {
-  return fleet.accounts.filter((account) =>
-    account.signIns.some((signIn) => signIn.environmentId === environmentId),
-  ).length;
-}
-
-/** A pool row's description; the switching half waits for a machine's settings. */
-export function poolLine(
-  scope: PoolGroup["scope"],
-  state: PoolSwitchingState | null,
-  accountCount: number,
-  resolve: MessageResolver = mSource,
-): string {
-  const owner = resolve(scope === "personal" ? msg("Personal accounts") : msg("Work org"));
-  if (state === null) return owner;
-  // A provider that never switches automatically still reads "One account" while it has one.
-  const label =
-    accountCount < 2
-      ? msg("One account")
-      : {
-          automatic: msg("Automatic"),
-          off: msg("Switching off"),
-          providerNotSwitchable: msg("Manual"),
-          oneAccount: msg("One account"),
-        }[state];
-  return `${owner} · ${resolve(label)}`;
-}
-
-/** The expected move off this account, else whether new threads start on it, else null. */
-export function accountSwitchingLine(
-  input: {
-    readonly accountKey: AccountKey;
-    readonly newThreadKey: AccountKey | null;
-    readonly moves: ReadonlyArray<ExpectedPoolMove>;
-    readonly nameOf: (accountKey: AccountKey) => string;
-    readonly when: (at: DateTime.Utc) => string;
-  },
-  resolve: MessageResolver = mSource,
-): string | null {
-  const move = input.moves.find((candidate) => candidate.fromAccountKey === input.accountKey);
-  if (move === undefined) {
-    return input.accountKey === input.newThreadKey ? resolve(msg("New threads")) : null;
-  }
-  const account = input.nameOf(move.toAccountKey);
-  const percent = move.moveAtLeftPercent;
-  return move.at === null
-    ? resolve(msg`To ${{ account }} · at ${{ percent }}% left`)
-    : resolve(
-        msg`To ${{ account }} · at ${{ percent }}% left · about ${{ time: input.when(move.at) }}`,
-      );
 }

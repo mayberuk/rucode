@@ -1,5 +1,3 @@
-import { RegistryContext } from "@effect/atom-react";
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -9,31 +7,22 @@ import {
 import {
   AccountRegistryError,
   AuthProvidersManageScope,
-  ProviderDriverKind,
-  type AccountPoolKey,
   type AccountProvider,
-  type AccountRegistryEntry,
   type EnvironmentId,
-  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import {
   derivedPoolKey,
   effectivePoolKey,
   poolScopeOf,
   type AccountFleet,
+  type AccountFleetAccount,
 } from "@t3tools/shared/accountRegistry";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import {
-  CheckIcon,
-  CircleCheckIcon,
-  HourglassIcon,
-  MonitorIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { CircleCheckIcon, HourglassIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 
-import { accountEnvironment, updateAccountOnMachines } from "../../state/accounts";
+import { accountEnvironment } from "../../state/accounts";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -41,49 +30,27 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
-import { AccountAppearancePicker, AccountSwatch } from "./AccountAppearancePicker";
+import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
+import { AccountSwatch } from "./AccountAppearancePicker";
 import { AccountSignInPanel } from "./AccountSignInPanel";
 import {
   accountDisplayLabel,
   addAccountReducer,
-  confirmPlan,
-  currentReadBack,
-  currentSignIn,
-  fanOutUpdate,
   fleetAccount,
   initialAddAccountState,
   instancesToDiscard,
-  isSignedIn,
-  needsPrepare,
-  needsReadBack,
   otherMachines,
   planDisplayName,
-  poolChoices,
   poolDisplayName,
-  prepareStatus,
-  runningEnvironmentId,
   signInNeedsOverride,
-  suggestedDraft,
   type AddAccountAction,
   type AddAccountMode,
   type AddAccountState,
   type MachineChoice,
   type MachineSignIn,
-  type SignInRef,
 } from "./addAccountDialog.logic";
-import { providerClients } from "./providerDriverMeta";
-import { OPTION_CARD_CLASS_NAME, ProviderOptionGrid } from "./ProviderOptionGrid";
 
 export type { AddAccountMode } from "./addAccountDialog.logic";
-
-const ACCOUNT_PROVIDER_OPTIONS = providerClients.definitions.filter(
-  (option) => option.driverKind === "claudeAgent" || option.driverKind === "codex",
-);
-const providerName = (provider: AccountProvider) => (provider === "codex" ? "Codex" : "Claude");
 
 function StatusLine({
   icon,
@@ -148,7 +115,6 @@ function AddAccountWizard({
   const gt = useGT();
   const resolve = useMessages();
   const locale = useLocale();
-  const registry = useContext(RegistryContext);
   const { environments } = useEnvironments();
   const connected = environments.filter(
     (environment) => environment.connection.phase === "connected",
@@ -161,14 +127,7 @@ function AddAccountWizard({
   const labelOf = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     environmentId;
-  const [state, dispatch] = useReducer(
-    addAccountReducer,
-    mode.kind === "add" && mode.environmentId === undefined
-      ? { ...mode, ...(machines[0] ? { environmentId: machines[0].environmentId } : {}) }
-      : mode,
-    initialAddAccountState,
-  );
-  const [fanOutFailed, setFanOutFailed] = useState<ReadonlyArray<EnvironmentId>>([]);
+  const [state, dispatch] = useReducer(addAccountReducer, mode, initialAddAccountState);
   const closed = useRef(false);
   const unmounted = useRef(false);
 
@@ -218,132 +177,12 @@ function AddAccountWizard({
     onOpenChange(false);
   }
 
-  async function prepareOn(provider: AccountProvider, environmentId: EnvironmentId) {
-    const result = await prepare({ environmentId, input: { provider } });
-    if (result._tag === "Success") {
-      if (closed.current || unmounted.current) {
-        void discard({ environmentId, input: { instanceId: result.value.instanceId } });
-        return;
-      }
-      dispatch({ type: "prepared", signIn: { environmentId, provider, ...result.value } });
-      return;
-    }
-    const message = failureMessage(result);
-    if (message !== null) dispatch({ type: "prepareFailed", provider, environmentId, message });
-  }
-
-  async function readCurrent(environmentId: EnvironmentId, instanceId: ProviderInstanceId) {
-    const result = await readBack({ environmentId, input: { instanceId } });
-    if (result._tag === "Success") {
-      dispatch({
-        type: "readBackSucceeded",
-        environmentId,
-        readBack: result.value,
-        draft: suggestedDraft(result.value, fleet, resolve),
-      });
-      return;
-    }
-    const message = failureMessage(result);
-    if (message !== null)
-      dispatch({
-        type: "readBackFailed",
-        environmentId,
-        instanceId,
-        message,
-        instanceGone: instanceIsGone(result),
-      });
-  }
-
-  function next() {
-    if (state.step === 0) {
-      const environmentId = state.environmentId;
-      if (
-        environmentId === null ||
-        !machines.some((machine) => machine.environmentId === environmentId)
-      )
-        return;
-      const fresh = needsPrepare(state);
-      dispatch({ type: "next" });
-      if (fresh) void prepareOn(state.provider, environmentId);
-      return;
-    }
-    const signIn = currentSignIn(state);
-    if (state.step !== 1 || signIn === null || !isSignedIn(state, signIn)) return;
-    const read = needsReadBack(state);
-    dispatch({ type: "next" });
-    if (read) void readCurrent(signIn.environmentId, signIn.instanceId);
-  }
-
-  async function addAccount() {
-    const plan = confirmPlan(state);
-    const signIn = currentSignIn(state);
-    const back = currentReadBack(state);
-    if (!plan.canConfirm || signIn === null || back.status !== "done" || state.draft === null)
-      return;
-    dispatch({ type: "confirmStarted" });
-    const result = await confirm({
-      environmentId: signIn.environmentId,
-      input: {
-        instanceId: signIn.instanceId,
-        accountKey: back.value.identity.accountKey,
-        label: plan.label,
-        icon: state.draft.icon,
-        color: state.draft.color,
-        poolKey: state.draft.poolKey,
-        poolOverride: plan.poolMismatch && state.poolOverride,
-        boundaryOverride: plan.outsideMachine && state.boundaryOverride,
-      },
-    });
-    if (result._tag !== "Success") {
-      const message = failureMessage(result) ?? gt`Something went wrong. Try again.`;
-      dispatch(
-        instanceIsGone(result)
-          ? {
-              type: "readBackFailed",
-              environmentId: signIn.environmentId,
-              instanceId: signIn.instanceId,
-              message,
-              instanceGone: true,
-            }
-          : refusedFor(result, "outsideMachineBoundary")
-            ? {
-                type: "readBackFailed",
-                environmentId: signIn.environmentId,
-                instanceId: signIn.instanceId,
-                message,
-              }
-            : { type: "confirmFailed", message },
-      );
-      return;
-    }
-    dispatch({
-      type: "confirmed",
-      entry: result.value,
-      signIn: { environmentId: signIn.environmentId, instanceId: signIn.instanceId },
-      poolOverride: plan.poolMismatch && state.poolOverride,
-      boundaryOverride: plan.outsideMachine && state.boundaryOverride,
-    });
-    const fanOut = fanOutUpdate(
-      fleetAccount(fleet, result.value.key),
-      result.value,
-      signIn.environmentId,
-    );
-    if (fanOut === null) return;
-    const { failed } = await updateAccountOnMachines(registry, {
-      accountKey: result.value.key,
-      ...fanOut,
-    });
-    setFanOutFailed(failed);
-  }
-
-  const elsewhereAccount = mode.kind === "add" ? null : fleetAccount(fleet, mode.accountKey);
-  const stepFourEntry: AccountRegistryEntry | null =
-    state.confirmed?.entry ?? elsewhereAccount ?? null;
+  const account = fleetAccount(fleet, mode.accountKey);
 
   async function signInOn(environmentId: EnvironmentId, boundaryOverride: boolean) {
-    if (stepFourEntry === null) return;
+    if (account === null) return;
     dispatch({ type: "machineStarted", environmentId, boundaryOverride });
-    const result = await prepare({ environmentId, input: { provider: stepFourEntry.provider } });
+    const result = await prepare({ environmentId, input: { provider: account.provider } });
     if (result._tag === "Success") {
       if (closed.current || unmounted.current) {
         void discard({ environmentId, input: { instanceId: result.value.instanceId } });
@@ -351,7 +190,7 @@ function AddAccountWizard({
       }
       dispatch({
         type: "machinePrepared",
-        signIn: { environmentId, provider: stepFourEntry.provider, ...result.value },
+        signIn: { environmentId, provider: account.provider, ...result.value },
       });
       return;
     }
@@ -364,14 +203,14 @@ function AddAccountWizard({
 
   const droppedStarted = useRef(false);
   const startDropped = useStableCallback(() => {
-    if (droppedStarted.current || mode.kind !== "signInElsewhere" || stepFourEntry === null) return;
+    if (droppedStarted.current || mode.kind !== "signInElsewhere" || account === null) return;
     const environmentId = mode.environmentId;
     if (environmentId === undefined) return;
     droppedStarted.current = true;
     const split = otherMachines({
       fleet,
-      accountKey: stepFourEntry.key,
-      scope: poolScopeOf(derivedPoolKey(stepFourEntry)),
+      accountKey: account.key,
+      scope: poolScopeOf(derivedPoolKey(account)),
       machines,
     });
     const named = (list: ReadonlyArray<MachineChoice>) =>
@@ -381,14 +220,14 @@ function AddAccountWizard({
       void signInOn(environmentId, true);
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a canvas drop already named the machine, so its sign-in starts as the dialog opens instead of asking for that machine again
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the caller already named the machine, so its sign-in starts as the dialog opens instead of asking for that machine again
   useEffect(() => {
     if (open) startDropped();
   }, [open, startDropped]);
 
   async function finishOn(environmentId: EnvironmentId) {
     const machine = state.machines[environmentId];
-    if (stepFourEntry === null || machine?.phase !== "signingIn") return;
+    if (account === null || machine?.phase !== "signingIn") return;
     const { instanceId, boundaryOverride } = machine;
     dispatch({ type: "machineSignedIn", environmentId });
     const fail = (result: AtomCommandResult<unknown, unknown>) =>
@@ -400,19 +239,19 @@ function AddAccountWizard({
       });
     const back = await readBack({ environmentId, input: { instanceId } });
     if (back._tag !== "Success") return fail(back);
-    const sameAccount = back.value.identity.accountKey === stepFourEntry.key;
+    const sameAccount = back.value.identity.accountKey === account.key;
     dispatch({ type: "machineReadBack", environmentId, sameAccount });
     if (!sameAccount) return;
     const done = await confirm({
       environmentId,
       input: {
         instanceId,
-        accountKey: stepFourEntry.key,
-        label: stepFourEntry.label,
-        icon: stepFourEntry.icon,
-        color: stepFourEntry.color,
-        poolKey: effectivePoolKey(stepFourEntry),
-        poolOverride: stepFourEntry.poolOverride !== null,
+        accountKey: account.key,
+        label: account.label,
+        icon: account.icon,
+        color: account.color,
+        poolKey: effectivePoolKey(account),
+        poolOverride: account.poolOverride !== null,
         boundaryOverride,
       },
     });
@@ -433,12 +272,12 @@ function AddAccountWizard({
     const sameAccount = back.value.identity.accountKey === accountKey;
     dispatch({ type: "reauthReadBack", sameAccount });
     if (!sameAccount) return;
-    const account = fleetAccount(fleet, accountKey) ?? back.value.registered;
-    if (account === null) {
+    const entry = account ?? back.value.registered;
+    if (entry === null) {
       dispatch({ type: "reauthFailed", message: gt`This account is no longer registered.` });
       return;
     }
-    const existing = fleetAccount(fleet, accountKey)?.signIns.find(
+    const existing = account?.signIns.find(
       (signIn) => signIn.environmentId === environmentId && signIn.instanceId === instanceId,
     );
     const done = await confirm({
@@ -446,11 +285,11 @@ function AddAccountWizard({
       input: {
         instanceId,
         accountKey,
-        label: account.label,
-        icon: account.icon,
-        color: account.color,
-        poolKey: effectivePoolKey(account),
-        poolOverride: account.poolOverride !== null,
+        label: entry.label,
+        icon: entry.icon,
+        color: entry.color,
+        poolKey: effectivePoolKey(entry),
+        poolOverride: entry.poolOverride !== null,
         boundaryOverride: existing?.boundaryOverride ?? false,
       },
     });
@@ -487,48 +326,28 @@ function AddAccountWizard({
         ]),
     ).values(),
   ];
-  const runningOn = runningEnvironmentId(state);
-  const disconnected = runningOn !== null && !connectedIds.has(runningOn);
-  const accountLabel = (entry: AccountRegistryEntry | null) => {
-    if (entry === null) return "";
-    const known = fleetAccount(fleet, entry.key);
-    return entry.label ?? (known ? accountDisplayLabel(known, fleet, resolve) : "");
-  };
-
-  const steps = [gt`Provider`, gt`Sign in`, gt`Confirm`, gt`Other machines`];
+  const accountLabel = account === null ? "" : accountDisplayLabel(account, fleet, resolve);
   const header =
     mode.kind === "signInAgain" ? (
       <WizardHeader
-        title={gt`Sign in again · ${{ account: accountLabel(elsewhereAccount) }}`}
+        title={gt`Sign in again · ${{ account: accountLabel }}`}
         description={gt`Sign in on ${{ machine: labelOf(mode.environmentId) }} with the same account.`}
-      />
-    ) : mode.kind === "signInElsewhere" ? (
-      <WizardHeader
-        title={gt`Sign in on another machine · ${{ account: accountLabel(elsewhereAccount) }}`}
-        description={gt`Each machine signs in on its own, into its own folder.`}
       />
     ) : (
       <WizardHeader
-        title={gt`Add account`}
-        description={gt`Sign in to Claude or Codex on one of your machines.`}
-      >
-        <WizardSteps
-          steps={steps}
-          currentStep={state.step}
-          isStepDisabled={(index) => disconnected || index >= state.step}
-          onStepChange={(step) => dispatch({ type: "goToStep", step })}
-        />
-      </WizardHeader>
+        title={gt`Sign in on another machine · ${{ account: accountLabel }}`}
+        description={gt`Each machine signs in on its own, into its own folder.`}
+      />
     );
 
   let body: ReactNode;
   let footer: ReactNode;
-  if (disconnected && runningOn !== null) {
+  if (mode.kind === "signInAgain" && !connectedIds.has(mode.environmentId)) {
     body = (
       <p role="alert" className="flex items-center gap-2 text-sm text-warning-foreground">
         <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />
         <T>
-          <Var>{labelOf(runningOn)}</Var> is not connected.
+          <Var>{labelOf(mode.environmentId)}</Var> is not connected.
         </T>
       </p>
     );
@@ -544,8 +363,7 @@ function AddAccountWizard({
         dispatch={dispatch}
         mode={mode}
         provider={
-          elsewhereAccount?.provider ??
-          (mode.accountKey.startsWith("codex:") ? "codex" : "claudeAgent")
+          account?.provider ?? (mode.accountKey.startsWith("codex:") ? "codex" : "claudeAgent")
         }
         machineLabel={labelOf(mode.environmentId)}
         onSignedIn={() => void finishReauth()}
@@ -565,126 +383,27 @@ function AddAccountWizard({
       </>
     );
   } else {
-    const plan = confirmPlan(state);
-    body = (
-      <>
-        <div className={state.step === 0 ? "grid gap-5" : "hidden"}>
-          <ProviderStep
-            state={state}
-            dispatch={dispatch}
-            machines={machines}
-            labelOf={labelOf}
-            fleet={fleet}
-          />
-        </div>
-        <div className={state.step === 1 ? "grid gap-4" : "hidden"}>
-          <SignInStep
-            state={state}
-            labelOf={labelOf}
-            onRetry={() => {
-              if (state.environmentId === null) return;
-              dispatch({ type: "retryPrepare" });
-              void prepareOn(state.provider, state.environmentId);
-            }}
-            onSignedIn={(signIn) => dispatch({ type: "signedIn", signIn })}
-          />
-        </div>
-        <div className={state.step === 2 ? "grid gap-5" : "hidden"}>
-          <ConfirmStep
-            state={state}
-            dispatch={dispatch}
-            fleet={fleet}
-            labelOf={labelOf}
-            onRetry={() => {
-              const signIn = currentSignIn(state);
-              if (signIn === null) return;
-              dispatch({ type: "retryReadBack" });
-              void readCurrent(signIn.environmentId, signIn.instanceId);
-            }}
-          />
-        </div>
-        <div className={state.step === 3 ? "grid gap-4" : "hidden"}>
-          {stepFourEntry ? (
-            <OtherMachinesStep
-              state={state}
-              dispatch={dispatch}
-              entry={stepFourEntry}
-              accountLabel={accountLabel(stepFourEntry)}
-              fleet={fleet}
-              machines={[...machines, ...lostMachines]}
-              connectedIds={connectedIds}
-              labelOf={labelOf}
-              locale={locale}
-              fanOutFailed={fanOutFailed}
-              onSignIn={(environmentId, boundaryOverride) =>
-                void signInOn(environmentId, boundaryOverride)
-              }
-              onSignedIn={(environmentId) => void finishOn(environmentId)}
-            />
-          ) : null}
-        </div>
-      </>
-    );
-    const back = (
-      <Button size="sm" variant="outline" onClick={() => dispatch({ type: "back" })}>
-        <T>Back</T>
+    body = account ? (
+      <OtherMachinesStep
+        state={state}
+        dispatch={dispatch}
+        account={account}
+        accountLabel={accountLabel}
+        fleet={fleet}
+        machines={[...machines, ...lostMachines]}
+        connectedIds={connectedIds}
+        locale={locale}
+        onSignIn={(environmentId, boundaryOverride) =>
+          void signInOn(environmentId, boundaryOverride)
+        }
+        onSignedIn={(environmentId) => void finishOn(environmentId)}
+      />
+    ) : null;
+    footer = (
+      <Button size="sm" onClick={close}>
+        <T>Done</T>
       </Button>
     );
-    const signIn = currentSignIn(state);
-    footer =
-      state.step === 0 ? (
-        <>
-          <Button size="sm" variant="ghost" onClick={close}>
-            <T>Cancel</T>
-          </Button>
-          <Button
-            size="sm"
-            disabled={
-              state.environmentId === null ||
-              !machines.some((machine) => machine.environmentId === state.environmentId)
-            }
-            onClick={next}
-          >
-            <T>Next</T>
-          </Button>
-        </>
-      ) : state.step === 1 ? (
-        <>
-          {back}
-          <Button size="sm" disabled={signIn === null || !isSignedIn(state, signIn)} onClick={next}>
-            <T>Next</T>
-          </Button>
-        </>
-      ) : state.step === 2 ? (
-        <>
-          {back}
-          {plan.overriding ? (
-            <Button
-              size="sm"
-              variant="warning-outline"
-              disabled={!plan.canConfirm}
-              onClick={() => void addAccount()}
-            >
-              {plan.outsideMachine && state.boundaryOverride ? (
-                <T>Sign in anyway</T>
-              ) : (
-                <T>Add anyway</T>
-              )}
-            </Button>
-          ) : (
-            <Button size="sm" disabled={!plan.canConfirm} onClick={() => void addAccount()}>
-              <T>Add account</T>
-            </Button>
-          )}
-        </>
-      ) : (
-        <>
-          {mode.kind === "add" ? back : null}
-          <Button size="sm" onClick={close}>
-            <T>Done</T>
-          </Button>
-        </>
-      );
   }
 
   return (
@@ -695,360 +414,6 @@ function AddAccountWizard({
         <WizardFooter>{footer}</WizardFooter>
       </WizardPopup>
     </Dialog>
-  );
-}
-
-function ProviderStep({
-  state,
-  dispatch,
-  machines,
-  labelOf,
-  fleet,
-}: {
-  readonly state: AddAccountState;
-  readonly dispatch: (action: AddAccountAction) => void;
-  readonly machines: ReadonlyArray<MachineChoice>;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
-  readonly fleet: AccountFleet;
-}) {
-  const gt = useGT();
-  const scopeLine = (environmentId: EnvironmentId) => {
-    const scope = fleet.machines.find(
-      (machine) => machine.environmentId === environmentId,
-    )?.machineScope;
-    return scope === "personal"
-      ? gt`Personal accounts only`
-      : scope === "work"
-        ? gt`Work accounts only`
-        : null;
-  };
-  return (
-    <>
-      <div className="grid gap-2">
-        <span id="add-account-provider-label" className="text-sm font-medium">
-          <T>Provider</T>
-        </span>
-        <ProviderOptionGrid
-          aria-labelledby="add-account-provider-label"
-          options={ACCOUNT_PROVIDER_OPTIONS}
-          value={ProviderDriverKind.make(state.provider)}
-          disabled={false}
-          onValueChange={(value) => {
-            if (value === "claudeAgent" || value === "codex")
-              dispatch({ type: "selectProvider", provider: value });
-          }}
-        />
-      </div>
-      <div className="grid gap-2">
-        <span id="add-account-machine-label" className="text-sm font-medium">
-          <T>Machine</T>
-        </span>
-        {machines.length === 0 ? (
-          <div role="status" className="grid gap-1 text-sm">
-            <p className="text-foreground">
-              <T>No machine here can add accounts.</T>
-            </p>
-            <p className="text-xs text-muted-foreground">
-              <T>Connect a machine where this session can manage providers, then try again.</T>
-            </p>
-          </div>
-        ) : (
-          <RadioGroup
-            aria-labelledby="add-account-machine-label"
-            value={state.environmentId ?? ""}
-            onValueChange={(value) => {
-              const machine = machines.find((candidate) => candidate.environmentId === value);
-              if (machine)
-                dispatch({ type: "selectMachine", environmentId: machine.environmentId });
-            }}
-          >
-            {machines.map((machine) => {
-              const scope = scopeLine(machine.environmentId);
-              return (
-                <RadioPrimitive.Root
-                  key={machine.environmentId}
-                  value={machine.environmentId}
-                  className={OPTION_CARD_CLASS_NAME}
-                >
-                  <MonitorIcon aria-hidden className="size-4 shrink-0" />
-                  <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {machine.label}
-                    </span>
-                    {scope ? (
-                      <span className="truncate text-xs text-muted-foreground">{scope}</span>
-                    ) : null}
-                  </span>
-                  <RadioPrimitive.Indicator
-                    className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-                    aria-hidden
-                  >
-                    <CheckIcon className="size-3.5 shrink-0" />
-                  </RadioPrimitive.Indicator>
-                </RadioPrimitive.Root>
-              );
-            })}
-          </RadioGroup>
-        )}
-      </div>
-      {state.environmentId !== null && machines.length > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Next makes a new folder for this sign-in on <Var>{labelOf(state.environmentId)}</Var>.
-          </T>
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-function SignInStep({
-  state,
-  labelOf,
-  onRetry,
-  onSignedIn,
-}: {
-  readonly state: AddAccountState;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
-  readonly onRetry: () => void;
-  readonly onSignedIn: (signIn: SignInRef) => void;
-}) {
-  const signIn = currentSignIn(state);
-  const preparing = prepareStatus(state);
-  if (state.step < 1 || state.environmentId === null) return null;
-  if (signIn === null) {
-    return preparing.status === "failed" ? (
-      <Failure message={preparing.message} onRetry={onRetry} />
-    ) : (
-      <StatusLine icon={waitingIcon}>
-        <T>
-          Starting sign-in on <Var>{labelOf(state.environmentId)}</Var>…
-        </T>
-      </StatusLine>
-    );
-  }
-  return (
-    <AccountSignInPanel
-      key={`${signIn.environmentId}:${signIn.instanceId}`}
-      environmentId={signIn.environmentId}
-      environmentLabel={labelOf(signIn.environmentId)}
-      instanceId={signIn.instanceId}
-      provider={signIn.provider}
-      homePath={signIn.homePath}
-      requireFreshFlow={false}
-      cancelStartedFlowOnUnmount={false}
-      onSignedIn={() =>
-        onSignedIn({ environmentId: signIn.environmentId, instanceId: signIn.instanceId })
-      }
-    />
-  );
-}
-
-function ConfirmStep({
-  state,
-  dispatch,
-  fleet,
-  labelOf,
-  onRetry,
-}: {
-  readonly state: AddAccountState;
-  readonly dispatch: (action: AddAccountAction) => void;
-  readonly fleet: AccountFleet;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
-  readonly onRetry: () => void;
-}) {
-  const gt = useGT();
-  const resolve = useMessages();
-  const back = currentReadBack(state);
-  if (back.status === "idle") return null;
-  if (back.status === "running")
-    return (
-      <StatusLine icon={waitingIcon}>
-        <T>Reading the account…</T>
-      </StatusLine>
-    );
-  if (back.status === "failed") return <Failure message={back.message} onRetry={onRetry} />;
-  const draft = state.draft;
-  if (draft === null) return null;
-  const { identity, derivedPoolKey } = back.value;
-  const provider = identity.provider;
-  const plan = confirmPlan(state);
-  const poolName = (poolKey: AccountPoolKey) => poolDisplayName(poolKey, provider, fleet, resolve);
-  const chosenPool = poolName(draft.poolKey);
-  const derivedPool = poolName(derivedPoolKey);
-  const personal = poolScopeOf(derivedPoolKey) === "personal";
-  const plansWord = planDisplayName(provider, identity.plan);
-  const known = fleetAccount(fleet, identity.accountKey);
-  const colorUsers = new Map(
-    fleet.accounts
-      .filter((account) => account.key !== identity.accountKey)
-      .map((account) => [account.color, accountDisplayLabel(account, fleet, resolve)] as const),
-  );
-  const machine = state.environmentId === null ? "" : labelOf(state.environmentId);
-  const confirming = state.confirming;
-  const poolOverridden = plan.poolMismatch && state.poolOverride;
-
-  return (
-    <>
-      <div className="flex items-center gap-3 rounded-lg bg-card px-3 py-3 ring-1 ring-black/5 dark:bg-white/3 dark:ring-white/5">
-        <AccountSwatch icon={draft.icon} color={draft.color} size="lg" />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">
-            {plansWord ? `${providerName(provider)} · ${plansWord}` : providerName(provider)}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {personal ? <T>Personal account</T> : <T>Work org</T>}
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-6 gap-y-3">
-        <label htmlFor="add-account-label" className="text-xs text-muted-foreground">
-          <T>Label</T>
-        </label>
-        <div className="w-56 max-w-full">
-          <Input
-            id="add-account-label"
-            size="sm"
-            autoComplete="off"
-            maxLength={40}
-            value={draft.label}
-            placeholder={known ? accountDisplayLabel(known, fleet, resolve) : undefined}
-            onChange={(event) =>
-              dispatch({ type: "editDraft", patch: { label: event.target.value } })
-            }
-          />
-        </div>
-        <AccountAppearancePicker
-          icon={draft.icon}
-          color={draft.color}
-          colorUsers={colorUsers}
-          onIconChange={(icon) => dispatch({ type: "editDraft", patch: { icon } })}
-          onColorChange={(color) => dispatch({ type: "editDraft", patch: { color } })}
-        />
-        <span id="add-account-pool-label" className="text-xs text-muted-foreground">
-          <T>Pool</T>
-        </span>
-        <div className="w-56 max-w-full">
-          <Select
-            value={draft.poolKey}
-            onValueChange={(value) => {
-              const poolKey = poolChoices(fleet, provider, derivedPoolKey).find(
-                (candidate) => candidate === value,
-              );
-              if (poolKey) dispatch({ type: "selectPool", poolKey });
-            }}
-          >
-            <SelectTrigger size="sm" aria-labelledby="add-account-pool-label">
-              <SelectValue>{chosenPool}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {poolChoices(fleet, provider, derivedPoolKey).map((poolKey) => (
-                <SelectItem key={poolKey} value={poolKey}>
-                  {poolName(poolKey)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-      </div>
-      {plan.poolMismatch ? (
-        <Alert variant="warning">
-          <TriangleAlertIcon />
-          <AlertTitle>
-            {personal ? <T>This is a personal account</T> : <T>This is a work account</T>}
-          </AlertTitle>
-          <AlertDescription>
-            <span>
-              {state.poolOverride
-                ? personal
-                  ? gt`Work threads could then move onto this personal account, taking their history with them.`
-                  : gt`Personal threads could then move onto this work account, taking their history with them.`
-                : personal
-                  ? gt`${{ pool: chosenPool }} only holds work accounts, so threads never move between work and personal sign-ins.`
-                  : gt`${{ pool: chosenPool }} only holds personal accounts, so threads never move between work and personal sign-ins.`}
-            </span>
-            <span className="flex flex-wrap gap-2">
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => dispatch({ type: "useDerivedPool" })}
-              >
-                <T>
-                  Use <Var>{derivedPool}</Var>
-                </T>
-              </Button>
-              {state.poolOverride ? null : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => dispatch({ type: "overridePool" })}
-                >
-                  <T>
-                    Add to <Var>{chosenPool}</Var> anyway…
-                  </T>
-                </Button>
-              )}
-            </span>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {plan.outsideMachine ? (
-        <Alert variant="warning">
-          <TriangleAlertIcon />
-          <AlertTitle>
-            {personal
-              ? gt`${{ machine }} holds work accounts only`
-              : gt`${{ machine }} holds personal accounts only`}
-          </AlertTitle>
-          <AlertDescription>
-            {state.boundaryOverride ? (
-              <>
-                <span>
-                  {personal
-                    ? poolOverridden
-                      ? gt`Its login would sit on work machines, where your employer may be able to read it.`
-                      : gt`Its login would sit on work machines, where your employer may be able to read it. Work threads still never use it.`
-                    : poolOverridden
-                      ? gt`Its login would sit in your personal home folder.`
-                      : gt`Its login would sit in your personal home folder. Personal threads still never use it.`}
-                </span>
-                <span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => dispatch({ type: "clearBoundaryOverride" })}
-                  >
-                    <T>Undo</T>
-                  </Button>
-                </span>
-              </>
-            ) : (
-              <>
-                <span>
-                  {personal
-                    ? gt`This personal account is not added there.`
-                    : gt`This work account is not added there.`}
-                </span>
-                <span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => dispatch({ type: "overrideBoundary" })}
-                  >
-                    <T>Sign in anyway…</T>
-                  </Button>
-                </span>
-              </>
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {confirming?.status === "failed" ? (
-        <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
-          {confirming.message}
-        </p>
-      ) : null}
-    </>
   );
 }
 
@@ -1068,46 +433,33 @@ const machineList =
 function OtherMachinesStep({
   state,
   dispatch,
-  entry,
+  account,
   accountLabel,
   fleet,
   machines,
   connectedIds,
-  labelOf,
   locale,
-  fanOutFailed,
   onSignIn,
   onSignedIn,
 }: {
   readonly state: AddAccountState;
   readonly dispatch: (action: AddAccountAction) => void;
-  readonly entry: AccountRegistryEntry;
+  readonly account: AccountFleetAccount;
   readonly accountLabel: string;
   readonly fleet: AccountFleet;
   readonly machines: ReadonlyArray<MachineChoice>;
   readonly connectedIds: ReadonlySet<EnvironmentId>;
-  readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly locale: string;
-  readonly fanOutFailed: ReadonlyArray<EnvironmentId>;
   readonly onSignIn: (environmentId: EnvironmentId, boundaryOverride: boolean) => void;
   readonly onSignedIn: (environmentId: EnvironmentId) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const confirmedOn = state.confirmed?.environmentId ?? null;
-  const scope = poolScopeOf(derivedPoolKey(entry));
-  const split = otherMachines({
-    fleet,
-    accountKey: entry.key,
-    scope,
-    machines: machines.filter((machine) => machine.environmentId !== confirmedOn),
-  });
-  const pool = poolDisplayName(effectivePoolKey(entry), entry.provider, fleet, resolve);
-  const derivedPool = poolDisplayName(derivedPoolKey(entry), entry.provider, fleet, resolve);
-  const plan = planDisplayName(entry.provider, entry.plan);
+  const scope = poolScopeOf(derivedPoolKey(account));
+  const split = otherMachines({ fleet, accountKey: account.key, scope, machines });
+  const derivedPool = poolDisplayName(derivedPoolKey(account), account.provider, fleet, resolve);
+  const plan = planDisplayName(account.provider, account.plan);
   const title = plan ? `${accountLabel} · ${plan}` : accountLabel;
-  const overridden =
-    state.confirmed !== null && (state.confirmed.poolOverride || state.confirmed.boundaryOverride);
   const list = (names: ReadonlyArray<MachineChoice>) =>
     new Intl.ListFormat(locale, { type: "conjunction" }).format(names.map((name) => name.label));
   const personal = scope === "personal";
@@ -1213,7 +565,7 @@ function OtherMachinesStep({
               environmentId={machine.environmentId}
               environmentLabel={machine.label}
               instanceId={signIn.instanceId}
-              provider={entry.provider}
+              provider={account.provider}
               homePath={null}
               requireFreshFlow={signIn.attempt > 0}
               cancelStartedFlowOnUnmount={false}
@@ -1229,21 +581,8 @@ function OtherMachinesStep({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <AccountSwatch icon={entry.icon} color={entry.color} />
+        <AccountSwatch icon={account.icon} color={account.color} />
         <span className="font-medium">{title}</span>
-        {state.confirmed ? (
-          <span className="text-muted-foreground">
-            <T>
-              added to <Var>{pool}</Var>
-            </T>
-          </span>
-        ) : null}
-        {overridden ? (
-          <span className="inline-flex items-center gap-1 text-xs text-warning-foreground">
-            <TriangleAlertIcon aria-hidden className="size-3.5" />
-            <T>Override</T>
-          </span>
-        ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
         <T>
@@ -1251,19 +590,8 @@ function OtherMachinesStep({
           on machines where it is signed in.
         </T>
       </p>
-      {confirmedOn !== null ||
-      split.signedIn.length > 0 ||
-      split.offered.length > 0 ||
-      split.unknown.length > 0 ? (
+      {split.signedIn.length > 0 || split.offered.length > 0 || split.unknown.length > 0 ? (
         <div className={machineList}>
-          {confirmedOn !== null ? (
-            <MachineRow label={labelOf(confirmedOn)}>
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                {doneIcon}
-                <T>Signed in just now</T>
-              </span>
-            </MachineRow>
-          ) : null}
           {split.signedIn.map((machine) => (
             <MachineRow key={machine.environmentId} label={machine.label}>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -1317,11 +645,6 @@ function OtherMachinesStep({
             {split.outside.map((machine) => row(machine, "outside"))}
           </div>
         </div>
-      ) : null}
-      {fanOutFailed.length > 0 ? (
-        <p role="alert" className="text-xs text-warning-foreground">
-          {gt`${{ machines: list(fanOutFailed.map((environmentId) => ({ environmentId, label: labelOf(environmentId) }))) }} did not take the new label, icon, colour or pool.`}
-        </p>
       ) : null}
     </>
   );

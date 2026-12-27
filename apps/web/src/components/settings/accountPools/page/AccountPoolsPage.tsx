@@ -15,6 +15,7 @@ import { PoolCanvas } from "./PoolCanvas";
 import { PoolsList } from "./PoolRows";
 import {
   hasUnknownSignIns,
+  isNotUpdated,
   providerName,
   usePageMachines,
   type Display,
@@ -325,6 +326,16 @@ export function AccountPoolsPage(props: PageProps) {
         </>
       ) : (
         status
+      )}
+      {!hasData && (model.state._tag === "failed" || model.state._tag === "unknown") && (
+        <ul className="grid gap-1 px-4 py-2 text-sm">
+          {machines.filter(isNotUpdated).map(({ environmentId, label }) => (
+            <li key={environmentId} className="flex flex-wrap items-center gap-x-2">
+              <span dir="auto">{label}</span>
+              <span className="text-xs text-foreground/80">{m(copy.page.notUpdatedYet)}</span>
+            </li>
+          ))}
+        </ul>
       )}
       {empty && (
         <Empty>

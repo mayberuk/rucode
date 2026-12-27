@@ -1,163 +1,45 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   accountPoolPageModel,
   type AccountPoolSelection,
 } from "@t3tools/client-runtime/state/accountPoolPage";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
-import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import {
-  AccountKey,
   AccountPoolKey,
-  EnvironmentId,
   ProviderInstanceId,
-  WS_METHODS,
   type AccountPoolBook,
   type AccountPoolEdit,
-  type AccountPoolSnapshot,
-  type AccountSignInStatus,
-  UsageReadError,
-  type PoolBookAccount,
-  type PoolBookPool,
-  type UsageAccountReading,
 } from "@t3tools/contracts";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
 import { useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, commands, page, userEvent, type Locator } from "vite-plus/test/browser";
-import {
-  ENVIRONMENT_ID,
-  addSecondEnvironment,
-  answerRpc,
-  installFakeDriver,
-  installFakeEnvironment,
-} from "../../../../../test/fakeEnvironment";
+
 import { act, render } from "../../../../../test/render";
 import "~/index.css";
+import { AccountPoolsPage } from "./AccountPoolsPage";
+import { fits, phone, tap } from "../testkit/phone";
+import {
+  account,
+  blue,
+  book,
+  existence,
+  green,
+  laptop,
+  main,
+  now,
+  office,
+  personal,
+  pool,
+  reading,
+  spare,
+  stamp,
+  studio,
+  team,
+  tools,
+  values,
+} from "../testkit/pools";
 
-await installFakeDriver();
-const { AccountPoolsPage } = await import("./AccountPoolsPage");
-const { openApp, finishTestAfter } = await import("../../../../../test/openApp");
-const { accountPools } = await import("~/state/accountPools");
-const { useAccountFleet } = await import("~/state/accounts");
-const { useAccountFleetWithReadings } = await import("~/state/accountSwitching");
-const { refreshUsageRead } = await import("~/state/usageInsights");
-const { useAtomCommand } = await import("~/state/use-atom-command");
-const { AppAtomRegistryProvider, appAtomRegistry } = await import("~/rpc/atomRegistry");
-
-const laptop = EnvironmentId.make("laptop");
-const studio = EnvironmentId.make("studio");
-const now = DateTime.makeUnsafe("2026-12-20T12:00:00Z");
-const stamp = { at: 10, by: laptop };
-const existence = { removed: false, stamp };
-const personal = AccountPoolKey.make("A");
-const team = AccountPoolKey.make("B");
-const tools = AccountPoolKey.make("C");
-const main = AccountKey.make("a");
-const spare = AccountKey.make("b");
-const blue = AccountKey.make("c");
-const green = AccountKey.make("d");
-const office = AccountKey.make("e");
-const pro = AccountKey.make("f");
-
-function account(
-  key: AccountKey,
-  name: string,
-  icon: PoolBookAccount["settings"]["icon"],
-  color: string,
-): PoolBookAccount {
-  return {
-    key,
-    provider: key === pro ? "codex" : "claudeAgent",
-    kind: "plan",
-    owner: key === office ? "org:example" : "personal",
-    existence,
-    settings: { name, icon, color, stamp },
-  };
-}
-function pool(id: AccountPoolKey, name: string): PoolBookPool {
-  return {
-    id,
-    provider: id === tools ? "codex" : "claudeAgent",
-    existence: { ...existence, replacedBy: null },
-    settings: {
-      name,
-      owner: id === team ? "org:example" : "personal",
-      keep: { _tag: "percent", left: 2 },
-      switchAutomatically: true,
-      stamp,
-    },
-  };
-}
-const book: AccountPoolBook = {
-  ...emptyPoolBook(),
-  accounts: [
-    account(main, "Home", "house", "#9a5bd8"),
-    account(spare, "Spare", "leaf", "#1597a6"),
-    account(blue, "Blue", "cloud", "#4f7ee0"),
-    account(green, "Green", "star", "#438957"),
-    account(office, "Acme", "briefcase", "#c2569a"),
-    account(pro, "Pro", "zap", "#737a96"),
-  ],
-  pools: [pool(personal, "Personal"), pool(team, "Work"), pool(tools, "Studio tools")],
-  memberships: [main, spare, blue, green, office, pro].map((accountKey, order) => ({
-    accountKey,
-    poolId: accountKey === office ? team : accountKey === pro ? tools : personal,
-    existence: { ...existence, crossingAcceptedAt: null },
-    settings: { backup: accountKey === blue || accountKey === green, order, keep: null, stamp },
-  })),
-  machineDefaults: [
-    { environmentId: laptop, provider: "claudeAgent", poolId: personal, stamp },
-    { environmentId: studio, provider: "claudeAgent", poolId: team, stamp },
-    { environmentId: laptop, provider: "codex", poolId: tools, stamp },
-  ],
-};
-function reading(accountKey: AccountKey, days: number, usedPercent: number): UsageAccountReading {
-  const weekly = {
-    windowId: "seven_day",
-    kind: "weekly" as const,
-    label: "Week",
-    observedAt: now,
-    stale: false,
-    usedPercent,
-    resetsAt: DateTime.add(now, { days }),
-    windowDurationMins: 10080,
-    pointsPerHour: null,
-    pace: null,
-    runsOutAt: null,
-    unusedAtResetPercent: null,
-  };
-  return {
-    accountKey,
-    providerInstanceIds: [ProviderInstanceId.make(accountKey)],
-    activeSessions: 0,
-    lastReadingAt: now,
-    limitedUntil: null,
-    windows: [
-      weekly,
-      {
-        ...weekly,
-        kind: "session",
-        windowId: "five_hour",
-        label: "5 hours",
-        windowDurationMins: 300,
-        usedPercent: 14,
-        resetsAt: DateTime.add(now, { hours: 4 }),
-      },
-    ],
-  };
-}
-const values = [
-  reading(main, 2, 64),
-  reading(spare, 4, 21),
-  reading(blue, 1, 38),
-  reading(green, 3, 5),
-  reading(office, 5, 42),
-  reading(pro, 4, 18),
-];
 const input = {
   sync: syncPoolBooks(
     [laptop, studio].map((environmentId) => ({
@@ -186,7 +68,6 @@ const input = {
 } as const;
 const ready = accountPoolPageModel(input);
 type Props = ComponentProps<typeof AccountPoolsPage>;
-type PageModel = Props["model"];
 function unexpected(): never {
   throw new Error("Unexpected action");
 }
@@ -418,41 +299,6 @@ it("keeps keyboard and pointer backup order identical and disables moves past ei
   await expect.element(screen.getByText("Home for the next two days")).toBeVisible();
 });
 
-async function phone(): Promise<AsyncDisposable> {
-  await page.viewport(390, 844);
-  const session = cdp();
-  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  return {
-    async [Symbol.asyncDispose]() {
-      await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-      await page.viewport(1280, 800);
-    },
-  };
-}
-async function tap(target: Locator) {
-  await expect.element(target).toBeVisible();
-  target.element().scrollIntoView({ block: "nearest" });
-  const rect = target.element().getBoundingClientRect();
-  const x = rect.x + rect.width / 2,
-    y = rect.y + rect.height / 2;
-  const hit = document.elementFromPoint(x, y);
-  expect(target.element().contains(hit)).toBe(true);
-  const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-  const session = cdp();
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: x + frame.left, y: y + frame.top }],
-  });
-  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-}
-function fits(element: Element) {
-  const rect = element.getBoundingClientRect();
-  expect(rect.left).toBeGreaterThanOrEqual(0);
-  expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
-  expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
-  expect(rect.top).toBeGreaterThanOrEqual(0);
-  expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
-}
 const sheet = () =>
   page.elementLocator(document.querySelector<HTMLElement>('[data-slot="sheet-popup"]')!);
 const dialog = () =>
@@ -1217,357 +1063,4 @@ it("leaves no history entry behind when the sheet's account is removed from its 
   await button("Remove from Personal").click();
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await expect.poll(at).toBe(start);
-});
-
-const liveBook: AccountPoolBook = {
-  ...book,
-  machineDefaults: book.machineDefaults.map((d) =>
-    d.environmentId === studio ? { ...d, environmentId: ENVIRONMENT_ID } : d,
-  ),
-};
-const readyPools = (held: AccountPoolBook = liveBook): AccountPoolSnapshot => ({
-  state: "ready",
-  book: held,
-  conversion: null,
-});
-
-interface LiveOptions {
-  readonly status?: readonly [AccountKey, AccountSignInStatus];
-  /** Account snapshots wait for this, as when pools arrive first. */
-  readonly accounts?: Promise<void>;
-  readonly usageFails?: boolean;
-}
-
-function liveMachine(
-  environmentId: EnvironmentId,
-  keys: ReadonlyArray<AccountKey>,
-  options: LiveOptions,
-  usage: { fails: boolean },
-) {
-  let latest: AccountPoolSnapshot | null = null;
-  let send: ((snapshot: AccountPoolSnapshot) => void) | null = null;
-  const answers = {
-    [WS_METHODS.usageRead]: () =>
-      Effect.suspend(() =>
-        usage.fails
-          ? Effect.fail(new UsageReadError({ reason: "scanFailed", detail: "The scan failed." }))
-          : Effect.succeed({
-              asOf: now,
-              partial: false,
-              machines: [
-                { environmentId, label: environmentId, state: "answered", lastSeenAt: now },
-              ],
-              answers: [
-                {
-                  environmentId,
-                  asOf: now,
-                  status: {
-                    state: "ready",
-                    reason: null,
-                    lastIngestAt: null,
-                    otelReceiver: "off",
-                  },
-                  body: { _tag: "accounts", result: values },
-                },
-              ],
-            }),
-      ),
-    [WS_METHODS.accountsSubscribe]: () =>
-      Stream.concat(
-        Stream.fromEffect(
-          Effect.promise(async () => options.accounts).pipe(
-            Effect.as({
-              environmentId,
-              machineScope: "any",
-              accounts: keys.map((key) => ({
-                key,
-                provider: key === pro ? "codex" : "claudeAgent",
-                organizationId: null,
-                planKind: "individual",
-                plan: "max",
-                label: key,
-                scope: "personal",
-                color: "#9a5bd8",
-                icon: "house",
-                poolOverride: null,
-                createdAt: now,
-                updatedAt: now,
-              })),
-              pools: [],
-              signIns: keys.map((accountKey) => ({
-                accountKey,
-                instanceId: ProviderInstanceId.make(accountKey),
-                status: options.status?.[0] === accountKey ? options.status[1] : "signedIn",
-                origin: "rucode",
-                mismatchKind: null,
-                observedAccountKey: accountKey,
-                loginExpiresAt: null,
-                checkedAt: now,
-                boundaryOverride: false,
-                eligibleForAutomatic: true,
-              })),
-            }),
-          ),
-        ),
-        Stream.never,
-      ),
-    [WS_METHODS.accountsPoolsSubscribe]: () =>
-      Stream.callback<AccountPoolSnapshot>((queue) =>
-        Effect.sync(() => {
-          send = (snapshot) => Queue.offerUnsafe(queue, snapshot);
-          if (latest) send(latest);
-        }),
-      ),
-  };
-  return {
-    answers,
-    sendPools(snapshot: AccountPoolSnapshot) {
-      latest = snapshot;
-      send?.(snapshot);
-    },
-  };
-}
-
-/** The page as the app's own pool, account and usage reads feed it. */
-function LivePage() {
-  const convertAgain = useAtomCommand(accountPools.convertAgain, {
-    reportFailure: false,
-    reportDefect: false,
-  });
-  const sync = useAtomValue(accountPools.fleetAtom);
-  const { fleet, manageable } = useAccountFleet();
-  const { usage, environmentIds } = useAccountFleetWithReadings();
-  const [editState, setEditState] = useState<Props["editState"]>();
-  const [held, setHeld] = useState<{ asOf: typeof usage.asOf; model: PageModel }>();
-  const model = accountPoolPageModel({
-    sync,
-    now,
-    ...(held ? { previous: held.model } : {}),
-    // The chat menu's rule for the state of a usage read.
-    readings:
-      usage.failedEnvironments.length > 0 && !usage.value
-        ? { _tag: "failed" }
-        : usage.pending && !usage.value
-          ? { _tag: "loading" }
-          : { _tag: "ready", values: usage.value ?? [] },
-    signIns: fleet.accounts.flatMap((entry) => entry.signIns),
-  });
-  if (model.state._tag === "ready" && held?.asOf !== usage.asOf) {
-    setHeld({ asOf: usage.asOf, model });
-  }
-  return (
-    <Harness
-      model={model}
-      editState={editState}
-      machineInfo={(id) => ({
-        label: id === laptop ? "Laptop" : "Studio",
-        threads: 4,
-        scope: fleet.machines.find((machine) => machine.environmentId === id)?.machineScope ?? null,
-        manageable: manageable.has(id),
-      })}
-      onRetry={() => refreshUsageRead(environmentIds, { _tag: "accounts" })}
-      onConversion={() => {
-        setEditState({ _tag: "pending" });
-        void convertAgain({ environmentId: ENVIRONMENT_ID, input: {} }).then((result) =>
-          setEditState(isAtomCommandOutcomeUnknown(result) ? { _tag: "unknown" } : undefined),
-        );
-      }}
-    />
-  );
-}
-
-/** A connected studio and laptop that send no pools until a test says so. */
-async function openLive(options: LiveOptions = {}) {
-  await using stack = new AsyncDisposableStack();
-  finishTestAfter(stack);
-  appAtomRegistry.reset();
-  stack.defer(() => appAtomRegistry.reset());
-  stack.use(installFakeEnvironment([]));
-  const usage = { fails: options.usageFails === true };
-  const desk = liveMachine(ENVIRONMENT_ID, [office], options, usage);
-  const portable = liveMachine(laptop, [main, spare, blue, green, pro], options, usage);
-  for (const [method, handler] of Object.entries(desk.answers)) {
-    stack.use(answerRpc(method, handler));
-  }
-  const app = stack.use(await openApp("/settings/general"));
-  const second = stack.use(
-    await addSecondEnvironment([], {
-      environmentId: laptop,
-      label: "Laptop",
-      answers: portable.answers,
-    }),
-  );
-  stack.use(
-    await render(
-      <AppAtomRegistryProvider>
-        <LivePage />
-      </AppAtomRegistryProvider>,
-    ),
-  );
-  await app.unmount();
-  const owned = stack.move();
-  return {
-    studio: desk,
-    laptop: portable,
-    usage,
-    /** The app's own periodic re-read. */
-    readUsageAgain: () => refreshUsageRead([ENVIRONMENT_ID, laptop], { _tag: "accounts" }),
-    dropLaptop: second.drop,
-    [Symbol.asyncDispose]: () => owned.disposeAsync(),
-  };
-}
-
-it("keeps the last line and machine pool offline even if another machine reports a different default", async () => {
-  await page.viewport(1280, 800);
-  await using live = await openLive();
-  live.laptop.sendPools(readyPools());
-  live.studio.sendPools(readyPools());
-  await expect.poll(() => line()?.getAttribute("stroke")).toBe("#9a5bd8");
-  live.dropLaptop();
-  live.studio.sendPools(
-    readyPools({
-      ...liveBook,
-      pools: [pool(personal, "Personal"), pool(team, "Office"), pool(tools, "Studio tools")],
-      machineDefaults: liveBook.machineDefaults.map((d) =>
-        d.poolId === personal ? { ...d, poolId: team } : d,
-      ),
-    }),
-  );
-  await expect.element(button("Office")).toBeVisible();
-  await expect
-    .element(button("Laptop").getByText("Not updated yet", { exact: true }))
-    .toBeVisible();
-  expect(line()?.getAttribute("stroke")).toBe("#9a5bd8");
-  await button("Laptop").click();
-  await expect
-    .element(panel().getByRole("combobox", { name: "Claude pool" }))
-    .toHaveTextContent("Personal");
-});
-
-it("shows an offline machine its book pools and unknown sign-ins when opened before any snapshot", async () => {
-  await page.viewport(1280, 800);
-  await using live = await openLive();
-  await expect.element(page.getByText("Loading account pools…")).toBeVisible();
-  live.dropLaptop();
-  live.studio.sendPools(readyPools());
-  await button("Laptop").click();
-  await expect
-    .element(panel().getByRole("combobox", { name: "Claude pool" }))
-    .toHaveTextContent("Personal");
-  await expect
-    .element(panel().getByRole("combobox", { name: "Codex pool" }))
-    .toHaveTextContent("Studio tools");
-  await expect
-    .element(button("Home in Personal").getByText("Not updated yet", { exact: true }))
-    .toBeVisible();
-  await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
-  await button("Personal").click();
-  await expect.element(panel().getByText("Not updated yet", { exact: true })).toBeVisible();
-  await expect.element(panel().getByText("Nothing for the next two days")).not.toBeInTheDocument();
-  await button("Work").click();
-  await expect.element(panel().getByRole("button", { name: "Laptop" })).toBeDisabled();
-});
-
-it("shows a pending and then a lost answer to converting again, with no second attempt", async () => {
-  await page.viewport(1280, 800);
-  const answer = Promise.withResolvers<void>();
-  using _lost = answerRpc(WS_METHODS.accountsPoolsConvertAgain, () =>
-    Effect.promise(() => answer.promise).pipe(
-      Effect.andThen(Effect.die(new Error("Connection lost."))),
-    ),
-  );
-  await using live = await openLive();
-  const undone = { state: "undone", book: emptyPoolBook(), conversion: null } as const;
-  live.laptop.sendPools(undone);
-  live.studio.sendPools(undone);
-  const again = button("Move accounts into pools again");
-  await again.click();
-  await expect.element(page.getByText("Saving…")).toBeVisible();
-  await expect.element(again).toBeDisabled();
-  answer.resolve();
-  await expect.element(page.getByText("The change may not have been saved.")).toBeVisible();
-  await expect.element(again).toBeDisabled();
-  await expect.element(button("Retry")).toBeEnabled();
-});
-
-it("calls sign-ins unknown while pools have arrived and accounts have not", async () => {
-  await page.viewport(1280, 800);
-  const accounts = Promise.withResolvers<void>();
-  await using live = await openLive({ accounts: accounts.promise });
-  live.laptop.sendPools(readyPools());
-  live.studio.sendPools(readyPools());
-  await button("Personal").click();
-  await expect.element(panel().getByText("Not updated yet", { exact: true })).toBeVisible();
-  await expect.element(panel().getByText("Nothing for the next two days")).not.toBeInTheDocument();
-  await button("Home in Personal").click();
-  await expect
-    .element(button("Home in Personal").getByText("Not updated yet", { exact: true }))
-    .toBeVisible();
-  await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
-  await expect
-    .element(panel().getByRole("button", { name: "Sign in again on Laptop" }))
-    .not.toBeInTheDocument();
-  accounts.resolve();
-  await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
-  await expect.element(page.getByText("Not updated yet")).not.toBeInTheDocument();
-});
-
-it("offers only sign out for a sign-in that is not checked yet", async () => {
-  await page.viewport(1280, 800);
-  await using live = await openLive({ status: [main, "unknown"] });
-  live.laptop.sendPools(readyPools());
-  live.studio.sendPools(readyPools());
-  await button("Home in Personal").click();
-  await expect.element(panel().getByText("RuCode is checking this account.")).toBeVisible();
-  await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
-  await expect
-    .element(panel().getByRole("button", { name: "Sign in again on Laptop" }))
-    .not.toBeInTheDocument();
-  await expect
-    .element(page.getByRole("heading", { name: "Needs attention" }))
-    .not.toBeInTheDocument();
-  await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
-  await button("Laptop").click();
-  await expect.element(panel().getByText("Unknown", { exact: true })).toBeVisible();
-  await expect
-    .element(panel().getByRole("button", { name: "Sign in to Home" }))
-    .not.toBeInTheDocument();
-});
-
-it("says usage is unavailable when a read-only copy has its pools but no readings", async () => {
-  await page.viewport(1280, 800);
-  await using live = await openLive({ usageFails: true });
-  const readOnly = { state: "readOnly", book: liveBook, conversion: null } as const;
-  live.laptop.sendPools(readOnly);
-  live.studio.sendPools(readOnly);
-  await expect.element(page.getByRole("alert").getByText("Usage unavailable")).toBeVisible();
-  await expect
-    .element(button("Home in Personal").getByText("Unknown", { exact: true }))
-    .toBeInTheDocument();
-  await expect.element(button("Retry")).toBeEnabled();
-  await expect.element(button("Add")).toBeDisabled();
-});
-
-it("keeps the list and masks stale readings until retry succeeds", async () => {
-  await page.viewport(1280, 800);
-  await using live = await openLive();
-  await using _phone = await phone();
-  live.laptop.sendPools(readyPools());
-  live.studio.sendPools(readyPools());
-  const left = () => button("Home in Personal").getByText("36% left", { exact: true });
-  await expect.element(left()).toBeVisible();
-  live.usage.fails = true;
-  live.readUsageAgain();
-  await expect
-    .element(page.getByRole("alert").getByText("Usage unavailable", { exact: true }))
-    .toBeVisible();
-  expect(order()).toEqual(homeOrder);
-  await expect
-    .element(button("Home in Personal").getByText("Unknown", { exact: true }))
-    .toBeInTheDocument();
-  expect(button("Home in Personal").element().textContent).not.toContain("36%");
-  live.usage.fails = false;
-  await button("Retry").click();
-  await expect.element(left()).toBeVisible();
-  await expect.element(button("Retry")).not.toBeInTheDocument();
 });
