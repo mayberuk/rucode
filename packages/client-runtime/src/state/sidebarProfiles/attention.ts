@@ -23,6 +23,8 @@ export interface ThreadAsk {
   readonly more: number;
   /** Null when the shell does not carry the time. */
   readonly askedAt: string | null;
+  /** Set for a question its provider or a subagent asks, which no question list holds. */
+  readonly live?: true;
   /** Set when some are a coordinator's cards, which the question list holds too. */
   readonly cards?: {
     readonly count: number;
@@ -77,6 +79,7 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
       text: request?.question ?? null,
       more: 0,
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
+      ...(asksElsewhere ? { live: true as const } : {}),
     };
   }
   const total = Math.max(questions.length, source.openQuestionCount ?? 0);

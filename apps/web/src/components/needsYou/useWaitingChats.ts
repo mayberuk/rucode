@@ -2,6 +2,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { chatsNotListed } from "@t3tools/client-runtime/state/question-inbox-view";
 import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
 import { resolveSidebarRowStatus, resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
@@ -23,7 +24,7 @@ export function useWaitingChats(view: InboxView) {
     (thread) =>
       thread.archivedAt === null &&
       thread.settledOverride !== "settled" &&
-      thread.lineage.parentThreadId === null &&
+      isListedThreadLineage(thread.lineage) &&
       !delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))) &&
       !effectiveSnoozed(thread, { now }),
   );

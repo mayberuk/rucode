@@ -170,28 +170,31 @@ export function chatsNotListed<
   ]);
   return chats.flatMap((chat) => {
     const { thread, ask } = chat;
+    const listed = inbox.questions.filter(
+      (question) => question.environmentId === thread.environmentId,
+    );
+    const isFromHere = ({ threads }: QuestionInboxItem) =>
+      threads.some(({ threadId }) => threadId === thread.id);
     switch (ask.kind) {
       case "possible-question":
         return [];
       case "approval":
       case "failed":
+      case "action":
+      case "request":
         return [chat];
       case "decision":
         // dispatch lists its decisions as questions wherever its list can be read.
-        return unlisted.has(thread.environmentId) ? [chat] : [];
-      default: {
-        const inEnvironment = inbox.questions.filter(
-          (question) => question.environmentId === thread.environmentId,
-        );
+        return unlisted.has(thread.environmentId) && !listed.some(isFromHere) ? [chat] : [];
+      case "question": {
+        if (ask.live) return [chat];
         // A coordinator's cards ask in its own chat too, whichever chat they are about.
         const cards = Math.min(
           ask.cards?.count ?? 0,
-          inEnvironment.filter(({ source }) => source === "call").length,
+          listed.filter(({ source }) => source === "call").length,
         );
-        const others = inEnvironment.filter(
-          ({ source, threads }) =>
-            (cards === 0 || source !== "call") &&
-            threads.some(({ threadId }) => threadId === thread.id),
+        const others = listed.filter(
+          (question) => (cards === 0 || question.source !== "call") && isFromHere(question),
         );
         if (cards + others.length > ask.more) return [];
         if (cards === 0) return [chat];

@@ -570,6 +570,16 @@ it.effect.each([
     now: { question: "Judge the paper kite on a phone", options: plainAnswers },
   },
   {
+    name: "a step that holds up the whole build",
+    record: { question: stepText("every phase"), options: stepAnswers },
+    now: { question: "Judge the paper kite on a phone" },
+  },
+  {
+    name: "a step after another part's merge",
+    record: { question: stepText("the merge of part two"), options: stepAnswers },
+    later: { question: "Judge the paper kite on a phone", agentNotes: true },
+  },
+  {
     name: "a step for the end of the work",
     record: { question: stepText("the merge, not this part"), options: stepAnswers },
     later: {
@@ -607,13 +617,14 @@ it.effect.each([
   {
     name: "a permission to merge",
     record: {
-      question: "kite-plan.md names a merge and no grant allows one. May the run merge it?",
+      question: "tail-and-string.md names a merge and no grant allows one. May the run merge it?",
       options: yesNo,
       initiative: "paper-kite-2026-03",
       protected: "release-merge",
     },
     now: {
-      question: "May the agents merge Paper kite themselves once it is finished?",
+      question:
+        "May the agents merge the tail-and-string part of Paper kite themselves once it is finished?",
       why: "The plan ends with a merge, and that needs your yes.",
       initiative: "Paper kite",
       options: [

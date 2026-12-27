@@ -123,7 +123,7 @@ describe("resolveThreadAsk", () => {
     [
       "a live question card by its own time, not the words of an earlier recorded question",
       { ...recorded, pendingRuntimeRequest: request("request-1", "user_input", "10:00") },
-      { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
+      { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z", live: true },
     ],
     [
       "a live question card in its own words",
@@ -134,7 +134,13 @@ describe("resolveThreadAsk", () => {
           question: "Which scope?",
         },
       },
-      { kind: "question", text: "Which scope?", more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
+      {
+        kind: "question",
+        text: "Which scope?",
+        more: 0,
+        askedAt: "2026-06-20T10:00:00.000Z",
+        live: true,
+      },
     ],
     [
       "an approval by its request's time",
@@ -198,7 +204,7 @@ describe("resolveThreadAsk", () => {
     });
     // Its own questions stay listed while a run answers them, with no pending request.
     expect(askOf({ ...recorded, pendingRuntimeRequest: null }, { subagent: "user_input" })).toEqual(
-      { kind: "question", text: null, more: 0, askedAt: null },
+      { kind: "question", text: null, more: 0, askedAt: null, live: true },
     );
   });
 

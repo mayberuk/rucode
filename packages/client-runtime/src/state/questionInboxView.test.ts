@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ThreadAsk } from "./sidebarProfiles/attention.ts";
 import {
   chatsNotListed,
   combineQuestionInboxes,
@@ -301,11 +302,12 @@ describe("chatsNotListed", () => {
   const chat = (
     environmentId: EnvironmentId,
     id: string,
-    kind: "question" | "decision" | "approval" | "possible-question",
+    kind: ThreadAsk["kind"],
     more = 0,
+    live?: true,
   ) => ({
     thread: { environmentId, id: ThreadId.make(id) },
-    ask: { kind, more, text: null, askedAt: null },
+    ask: { kind, more, text: null, askedAt: null, ...(live ? { live } : {}) },
   });
   const kept = (chats: ReadonlyArray<ReturnType<typeof chat>>, home_: QuestionInboxState) =>
     chatsNotListed(
@@ -354,16 +356,24 @@ describe("chatsNotListed", () => {
     expect(asks(3, null)).toEqual([[null, 0]]);
   });
 
-  it("always shows an approval, never a guess", () => {
-    expect(
-      kept([chat(home, "ask", "approval"), chat(home, "guess", "possible-question")], state()),
-    ).toEqual(["ask"]);
+  it("always shows what no question list holds, never a guess", () => {
+    const listed = state({ questions: [question("a", "2026-12-26T10:00:00.000Z")] });
+    const alone = (kind: ThreadAsk["kind"], live?: true) =>
+      kept([chat(home, "thread-1", kind, 0, live)], listed).length;
+    expect([alone("approval"), alone("action"), alone("request"), alone("question", true)]).toEqual(
+      [1, 1, 1, 1],
+    );
+    expect(alone("possible-question")).toBe(0);
   });
 
   it("shows a dispatch decision only where the list could not be read", () => {
     const chats = [chat(home, "here", "decision"), chat(work, "there", "decision")];
     expect(kept(chats, state())).toEqual(["there"]);
     expect(kept(chats, state({ status: "failed" }))).toEqual(["here", "there"]);
+    const lastRead = [question("a", "2026-12-26T10:00:00.000Z")];
+    expect(
+      kept([chat(home, "thread-1", "decision")], state({ status: "failed", questions: lastRead })),
+    ).toEqual([]);
   });
 });
 

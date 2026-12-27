@@ -156,7 +156,7 @@ export function pageSections(
     ["questions", inbox.questions.length > 0],
     ["nothing", notices.nothingWaiting],
     ["parked", inbox.parked.length > 0],
-    ["ready", inbox.readyCount > 0 || inbox.olderTotal > 0],
+    ["ready", inbox.readyCount + inbox.overnightCount + inbox.olderTotal > 0],
     ["not-counted", inbox.notCounted.coordinator + inbox.notCounted.agents > 0],
   ];
   return shown.flatMap(([section, visible]) => (visible ? [section] : []));

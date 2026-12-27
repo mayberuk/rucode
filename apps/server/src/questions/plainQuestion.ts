@@ -28,7 +28,16 @@ export const workName = (slug: string) => {
 
 const STEP = /^Person-only step: (.+?)(?: \(((?:waits|done when):.*)\))?\. Can this be done\?$/s;
 const PROBE = /^Live probe \S+ needs a person: (.+) \(proves: (.*)\)\. What did it show\?$/s;
-const GRANT = /^\S+ names a (merge|publish) and no grant allows one\. May the run \1 it\?$/;
+const GRANT =
+  /^(\S+?)(?:\.md)? names a (merge|publish) and no grant allows one\. May the run \2 it\?$/;
+
+// As dispatch reads the same words in `holdsUpBuild`: the merge and what is ruled out come out first.
+const ASIDE_PHASE = /\((?:phase|wave)s?(?:[ ,–-]|and|\d[\w.]*)*\)/i;
+const RULED_OUT = /\bnot [^,;]*? but\b|\bnot [^,;]*|\bno [^;]*/gi;
+const COMES_AFTER =
+  /\b(?:part(?:['’]s)? )?(?:merg(?:e[sd]?|ing)|acceptance|releas(?:e[sd]?|ing))\b(?: of (?:this|the) (?:part|phase|wave))?(?: into \S+)?/gi;
+const WORK =
+  /\b(?:phase|wave)s?\s+[\w-]|^\s*parts?\s+[\w-]|\b(?:every|all|each|any|whole|entire) (?:phase|wave|part|build)s?\b|\b(?:first|second|third|next|last|final) (?:phase|wave)s?\b/i;
 
 /**
  * Whether a phase, part or wave stops until the step is done, so that it can be done now. dp asks
@@ -36,7 +45,15 @@ const GRANT = /^\S+ names a (merge|publish) and no grant allows one\. May the ru
  */
 const holdsUpWork = (details: string) => {
   const waits = /^waits: (.*?)(?:; done when:|$)/s.exec(details)?.[1] ?? "";
-  return !/^(?:nothing|none)\b/i.test(waits) && /\b(?:phase|part|wave)s?\s+[\w-]/i.test(waits);
+  if (/^(?:nothing|none)\b/i.test(waits)) return false;
+  if (ASIDE_PHASE.test(waits)) return true;
+  return WORK.test(
+    waits
+      .replace(/\([^)]*\)/g, "")
+      .replace(/\bnot (?:only|just|merely|simply)\b/gi, "")
+      .replace(RULED_OUT, " ")
+      .replace(COMES_AFTER, " "),
+  );
 };
 
 const STEP_LABELS: Readonly<Record<string, Pick<Option, "label" | "effect">>> = {
@@ -86,19 +103,23 @@ function reword(question: DpQuestion): PlainQuestion {
   }
   const grant = GRANT.exec(text);
   if (grant !== null) {
-    const work = question.initiative === null ? "this work" : workName(question.initiative);
+    const [, plan, action] = grant;
+    const { initiative } = question;
+    const whole = initiative === null ? "this work" : workName(initiative);
+    const work =
+      initiative === null || plan === initiative ? whole : `the ${plan} part of ${whole}`;
     return {
-      question: `May the agents ${grant[1]!} ${work} themselves once it is finished?`,
-      why: why ?? `The plan ends with a ${grant[1]!}, and that needs your yes.`,
+      question: `May the agents ${action} ${work} themselves once it is finished?`,
+      why: why ?? `The plan ends with a ${action}, and that needs your yes.`,
       options: options.map((option) =>
         option.key === "no"
           ? {
               ...option,
-              label: `No, I'll ${grant[1]!} it myself`,
+              label: `No, I'll ${action} it myself`,
               effect: "It stays finished until you do.",
             }
           : option.key === "yes"
-            ? { ...option, effect: `They ${grant[1]!} it as soon as it is finished.` }
+            ? { ...option, effect: `They ${action} it as soon as it is finished.` }
             : option,
       ),
       later,
