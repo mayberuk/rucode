@@ -760,6 +760,27 @@ describe("planPoolTurn on Automatic", () => {
     expect(planned({ ...input, now: hours(20) })).toStrictEqual(moves(a, "limitedMidTurn"));
   });
 
+  it("resumes when the saved wait ends and a fresh reading has lost the old limit", () => {
+    const input = {
+      currentAccountKey: b,
+      lastRunEndedAt: now,
+      ...midTurn(true, hours(40)),
+      readings: readingsWith(out(a, 20), out(b, 40)),
+    };
+    expect(planned(input)).toStrictEqual(waits("limit", a, hours(20)));
+    expect(
+      planned({
+        ...input,
+        now: hours(20),
+        midTurnLimit: {
+          ...input.midTurnLimit,
+          wait: { until: hours(20), blockedAccountKeys: new Set([a, b]) },
+        },
+        readings: readingsWith(low(a, 80, 188), out(b, 40)),
+      }),
+    ).toStrictEqual(moves(a, "limitedMidTurn"));
+  });
+
   it("keeps a Codex thread through a pause", () => {
     const codex = (key: AccountKey) => account(key, { provider: "codex" });
     const book = bookOf({
@@ -830,6 +851,16 @@ describe("planPoolTurn with a choice", () => {
       "a former member can be picked again",
       { ...picked(a), book: removedA, choiceMadeAt: removedAt(1) },
       stay,
+    ],
+    [
+      "a former member picked again ends at its keep amount, not as removed",
+      {
+        ...picked(a),
+        book: removedA,
+        choiceMadeAt: removedAt(1),
+        readings: readingsWith(low(a, 2, 20)),
+      },
+      ends(moves(b, "keepReached")),
     ],
     [
       "a pick limited in the turn ends and moves",
