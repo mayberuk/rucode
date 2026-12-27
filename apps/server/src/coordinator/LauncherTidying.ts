@@ -228,18 +228,13 @@ const make = Effect.gen(function* () {
     const { deadline, deadlineIsExpected, newestLaunchAt } = drivers;
     const stored = launcher.snoozedUntil == null ? null : msOf(launcher.snoozedUntil);
     if (stored !== null && stored > now) {
-      // An expected time is often a round hour, which a person may well have picked too, so there
-      // an equal time alone does not make the snooze this rule's.
-      const own =
-        (!deadlineIsExpected && stored === deadline) ||
-        state.deadlines.some((mine) => Date.parse(mine) === stored);
-      if (!own) return;
+      if (msOf(launcher.ruleSnoozedUntil) !== stored) return;
+      const recorded = state.deadlines.some((mine) => Date.parse(mine) === stored);
+      if (!recorded && (deadlineIsExpected || stored !== deadline)) return;
       if (
         deadlineIsExpected ? stored === deadline : Math.abs(deadline - stored) < DEADLINE_MOVE_MS
       ) {
-        if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) {
-          yield* save(launcher.id, { ...state, deadlines: [isoOf(stored)] });
-        }
+        if (!recorded) yield* save(launcher.id, { ...state, deadlines: [isoOf(stored)] });
         return;
       }
     }
@@ -273,7 +268,11 @@ const make = Effect.gen(function* () {
     state: TidyingState,
   ) {
     const stored = msOf(launcher.snoozedUntil);
-    if (!state.deadlines.some((mine) => Date.parse(mine) === stored)) return;
+    if (
+      msOf(launcher.ruleSnoozedUntil) !== stored ||
+      !state.deadlines.some((mine) => Date.parse(mine) === stored)
+    )
+      return;
     yield* save(launcher.id, { ...state, releasing: true });
     yield* (
       threads
@@ -429,13 +428,14 @@ const make = Effect.gen(function* () {
       if (startedDrivers.has(driverId)) anyStarted = true;
     }
     const anyExpected = Number.isFinite(latestExpectedAt);
+    const quietDeadline = anyStarted ? latestQuietAt : Number.NEGATIVE_INFINITY;
     return {
       open,
       anyStarted,
       deadline: anyExpected
-        ? Math.max(latestExpectedAt, latestQuietAt)
+        ? Math.max(latestExpectedAt, quietDeadline)
         : newestActivityAt + DRIVER_QUIET_MS,
-      deadlineIsExpected: anyExpected && latestExpectedAt >= latestQuietAt,
+      deadlineIsExpected: anyExpected && latestExpectedAt >= quietDeadline,
       newestLaunchAt,
       newestEndAt,
     };
@@ -463,7 +463,7 @@ const make = Effect.gen(function* () {
         [drivers.newestEndAt, drivers.newestLaunchAt].find((at) => Number.isFinite(at)) ?? now;
       state = yield* save(launcherId, { ...state, driversEndedAt: isoOf(endedAt) });
     }
-    if (drivers.anyStarted && drivers.deadline > now) {
+    if ((drivers.anyStarted || drivers.deadlineIsExpected) && drivers.deadline > now) {
       yield* snooze(launcher, state, drivers, now);
       return yield* recheck(launcherId, drivers.deadline - now);
     }

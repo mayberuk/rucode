@@ -64,6 +64,7 @@ const CLOCK_TICKS_PER_SECOND = 100;
 const PID_REUSE_SLACK_MS = 5_000;
 /** A process that dies writes no event, so a loop that says it works is looked at again this often. */
 const LOOP_CHECK = Duration.minutes(1);
+const TRAILS_MAX = 128;
 const TRAIL_ROWS_MAX = 200;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
@@ -195,15 +196,31 @@ interface StepTrail {
 /** The first loop row gives the card its place, and only a task's first row names its fault. */
 const withinLimit = (rows: ReadonlyArray<FixLoopTrailRow>) => {
   if (rows.length <= TRAIL_ROWS_MAX) return rows;
-  const first = rows.find(isFixLoopRow);
-  const spare = rows.findIndex((row) => row !== first && !("fault" in row));
-  return rows.toSpliced(spare === -1 ? 1 : spare, 1);
-};
-
-const addToTrail = (trail: StepTrail, row: FixLoopTrailRow) => {
-  if ("run" in row && row.run !== trail.run) return;
-  if (row.event === "gate-settled" && !trail.rows.some(isFixLoopRow)) return;
-  trail.rows = endedClean(row) ? [] : withinLimit([...trail.rows, row]);
+  const asked = rows.findLast((row) => row.event === "fixloop-settled" && row.state === "stuck");
+  const id = asked && "decision" in asked ? asked.decision : undefined;
+  const required = new Set([
+    rows.find(isFixLoopRow),
+    rows.findLast(isFixLoopRow),
+    asked,
+    rows.findLast(
+      (row) =>
+        row.event === "gate-settled" && (row.outcome === "passed" || row.outcome === "failed"),
+    ),
+    rows.findLast((row) => row.event === "decision-raised" && row.id === id),
+    rows.findLast((row) => row.event === "decision-resolved" && row.id === id),
+    rows.findLast(
+      (row) => row.event === "decision-resolved" && row.id === id && Boolean(row.choice),
+    ),
+  ]);
+  const spare = rows.filter((row) => !required.has(row));
+  const withoutFault = spare.filter((row) => !("fault" in row));
+  const drop =
+    withoutFault.find(
+      (row) => row.event !== "decision-raised" && row.event !== "decision-resolved",
+    ) ??
+    withoutFault[0] ??
+    spare[0]!;
+  return rows.toSpliced(rows.indexOf(drop), 1);
 };
 
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
@@ -440,28 +457,37 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
       const feed = yield* readRunFeed(feedPath, feedCursor);
       feedCursor = feed.cursor;
       for (const row of feed.rows) {
+        const key = trailKey(row);
+        const previous = openedRuns.get(key);
         if (row.event !== "run-opened" && row.event !== "run-settled") {
-          const trail = trails.get(trailKey(row));
-          if (trail !== undefined) addToTrail(trail, row);
+          if (previous === undefined || ("run" in row && previous.run !== row.run)) continue;
+          const trail = trails.get(key) ?? {
+            step: previous,
+            run: previous.run,
+            rows: [],
+            working: false,
+          };
+          if (row.event === "gate-settled" && !trail.rows.some(isFixLoopRow)) continue;
+          trails.delete(key);
+          if (endedClean(row)) continue;
+          trail.rows = withinLimit([...trail.rows, row]);
+          trails.set(key, trail);
+          if (trails.size > TRAILS_MAX) trails.delete(trails.keys().next().value!);
           continue;
         }
         if (row.event === "run-settled") {
-          if (openedRuns.get(openedKey(row))?.run === row.run) {
-            unmappedRuns.set(runIdKey(row), Number.POSITIVE_INFINITY);
+          if (previous?.run === row.run) {
+            unmappedRuns.set(runIdKey(previous), Number.POSITIVE_INFINITY);
           }
           continue;
         }
-        if (trails.get(trailKey(row))?.run !== row.run) {
-          const { run, ...step } = row;
-          trails.set(trailKey(row), { step, run, rows: [], working: false });
-        }
-        const previous = openedRuns.get(openedKey(row));
+        if (previous?.run !== row.run) trails.delete(key);
         if (previous !== undefined && previous.run !== row.run) {
           rememberedThreads.delete(runIdKey(previous));
           unmappedRuns.delete(runIdKey(previous));
         }
         unmappedRuns.delete(runIdKey(row));
-        openedRuns.set(openedKey(row), row);
+        openedRuns.set(key, row);
       }
       return [...openedRuns.values()];
     }),

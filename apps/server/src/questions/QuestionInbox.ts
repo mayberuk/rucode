@@ -111,7 +111,6 @@ const NOTHING_READ: QuestionInboxState = {
 type Titles = ReadonlyMap<string, string>;
 type Progress = ReadonlyMap<string, QuestionAnswerProgress>;
 type DecisionRef = NonNullable<QuestionInboxItem["decision"]>;
-/** Names a decision by its resolved folder, as every place that compares decisions does. */
 type LocateDecision = (decision: DecisionRef) => DecisionRef;
 type Held = Effect.Success<QuestionInbox["Service"]["holds"]["read"]>;
 

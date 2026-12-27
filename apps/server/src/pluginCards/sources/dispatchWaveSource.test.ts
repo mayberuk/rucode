@@ -1941,6 +1941,70 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
       }),
     );
 
+    it.effect("keeps the current decision and answer when the trail fills", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const decision = { id: "d-1", kind: "fix-loop" };
+        const askedAt = "2026-11-21T10:30:00Z";
+        const answeredAt = "2026-11-21T10:40:00Z";
+        yield* h.appendFeed(loopOpened(h.root));
+        yield* h.appendFeed(openedRow(h.root, { ...decision, event: "decision-raised" }));
+        yield* h.appendFeed(
+          loopRow(h.root, "fixloop-settled", askedAt, {
+            state: "stuck",
+            reason: "two-failed",
+            decision: decision.id,
+          }),
+        );
+        yield* h.appendFeed(
+          openedRow(h.root, {
+            ...decision,
+            event: "decision-resolved",
+            ts: answeredAt,
+            state: "answered",
+            choice: "take-over",
+            chosen_by: "person",
+          }),
+        );
+        yield* h.appendFeed(
+          Array.from({ length: 200 }, () =>
+            loopRow(h.root, "gate-settled", "2026-11-21T10:50:00Z", { outcome: "failed" }),
+          ).join(""),
+        );
+
+        expect((yield* h.runData()).fixLoop).toMatchObject({
+          state: "taken-over",
+          asked: {
+            at: askedAt,
+            decision: { dir: h.root, id: decision.id },
+            answer: { choice: "take-over", byPerson: true, at: answeredAt },
+          },
+        });
+      }),
+    );
+
+    it.effect("drops the oldest completed fix-loop trails and keeps recent ones", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const lastWave = 130;
+        h.live({ alive: false }, { wave: lastWave, alive: false });
+        yield* h.appendFeed(
+          Array.from({ length: lastWave - 1 }, (_, i) => {
+            const wave = i + 2;
+            return (
+              openedRow(h.root, { wave }) +
+              loopOpened(h.root, { wave }) +
+              loopRow(h.root, "fixloop-settled", "2026-11-21T10:30:00Z", { wave, state: "fixed" }) +
+              settledRow(h.root, { wave })
+            );
+          }).join(""),
+        );
+
+        expect(yield* h.runData()).not.toHaveProperty("fixLoop");
+        expect((yield* h.runData(lastWave)).fixLoop?.state).toBe("fixed");
+      }),
+    );
+
     it.effect("stays fixed while the next step of the same run waits for and fails its gate", () =>
       Effect.gen(function* () {
         const h = yield* loopSetup();

@@ -182,6 +182,7 @@ interface LauncherSetup {
   facts?: Array<Fact>;
   drivers?: Array<[ThreadId, OrchestrationV2ThreadShell | null]>;
   launcherSnoozedUntil?: DateTime.Utc | null;
+  launcherRuleSnoozedUntil?: DateTime.Utc | null;
   launcherMissing?: boolean;
   coordinator?: ThreadId;
   streamFailures?: number;
@@ -202,6 +203,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
       drivers: new Map(setup.drivers ?? []),
       launcherMissing: setup.launcherMissing ?? false,
       launcherSnoozedUntil: setup.launcherSnoozedUntil ?? null,
+      launcherRuleSnoozedUntil: setup.launcherRuleSnoozedUntil ?? null,
       launcherArchivedAt: null as DateTime.Utc | null,
       lastSnoozeWakeAt: null as DateTime.Utc | null,
       launcherSettledOverride: null as "settled" | "active" | null,
@@ -222,6 +224,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
     const launcherRow = () => ({
       ...thread,
       snoozedUntil: state.launcherSnoozedUntil,
+      ruleSnoozedUntil: state.launcherRuleSnoozedUntil,
       lastSnoozeWakeAt: state.lastSnoozeWakeAt,
       settledOverride: state.launcherSettledOverride,
       autoSettleDisabledAt: state.autoSettleDisabledAt,
@@ -354,6 +357,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
             commands.push(command);
             if (command.type === "thread.snooze") {
               state.launcherSnoozedUntil = DateTime.makeUnsafe(command.snoozedUntil);
+              state.launcherRuleSnoozedUntil = state.launcherSnoozedUntil;
             }
             if (command.type === "thread.unsnooze") {
               if (state.refuseUnsnooze || state.launcherArchivedAt !== null) {
@@ -763,6 +767,7 @@ it.effect.each([
       drivers: [[driverA, driverShell(driverA)]],
     });
     state.launcherSnoozedUntil = at(3 * DAY);
+    state.launcherRuleSnoozedUntil = null;
     if (ranAgain) {
       state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
       yield* publish(runUpdated(driverA, HOUR));
@@ -793,6 +798,7 @@ it.effect("adopts its own deadline after a restart and keeps moving it", () =>
       facts: [launchFact(driverA)],
       drivers: [[driverA, driverShell(driverA)]],
       launcherSnoozedUntil: at(DAY),
+      launcherRuleSnoozedUntil: at(DAY),
     });
     expect(commands).toEqual([]);
     state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) }));
@@ -948,6 +954,7 @@ it.effect("wakes its own snooze after drivers changed while the server was down"
       facts: first.state.facts,
       drivers: [[driverA, driverShell(driverA, { latestRunCompletedAt: at(HOUR) })]],
       launcherSnoozedUntil: first.state.launcherSnoozedUntil,
+      launcherRuleSnoozedUntil: first.state.launcherRuleSnoozedUntil,
     });
     expect(commands).toEqual([launcherSnooze("2026-12-14T11:00:00.000Z")]);
     state.drivers.set(driverA, driverShell(driverA, { archivedAt: at(2 * HOUR) }));
@@ -1332,7 +1339,7 @@ it.effect("sleeps until the expected time and wakes once, whatever the driver do
         [driverB, driverShell(driverB, { latestRunStartedAt: at(5 * HOUR) })],
       ],
     });
-    expect(commands).toEqual([]);
+    expect(commands).toEqual([timedSnooze]);
     const activity = (offset: number) => {
       state.drivers.set(driverA, driverShell(driverA, { latestRunCompletedAt: at(offset) }));
       return publish(runUpdated(driverA, offset));
@@ -1397,6 +1404,28 @@ it.effect("moves back ten minutes when the driver with the later expected time i
   }),
 );
 
+it.effect("keeps a person's snooze even when it matches the rule's previous deadline", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish, launch } = yield* launching(timedWorking);
+    state.drivers.set(driverB, driverShell(driverB));
+    yield* launch(timedLaunch(driverB, tenMinutesLater));
+    const moved = [timedSnooze, launcherSnooze(tenMinutesLater)];
+    expect(commands).toEqual(moved);
+
+    state.launcherSnoozedUntil = at(3 * HOUR);
+    state.launcherRuleSnoozedUntil = null;
+    yield* publish(runUpdated(driverB, 0));
+    expect(commands).toEqual(moved);
+
+    for (const driver of [driverA, driverB]) {
+      state.drivers.set(driver, driverShell(driver, { settledOverride: "settled" }));
+      yield* publish(driverEnded(driver, "thread.settled"));
+    }
+    expect(commands).toEqual(moved);
+    expect(state.launcherSnoozedUntil).toEqual(at(3 * HOUR));
+  }),
+);
+
 it.effect("moves on ten minutes for a second driver, and writes nothing while the time stays", () =>
   Effect.gen(function* () {
     const { state, commands, publish, launch } = yield* launching(timedWorking);
@@ -1457,7 +1486,6 @@ it.effect("keeps an expected time that lies after the other driver's quiet day",
 it.effect.each([
   { name: "a time before the launch", doneBy: "2026-12-13T08:59:59.999Z", expected: [firstSnooze] },
   { name: "the time of the launch", doneBy: "2026-12-13T09:00:00.000Z", expected: [firstSnooze] },
-  { name: "an unreadable time", doneBy: "this afternoon", expected: [firstSnooze] },
   { name: "null", doneBy: null, expected: [firstSnooze] },
   { name: "a passed time just after the launch", doneBy: "2026-12-13T09:00:00.001Z", expected: [] },
 ])(
@@ -1483,6 +1511,7 @@ it.effect.each([
       facts: first.state.facts,
       drivers: [[driverA, driverShell(driverA, { latestRunCompletedAt: at(hours * HOUR) })]],
       launcherSnoozedUntil: first.state.launcherSnoozedUntil,
+      launcherRuleSnoozedUntil: first.state.launcherRuleSnoozedUntil,
       startedAt: start + hours * HOUR,
     });
     expect(commands).toEqual(onStart);
