@@ -526,6 +526,7 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
       turnRunning: false,
       backgroundTasks: false,
       commandRunning: false,
+      lastRunEndedAt: null,
       settled: false,
     };
     yield* write("thread.created", thread(driver, "agent"));
@@ -570,7 +571,7 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
         ],
       });
     yield* command({});
-    const running = { ...quiet, commandRunning: true };
+    const running = { ...quiet, commandRunning: true, lastRunEndedAt: START };
     assert.deepStrictEqual(yield* inputs.threadState(driver), running);
     yield* command({ awaited: true });
     assert.deepStrictEqual(yield* inputs.threadState(driver), {

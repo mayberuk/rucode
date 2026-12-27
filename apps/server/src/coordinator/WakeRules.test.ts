@@ -174,6 +174,7 @@ const quiet: ThreadState = {
   turnRunning: false,
   backgroundTasks: false,
   commandRunning: false,
+  lastRunEndedAt: null,
   settled: false,
 };
 
@@ -1627,6 +1628,110 @@ describe("dispatch runs", () => {
       yield* ticks(1);
       yield* sentinel;
       assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 2 h;");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a standstill counts from the end of the driver's last turn", () =>
+    Effect.gen(function* () {
+      const { rig, scheduler } = yield* begin;
+      yield* put(gate(-7200, "passed"));
+      yield* setState(worker, { lastRunEndedAt: at(-300) });
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      yield* setState(worker, { lastRunEndedAt: at(-300), backgroundTasks: true });
+      yield* ticks(228);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      yield* ticks(1);
+      assert.include((yield* nextLines)[0], "Fix the sidebar: no run or gate for 2 h;");
+      yield* ticks(100);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  const stageOf = (
+    stage: "paused" | "building",
+    stageSource: "coordinator" | "status-tool",
+  ): Partial<CoordinatorThreadRecord> => ({
+    stage: fact({ stage, step: null, stageSource }, stageSource),
+  });
+  const idleFor = (threadId: ThreadId) =>
+    publish({ kind: "thread-idle", threadId, since: at(-600) });
+
+  it.effect.each([stageOf("building", "coordinator"), stageOf("building", "status-tool")])(
+    "a stage the coordinator set to paused quiets both idle checks until another one shows",
+    (next) =>
+      Effect.gen(function* () {
+        const { rig, rules, scheduler } = yield* begin;
+        yield* setRecord(worker, stageOf("paused", "coordinator"));
+        yield* setRecord(parent, stageOf("paused", "coordinator"));
+        yield* put(gate(0, "passed"));
+        yield* idleFor(parent);
+        yield* ticks(3000);
+        assert.deepStrictEqual(yield* scheduler.pending, []);
+        assert.strictEqual(yield* Queue.size(rig.sent), 0);
+
+        yield* put(gate(88_200, "passed"));
+        yield* setRecord(worker, next);
+        yield* setRecord(parent, next);
+        yield* idleFor(parent);
+        yield* ticks(1);
+        const { firesToday } = yield* firesOf(rules, "idle-nothing-to-wait-on");
+        assert.sameMembers(
+          firesToday.map(({ threadId }) => threadId),
+          [worker, parent],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a pause the thread reported itself quiets neither idle check", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      yield* setRecord(worker, stageOf("paused", "status-tool"));
+      yield* setRecord(parent, stageOf("paused", "status-tool"));
+      yield* put(gate(-1800, "passed"));
+      yield* idleFor(parent);
+      yield* ticks(1);
+      yield* sentinel;
+      const [idle, still] = yield* nextLines;
+      assert.include(idle, "Ship the wake rules: idle since 10:20Z");
+      assert.include(still, "Fix the sidebar: no run or gate for 30 min;");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("everything but the idle checks still reports a thread the coordinator paused", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      yield* setRecord(worker, stageOf("paused", "coordinator"));
+      yield* put(
+        gate(-200, "failed", ["unit"]),
+        gate(-100, "failed", ["unit"]),
+        gate(0, "failed", ["unit"], { openDecisions: [decision()] }),
+      );
+      yield* publish({ kind: "thread-needs-input", threadId: worker });
+      yield* publish({ kind: "person-message", threadId: worker, at: at(0) });
+      yield* publish({ kind: "hold-ended", threadId: worker });
+      yield* publish({
+        kind: "thread-run-failed",
+        threadId: worker,
+        runId: RunId.make("run:paused"),
+        errorClass: null,
+      });
+      yield* ticks(1);
+      yield* sentinel;
+      yield* nextMessage;
+      const fired = (yield* rules.states).flatMap(({ id, firesToday }) =>
+        firesToday.filter(({ threadId }) => threadId === worker).map(() => id),
+      );
+      assert.deepStrictEqual(fired.toSorted(), [
+        "decision-opened",
+        "pause-reached-end",
+        "person-messaged-thread",
+        "thread-asks-question",
+        "thread-failed",
+        "thread-failed",
+      ]);
     }).pipe(Effect.provide(testLayer)),
   );
 

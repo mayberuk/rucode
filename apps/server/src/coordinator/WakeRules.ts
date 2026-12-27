@@ -62,6 +62,7 @@ interface ThreadState {
   readonly backgroundTasks: boolean;
   /** Any background command still runs, also one the thread does not wait for. */
   readonly commandRunning: boolean;
+  readonly lastRunEndedAt: IsoDateTime | null;
   readonly settled: boolean;
 }
 
@@ -667,7 +668,7 @@ const make = Effect.gen(function* () {
         return yield* askAfterHold(change.threadId);
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
-        if (record === null || !(yield* listensTo(record))) return;
+        if (record === null || pausedByCoordinator(record) || !(yield* listensTo(record))) return;
         // A driver's dispatch work can run on between its turns, and then speaks for the driver.
         const nowMs = yield* Clock.currentTimeMillis;
         const latest = yield* latestWork(yield* dispatchRuns, yield* findDriver, nowMs);
@@ -965,11 +966,17 @@ const make = Effect.gen(function* () {
       nowMs,
     )).values()) {
       const newest = work[0]!;
-      const still = nowMs - Date.parse(newest.lastRowAt);
-      const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
-      if (open || mark === undefined || allPartsMerged(work)) continue;
+      const sinceRow = nowMs - Date.parse(newest.lastRowAt);
+      if (open || sinceRow < STANDSTILL_MARKS_MS[0]! || allPartsMerged(work)) continue;
+      if (pausedByCoordinator(driver)) continue;
       const state = yield* inputs.threadState(driver.threadId);
       if (state?.turnRunning !== false) continue;
+      const still =
+        state.lastRunEndedAt === null
+          ? sinceRow
+          : Math.min(sinceRow, nowMs - Date.parse(state.lastRunEndedAt));
+      const mark = STANDSTILL_MARKS_MS.findLast((ms) => still >= ms);
+      if (mark === undefined) continue;
       // A finished task starts the driver's next turn; one that outlasts the next mark may be stuck.
       if (state.backgroundTasks && mark === STANDSTILL_MARKS_MS[0]) continue;
       const waiting = openDecisionsOf(work, nowMs).toSorted((left, right) =>
@@ -992,6 +999,10 @@ const make = Effect.gen(function* () {
       });
     }
   });
+
+  /** The coordinator knows this thread is idle. A pause the thread reported itself is news to it. */
+  const pausedByCoordinator = ({ stage }: CoordinatorThreadRecord) =>
+    stage.value?.stage === "paused" && stage.value.stageSource === "coordinator";
 
   /** Nobody waits on a settled or finished driver, whatever its runs still show. */
   const listensTo = Effect.fnUntraced(function* (driver: CoordinatorThreadRecord) {
