@@ -355,7 +355,8 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     move: boolean,
   ) {
     const owner = accountOwner(entry);
-    const requested = poolResolver(book)(key);
+    const resolve = poolResolver(book);
+    const requested = resolve(key);
     const otherProvider = entry.provider === "codex" ? "claudeAgent" : "codex";
     if (
       (requested && requested.provider !== entry.provider) ||
@@ -365,6 +366,18 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         reason: "providerMismatch",
         message: "Different provider.",
       });
+    }
+    if (
+      move &&
+      requested &&
+      book.memberships.some(
+        (member) =>
+          member.accountKey === entry.key &&
+          !member.existence.removed &&
+          resolve(member.poolId) === requested,
+      )
+    ) {
+      return book;
     }
     const current = move ? primaryPools(book).get(entry.key) : undefined;
     let target =
@@ -377,7 +390,10 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
     if (!target) {
       const stamp = { by: environmentId, at: Math.max(1, yield* Clock.currentTimeMillis) };
       target = {
-        id: AccountPoolKey.make(SecureRandom.uuidV4Unsafe()),
+        id:
+          key === derivedPoolKey(entry) && !book.pools.some((pool) => pool.id === key)
+            ? key
+            : AccountPoolKey.make(SecureRandom.uuidV4Unsafe()),
         provider: entry.provider,
         existence: { removed: false, replacedBy: null, stamp },
         settings: { name: null, owner, switchAutomatically: true, keep: DEFAULT_KEEP, stamp },

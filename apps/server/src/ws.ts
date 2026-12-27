@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
+import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
@@ -3484,7 +3485,8 @@ function accountForClient(
   entry: AccountRegistryEntry,
   selected: ReturnType<typeof AccountPoolStore.primaryPools>,
 ): AccountRegistryEntry {
-  return { ...entry, poolOverride: selected.get(entry.key)?.id ?? null };
+  const poolId = selected.get(entry.key)?.id ?? null;
+  return { ...entry, poolOverride: poolId === derivedPoolKey(entry) ? null : poolId };
 }
 
 function accountsForClient(
@@ -3527,11 +3529,8 @@ const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession)
     Effect.gen(function* () {
       const accounts = yield* AccountRegistry.AccountRegistry;
       const pools = yield* AccountPoolStore.AccountPoolStore;
-      const withPool = Effect.flatMap((entry: AccountRegistryEntry) =>
-        Effect.map(pools.read, ({ book }) =>
-          accountForClient(entry, AccountPoolStore.primaryPools(book)),
-        ),
-      );
+      const withPool = (entry: AccountRegistryEntry, { book }: AccountPoolSnapshot) =>
+        accountForClient(entry, AccountPoolStore.primaryPools(book));
       return {
         [WS_METHODS.accountsSubscribe]: () =>
           Stream.zipLatestWith(accounts.subscribe(), pools.subscribe(), accountsForClient).pipe(
@@ -3545,13 +3544,20 @@ const layerAccountWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession)
         [WS_METHODS.accountsPoolsConvertAgain]: () => pools.convertAgain(),
         [WS_METHODS.accountsPoolsDismissNotice]: () => pools.dismissNotice(),
         [WS_METHODS.accountsPrepareSignIn]: (input) => accounts.prepareSignIn(input),
-        [WS_METHODS.accountsReadBack]: (input) => accounts.readBack(input),
-        [WS_METHODS.accountsConfirm]: (input) => accounts.confirm(input).pipe(withPool),
+        [WS_METHODS.accountsReadBack]: (input) =>
+          Effect.zipWith(accounts.readBack(input), pools.read, (result, snapshot) => ({
+            ...result,
+            registered: result.registered && withPool(result.registered, snapshot),
+          })),
+        [WS_METHODS.accountsConfirm]: (input) =>
+          Effect.zipWith(accounts.confirm(input), pools.read, withPool),
         [WS_METHODS.accountsDiscardSignIn]: (input) => accounts.discardSignIn(input),
-        [WS_METHODS.accountsUpdate]: (input) => accounts.update(input).pipe(withPool),
+        [WS_METHODS.accountsUpdate]: (input) =>
+          Effect.zipWith(accounts.update(input), pools.read, withPool),
         [WS_METHODS.accountsRenamePool]: (input) => accounts.renamePool(input),
         [WS_METHODS.accountsSetMachineScope]: (input) => accounts.setMachineScope(input),
-        [WS_METHODS.accountsResolveMismatch]: (input) => accounts.resolveMismatch(input),
+        [WS_METHODS.accountsResolveMismatch]: (input) =>
+          Effect.zipWith(accounts.resolveMismatch(input), pools.read, withPool),
         [WS_METHODS.accountsSignOut]: (input) => accounts.signOut(input),
         [WS_METHODS.accountsRecheck]: (input) => accounts.recheck(input),
       };
