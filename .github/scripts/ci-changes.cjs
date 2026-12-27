@@ -24,6 +24,8 @@ const EXTRA_OWNERS = [
   [/^scripts\/lib\//, ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web", "t3"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@t3tools/scripts"]],
+  // The desktop backend and SSH code read the Node range the server supports.
+  [/^apps\/server\/package\.json$/, ["@t3tools/desktop"]],
   [/^native\/browser-secret\//, ["@t3tools/desktop"]],
   [/^native\/kde-snap-shot\//, ["@t3tools/desktop"]],
   [/^native\/libghostty-vt\//, ["@t3tools/web", "@t3tools/mobile-nitro"]],
@@ -75,6 +77,7 @@ const MOBILE_NATIVE =
 // threads show after launch. Build runs scripts/smoke-desktop-app.ts for them, so they do not
 // first fail in the release launch check.
 const DESKTOP_LAUNCH = [
+  /^apps\/(desktop|server)\/package\.json$/,
   /^apps\/desktop\/src\/((main|boot|compileCache|serverCompileCache)\.ts$|(app|backend|window)\/)/,
   /^apps\/desktop\/src\/electron\/(ElectronApp|ElectronProtocol|ElectronWindow)\.ts$/,
   /^apps\/web\/src\/((main|AppRoot|appInit)\.tsx|(bootstrap|router)\.ts)$/,
@@ -86,6 +89,11 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
+// The mobile suite takes longer than all the other packages the Test job covers together.
+const TEST_GROUPS = {
+  mobile: (name) => name === "@t3tools/mobile",
+  packages: (name) => name !== "@t3tools/mobile",
+};
 const OWN_TEST_JOB = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
 // Packages whose `test` task lives in vite.config.ts (for Vite+ caching) rather than package.json scripts.
 const VITE_TASK_TEST_PACKAGES = new Set([
@@ -146,8 +154,12 @@ function readWorkspace() {
 function ownersOf(file, roots) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
-  // A manifest can change dependencies or versions other packages read.
-  if (path.posix.basename(file) === "package.json") return null;
+  // A dependency change also edits pnpm-lock.yaml, which no package owns, so that still runs
+  // everything. The release scripts' tests read other packages' manifests.
+  if (path.posix.basename(file) === "package.json") {
+    const owner = roots.get(path.posix.dirname(file));
+    return owner ? [owner.name, "@t3tools/scripts", ...extra] : null;
+  }
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
   if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
@@ -218,6 +230,11 @@ function decide(files, packages, full) {
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
+      test_groups: JSON.stringify(
+        Object.keys(TEST_GROUPS).filter((group) =>
+          tested.some((pkg) => TEST_GROUPS[group](pkg.name)),
+        ),
+      ),
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
       rust: everything || rust,

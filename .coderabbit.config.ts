@@ -140,6 +140,8 @@ export default defineConfig((ctx) => ({
     allow_author_approval: !isGated(ctx),
     auto_review: {
       enabled: true,
+      // The free open-source plan allows few reviews an hour, so later pushes ask with `@coderabbitai review`.
+      auto_incremental_review: false,
     },
     pre_merge_checks: {
       docstrings: { mode: "off" as const },
