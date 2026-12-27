@@ -5,7 +5,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -14,14 +14,12 @@ import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logi
 import { Button, InlineButton } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useThreadShell } from "~/state/entities";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { InboxItem, RowMeta } from "./InboxItem";
 import type { InboxReadyItem } from "./useQuestionInbox";
@@ -37,8 +35,6 @@ export function ReadyRow(props: {
   const { item } = props;
   const { environmentId, threadId } = item;
   const gt = useGT();
-  const m = useMessages();
-  const now = Date.parse(`${useNowMinute()}:00Z`);
   const navigate = useNavigate();
   const openLink = useOpenLink(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
@@ -105,17 +101,13 @@ export function ReadyRow(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
       meta={
-        <RowMeta>
-          {props.projectTitle ? (
-            <>
-              <span className="truncate" dir={textDirection(props.projectTitle)}>
-                {props.projectTitle}
-              </span>
-              <span aria-hidden>·</span>
-            </>
-          ) : null}
-          <span className="shrink-0">{formatElapsedDurationLabel(item.reportedAt, now, m)}</span>
-        </RowMeta>
+        props.projectTitle ? (
+          <RowMeta>
+            <span className="truncate" dir={textDirection(props.projectTitle)}>
+              {props.projectTitle}
+            </span>
+          </RowMeta>
+        ) : null
       }
     >
       <div className="space-y-4 px-3 pt-1 pb-3">
@@ -143,7 +135,7 @@ export function ReadyRow(props: {
                 <li key={`${place}:${name}`} className="wrap-anywhere">
                   {checked
                     ? gt`Installed on ${{ place }}: ${{ copy }}`
-                    : gt`Should be on ${{ place }}: ${{ copy }}. Nothing has checked this.`}
+                    : gt`Not confirmed on ${{ place }}: ${{ copy }}`}
                 </li>
               );
             })}
@@ -164,30 +156,35 @@ export function ReadyRow(props: {
               }
             >
               <ExternalLinkIcon aria-hidden />
-              {gt`Try it`}
+              {gt`Open the page`}
             </Button>
           ) : isNight ? (
             <Button onClick={openThread}>{gt`Open thread`}</Button>
           ) : null}
           {!canReport ? null : isNight ? (
-            <Button variant="outline" disabled={sending} onClick={() => void done()}>
+            <Button variant="secondary" disabled={sending} onClick={() => void done()}>
               {gt`Done`}
             </Button>
           ) : (
             <>
               <Button
-                variant={link ? "outline" : "default"}
+                variant={link ? "secondary" : "default"}
                 disabled={sending}
                 onClick={() => void done()}
               >
                 {gt`It works`}
               </Button>
-              <Button variant="outline" onClick={sayWhatIsWrong}>
+              <Button variant="secondary" onClick={sayWhatIsWrong}>
                 {gt`It doesn't work`}
               </Button>
             </>
           )}
         </div>
+        {canReport && !isNight ? (
+          <p className="text-muted-foreground text-xs">
+            {gt`It stays here until you answer. “It doesn't work” opens its chat, so you can say what is wrong.`}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">
           {isNight ? null : (
             <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>

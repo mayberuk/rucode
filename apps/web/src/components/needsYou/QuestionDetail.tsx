@@ -63,7 +63,7 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
         {options.map((option, index) => (
           <li key={option.key}>
             <Button
-              variant="outline"
+              variant="secondary"
               size="multiline"
               className="w-full"
               disabled={answer.busy}
@@ -185,17 +185,18 @@ export function QuestionDetail(props: {
 
   const silence =
     question.waitsFor !== undefined
-      ? gt`Comes after: ${{ step: question.waitsFor }}`
+      ? gt`Nothing to do yet. This comes after ${{ step: question.waitsFor }}.`
       : fallback && Date.parse(fallback.at) > now
         ? gt`If you don't answer, “${{ answer: fallback.label }}” is picked at ${{
             time: formatUpcomingTimestamp(fallback.at, timestampFormat, now, undefined, m),
           }}.`
         : later
-          ? null
+          ? gt`Nothing to do yet. This comes after the build.`
           : gt`Nothing is decided until you answer.`;
 
   return (
-    <div className="space-y-3 pb-3">
+    <div className="space-y-3 pb-3 pointer-coarse:pb-1">
+      {later ? <p className="px-3 text-sm wrap-anywhere">{silence}</p> : null}
       {rest || question.why || question.changed || earlier || question.estimateUsd !== null ? (
         <div className="space-y-2 px-3 text-foreground/90 text-sm wrap-anywhere">
           {rest ? (
@@ -286,7 +287,7 @@ export function QuestionDetail(props: {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 text-muted-foreground text-xs pointer-coarse:gap-y-0 pointer-coarse:px-1.5">
-        {silence === null ? null : (
+        {later ? null : (
           <span className="min-w-0 wrap-anywhere max-sm:basis-full pointer-coarse:px-1.5">
             {silence}
           </span>
@@ -297,11 +298,11 @@ export function QuestionDetail(props: {
           <InlineButton
             tone="muted"
             touchTarget="padded"
-            className="sm:ms-auto"
+            className="ms-auto"
             disabled={answer.busy}
             onClick={answer.drop}
           >
-            {gt`Drop this question`}
+            {later ? gt`No longer needed` : gt`Drop this question`}
           </InlineButton>
         )}
       </div>

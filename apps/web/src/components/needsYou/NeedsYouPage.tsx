@@ -334,7 +334,7 @@ export function NeedsYouPage() {
           ) : null}
         </div>
       </WorkspacePageHeader>
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+      <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-184 px-4 pt-2 pb-16 sm:px-6">
           <Problems inbox={inbox} />
           {inbox.noEnvironment ? (
@@ -394,9 +394,13 @@ export function NeedsYouPage() {
           )}
           {showsReady ? (
             <section id="ready-to-try" className="scroll-mt-4 pt-10">
-              <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
-                <CircleCheckIcon aria-hidden className="size-4 shrink-0" />
+              <h2 className="flex h-9 items-center gap-2 font-medium text-sm">
                 {gt`Ready to try`}
+                {ready.length > 0 ? (
+                  <span className="font-normal text-muted-foreground tabular-nums">
+                    {ready.length}
+                  </span>
+                ) : null}
               </h2>
               <ul>
                 {ready.map((item) => {

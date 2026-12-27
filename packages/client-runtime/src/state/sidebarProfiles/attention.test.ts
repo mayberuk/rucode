@@ -111,6 +111,17 @@ describe("resolveThreadAsk", () => {
       { kind: "question", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
     ],
     [
+      "a live question card in its own words",
+      {
+        ...recorded,
+        pendingRuntimeRequest: {
+          ...request("request-1", "user_input", "10:00"),
+          question: "Which scope?",
+        },
+      },
+      { kind: "question", text: "Which scope?", more: 0, askedAt: "2026-06-20T10:00:00.000Z" },
+    ],
+    [
       "an approval by its request's time",
       { pendingRuntimeRequest: request("request-1", "command", "10:00") },
       { kind: "approval", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" },

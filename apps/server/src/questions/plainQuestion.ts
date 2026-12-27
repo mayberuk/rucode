@@ -38,8 +38,8 @@ const holdsUpWork = (details: string) => {
 };
 
 const STEP_LABELS: Readonly<Record<string, Pick<Option, "label" | "effect">>> = {
-  done: { label: "I've done it", effect: "The agents carry on, knowing it is done." },
-  no: { label: "It won't be done", effect: "The agents are told not to count on it." },
+  done: { label: "I've done it", effect: "The agents carry on." },
+  no: { label: "It won't be done", effect: "The agents plan without it." },
 };
 
 /**
@@ -84,8 +84,18 @@ function reword(question: DpQuestion): PlainQuestion {
     const work = question.initiative === null ? "this work" : workName(question.initiative);
     return {
       question: `May the agents ${grant[1]!} ${work} themselves once it is finished?`,
-      why: why ?? `The plan ends with a ${grant[1]!}, and nobody has allowed one yet.`,
-      options,
+      why: why ?? `The plan ends with a ${grant[1]!}, and that needs your yes.`,
+      options: options.map((option) =>
+        option.key === "no"
+          ? {
+              ...option,
+              label: `No, I'll ${grant[1]!} it myself`,
+              effect: "It stays finished until you do.",
+            }
+          : option.key === "yes"
+            ? { ...option, effect: `They ${grant[1]!} it as soon as it is finished.` }
+            : option,
+      ),
       later,
     };
   }

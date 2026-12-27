@@ -4,8 +4,8 @@ import {
   undoSecondsLeft,
   URGENT_MS,
 } from "@t3tools/client-runtime/state/question-inbox-view";
-import { type EnvironmentId, questionReachedAt } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
@@ -14,7 +14,6 @@ import { Spinner } from "~/components/ui/spinner";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { InboxItem, ROW_CLASS, RowMeta } from "./InboxItem";
 import { QuestionDetail } from "./QuestionDetail";
@@ -89,7 +88,7 @@ function Answered(props: {
 export function QuestionRow(props: {
   question: InboxQuestion;
   environmentName: string | null;
-  /** For a step that is not due, which stands apart from its project and whose age says nothing. */
+  /** For a step that is not due, which stands apart from its project. */
   laterIn?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -97,7 +96,6 @@ export function QuestionRow(props: {
 }) {
   const { question } = props;
   const gt = useGT();
-  const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const answer = useQuestionAnswer(question, props.onAnswered);
   const { headline, rest } = splitQuestion(question.question);
@@ -127,9 +125,7 @@ export function QuestionRow(props: {
               {props.laterIn}
             </span>
           </RowMeta>
-        ) : (
-          <RowMeta>{formatElapsedDurationLabel(questionReachedAt(question), now, m)}</RowMeta>
-        )
+        ) : null
       }
     >
       <QuestionDetail

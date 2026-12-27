@@ -572,7 +572,10 @@ describe("a question row", () => {
 
     await userEvent.click(button("For later"));
     await userEvent.click(row("Should we merge q9?"));
-    await expect.element(text("Comes after: the next release")).toBeVisible();
+    await expect
+      .element(text("Nothing to do yet. This comes after the next release."))
+      .toBeVisible();
+    await expect.element(button("No longer needed")).toBeVisible();
   });
 
   it("stands in another card without its source or number keys", async () => {
@@ -666,10 +669,10 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(button("Try it")).toBeVisible();
+    await expect.element(button("Open the page")).toBeVisible();
     await userEvent.click(row("Change from thread-other"));
     await expect.element(button("It works")).toBeVisible();
-    await expect.element(button("Try it")).not.toBeInTheDocument();
+    await expect.element(button("Open the page")).not.toBeInTheDocument();
   });
 
   it("unsettles a settled thread, which still opens", async () => {
@@ -701,12 +704,8 @@ describe("ready to try", () => {
       }),
     );
     await expect.element(text("Installed on devbox: dispatch 2.1")).toBeVisible();
-    await expect
-      .element(text("Should be on laptop: dispatch 2.1. Nothing has checked this."))
-      .toBeVisible();
-    await expect
-      .element(text("Should be on laptop: gitty. Nothing has checked this."))
-      .toBeVisible();
+    await expect.element(text("Not confirmed on laptop: dispatch 2.1")).toBeVisible();
+    await expect.element(text("Not confirmed on laptop: gitty")).toBeVisible();
   });
 
   it("lists night entries and unread pull requests under Nothing needs you", async () => {

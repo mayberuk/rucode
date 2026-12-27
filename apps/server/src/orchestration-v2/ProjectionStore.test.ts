@@ -10589,6 +10589,23 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         },
       });
 
+      yield* projectionStore.apply(
+        turnItemUpdatedEvent(
+          `event:${suffix}:asked`,
+          makeTurnItem(threadId, TurnItemId.make(`item:${suffix}:asked`), now, {
+            type: "user_input_request",
+            runId,
+            nodeId,
+            ordinal: 5,
+            status: "running",
+            startedAt: now,
+            completedAt: null,
+            requestId,
+            questions: [{ id: "scope", header: "Scope", question: "Which scope?", options: [] }],
+          }),
+          now,
+        ),
+      );
       for (const responseCapability of [
         { type: "live", providerSessionId: ProviderSessionId.make("session:pending-secret") },
         { type: "message" },
@@ -10625,6 +10642,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             ),
           ]) {
             assert.equal(shell?.pendingRuntimeRequest?.id, fresh ? requestId : "secret:b");
+            assert.equal(
+              shell?.pendingRuntimeRequest?.question,
+              fresh ? "Which scope?" : undefined,
+            );
           }
         }
       }

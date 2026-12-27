@@ -67,7 +67,7 @@ function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell)
   if (first === undefined) {
     return {
       kind: "question",
-      text: null,
+      text: request?.question ?? null,
       more: 0,
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
     };

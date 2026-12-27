@@ -64,7 +64,7 @@ the thread that asked. If your yes can't be used, the list says why, and you can
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-**Installed on** means the version was checked. **Should be on** means only the thread's word.
+**Installed on** means the version was checked. **Not confirmed on** means only the thread's word.
 
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.

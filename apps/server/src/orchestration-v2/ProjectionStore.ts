@@ -17,6 +17,7 @@ import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/hand
 import { makeThreadFind } from "./ThreadFind.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { truncate } from "@t3tools/shared/String";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -1927,6 +1928,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly pending_question_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -2514,15 +2516,23 @@ function buildVisibleTurnItems(input: {
   );
 }
 
+const SHELL_QUESTION_MAX_CHARS = 200;
+
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if (request === null) return null;
+  const asked = turnItems.find(
+    (item) => item.type === "user_input_request" && item.requestId === request.id,
+  );
+  const question = asked?.type === "user_input_request" ? asked.questions[0]?.question : undefined;
   return {
     id: request.id,
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(question === undefined ? {} : { question: truncate(question, SHELL_QUESTION_MAX_CHARS) }),
   };
 }
 
@@ -2640,6 +2650,7 @@ export function threadShellFromProjection(
           Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
           DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
       )[0] ?? null,
+    projection.turnItems,
   );
 
   const userMessages = projection.messages
@@ -13315,6 +13326,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS pending_request_payload_json,
               (
+                SELECT asked.payload_json
+                FROM orchestration_v2_projection_turn_items asked
+                  INDEXED BY orchestration_v2_projection_turn_items_node_ordinal_idx
+                WHERE asked.node_id = (
+                    SELECT request.node_id
+                    FROM orchestration_v2_projection_runtime_requests request
+                    WHERE request.thread_id = t.thread_id
+                      AND request.status = 'pending'
+                    ORDER BY (request.kind = 'user_input') ASC,
+                      request.created_at DESC, request.runtime_request_id DESC
+                    LIMIT 1
+                  )
+                  AND asked.type = 'user_input_request'
+                ORDER BY asked.ordinal DESC
+                LIMIT 1
+              ) AS pending_question_payload_json,
+              (
                 SELECT secret.payload_json
                 -- Keep runs outermost and read only live items, so a running run's settled
                 -- history is never fetched. The status IN term must match active_run_idx exactly.
@@ -14036,10 +14064,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             (item) =>
               item.type !== "link_request" || linkCardStillAsks(item, latestUserAuthoredMessageAt),
           );
+        const askedItems =
+          row.pending_question_payload_json === null
+            ? []
+            : [yield* decodeTurnItemPayload(row.pending_question_payload_json)];
         let pendingRuntimeRequest =
           row.pending_request_payload_json !== null
             ? pendingRuntimeRequestSummary(
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+                askedItems,
               )
             : null;
         if (

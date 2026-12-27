@@ -8,7 +8,7 @@ import { textDirection } from "~/textDirection";
 export const ROW_CLASS =
   "-mx-3 flex w-[calc(100%+--spacing(6))] min-w-0 items-start gap-3 rounded-lg px-3 py-2 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:py-3";
 
-/** Whose turn it is, how old it is or how long is left, at the end of a row. */
+/** Where it belongs or how long is left, at the end of a row. Ages would read as deadlines. */
 export function RowMeta({ urgent = false, children }: { urgent?: boolean; children: ReactNode }) {
   return (
     <span

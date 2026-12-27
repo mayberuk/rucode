@@ -520,8 +520,8 @@ const stepAnswers = [
   { key: "no", label: "It will not be done" },
 ];
 const plainAnswers = [
-  { key: "done", label: "I've done it", effect: "The agents carry on, knowing it is done." },
-  { key: "no", label: "It won't be done", effect: "The agents are told not to count on it." },
+  { key: "done", label: "I've done it", effect: "The agents carry on." },
+  { key: "no", label: "It won't be done", effect: "The agents plan without it." },
 ];
 const yesNo = [{ key: "yes", label: "Yes, merge it" }];
 
@@ -571,9 +571,15 @@ it.effect.each([
     },
     now: {
       question: "May the agents merge Paper kite themselves once it is finished?",
-      why: "The plan ends with a merge, and nobody has allowed one yet.",
+      why: "The plan ends with a merge, and that needs your yes.",
       initiative: "Paper kite",
-      options: [{ ...yesNo[0], command: `dp question answer ${Q1} yes` }],
+      options: [
+        {
+          ...yesNo[0],
+          effect: "They merge it as soon as it is finished.",
+          command: `dp question answer ${Q1} yes`,
+        },
+      ],
     },
   },
   {
