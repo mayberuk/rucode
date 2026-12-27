@@ -1,15 +1,14 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { chatsNotListed } from "@t3tools/client-runtime/state/question-inbox-view";
-import { resolveThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { resolveThreadAsks } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { waitsOnUser } from "@t3tools/client-runtime/state/threads";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
-import { resolveSidebarRowStatus, resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
+import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
 import { coordinatedRecord } from "~/components/sidebar/coordinatorSidebar.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { useDispatchDecisionThreadKeys } from "~/pluginCards/live/liveAtoms";
+import { useDispatchDecisionIds } from "~/pluginCards/live/liveAtoms";
 import { useDelegatedUnderParent, useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 
@@ -29,37 +28,22 @@ export function useWaitingChats(view: InboxView) {
       !delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))) &&
       !effectiveSnoozed(thread, { now }),
   );
-  const decisionThreadKeys = useDispatchDecisionThreadKeys([
+  const decisionIds = useDispatchDecisionIds([
     ...new Set(shells.map(({ environmentId }) => environmentId)),
   ]);
-  const chats = shells.flatMap((thread) => {
+  const chats = shells.map((thread) => {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    const seen = {
-      ...thread,
-      lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),
-    };
     const record = homes.flatMap(({ environmentId, threadId, feed }) => {
       const home = { environmentId, coordinatorThreadId: threadId, feed };
       return coordinatedRecord(home, thread.environmentId, thread.id)?.record ?? [];
     })[0];
-    const status = resolveSidebarRowStatus({
-      ...seen,
-      hasDispatchDecision: decisionThreadKeys.has(key),
+    const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]);
+    const asks = resolveThreadAsks({
+      thread: { ...thread, lastVisitedAt: lastVisitedAt ?? null },
+      decisionIds: decisionIds.get(key) ?? [],
+      record,
     });
-    // The page may list the question or the decision already, and the chat can wait for more.
-    const behind = [
-      ...(waitsOnUser(thread) ? ["action" as const] : []),
-      ...(decisionThreadKeys.has(key) ? ["decision" as const] : []),
-      resolveSidebarRowStatus({
-        ...seen,
-        hasPendingUserInput: false,
-        pendingSubagentRequest: null,
-      }),
-    ];
-    const asks = [status, ...behind].flatMap(
-      (shown) => resolveThreadAsk({ thread, status: shown, record }) ?? [],
-    );
-    return asks.length === 0 ? [] : [{ thread, asks }];
+    return { thread, asks };
   });
   return chatsNotListed(chats, view).toSorted((left, right) =>
     (left.ask.askedAt ?? "").localeCompare(right.ask.askedAt ?? ""),

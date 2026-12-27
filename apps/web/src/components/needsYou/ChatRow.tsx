@@ -13,7 +13,14 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { ROW_CLASS } from "./InboxItem";
 import type { WaitingChat } from "./useWaitingChats";
 
-function TwoLines({ first, second, more }: { first: string; second: string; more?: string }) {
+interface Lines {
+  readonly first: string;
+  readonly second: string;
+  readonly more?: boolean;
+}
+
+function TwoLines({ first, second, more = false }: Lines) {
+  const gt = useGT();
   return (
     <span className="min-w-0 flex-1 wrap-anywhere">
       <span className="line-clamp-8" dir={textDirection(first)}>
@@ -23,13 +30,13 @@ function TwoLines({ first, second, more }: { first: string; second: string; more
         <span dir={textDirection(second)} className="line-clamp-1">
           {second}
         </span>
-        {more ? <span className="shrink-0">· {more}</span> : null}
+        {more ? <span className="shrink-0">· {gt`More in the chat`}</span> : null}
       </span>
     </span>
   );
 }
 
-function LinkLines(props: { first: string; second: string; more?: string }) {
+function LinkLines(props: Lines) {
   return (
     <>
       <TwoLines {...props} />
@@ -41,33 +48,25 @@ function LinkLines(props: { first: string; second: string; more?: string }) {
   );
 }
 
-function ThreadLink(props: {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
-  first: string;
-  second: string;
-  more?: string;
-}) {
+function ThreadLink({
+  environmentId,
+  threadId,
+  ...lines
+}: Lines & { environmentId: EnvironmentId; threadId: ThreadId }) {
   return (
     <Link
       to="/$environmentId/$threadId"
-      params={buildThreadRouteParams(scopeThreadRef(props.environmentId, props.threadId))}
+      params={buildThreadRouteParams(scopeThreadRef(environmentId, threadId))}
       className={cn(ROW_CLASS, "hover:bg-accent/50")}
     >
-      <LinkLines
-        first={props.first}
-        second={props.second}
-        {...(props.more ? { more: props.more } : {})}
-      />
+      <LinkLines {...lines} />
     </Link>
   );
 }
 
 /** Something only the thread's own chat can answer, so the row leads there. */
 export function ChatRow({ chat }: { chat: WaitingChat }) {
-  const gt = useGT();
-  const { thread, ask } = chat;
-  const count = ask.kind === "question" ? ask.more : 0;
+  const { thread, ask, more } = chat;
   // A failure's own text is the program's error, which its chat explains better.
   const words = useAskWords(ask.kind === "failed" ? { ...ask, text: null } : ask);
   const asks = ask.text !== null && ask.kind !== "failed";
@@ -78,11 +77,7 @@ export function ChatRow({ chat }: { chat: WaitingChat }) {
       threadId={thread.id}
       first={first}
       second={second}
-      {...(count > 0
-        ? {
-            more: gt`${plural({ count }, { one: part`${{ count }} more question`, other: part`${{ count }} more questions` })}`,
-          }
-        : {})}
+      more={more}
     />
   );
 }

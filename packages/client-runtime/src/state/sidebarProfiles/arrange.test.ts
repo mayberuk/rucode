@@ -181,7 +181,7 @@ describe("arrangeWorkspace", () => {
       waiting: ["old-and-new", "working-and-asking", "one-question", "unknown-a", "unknown-b"],
       waitingCount: 5,
     });
-    expect(result.waiting[0]?.ask).toMatchObject({
+    expect(result.waiting[0]?.ask).toEqual({
       kind: "question",
       text: "Asked at 08:00?",
       more: 1,
@@ -242,7 +242,7 @@ describe("arrangeWorkspace", () => {
         waiting: ["mine"],
         waitingCount: 2,
       });
-      expect(result.coordinator?.ask).toMatchObject({
+      expect(result.coordinator?.ask).toEqual({
         kind: "question",
         text: "Asked at 07:00?",
         more: 1,

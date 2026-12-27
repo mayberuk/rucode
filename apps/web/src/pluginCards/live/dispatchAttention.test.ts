@@ -63,7 +63,7 @@ describe("deriveDispatchAttention", () => {
           initiative: null,
           question: "Ship it?",
           raisedAt: earlier,
-          moreCount: 0,
+          cardIds: ["dispatch.decision:/repo#one"],
         },
       ],
     ]);
@@ -85,8 +85,8 @@ describe("deriveDispatchAttention", () => {
     );
     expect(result.decisionByThreadId.get(driverThread)?.decisionId).toBe("one");
     expect(result.decisionByThreadId.get(otherThread)?.decisionId).toBe("two");
-    expect(result.decisionByThreadId.get(driverThread)?.moreCount).toBe(0);
-    expect(result.decisionByThreadId.get(otherThread)?.moreCount).toBe(0);
+    expect(result.decisionByThreadId.get(driverThread)?.cardIds).toHaveLength(1);
+    expect(result.decisionByThreadId.get(otherThread)?.cardIds).toHaveLength(1);
   });
 
   it.each([
@@ -100,11 +100,10 @@ describe("deriveDispatchAttention", () => {
     const result = attention(...order.map((id) => byId[id as keyof typeof byId]));
     expect(result.decisionByThreadId.get(driverThread)).toMatchObject({
       decisionId: "old",
-      moreCount: 1,
     });
   });
 
-  it("reports every other waiting decision of the thread in moreCount", () => {
+  it("reports every waiting decision of the thread", () => {
     const result = attention(
       waitingDecision("a", { raisedAt: later }),
       waitingDecision("b", { raisedAt: at }),
@@ -112,7 +111,7 @@ describe("deriveDispatchAttention", () => {
     );
     expect(result.decisionByThreadId.get(driverThread)).toMatchObject({
       decisionId: "c",
-      moreCount: 2,
+      cardIds: ["a", "b", "c"].map((id) => `dispatch.decision:/repo#${id}`),
     });
   });
 
@@ -124,7 +123,6 @@ describe("deriveDispatchAttention", () => {
     const result = attention(...order.map((id) => byId[id as keyof typeof byId]));
     expect(result.decisionByThreadId.get(driverThread)).toMatchObject({
       decisionId: "a",
-      moreCount: 1,
     });
   });
 
@@ -149,14 +147,14 @@ describe("deriveDispatchAttention", () => {
     expect(result.decisionByThreadId.size).toBe(0);
   });
 
-  it("does not count a non-waiting decision toward moreCount", () => {
+  it("leaves a non-waiting decision out of the waiting ones", () => {
     const result = attention(
       waitingDecision("waiting"),
       waitingDecision("not-waiting", { waitsOnPerson: false, raisedAt: earlier }),
     );
     expect(result.decisionByThreadId.get(driverThread)).toMatchObject({
       decisionId: "waiting",
-      moreCount: 0,
+      cardIds: ["dispatch.decision:/repo#waiting"],
     });
   });
 

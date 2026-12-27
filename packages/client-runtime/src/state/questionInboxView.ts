@@ -8,7 +8,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
-import type { ThreadAsk } from "./sidebarProfiles/attention.ts";
+import type { WaitingAsk } from "./sidebarProfiles/attention.ts";
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 
@@ -40,8 +40,8 @@ export interface CombinedQuestionInbox {
     readonly asOf: string | null;
   }>;
   readonly loading: ReadonlyArray<EnvironmentId>;
-  /** The environments whose list is up to date. */
-  readonly current: ReadonlyArray<EnvironmentId>;
+  /** Every question and step for later, also a step that only `laterWork` counts. */
+  readonly listed: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
 }
 
 const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string): Array<A> =>
@@ -91,6 +91,7 @@ export function combineQuestionInboxes(
     sent.reduce((total, { state }) => total + pick(state), 0);
 
   const questions = byReached(join((state) => state.questions));
+  const parked = byReached(join((state) => state.parked));
   const later = byReached(join((state) => state.later ?? []));
   const ready = newestFirst(
     join((state) => state.ready),
@@ -103,7 +104,7 @@ export function combineQuestionInboxes(
 
   return {
     questions,
-    parked: byReached(join((state) => state.parked)),
+    parked,
     later: later.filter((item) => item.agentNotes !== true),
     laterWork: byWork(later.filter((item) => item.agentNotes === true)),
     ready,
@@ -128,9 +129,7 @@ export function combineQuestionInboxes(
     loading: environments.flatMap(({ environmentId, state, failed = false }) =>
       state === null && !failed ? [environmentId] : [],
     ),
-    current: environments.flatMap(({ environmentId, state, failed = false }) =>
-      state?.status === "ok" && !failed ? [environmentId] : [],
-    ),
+    listed: [...questions, ...parked, ...later],
   };
 }
 
@@ -167,45 +166,28 @@ export function splitQuestion(text: string): { readonly headline: string; readon
   return { headline: withoutFullStop(headline), rest: parts.filter(Boolean).join("\n\n") };
 }
 
-/** What each chat asks for first that no listed question already asks. */
+/** What each chat waits for that is not on the list: the most urgent, and whether there is more. */
 export function chatsNotListed<
   Chat extends {
     readonly thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId };
     /** Everything it waits for, the most urgent first. */
-    readonly asks: ReadonlyArray<ThreadAsk>;
+    readonly asks: ReadonlyArray<WaitingAsk>;
   },
->(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox) {
+>(chats: ReadonlyArray<Chat>, { listed }: Pick<CombinedQuestionInbox, "listed">) {
   return chats.flatMap((chat) => {
-    const { thread } = chat;
-    const listedKeys = new Set(
-      inbox.questions.flatMap(({ askKey, environmentId, source, threads }) =>
-        askKey !== undefined &&
-        environmentId === thread.environmentId &&
-        // A coordinator's card asks in its own chat, whichever chat it is about.
-        (source === "call" || threads.some(({ threadId }) => threadId === thread.id))
-          ? [askKey]
-          : [],
-      ),
-    );
-    const ask = chat.asks.flatMap((candidate) => {
-      if (candidate.kind === "possible-question") return [];
-      // dispatch lists its decisions as questions wherever its list can be read.
-      if (candidate.kind === "decision") {
-        return inbox.current.includes(thread.environmentId) ? [] : [candidate];
-      }
-      return withoutListed(candidate, listedKeys) ?? [];
-    })[0];
-    return ask === undefined ? [] : [{ ...chat, ask }];
+    const { environmentId, id } = chat.thread;
+    const isListed = (key: string) =>
+      listed.some(
+        (item) =>
+          item.environmentId === environmentId &&
+          (item.decisionCardId === key ||
+            // A coordinator's card asks in its own chat, whichever chat it is about.
+            (item.askKey === key &&
+              (item.source === "call" || item.threads.some(({ threadId }) => threadId === id)))),
+      );
+    const [ask, ...others] = chat.asks.filter(({ key }) => key === undefined || !isListed(key));
+    return ask === undefined ? [] : [{ ...chat, ask, more: others.length > 0 || ask.more > 0 }];
   });
-}
-
-function withoutListed(ask: ThreadAsk, listedKeys: ReadonlySet<string>): ThreadAsk | null {
-  const recorded = ask.recorded?.filter(({ key }) => !listedKeys.has(key));
-  if (recorded === undefined || recorded.length === ask.recorded?.length) return ask;
-  const more = ask.more - (ask.recorded!.length - recorded.length);
-  if (more < 0) return null;
-  const [first] = recorded;
-  return { ...ask, text: first?.text ?? null, askedAt: first?.askedAt ?? null, more, recorded };
 }
 
 /** The older entries after a read; an environment whose read failed (null) keeps what it showed. */

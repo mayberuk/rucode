@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadAsk } from "./sidebarProfiles/attention.ts";
+import type { WaitingAsk } from "./sidebarProfiles/attention.ts";
 import {
   chatsNotListed,
   combineQuestionInboxes,
@@ -167,7 +167,7 @@ describe("combineQuestionInboxes", () => {
       overnightCount: 0,
       problems: [],
       loading: [],
-      current: [home, work],
+      listed: expect.any(Array),
     });
   });
 
@@ -315,68 +315,52 @@ describe("splitQuestion", () => {
 
 describe("chatsNotListed", () => {
   const at = "2026-12-26T10:00:00.000Z";
-  const asking = (keys: string, more = keys.length - 1): ThreadAsk => {
-    const recorded = [...keys].map((key) => ({ key, text: `${key}?`, askedAt: at }));
-    return { kind: "question", text: recorded[0]!.text, more, askedAt: at, recorded };
-  };
-  const plain = (kind: ThreadAsk["kind"]): ThreadAsk => ({
+  const ask = (kind: WaitingAsk["kind"], key?: string, more = 0): WaitingAsk => ({
     kind,
-    text: null,
-    more: 0,
+    text: key ?? null,
+    more,
     askedAt: null,
+    ...(key === undefined ? {} : { key }),
   });
+  const asking = (keys: string) => [...keys].map((key) => ask("question", key));
   const shown = (
-    asks: ReadonlyArray<ThreadAsk>,
+    asks: ReadonlyArray<WaitingAsk>,
     list: Partial<QuestionInboxState>,
-    { environmentId = home, id = "thread-1", failed = false } = {},
+    { environmentId = home, id = "thread-1" } = {},
   ) =>
     chatsNotListed(
       [{ thread: { environmentId, id: ThreadId.make(id) }, asks }],
-      combineQuestionInboxes([
-        { environmentId: home, state: state(list), failed },
-        { environmentId: work, state: null },
-      ]),
-    ).map(({ ask }) => [ask.kind, ask.text, ask.more]);
+      combineQuestionInboxes([{ environmentId: home, state: state(list) }]),
+    ).map((chat) => [chat.ask.kind, chat.ask.text, chat.more]);
   const listed = (askKey: string, extra: Partial<QuestionInboxItem> = {}) =>
     question(`id-${askKey}`, at, { askKey, ...extra });
 
-  it("names and counts only the questions that are not listed", () => {
-    expect(shown([asking("abc")], {})).toEqual([["question", "a?", 2]]);
-    expect(shown([asking("abc")], { questions: [listed("a")] })).toEqual([["question", "b?", 1]]);
-    expect(shown([asking("ac")], { questions: [listed("a")] })).toEqual([["question", "c?", 0]]);
-    expect(shown([asking("a")], { questions: [listed("a")] })).toEqual([]);
-    expect(shown([asking("a", 1)], { questions: [listed("a")] })).toEqual([["question", null, 0]]);
-  });
-
-  it("takes only the same question as listed, whatever else the list holds for the chat", () => {
-    expect(shown([asking("a")], { questions: [listed("b")] })).toEqual([["question", "a?", 0]]);
-    expect(shown([asking("a")], { questions: [listed("a")] }, { id: "thread-2" })).toEqual([
-      ["question", "a?", 0],
-    ]);
-    const elsewhere = { questions: [listed("a", { source: "call", threads: [] })] };
-    expect(shown([asking("ab")], elsewhere)).toEqual([["question", "b?", 0]]);
-  });
-
-  it("falls to what else the chat waits for once its question is listed", () => {
-    const list = { questions: [listed("a")] };
-    for (const kind of ["action", "request", "failed"] as const) {
-      expect(shown([asking("a"), plain(kind)], list)).toEqual([[kind, null, 0]]);
-      expect(shown([plain("decision"), plain(kind)], list)).toEqual([[kind, null, 0]]);
+  it("never hides an unlisted question, whatever else of the chat is listed", () => {
+    const ab = { questions: [listed("a"), listed("b")] };
+    expect(shown(asking("abc"), ab)).toEqual([["question", "c", false]]);
+    expect(shown([...asking("ab"), ask("question")], ab)).toEqual([["question", null, false]]);
+    for (const kind of ["approval", "action", "request", "failed"] as const) {
+      expect(shown([...asking("ab"), ask(kind)], ab)).toEqual([[kind, null, false]]);
     }
-    expect(shown([asking("a"), plain("possible-question")], list)).toEqual([]);
+    expect(shown(asking("a"), ab, { id: "thread-2" })).toEqual([["question", "a", false]]);
+    expect(shown(asking("a"), ab, { environmentId: work })).toEqual([["question", "a", false]]);
+    expect(shown(asking("ab"), ab)).toEqual([]);
   });
 
-  it("shows a dispatch decision wherever the list could not be read", () => {
-    const decision = [plain("decision")];
-    expect(shown(decision, {})).toEqual([]);
-    expect(shown(decision, {}, { environmentId: work })).toHaveLength(1);
-    expect(shown(decision, { status: "failed", questions: [listed("a")] })).toHaveLength(1);
-    expect(shown(decision, {}, { failed: true })).toHaveLength(1);
-    expect(
-      shown([asking("a"), ...decision], { questions: [listed("a")] }, { failed: true }),
-    ).toEqual([["decision", null, 0]]);
-    const disconnected = EnvironmentId.make("environment-gone");
-    expect(shown(decision, {}, { environmentId: disconnected })).toHaveLength(1);
+  it("names the most urgent unlisted one and says when more is unlisted", () => {
+    expect(shown(asking("abc"), {})).toEqual([["question", "a", true]]);
+    expect(shown(asking("abc"), { questions: [listed("a")] })).toEqual([["question", "b", true]]);
+    expect(shown([ask("action", undefined, 1)], {})).toEqual([["action", null, true]]);
+  });
+
+  it("knows a coordinator's card in any chat, and a decision by its own card", () => {
+    const card = { questions: [listed("a", { source: "call", threads: [] })] };
+    expect(shown(asking("a"), card)).toEqual([]);
+    const decisions = [ask("decision", "card-1"), ask("decision", "card-2")];
+    const first = question("id-1", at, { decisionCardId: "card-1", threads: [] });
+    const second = question("id-2", at, { decisionCardId: "card-2", agentNotes: true });
+    expect(shown(decisions, { questions: [first] })).toEqual([["decision", "card-2", false]]);
+    expect(shown(decisions, { questions: [first], later: [second] })).toEqual([]);
   });
 });
 

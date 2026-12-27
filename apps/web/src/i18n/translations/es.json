@@ -7167,6 +7167,7 @@
   "c437138069a08cb9": "Esta imagen es demasiado grande o no tiene dimensiones utilizables. Prueba a guardarla.",
   "4f4ef19ac038646d": "Este navegador no puede copiar imágenes.",
   "d884ad0270324bcf": "No se pudo convertir la imagen a PNG.",
+  "4ddfc0fce8f125e7": "Hay más en el chat",
   "a809f20f1d0a53ca": [["count", "plural", { "one": [["count"], " paso te necesitará más adelante"], "many": [["count"], " de pasos te necesitarán más adelante"], "other": [["count"], " pasos te necesitarán más adelante"] }]],
   "49907284853c4fab": "Anteriores",
   "515c5861d39582e7": "Cargando entradas anteriores",

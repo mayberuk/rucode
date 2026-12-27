@@ -45,6 +45,7 @@ import { callQuestionKey } from "../orchestration-v2/needsYouQuestions.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
+import { decisionCardId } from "../pluginCards/dispatch/decisionSource.ts";
 import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
 import { isInitiativeSlug } from "../pluginCards/live/dispatchLiveSummary.ts";
@@ -422,14 +423,16 @@ const make = Effect.gen(function* () {
     const all = listed.filter((question) => question.for === "person");
     const later = all.filter(isLater);
     const forPerson = all.filter((question) => !isLater(question));
-    const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
-      `${path.resolve(dir)}\n${id}`;
+    const cardIdOf = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
+      decisionCardId(path.resolve(dir), id);
+    const ofDecision = (item: QuestionInboxItem, decision: Parameters<typeof cardIdOf>[0] | null) =>
+      decision === null ? item : { ...item, decisionCardId: cardIdOf(decision) };
     const listedDecisions = new Set(
-      forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
+      forPerson.flatMap(({ decision }) => (decision === null ? [] : [cardIdOf(decision)])),
     );
     const cards = (yield* waitingCards).filter(
       ({ dispatchDecision }) =>
-        dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
+        dispatchDecision === null || !listedDecisions.has(cardIdOf(dispatchDecision)),
     );
     const { chiefThreadId } = yield* settings.getSettings;
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
@@ -470,9 +473,11 @@ const make = Effect.gen(function* () {
       ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
       ...shownLater,
     ]);
+    const listItem = (question: DpQuestion) =>
+      ofDecision(questionItem(question, titles, progress, workNames), question.decision);
     const withAskKey = Effect.fnUntraced(function* (question: DpQuestion) {
       const askKey = yield* threadKeyOf(normalizeText(question.question));
-      return { ...questionItem(question, titles, progress, workNames), askKey };
+      return { ...listItem(question), askKey };
     });
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
@@ -482,11 +487,15 @@ const make = Effect.gen(function* () {
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
       questions: yield* Effect.forEach(shownOpen, (row) =>
-        "call" in row ? Effect.succeed(callItem(row.call, titles, progress)) : withAskKey(row),
+        "call" in row
+          ? Effect.succeed(
+              ofDecision(callItem(row.call, titles, progress), row.call.dispatchDecision),
+            )
+          : withAskKey(row),
       ),
       questionTotal: open.length,
       parked: [],
-      later: shownLater.map((question) => questionItem(question, titles, progress, workNames)),
+      later: shownLater.map(listItem),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

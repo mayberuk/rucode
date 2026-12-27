@@ -21,6 +21,8 @@ export const QuestionInboxItem = Schema.Struct({
   question: QuestionText,
   /** The key of the same question among a thread's `openQuestions`. */
   askKey: Schema.optionalKey(Schema.String),
+  /** The plugin card of the dispatch decision it stands for. */
+  decisionCardId: Schema.optionalKey(Schema.String),
   initiative: Schema.NullOr(Schema.String),
   options: Schema.Array(
     Schema.Struct({
