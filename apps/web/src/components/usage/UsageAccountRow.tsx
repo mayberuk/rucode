@@ -172,9 +172,14 @@ function signInTrouble(
     return readMachines === "" ? null : { state: "signedOut", machine: readMachines };
   }
   const other = signIns.find(({ status }) => status === "mismatch");
-  return other === undefined
-    ? null
-    : { state: "otherLogin", machine: labelOfEnvironment(other.environmentId) };
+  if (other) return { state: "otherLogin", machine: labelOfEnvironment(other.environmentId) };
+  const unchecked = signIns.filter(({ status }) => status === "unknown");
+  const usable = signIns.some(({ status }) => status === "signedIn" || status === "expiring");
+  if (state.window !== null || usable) return null;
+  return {
+    state: "checking",
+    machine: unchecked.length === 1 ? labelOfEnvironment(unchecked[0]!.environmentId) : null,
+  };
 }
 
 /** One account: its identity, one meter for the window with the least left, and a short status. */
@@ -228,21 +233,19 @@ export function UsageAccountRow({
   const inPools = pooled !== undefined;
   const tightest = "window" in state ? state.window : null;
   const tightestLeft = tightest === null ? 0 : remainingPercent(toServerWindow(tightest));
-  // What a pool keeps back is still left to use, so it counts as left here.
-  const { limit, backAt } =
-    pooled?.limit && pooled.limit.state !== "kept"
-      ? pooled
-      : tightest === null
-        ? { limit: null, backAt: null }
-        : {
-            limit: {
-              kind: tightest.kind,
-              leftPercent: tightestLeft,
-              resetsAt: tightest.resetsAt,
-              state: tightestLeft > 0 ? ("open" as const) : ("reached" as const),
-            },
-            backAt: tightestLeft > 0 ? null : tightest.resetsAt,
-          };
+  const { limit, backAt } = pooled?.limit
+    ? pooled
+    : tightest === null
+      ? { limit: null, backAt: null }
+      : {
+          limit: {
+            kind: tightest.kind,
+            leftPercent: tightestLeft,
+            resetsAt: tightest.resetsAt,
+            state: tightestLeft > 0 ? ("open" as const) : ("reached" as const),
+          },
+          backAt: tightestLeft > 0 ? null : tightest.resetsAt,
+        };
   const meterWindow =
     inPools && tightest !== null
       ? (reading?.windows.find(

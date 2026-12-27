@@ -1753,26 +1753,64 @@ it("shows a pooled account's limit as used when usage consumed is on", async () 
   await expect.element(daily.getByText(/12% left/)).not.toBeInTheDocument();
 });
 
-it("shows what is left on the matching bar when the pool keeps the rest of the week", async () => {
-  const accountKey = setupSharedPools(null);
+it("says in each pool's row what that pool keeps, on the matching bar", async () => {
+  setupSharedPools(null);
   const book = state.book!;
-  // The week has 29% left, all of it kept; the 5 hours have 12% left.
+  // The week has 29% left, all of it kept by Daily work; the 5 hours have 12% left.
   state.book = {
     ...book,
-    memberships: book.memberships.map((row) => ({
+    memberships: book.memberships.map((row, index) => ({
       ...row,
-      settings: { ...row.settings, keep: { _tag: "percent" as const, left: 30 } },
+      settings: {
+        ...row.settings,
+        keep: index === 0 ? { _tag: "percent" as const, left: 30 } : null,
+      },
     })),
   };
   await using screen = await renderView();
   const daily = screen.getByRole("region", { name: "Daily work" });
-  await expect.element(daily.getByText("5 hours: 12% left", { exact: true })).toBeVisible();
-  await expect.element(daily.getByText(/Paused/)).not.toBeInTheDocument();
-  const fill = accountRow(screen.container, accountKey).querySelector<HTMLElement>(
-    "[style*='width']",
+  await expect.element(daily.getByText("Paused, 29% left", { exact: true })).toBeVisible();
+  await expect.element(daily.getByText(/^back /)).toBeVisible();
+  const side = screen.getByRole("region", { name: "Side projects" });
+  await expect.element(side.getByText("5 hours: 12% left", { exact: true })).toBeVisible();
+  const widths = [daily, side].map(
+    (pool) => pool.element().querySelector<HTMLElement>("[style*='width']")?.style.width,
   );
-  expect(fill?.style.width).toBe("12%");
+  expect(widths).toEqual(["29%", "12%"]);
 });
+
+it.each([
+  ["on its only machine", [], true],
+  ["while another machine can run it", ["signedIn"], false],
+] as const)(
+  "warns about an unchecked sign-in with no reading %s: %s",
+  async (_name, others, warns) => {
+    setupSharedPools(null);
+    const signIns = [
+      signIn("acct-main", devbox, "claude-main", "unknown"),
+      ...others.map((status) => signIn("acct-main", devboxWork, "claude-main", status)),
+    ];
+    const base = fleetWith();
+    const fleet = {
+      ...base,
+      accounts: base.accounts.map((row) => (row.key === "acct-main" ? { ...row, signIns } : row)),
+    };
+    state.accountFleet = {
+      ...(state.accountFleet as object),
+      fleet,
+      load: { snapshots: registrySnapshots(fleet), loading: [], failed: [] },
+    };
+    state.accounts = fleetView(readings.filter((row) => row.accountKey !== "acct-main"));
+    await using screen = await renderView();
+    const daily = screen.getByRole("region", { name: "Daily work" });
+    await expect
+      .element(daily.getByText(warns ? "Checking sign-in…" : "Usage unknown", { exact: true }))
+      .toBeVisible();
+    expect(
+      daily.getByRole("link", { name: "Review Shared Claude in Settings" }).elements(),
+    ).toHaveLength(warns ? 1 : 0);
+  },
+);
 
 it("shows a shared account and its limits in both named pools", async () => {
   const accountKey = setupSharedPools(null);
