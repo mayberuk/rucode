@@ -648,6 +648,8 @@ const OrchestrationV2OpenQuestionSummary = Schema.Struct({
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   kind: Schema.Literals(["just-confirm", "needs-your-call"]),
   firstAskedAt: Schema.DateTimeUtc,
+  /** The message that asks it. Absent for a call card, and on questions older servers recorded. */
+  messageId: Schema.optional(MessageId),
 });
 
 /** A longer question is recorded cut to this. */
@@ -4655,6 +4657,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
       }),
     ),
     possibleQuestion: Schema.Boolean,
+    messageId: OrchestrationV2OpenQuestion.fields.messageId,
     /** The run ended without a reply, such as a compaction, so it settles no earlier question. */
     noReply: Schema.optional(Schema.Boolean),
   }),
@@ -4665,8 +4668,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     overseenByThreadId: Schema.NullOr(ThreadId),
     waitingCalls: Schema.Array(OrchestrationV2OpenQuestion),
-    /** Questions the person settled on a card, each with the run that asked it. */
-    closedOnCards: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),
+    /** Questions settled outside the thread, each with the run that asked it. */
+    settledQuestions: Schema.Array(Schema.Struct({ key: Schema.String, runId: RunId })),
   }),
   /**
    * After a push, the thread's watches forget whether their checks were running, since the push

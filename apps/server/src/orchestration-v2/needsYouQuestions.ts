@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   type CoordinatorCallId,
+  type MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2OpenQuestion,
   type OrchestrationV2TurnItem,
@@ -110,7 +111,11 @@ export function detectRunAsks(turnItems: ReadonlyArray<OrchestrationV2TurnItem>)
   const answer =
     messages.findLast((item) => item.phase === "final_answer") ??
     messages.findLast((item) => item.delivery !== "async");
-  return { ...detectAsks(answer?.text ?? ""), noReply: !answer?.text.trim() };
+  return {
+    ...detectAsks(answer?.text ?? ""),
+    noReply: !answer?.text.trim(),
+    ...(answer === undefined ? {} : { messageId: answer.messageId }),
+  };
 }
 
 const isCallKey = (key: string) => key.startsWith(CALL_KEY);
@@ -126,9 +131,10 @@ export function recordAsks(
     readonly runId: RunId;
     readonly completedAt: DateTime.Utc;
     readonly answered: boolean;
+    readonly messageId?: MessageId | undefined;
   },
 ): QuestionState {
-  const { runId, completedAt, answered } = run;
+  const { runId, completedAt, answered, messageId } = run;
   const dismissedKeys = new Set(previous.dismissedQuestionKeys);
   const askedKeys = new Set(asks.questions.map((question) => question.key));
   const firstAskedAtByKey = new Map(
@@ -141,22 +147,19 @@ export function recordAsks(
       text: question.text.slice(0, QUESTION_TEXT_MAX_CHARS),
       firstAskedAt: firstAskedAtByKey.get(question.key) ?? completedAt,
       runId,
+      ...(messageId === undefined ? {} : { messageId }),
     }));
   const kept = previous.openQuestions.filter(
     ({ key }) => !askedKeys.has(key) && (!answered || isCallKey(key)),
   );
-  const openPossibleQuestionAt = asks.possibleQuestion
-    ? (previous.possibleQuestionAt ?? completedAt)
-    : null;
 
   return {
     openQuestions: oldestFirst([...kept, ...asked]),
     dismissedQuestionKeys: previous.dismissedQuestionKeys.filter(
       (key) => !answered || askedKeys.has(key) || isCallKey(key),
     ),
-    possibleQuestionAt: answered
-      ? openPossibleQuestionAt
-      : (openPossibleQuestionAt ?? previous.possibleQuestionAt),
+    // Only a guess, so any later reply that does not end in a question withdraws it.
+    possibleQuestionAt: asks.possibleQuestion ? (previous.possibleQuestionAt ?? completedAt) : null,
   };
 }
 
@@ -189,12 +192,12 @@ export function callQuestion(call: {
 
 /**
  * Swaps the call cards for the ones waiting now; a card dismissed in the thread stays quiet.
- * A question closed on a card is not dismissed, since a later run can ask it again.
+ * A question settled elsewhere is not dismissed, since a later run can ask it again.
  */
 export function syncCalls(
   previous: QuestionState,
   waiting: ReadonlyArray<OrchestrationV2OpenQuestion>,
-  closedOnCards: ReadonlyArray<{ readonly key: string; readonly runId: RunId }> = [],
+  settledQuestions: ReadonlyArray<{ readonly key: string; readonly runId: RunId }> = [],
 ): QuestionState {
   const waitingKeys = new Set(waiting.map(({ key }) => key));
   const dismissedKeys = new Set(previous.dismissedQuestionKeys);
@@ -204,7 +207,7 @@ export function syncCalls(
       ...previous.openQuestions.filter(
         ({ key, runId }) =>
           !isCallKey(key) &&
-          !closedOnCards.some((closed) => closed.key === key && closed.runId === runId),
+          !settledQuestions.some((settled) => settled.key === key && settled.runId === runId),
       ),
       ...waiting.filter(({ key }) => !dismissedKeys.has(key)),
     ]),
@@ -212,6 +215,20 @@ export function syncCalls(
       (key) => !isCallKey(key) || waitingKeys.has(key),
     ),
   };
+}
+
+/**
+ * What a coordinator's answer settles: the questions of the run that asked last. An older question
+ * can be the person's, whom the coordinator does not speak for on a thread they started.
+ */
+export function lastAskedQuestions(thread: Pick<OrchestrationV2AppThread, "openQuestions">) {
+  const asked = (thread.openQuestions ?? []).flatMap(({ key, runId, writtenInRunId }) =>
+    runId === undefined ? [] : [{ key, runId, writtenIn: writtenInRunId ?? runId }],
+  );
+  const last = asked.at(-1)?.writtenIn;
+  return asked
+    .filter(({ writtenIn }) => writtenIn === last)
+    .map(({ key, runId }) => ({ key, runId }));
 }
 
 const questionRequestId = ({ key, firstAskedAt }: OrchestrationV2OpenQuestion) =>
@@ -285,12 +302,13 @@ export function shellQuestions(state: QuestionState) {
   return {
     openQuestions: state.openQuestions
       .slice(0, 3)
-      .map(({ key, summary, text, kind, firstAskedAt }) => ({
+      .map(({ key, summary, text, kind, firstAskedAt, messageId }) => ({
         key,
         summary,
         ...(text === summary ? {} : { text: truncate(text, SHELL_QUESTION_MAX_CHARS) }),
         kind,
         firstAskedAt,
+        ...(messageId === undefined ? {} : { messageId }),
       })),
     openQuestionCount: state.openQuestions.length,
     possibleQuestionAt: state.possibleQuestionAt,

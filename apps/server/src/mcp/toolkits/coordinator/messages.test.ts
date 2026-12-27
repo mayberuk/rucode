@@ -16,6 +16,7 @@ import {
   type CoordinatorThreadRecord,
   type Fact,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2OpenQuestion,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ServerCommand,
   type OrchestratorMcpThreadInterruptInput,
@@ -150,6 +151,7 @@ interface Setup {
   readonly targetArchived?: boolean;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest>;
   readonly messages?: ReadonlyArray<OrchestrationV2ConversationMessage>;
+  readonly openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion>;
   readonly failSend?: (input: OrchestratorMcpThreadSendInput) => OrchestratorMcpFailure | undefined;
 }
 
@@ -239,8 +241,10 @@ const harness = (setup: Setup = {}) => {
     },
     getProjectThreadRecords: (input, fields) => {
       reads.push(`records:${input.threadId}:${fields.join(",")}`);
+      const idle = idleThreadProjection(liveThreadShell(input.threadId));
       const projection = {
-        ...idleThreadProjection(liveThreadShell(input.threadId)),
+        ...idle,
+        thread: { ...idle.thread, openQuestions: setup.openQuestions },
         runtimeRequests: setup.runtimeRequests ?? [],
         messages: setup.messages ?? [],
       };
@@ -564,6 +568,54 @@ describe("sendCoordinatorMessage", () => {
         const error = yield* test.refusal({ threadId: target, kind: "stop" });
         expect(expectCoordinatorError(error, "call_card_invalid").detail).toContain("reason");
         expect(test.interrupts).toEqual([]);
+      }),
+    );
+  });
+
+  describe("the questions a message settles", () => {
+    const asked = (key: string, run: string): OrchestrationV2OpenQuestion => ({
+      key,
+      text: `Question ${key}?`,
+      summary: `Question ${key}?`,
+      kind: "just-confirm",
+      firstAskedAt: DateTime.makeUnsafe(BEFORE_STATUS),
+      runId: RunId.make(run),
+    });
+    const openQuestions = [asked("older", "run:1"), asked("one", "run:2"), asked("two", "run:2")];
+
+    it.effect("an answer settles what the last asking run asked, and nothing older", () =>
+      Effect.gen(function* () {
+        const test = harness({ openQuestions });
+        yield* test.run({ threadId: target, kind: "answer", text: "Yes to both." });
+        expect(test.sends).toHaveLength(1);
+        expect(test.dispatched).toHaveLength(1);
+        expect(test.dispatched[0]).toMatchObject({
+          type: "thread.coordination.sync",
+          threadId: target,
+          overseenByThreadId: null,
+          waitingCalls: [],
+          settledQuestions: [
+            { key: "one", runId: "run:2" },
+            { key: "two", runId: "run:2" },
+          ],
+        });
+      }),
+    );
+
+    it.effect("a directive, a heads-up and an answer that was not sent settle nothing", () =>
+      Effect.gen(function* () {
+        const test = harness({ openQuestions });
+        yield* test.run({ threadId: target, kind: "directive", text: "Rebase now." });
+        yield* test.run({ threadId: target, kind: "heads-up", text: "The slot is yours." });
+        expect(test.dispatched).toEqual([]);
+
+        const unsent = harness({
+          openQuestions,
+          failSend: () =>
+            new OrchestratorMcpFailure({ code: "thread_not_sendable", message: "Archived." }),
+        });
+        yield* unsent.refusal({ threadId: target, kind: "answer", text: "Yes." });
+        expect(unsent.dispatched).toEqual([]);
       }),
     );
   });

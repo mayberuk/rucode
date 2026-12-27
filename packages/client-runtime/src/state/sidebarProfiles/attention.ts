@@ -1,4 +1,4 @@
-import type { CoordinatorThreadRecord, QuestionInboxItem } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord, MessageId, QuestionInboxItem } from "@t3tools/contracts";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
@@ -22,6 +22,8 @@ export interface ThreadAsk {
   readonly more: number;
   /** Null when the shell does not carry the time. */
   readonly askedAt: string | null;
+  /** The message that asks it, when the shell names one. */
+  readonly messageId?: MessageId;
 }
 
 export interface ThreadAskInput {
@@ -88,7 +90,7 @@ type OpenQuestion = NonNullable<ThreadSource["openQuestions"]>[number];
 
 const CARD_KEY = "call-";
 
-/** The list shows an agent's text without its Markdown. */
+/** An agent's text as the sidebar and the questions list show it, without its Markdown. */
 const bareText = (text: string) => text.replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
 
 function isOnList(
@@ -138,9 +140,10 @@ function questionAsk(
   );
   return {
     kind: "question",
-    text: oldest.text ?? oldest.summary,
+    text: bareText(oldest.text ?? oldest.summary),
     more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
     askedAt: DateTime.formatIso(oldest.firstAskedAt),
+    ...(oldest.messageId === undefined ? {} : { messageId: oldest.messageId }),
   };
 }
 
@@ -199,11 +202,13 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
     text,
     more: 0,
     askedAt: DateTime.formatIso(asksNow ? latestRunCompletedAt : possibleQuestionAt),
+    ...(asksNow ? { messageId: message.id } : {}),
   };
 }
 
 /** The server looks past closing emphasis when it detects the question, so this does too. */
 function lastQuestionLine(message: string): string | null {
   const lines = message.split(/\r?\n/).map((line) => line.replace(/^[*_\s]+|[*_\s]+$/g, ""));
-  return lines.filter((line) => line.endsWith("?")).at(-1) ?? null;
+  const question = lines.filter((line) => line.endsWith("?")).at(-1);
+  return question === undefined ? null : bareText(question);
 }

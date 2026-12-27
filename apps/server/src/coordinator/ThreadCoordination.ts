@@ -96,7 +96,7 @@ const make = Effect.gen(function* () {
       waitingCalls: waiting.map((call) =>
         callQuestion({ ...call, createdAt: DateTime.makeUnsafe(call.createdAt) }),
       ),
-      closedOnCards: isCoordinator ? yield* closedOnCards(thread) : [],
+      settledQuestions: isCoordinator ? yield* closedOnCards(thread) : [],
     });
   });
 
