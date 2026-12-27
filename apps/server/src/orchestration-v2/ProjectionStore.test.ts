@@ -5340,6 +5340,43 @@ it.effect("a fork reads older local history without indexing its parent", () =>
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect("knows a thread started a run once, though its newest one never did", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = DateTime.makeUnsafe("2026-01-02T03:04:05.006Z");
+      const threadId = ThreadId.make("thread:started-once");
+      yield* store.apply(
+        threadCreatedEvent("event:started-once:thread", makeThread(threadId, now), now),
+      );
+      const addRun = (ordinal: number, startedAt: DateTime.Utc | null) => {
+        const runId = RunId.make(`run:started-once:${ordinal}`);
+        return store.apply({
+          id: EventId.make(`event:started-once:run-${ordinal}`),
+          type: "run.created",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: now,
+          payload: makeRun(threadId, runId, now, {
+            ordinal,
+            userMessageId: MessageId.make(`message:started-once:${ordinal}`),
+            status: startedAt === null ? "failed" : "completed",
+            startedAt,
+          }),
+        });
+      };
+
+      assert.isFalse(yield* store.hasStartedRun(threadId));
+      yield* addRun(1, null);
+      assert.isFalse(yield* store.hasStartedRun(threadId));
+      yield* addRun(2, now);
+      yield* addRun(3, null);
+      assert.isTrue(yield* store.hasStartedRun(threadId));
+      assert.isFalse(yield* store.hasStartedRun(ThreadId.make("thread:started-once:other")));
+    }),
+  );
+
   // regression: #25157 streamed payloads are not re-parsed to read their indexed timestamps
   it.effect.each([8, 128])("indexes late IDs on %i KiB streams without parsing JSON", (size) =>
     Effect.gen(function* () {
