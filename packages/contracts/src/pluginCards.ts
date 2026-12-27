@@ -306,6 +306,80 @@ export type DispatchRunChild = typeof DispatchRunChild.Type;
 /** A phase lists at most this many children, the newest; the rest are only counted. */
 export const DISPATCH_RUN_CHILDREN_PER_PHASE = 6;
 
+const DISPATCH_FIX_LOOP_FAULTS_MAX = 6;
+const DISPATCH_FIX_LOOP_TRIES_MAX = 8;
+
+export const DispatchFixTry = Schema.Struct({
+  number: Schema.Number,
+  state: Schema.Literals(["waiting", "fixing", "checking", "reviewing", "failed", "fixed"]),
+  startedAt: IsoDateTime,
+  endedAt: Schema.NullOr(IsoDateTime),
+});
+export type DispatchFixTry = typeof DispatchFixTry.Type;
+
+/** What a fault is about: a problem a reviewer wrote down, or why the loop had nothing to fix. */
+const DISPATCH_FIX_FAULT_KINDS = [
+  "finding",
+  "work-timed-out",
+  "work-cut-off",
+  "work-not-started",
+  "work-spend-limit",
+  "work-no-changes",
+  "review-timed-out",
+  "review-cut-off",
+  "review-spend-limit",
+  "review-round-limit",
+  "review-no-answer",
+  "review-failed",
+  "test-review-timed-out",
+  "test-review-cut-off",
+  "test-review-spend-limit",
+  "test-review-round-limit",
+  "test-review-no-answer",
+  "test-review-failed",
+  "contract-failed",
+  "unknown",
+] as const;
+export type DispatchFixFaultKind = (typeof DISPATCH_FIX_FAULT_KINDS)[number];
+
+export const DispatchFixFault = Schema.Struct({
+  taskId: Schema.String,
+  task: Schema.String,
+  /** A `DispatchFixFaultKind`, or one that a newer server knows. Absent from an older server. */
+  kind: Schema.optionalKey(Schema.String),
+  /** The reviewer's words; empty unless `kind` is `finding`. */
+  text: Schema.String.check(Schema.isMaxLength(200)),
+  /** The newest tries, oldest first. */
+  tries: Schema.Array(DispatchFixTry).check(Schema.isMaxLength(DISPATCH_FIX_LOOP_TRIES_MAX)),
+});
+export type DispatchFixFault = typeof DispatchFixFault.Type;
+
+export const DispatchFixLoop = Schema.Struct({
+  state: Schema.Literals(["working", "stopped", "asked", "taken-over", "fixed"]),
+  step: Schema.Number,
+  stepsTotal: Schema.Number,
+  title: Schema.String,
+  /** The newest faults for this step. */
+  faults: Schema.Array(DispatchFixFault).check(Schema.isMaxLength(DISPATCH_FIX_LOOP_FAULTS_MAX)),
+  startedAt: IsoDateTime,
+  endedAt: Schema.NullOr(IsoDateTime),
+  /** Only set when the step's gate fails after the loop is fixed. */
+  gateFailedAt: Schema.NullOr(IsoDateTime),
+  asked: Schema.NullOr(
+    Schema.Struct({
+      at: IsoDateTime,
+      /** dispatch's name for why the loop stopped, such as `two-failed`. */
+      reason: Schema.optionalKey(Schema.String),
+      decision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
+      widenFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+      answer: Schema.NullOr(
+        Schema.Struct({ choice: Schema.String, byPerson: Schema.Boolean, at: IsoDateTime }),
+      ),
+    }),
+  ),
+});
+export type DispatchFixLoop = typeof DispatchFixLoop.Type;
+
 export const DispatchRunProgressCardData = Schema.Struct({
   runId: Schema.String,
   dir: Schema.String,
@@ -331,6 +405,9 @@ export const DispatchRunProgressCardData = Schema.Struct({
   children: Schema.optionalKey(Schema.Array(DispatchRunChild)),
   /** Children left out of `children` per phase id, because the phase has more than the cap. */
   childrenHidden: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+  fixLoop: Schema.optionalKey(DispatchFixLoop),
+  /** The run's record exists but cannot be read, so the other fields say nothing about it. */
+  unreadable: Schema.optionalKey(Schema.Boolean),
 });
 export type DispatchRunProgressCardData = typeof DispatchRunProgressCardData.Type;
 export const DispatchRunProgressCard = Schema.Struct({
@@ -987,7 +1064,11 @@ export const PluginInitiativeBoard = Schema.Struct({
 });
 export type PluginInitiativeBoard = typeof PluginInitiativeBoard.Type;
 
-export const PluginCardsThreadInput = Schema.Struct({ threadId: ThreadId });
+export const PluginCardsThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Left off, run cards that cannot be read are withheld: older apps draw them as aborted. */
+  unreadableRuns: Schema.optionalKey(Schema.Boolean),
+});
 export type PluginCardsThreadInput = typeof PluginCardsThreadInput.Type;
 
 export const PluginDecisionAnswerInput = Schema.Struct({

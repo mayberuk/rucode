@@ -4470,7 +4470,7 @@ export const layerWsRpc = (
               Effect.map((file) => ({ file })),
             ),
           [WS_METHODS.pluginCardsSubscribeThread]: (input) =>
-            pluginCards.subscribeThread(input.threadId),
+            pluginCards.subscribeThread(input.threadId, input),
           [WS_METHODS.pluginCardsSubscribeLive]: (_input) => pluginCards.subscribeLive,
           [WS_METHODS.pluginCardsSubscribeInitiative]: (input) =>
             initiativeBoard.subscribe(input.slug),

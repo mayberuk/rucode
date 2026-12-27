@@ -175,12 +175,12 @@ export function splitQuestion(text: string): { readonly headline: string; readon
   return { headline: withoutFullStop(headline), rest: parts.filter(Boolean).join("\n\n") };
 }
 
-/** Whether a question on the list was asked in this thread. */
-export const hasListedQuestion = (
+/** The questions on the list that were asked in this thread. */
+export const listedQuestionsOf = (
   { questions }: Pick<CombinedQuestionInbox, "questions">,
   thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId },
-): boolean =>
-  questions.some(
+): ReadonlyArray<ListedQuestion> =>
+  questions.filter(
     ({ askedBy, environmentId, source, threads }) =>
       environmentId === thread.environmentId &&
       (source === "call"

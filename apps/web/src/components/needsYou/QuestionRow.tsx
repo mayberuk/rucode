@@ -83,7 +83,8 @@ export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: str
   const gt = useGT();
   const navigate = useNavigate();
   const thread = question.threadCount === 1 ? question.threads[0] : undefined;
-  const label = question.options.find(({ key }) => key === optionKey)?.label;
+  const option = question.options.find(({ key }) => key === optionKey);
+  const label = option?.shortLabel ?? option?.label;
   return (
     <Receipt
       title={splitQuestion(question.question).headline}
@@ -173,26 +174,5 @@ export function QuestionRow(props: {
         later={props.laterIn !== undefined}
       />
     </InboxItem>
-  );
-}
-
-/** A question inside another card, such as a run's, where it is always open and fills the width. */
-export function QuestionInCard({ question }: { question: InboxQuestion }) {
-  const answer = useQuestionAnswer(question);
-  const { headline, rest } = splitQuestion(question.question);
-  if (question.pending !== null || answer.recording) {
-    return (
-      <div className="px-3">
-        <Answered headline={headline} question={question} answer={answer} />
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-1">
-      <p dir={textDirection(headline)} className="px-3 font-medium text-sm wrap-anywhere">
-        {headline}
-      </p>
-      <QuestionDetail question={question} answer={answer} rest={rest} showSource={false} />
-    </div>
   );
 }

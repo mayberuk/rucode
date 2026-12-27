@@ -133,6 +133,7 @@
     "./state/peerPairingCode": "./src/state/peerPairingCode.ts",
     "./state/preview": "./src/state/preview.ts",
     "./state/pluginCards": "./src/state/pluginCards.ts",
+    "./state/fix-loop": "./src/state/fixLoop.ts",
     "./state/dispatch-instruction": {
       "types": "./src/state/dispatchInstruction.ts",
       "default": "./src/state/dispatchInstruction.ts"

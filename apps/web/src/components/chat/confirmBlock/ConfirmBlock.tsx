@@ -38,7 +38,7 @@ import {
   type HeldAnswers,
 } from "./confirmBlock.logic";
 import { useHeldAnswersStore } from "./heldAnswersStore";
-import { answerableConfirmMessageIdAtom } from "./useSentAnswers";
+import { answerableConfirmMessageIdAtom, endedConfirmMessageIdAtom } from "./useSentAnswers";
 
 const MAX_DIGIT_OPTIONS = 9;
 // The same pause ComposerPendingUserInputPanel takes, so a single pick shows before focus moves on.
@@ -105,9 +105,9 @@ export function ConfirmBlock({
   messageId: string | undefined;
 }) {
   const canAnswer = mode === "answerable" && threadRef !== undefined && messageId !== undefined;
-  const owner = useAtomValue(
-    answerableConfirmMessageIdAtom(canAnswer ? threadKey(threadRef) : null),
-  );
+  const key = canAnswer ? threadKey(threadRef) : null;
+  const owner = useAtomValue(answerableConfirmMessageIdAtom(key));
+  const ended = useAtomValue(endedConfirmMessageIdAtom(key));
   if (canAnswer && (owner === undefined || owner === messageId)) {
     return (
       <AnswerableConfirmBlock
@@ -118,10 +118,21 @@ export function ConfirmBlock({
       />
     );
   }
-  return <ReadonlyConfirmBlock questions={section.questions} />;
+  return (
+    <ReadonlyConfirmBlock
+      questions={section.questions}
+      endedElsewhere={ended !== null && ended === messageId}
+    />
+  );
 }
 
-function ReadonlyConfirmBlock({ questions }: { questions: ReadonlyArray<ConfirmQuestion> }) {
+function ReadonlyConfirmBlock({
+  questions,
+  endedElsewhere,
+}: {
+  questions: ReadonlyArray<ConfirmQuestion>;
+  endedElsewhere: boolean;
+}) {
   const gt = useGT();
   return (
     <div
@@ -145,6 +156,9 @@ function ReadonlyConfirmBlock({ questions }: { questions: ReadonlyArray<ConfirmQ
           </div>
         </Fragment>
       ))}
+      {endedElsewhere ? (
+        <div className="ms-7 text-xs text-muted-foreground">{gt`No answer needed any more`}</div>
+      ) : null}
     </div>
   );
 }

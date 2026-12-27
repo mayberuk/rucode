@@ -49,7 +49,7 @@ const inbox = vi.hoisted(() => {
   };
   return { empty, view: empty };
 });
-const waitingChats = vi.hoisted((): Array<{ listed: boolean }> => []);
+const waitingChats = vi.hoisted((): Array<{ listedCount: number }> => []);
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
 vi.mock("./needsYou/useWaitingChats", () => ({ useWaitingChats: () => waitingChats }));
 vi.mock("./CommandPalette.logic", { spy: true });
@@ -226,7 +226,7 @@ describe("CommandPalette open intents", () => {
   ])("shows $count beside Needs you, as the sidebar does", async ({ needsYou, chats, count }) => {
     setup();
     inbox.view = { ...inbox.empty, needsYou, readyCount: 2 };
-    waitingChats.push(...Array.from({ length: chats }, () => ({ listed: false })));
+    waitingChats.push(...Array.from({ length: chats }, () => ({ listedCount: 0 })));
     using stack = new DisposableStack();
     stack.defer(() => {
       inbox.view = inbox.empty;

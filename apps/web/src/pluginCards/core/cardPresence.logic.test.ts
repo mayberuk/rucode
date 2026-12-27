@@ -15,7 +15,12 @@ import { planScopedSettingsPatch } from "~/components/settings/scopedSettings";
 import { resolveSettingsScope } from "~/components/settings/settingsScope";
 import { searchSettings } from "~/components/settings/settingsSearch";
 import type { MessageResolver } from "~/i18n/messages";
-import { cardPresence, cardRendersAsLine, cardSummary } from "./cardPresence.logic";
+import {
+  cardPresence,
+  cardRendersAsLine,
+  cardSummary,
+  fixMinutesLabel,
+} from "./cardPresence.logic";
 
 const at = "2026-11-21T09:00:00Z";
 const shell = (id: string, actions: ReadonlyArray<PluginCardAction> = []) => ({
@@ -95,6 +100,103 @@ const plan = (actions: ReadonlyArray<PluginCardAction>): PluginCard => ({
     initiative: null,
     part: null,
   },
+});
+
+const fixedLoop = {
+  state: "fixed",
+  step: 3,
+  stepsTotal: 7,
+  title: "Ticket page",
+  faults: [
+    {
+      taskId: "ticket",
+      task: "Ticket page",
+      text: "Closing a ticket leaves the wrong page open",
+      tries: [{ number: 1, state: "fixed", startedAt: at, endedAt: "2026-11-21T09:12:00Z" }],
+    },
+  ],
+  startedAt: at,
+  endedAt: "2026-11-21T09:12:00Z",
+  gateFailedAt: null,
+  asked: null,
+} as const;
+
+it.each(["aborted", "running", "failed"] as const)(
+  "folds a fixed step while the overall run is %s",
+  (outcome) => {
+    const card = run("first", { outcome, fixLoop: fixedLoop });
+    expect(cardPresence(card, [card])).toBe("background");
+    expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(true);
+    expect(cardSummary(card, () => "09:12")).toEqual({
+      label: "Ticket page · Step 3 of 7 · Fixed on the first try · 12 min",
+      outcome: null,
+    });
+  },
+);
+
+it.each([
+  { state: "fixed", gateFailedAt: "2026-11-21T09:13:00Z", presence: "failed" },
+  { state: "asked", gateFailedAt: null, presence: "active" },
+  { state: "working", gateFailedAt: null, presence: "active" },
+  { state: "stopped", gateFailedAt: null, presence: "active" },
+  { state: "taken-over", gateFailedAt: null, presence: "active" },
+] as const)(
+  "keeps a $state loop open with $presence presence",
+  ({ state, gateFailedAt, presence }) => {
+    const card = run("first", {
+      outcome: "passed",
+      fixLoop: { ...fixedLoop, state, gateFailedAt },
+    });
+    expect(cardPresence(card, [card])).toBe(presence);
+    expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(false);
+  },
+);
+
+it.each([
+  [2, "Ticket page · Step 3 of 7 · Fixed on the second try · 12 min"],
+  [3, "Ticket page · Step 3 of 7 · Fixed on the third try · 12 min"],
+  [4, "Ticket page · Step 3 of 7 · Fixed on try 4 · 12 min"],
+] as const)("summarizes a fix on try %i", (number, label) => {
+  const [fault] = fixedLoop.faults;
+  const card = run("first", {
+    fixLoop: { ...fixedLoop, faults: [{ ...fault, tries: [{ ...fault.tries[0], number }] }] },
+  });
+  expect(cardSummary(card, () => "09:12")).toEqual({ label, outcome: null });
+});
+
+it("claims no try for a fix that passed without one", () => {
+  const [fault] = fixedLoop.faults;
+  const card = run("first", { fixLoop: { ...fixedLoop, faults: [{ ...fault, tries: [] }] } });
+  expect(cardSummary(card, () => "09:12").label).toBe("Ticket page · Step 3 of 7 · Fixed · 12 min");
+});
+
+it.each([
+  [89, "89 min"],
+  [90, "1 h 30 min"],
+  [112, "1 h 52 min"],
+  [180, "3 h"],
+])("writes %i minutes as %s", (minutes, label) => {
+  expect(fixMinutesLabel(minutes, mSource)).toBe(label);
+});
+
+it("names only the work for a plan of one step", () => {
+  const card = run("first", { fixLoop: { ...fixedLoop, step: 1, stepsTotal: 1 } });
+  expect(cardSummary(card, () => "09:12").label).toBe(
+    "Ticket page · Fixed on the first try · 12 min",
+  );
+});
+
+it("keeps a run whose record cannot be read as a line of its own", () => {
+  const card = run("first", { outcome: "aborted", unreadable: true });
+  expect(cardRendersAsLine(card, cardPresence(card, [card]))).toBe(false);
+});
+
+it("says the same as the open card for a fix settled in under a minute", () => {
+  const card = run("first", { fixLoop: { ...fixedLoop, endedAt: "2026-11-21T09:00:59Z" } });
+  expect(cardSummary(card, () => "09:00")).toEqual({
+    label: "Ticket page · Step 3 of 7 · Fixed on the first try · under a minute",
+    outcome: null,
+  });
 });
 
 const initiative = (title: string | null, reviewStage: number | null): PluginCard => ({
