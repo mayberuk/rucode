@@ -946,9 +946,11 @@ const draftId = DraftId.make("menu-draft");
 function DraftMenu({
   provider,
   launch,
+  onAccount,
 }: {
   provider: "claudeAgent" | "codex";
   launch: (account: DraftAccount | undefined) => void;
+  onAccount?: (onChange: ComposerAccount["onChange"]) => void;
 }) {
   const draft = useComposerDraftStore((state) => state.draftThreadsByThreadKey[draftId] ?? null);
   const account = useComposerAccounts({
@@ -968,6 +970,7 @@ function DraftMenu({
   });
   // ChatView spreads this into thread.create.
   launch(account?.draftAccount);
+  if (account) onAccount?.(account.onChange);
   return account ? <ComposerAccountMenu account={account} /> : null;
 }
 
@@ -1053,7 +1056,7 @@ const namedPool = (id: AccountPoolKey, name: string) => ({
   settings: { ...book.pools[0]!.settings, name },
 });
 
-it("previews another pool as Automatic for a picked thread, and keeps a draft's pick", async () => {
+it("previews another pool as Automatic for a picked thread and a picked draft", async () => {
   const { view } = setup();
   const facts = {
     thread: { accountChoice: picked, accountPool: { poolId, from: "thread" } },
@@ -1067,8 +1070,51 @@ it("previews another pool as Automatic for a picked thread, and keeps a draft's 
   await button(/Spare/).click();
   await button(/Pool.*Personal/).click();
   await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Home");
-  await screen.rerender(view({ ...facts, draft: true }));
-  await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Spare");
+  await screen.rerender(view({ ...facts, draft: true, currentAccountKey: null }));
+  await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Home");
+  await screen.rerender(view({ ...facts, thread: { ...facts.thread, accountChoice: pinned } }));
+  await expect.element(button("Office")).not.toBeInTheDocument();
+});
+
+it("keeps a draft's pin in a pool that holds its account, and refuses one that does not", async () => {
+  await page.viewport(1080, 844);
+  const team = AccountPoolKey.make("team");
+  const full: AccountPoolBook = {
+    ...book,
+    pools: [book.pools[0]!, namedPool(office, "Office"), namedPool(team, "Team")],
+    memberships: [...book.memberships, { ...member(spare), poolId: office }],
+  };
+  mockMachine(
+    "connected",
+    { book: full, knownBook: full, machines: [{ environmentId, snapshot: { book: full } }] },
+    [home, spare].map((key) => signIn(key)),
+  );
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(
+    scopeProjectRef(environmentId, ProjectId.make("project")),
+    draftId,
+    { threadId },
+  );
+  store.setDraftAccountChoice(draftId, { poolId, choice: pinned });
+  const launch = vi.fn();
+  let change: ComposerAccount["onChange"] | undefined;
+  await using _screen = await render(
+    <RegistryContext value={AtomRegistry.make()}>
+      <DraftMenu provider="claudeAgent" launch={launch} onAccount={(next) => (change = next)} />
+    </RegistryContext>,
+  );
+  const launched = () => launch.mock.lastCall?.[0];
+  await button(/Choose account/).click();
+  await button(/Pool.*Personal/).click();
+  await button("Office").click();
+  await expect.poll(launched).toEqual({ poolId: office, choice: pinned });
+
+  // The menu leaves Team out, but the pool can lose the account while the menu is open.
+  change?.({ poolId: team });
+  await expect
+    .element(page.getByText("Spare is not in Team. Unpin it first.", { exact: true }))
+    .toBeVisible();
+  expect(launched()).toEqual({ poolId: office, choice: pinned });
 });
 
 it.each([

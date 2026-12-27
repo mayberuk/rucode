@@ -9,7 +9,7 @@ import {
   type ThreadAccountChoice,
 } from "@t3tools/contracts";
 import {
-  activeMembership,
+  choiceAfterPoolChange,
   crossingAccepted,
   orderPool,
   planPoolTurn,
@@ -338,12 +338,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     sections: sections.filter((section) => section.rows.length > 0),
     // The server refuses to move a pinned thread to a pool without its account.
     pools: (unrecorded ? [] : pools)
-      .filter(
-        ({ id }) =>
-          id === pool?.id ||
-          choice._tag !== "pinned" ||
-          activeMembership(book, id, choice.accountKey) !== undefined,
-      )
+      .filter(({ id }) => !choiceAfterPoolChange({ book, choice, from: pool?.id, to: id }).refused)
       .map(({ id, settings }) => ({
         poolId: id,
         name: settings.name,

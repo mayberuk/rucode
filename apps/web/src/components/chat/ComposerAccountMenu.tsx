@@ -7,13 +7,14 @@ import {
   type AccountPoolWords,
   type ThreadWaitText,
 } from "@t3tools/client-runtime/state/accountPoolText";
-import type {
-  AccountKey,
-  AccountPoolKey,
-  AccountRunWait,
-  ThreadAccountChoice,
+import {
+  type AccountKey,
+  type AccountPoolKey,
+  type AccountRunWait,
+  threadAccountChoice,
+  type ThreadAccountChoice,
 } from "@t3tools/contracts";
-import { planPoolTurn } from "@t3tools/shared/accountPools";
+import { choiceAfterPoolChange, planPoolTurn } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -213,7 +214,11 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       ...input,
       thread: {
         ...thread,
-        ...(!input.draft && !menu.pin?.checked && { accountChoice: { _tag: "automatic" } }),
+        accountChoice: choiceAfterPoolChange({
+          choice: threadAccountChoice(thread),
+          from: thread.accountPool?.poolId,
+          to: poolId,
+        }).choice,
         accountPool: { poolId, from: "thread" },
         acceptedCrossings: [
           ...(thread.acceptedCrossings ?? []),

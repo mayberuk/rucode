@@ -302,8 +302,26 @@ function membershipRows(book: AccountPoolBook, poolId: AccountPoolKey) {
     );
 }
 
-export const activeMembership = (book: AccountPoolBook, poolId: AccountPoolKey, key: AccountKey) =>
+const activeMembership = (book: AccountPoolBook, poolId: AccountPoolKey, key: AccountKey) =>
   membershipRows(book, poolId).find((row) => row.accountKey === key && !row.existence.removed);
+
+/**
+ * What a thread's account choice becomes when only its pool changes. A pin is refused by a pool
+ * that does not hold its account, which only a caller with the book can tell.
+ */
+export function choiceAfterPoolChange<Choice extends ThreadAccountChoice>(change: {
+  readonly choice: Choice | undefined;
+  readonly from: AccountPoolKey | undefined;
+  readonly to: AccountPoolKey;
+  readonly book?: AccountPoolBook;
+}): { readonly choice: Choice | { readonly _tag: "automatic" }; readonly refused: boolean } {
+  const { choice, from, to, book } = change;
+  if (choice?._tag !== "pinned") return { choice: { _tag: "automatic" }, refused: false };
+  return {
+    choice,
+    refused: !!book && from !== to && !activeMembership(book, to, choice.accountKey),
+  };
+}
 
 const ownersDiffer = (left: string | null | undefined, right: string | null | undefined) =>
   left != null && right != null && left !== right;

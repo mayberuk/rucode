@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  choiceAfterPoolChange,
   choosePoolAccount,
   crossesOwner,
   crossingAccepted,
@@ -1303,6 +1304,27 @@ describe("crossing to another owner", () => {
     expect(crossingAccepted(facts.book, thread, target)).toBe(true);
     expect(crossingAccepted(sold, thread, target)).toBe(false);
     expect(crossingAccepted(facts.book, turn.thread, target)).toBe(false);
+  });
+});
+
+describe("choiceAfterPoolChange", () => {
+  const automatic = { _tag: "automatic" } as const;
+  const picked = { _tag: "picked", accountKey: a } as const;
+  const pinned = { _tag: "pinned", accountKey: a } as const;
+  const holds = [member(a, { poolId: office })];
+  const left = [member(a, { poolId: office, removedAt: 1 })];
+  it.each([
+    ["a pin on an account the pool holds stays", pinned, office, holds, pinned, false],
+    ["a pin on an account the pool never held is refused", pinned, office, [], pinned, true],
+    ["a pin on an account taken out of the pool is refused", pinned, office, left, pinned, true],
+    ["a pin stays when the pool is the same", pinned, home, [], pinned, false],
+    ["a pick becomes Automatic, even in a pool with it", picked, office, holds, automatic, false],
+    ["Automatic stays Automatic", automatic, office, holds, automatic, false],
+    ["no choice is Automatic", undefined, office, holds, automatic, false],
+  ] as const)("%s", (_name, choice, to, memberships, expected, refused) => {
+    expect(
+      choiceAfterPoolChange({ book: bookOf({ memberships }), choice, from: home, to }),
+    ).toStrictEqual({ choice: expected, refused });
   });
 });
 

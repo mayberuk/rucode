@@ -1,4 +1,5 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
+import { choiceAfterPoolChange } from "@t3tools/shared/accountPools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type {
@@ -5525,7 +5526,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const choice =
       command.choice ??
       (command.type === "thread.create" ? command.accountMode : undefined) ??
-      (poolId && (previous?._tag === "pinned" ? previous : { _tag: "automatic" as const }));
+      (poolId &&
+        choiceAfterPoolChange({
+          choice: previous,
+          from: thread?.accountPool?.poolId,
+          to: poolId,
+        }).choice);
     const personChose = thread !== undefined && personChoseThreadAccount(thread);
     const refuse = (cause: string) =>
       new OrchestratorDispatchError({

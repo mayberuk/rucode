@@ -33,7 +33,7 @@ import {
   CODEX_ACCOUNT_SWITCH_NATIVE,
 } from "@t3tools/shared/accountSwitching";
 import {
-  activeMembership,
+  choiceAfterPoolChange,
   crossingAccepted,
   crossesOwner,
   planPoolTurn,
@@ -489,8 +489,12 @@ const make = Effect.gen(function* () {
       return yield* new AccountPoolError({ reason: "poolNotFound", message: "poolNotFound" });
     const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
     const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
-    const moved = keepsPin && choice?._tag === "pinned" && poolId !== recorded;
-    if (moved && pool && !activeMembership(book, pool.id, choice.accountKey)) {
+    if (
+      keepsPin &&
+      poolId &&
+      pool &&
+      choiceAfterPoolChange({ book, choice, from: recorded, to: poolId }).refused
+    ) {
       const name = book.accounts.find((row) => row.key === key)?.settings.name;
       return yield* new AccountPoolError({
         reason: "accountNotFound",

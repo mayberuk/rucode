@@ -8,7 +8,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import {
-  activeMembership,
+  choiceAfterPoolChange,
   signInsOutsideScope,
   type PoolTurnInput,
 } from "@t3tools/shared/accountPools";
@@ -359,7 +359,8 @@ export function pinRefusal(
   const pin = thread.accountChoice;
   const pool = book.pools.find((row) => row.id === poolId);
   if (choice || !pool || pin?._tag !== "pinned") return null;
-  if (activeMembership(book, pool.id, pin.accountKey)) return null;
+  const from = thread.accountPool?.poolId;
+  if (!choiceAfterPoolChange({ book, choice: pin, from, to: pool.id }).refused) return null;
   const account = book.accounts.find((row) => row.key === pin.accountKey)?.settings.name;
   const name = poolDisplayName(pool, m);
   return m(account ? copy.errors.unpinFirst(account, name) : copy.errors.unpinUnknownFirst(name));
@@ -538,18 +539,22 @@ export function useComposerAccounts(options: {
   const input: ComposerAccount["input"] = { ...facts, state, draft: !shell };
   const onChange = async (update: DraftAccount) => {
     if (offline || !options.canOperate) return;
+    const refusal = pinRefusal(facts, update, m);
     if (!shell) {
-      changeDraft(options.draftId ?? options.ref, update);
+      setSave(refusal ? { threadKey, pending: false, error: refusal } : null);
+      if (refusal) return;
+      const { poolId: to, choice } = update;
+      const from = draft.poolId;
+      changeDraft(
+        options.draftId ?? options.ref,
+        to && !choice && draft.choice
+          ? { ...update, choice: choiceAfterPoolChange({ choice: draft.choice, from, to }).choice }
+          : update,
+      );
       return;
     }
     setSave({ threadKey, pending: true, error: null });
-    const error = await saveThreadAccountChoice(
-      options.ref,
-      update,
-      command,
-      m,
-      pinRefusal(facts, update, m),
-    );
+    const error = await saveThreadAccountChoice(options.ref, update, command, m, refusal);
     setSave({ threadKey, pending: false, error });
   };
   const current = fleet.accounts.find((row) => row.key === key);
