@@ -401,9 +401,19 @@ function resolveStage(
     });
     break;
   }
+  const reported = decodeFact("stage.status-tool", facts.get("stage.status-tool"));
   for (const key of REPORTED_STAGE_KEYS) {
     const fact = decodeFact(key, facts.get(key));
     if (fact?.value == null) continue;
+    // The thread went back to work, so the pause must not show again once its report expires.
+    if (
+      key === "stage.coordinator" &&
+      fact.value.stage === "paused" &&
+      reported?.value != null &&
+      reported.value.stage !== "paused" &&
+      Date.parse(reported.observedAt) > Date.parse(fact.observedAt)
+    )
+      continue;
     if (!isDoneBeforeReopen(fact.value, fact.observedAt, reopened)) {
       candidates.push({ ...fact, value: fact.value });
     }
