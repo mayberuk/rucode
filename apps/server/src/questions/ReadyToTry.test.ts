@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import {
   EventId,
   type OrchestrationV2AppThread,
@@ -26,6 +26,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import type { layerRuntimeCoreDependenciesBase } from "../server.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ReadyToTry from "./ReadyToTry.ts";
 
@@ -426,4 +427,11 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       expect(yield* unavailable.list).toEqual([]);
     }),
   );
+});
+
+// Checked by the type check, not at run time. Without the store the reference refuses every report.
+it("is wired into the composed server", () => {
+  expectTypeOf<
+    Extract<Layer.Success<typeof layerRuntimeCoreDependenciesBase>, ReadyToTry.ReadyToTryStore>
+  >().not.toBeNever();
 });

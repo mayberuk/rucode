@@ -438,13 +438,14 @@ describe("answering", () => {
 
   it("offers no second answer after an accepted retry while another list changes", async () => {
     const progress = { status: "failed" as const, label: "Merge it", detail: "Disk full." };
+    // Answered already, so that q1 opens by itself whichever list comes first.
+    const pending = { label: "Wait", until: fromNow(42_000) };
     let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
     await using app = await openPage(inbox({ questions: [question("q1", { progress })] }), {
       beforeOpen: async () =>
-        (second = await laptop(inbox({ questions: [question("remote", { options: [] })] }))()),
+        (second = await laptop(inbox({ questions: [question("remote", { pending })] }))()),
     });
     await expect.element(text("Should we merge remote?")).toBeVisible();
-    await userEvent.click(row("Should we merge q1?"));
     await userEvent.click(button("Merge it"));
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
 
@@ -812,19 +813,28 @@ describe("chats waiting for you", () => {
     await vi.waitFor(() => expect(app.router.state.location.pathname).toContain(OTHER));
   });
 
-  it("keeps one a coordinator oversees, and leaves out one the person snoozed", async () => {
-    await using _app = await openPage(inbox(), {
-      shells: {
-        [WORK]: { ...asks("work"), overseenByThreadId: OTHER },
-        [OTHER]: {
-          ...asks("other"),
-          snoozedAt: DateTime.makeUnsafe(fromNow(-MINUTE)),
-          snoozedUntil: DateTime.makeUnsafe(fromNow(HOUR)),
-        },
+  it.each<[string, Partial<OrchestrationV2ThreadShell>]>([
+    ["a coordinator oversees", { overseenByThreadId: WORK }],
+    [
+      "the person settled",
+      { settledOverride: "settled", settledAt: DateTime.makeUnsafe(fromNow(-MINUTE)) },
+    ],
+    [
+      "the person snoozed",
+      {
+        snoozedAt: DateTime.makeUnsafe(fromNow(-MINUTE)),
+        snoozedUntil: DateTime.makeUnsafe(fromNow(HOUR)),
       },
+    ],
+  ])("lists and counts one %s", async (_name, state) => {
+    await using _app = await openPage(inbox(), {
+      shells: { [WORK]: asks("work"), [OTHER]: { ...asks("other"), ...state } },
     });
     await expect.element(main().getByText("What about work?")).toBeVisible();
-    await expect.element(main().getByText("What about other?")).not.toBeInTheDocument();
+    await expect.element(main().getByText("What about other?")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
+      .toBeVisible();
   });
 });
 
@@ -1053,12 +1063,16 @@ describe("states", () => {
     await expect.element(text("Should we merge q1?")).toBeVisible();
   });
 
-  it("offers Retry when the list could never be read", async () => {
+  it.each([
+    ["/needs-you", "Nothing needs you right now"],
+    [READY_PATH, "Nothing to try right now"],
+  ])("offers Retry on %s when the list could never be read", async (path, empty) => {
     await using app = await openPage(null, {
+      path,
       subscribe: () => Stream.die("socket closed early"),
     });
     await expect.element(text("Couldn't read the questions on Render scenarios")).toBeVisible();
-    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
+    await expect.element(text(empty)).not.toBeInTheDocument();
     const before = app.calls.subscribe;
     await userEvent.click(button("Retry"));
     await expect.poll(() => app.calls.subscribe).toBe(before + 1);

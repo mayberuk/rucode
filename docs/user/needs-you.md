@@ -22,8 +22,8 @@ A question that is open, meant for you and can be answered now, and a thread tha
 its own chat. A thread with a question on the list is counted once.
 
 **Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
-its questions is on the list above. Choose a line to answer in its chat. A thread you snoozed or settled
-yourself is left out.
+its questions is on the list above, and also when you snoozed or settled it. Choose a line to answer in
+its chat. A thread under a tag you hid is left out.
 
 Questions are grouped by project. The first one is open, and the next opens when you answer. A question
 that is about to be decided without you comes first and shows the time left. The others are newest

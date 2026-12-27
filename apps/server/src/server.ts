@@ -839,7 +839,6 @@ const layerNoteRepeatsWorker = Layer.effectDiscard(
   NoteRepeats.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
-// ReadyToTry is a reference, so no type shows that a server lacks it and refuses every report.
 const layerReadyToTry = ReadyToTry.layer.pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),

@@ -265,4 +265,16 @@ const make = Effect.gen(function* () {
   return { report, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
 });
 
-export const layer = Layer.effect(ReadyToTry, make);
+/**
+ * What the reference reads. No layer type shows a reference, so this shows that a server has it.
+ *
+ * @public for the test that checks what the composed server provides.
+ */
+export class ReadyToTryStore extends Context.Service<
+  ReadyToTryStore,
+  Effect.Success<typeof ReadyToTry>
+>()("t3/questions/ReadyToTry/ReadyToTryStore") {}
+
+export const layer = Layer.effect(ReadyToTry, ReadyToTryStore).pipe(
+  Layer.provideMerge(Layer.effect(ReadyToTryStore, make)),
+);

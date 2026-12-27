@@ -1,7 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hasListedQuestion } from "@t3tools/client-runtime/state/question-inbox-view";
 import { resolveWaitingAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
 import {
@@ -9,7 +8,6 @@ import {
   resolveSidebarRowStatus,
   resolveThreadLastVisitedAt,
 } from "~/components/Sidebar.logic";
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useDispatchDecisionThreadKeys } from "~/pluginCards/live/liveAtoms";
 import { useDelegatedUnderParent, useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
@@ -17,11 +15,10 @@ import { useUiStateStore } from "~/uiStateStore";
 import type { InboxView } from "./useQuestionInbox";
 
 /**
- * Every chat whose row status waits for the person, oldest first. A question on the list never
- * takes its chat out; it only leaves out the chat's own words.
+ * Every chat whose row status waits for the person, oldest first, also when it is settled or
+ * snoozed. A question on the list only leaves out the chat's own words.
  */
 export function useWaitingChats(view: InboxView) {
-  const now = `${useNowMinute()}:00Z`;
   const delegatedUnderParent = useDelegatedUnderParent();
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const threads = useQuietThreadShells().map((thread) => ({
@@ -48,7 +45,6 @@ export function useWaitingChats(view: InboxView) {
   });
   return rows
     .flatMap(({ thread, key }) => {
-      if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) return [];
       const status = resolveSidebarRowStatus({
         ...thread,
         lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),

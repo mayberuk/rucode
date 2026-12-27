@@ -143,7 +143,7 @@ function Older({
   );
 }
 
-/** `dispatch` tells whether the list needs dispatch, which keeps the questions. */
+/** `dispatch` tells whether to name a missing or old dispatch, which only the questions need. */
 function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
   const gt = useGT();
   const now = Date.parse(`${useNowMinute()}Z`);
@@ -168,7 +168,8 @@ function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
       text: gt`Update RuCode on ${{ name: inbox.name(environmentId) }} to see its questions`,
       retry: false,
     })),
-    ...(dispatch ? inbox.view.problems : []).map(({ environmentId, status, asOf }) => {
+    ...inbox.view.problems.flatMap(({ environmentId, status, asOf }) => {
+      if (!dispatch && status !== "failed") return [];
       const name = inbox.name(environmentId);
       if (status === "dp-missing") {
         return { environmentId, text: gt`dispatch is not installed on ${{ name }}`, retry: false };
