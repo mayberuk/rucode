@@ -1126,7 +1126,16 @@ describe("planPoolTurn with a choice", () => {
       { ...pinned(a), turnedOff: new Set([instance(a)]) },
       waits("notAllowedHere", a),
     ],
-    ["background work delays a pin", { ...pinned(b), backgroundWork: true }, stay],
+    [
+      "background work delays a pin",
+      { ...pinned(b), backgroundWork: true },
+      waits("backgroundWork", b),
+    ],
+    [
+      "a pin says why its account can't run before it mentions background work",
+      { ...pinned(b), backgroundWork: true, signIns: signInsWith(signedOut(b)) },
+      waits("pinnedSignedOut", b),
+    ],
     [
       "an inherited pin counts like the parent's",
       choosing({ _tag: "pinned", accountKey: b, inheritedFrom: ThreadId.make("parent") }),

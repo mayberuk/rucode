@@ -66,7 +66,7 @@ A thread on **Automatic** chooses again only at the start of a turn, when:
 - it is on a Backup account that you did not pick and another account can run, or
 - it is a Claude thread that has been idle for over an hour, so moving costs nothing extra.
 
-A thread waiting on background work from its last turn stays where it is. If a turn hits a limit partway, RuCode continues it once on another account, then waits.
+A thread waiting on background work from its last turn stays where it is. If you pin it to another account meanwhile, your next message waits until that work ends, then runs on the pinned account; unpin the thread to send it without waiting. If a turn hits a limit partway, RuCode continues it once on another account, then waits.
 
 With **Switch automatically** off for a pool, a new thread starts on the pool's best account outside Backup and then stays there. You can still pick another account yourself.
 

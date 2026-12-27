@@ -652,10 +652,8 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
     if (needsYes(accountKey)) return waitFor("crossingNeedsYes", accountKey);
     const target = single(accountKey, NO_KEEP);
     if (target && canStayOn(target)) return STAY;
-    if (accountKey !== currentAccountKey) {
-      const hold = held();
-      if (hold) return hold;
-      if (target?.block === null) return move(target, "pinned");
+    if (accountKey !== currentAccountKey && target?.block === null) {
+      return input.backgroundWork ? waitFor("backgroundWork", accountKey) : move(target, "pinned");
     }
     return pinnedWait(target, accountKey);
   }

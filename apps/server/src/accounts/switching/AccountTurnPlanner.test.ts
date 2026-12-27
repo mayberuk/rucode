@@ -9,6 +9,7 @@ import {
   CommandId,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -42,10 +43,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as UsageLimitRecoveryWorker from "../../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as UsageLedgerStore from "../../usage/ledger/UsageLedgerStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -2601,3 +2605,121 @@ it.effect.each([
     ),
   );
 });
+
+it.effect("a pinned thread's message waits for the job on its old account, then moves once", () =>
+  withPlanner(layerFor({ readings: [reading(mainKey, 10, 10), reading(spareKey, 10, 10)] }), () => {
+    let sweep: Effect.Effect<void> = Effect.die("The resume worker has not registered its sweep");
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const events = yield* EventSink.EventSinkV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      const send = (id: string) =>
+        orchestrator.dispatch({
+          ...by,
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          messageId: MessageId.make(id),
+          text: id,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+      const jobs = (pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "command" }>) =>
+        Effect.gen(function* () {
+          const [providerThread] = (yield* orchestrator.getThreadProjection(threadId))
+            .providerThreads;
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make(`event:jobs:${pendingBackgroundTasks.length}`),
+                type: "provider-thread.updated",
+                threadId,
+                occurredAt: now,
+                payload: { ...providerThread!, pendingBackgroundTasks },
+              },
+            ],
+          });
+        });
+      const runs = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+        projection.runs.map((run) => [run.status, run.providerInstanceId, run.accountWait?.reason]),
+      );
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Pinned",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("pick"),
+        choice: { _tag: "picked", accountKey: mainKey },
+      });
+      yield* send("first");
+      const [first] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("event:first-completed"),
+            type: "run.updated",
+            threadId,
+            runId: first!.id,
+            occurredAt: now,
+            payload: { ...first!, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* jobs([{ taskId: "dev-server", kind: "command" }]);
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("pin"),
+        choice: pinnedToSpare,
+      });
+
+      yield* send("second");
+      yield* sweep;
+      const ran = ["completed", mainInstance, undefined];
+      assert.deepEqual(yield* runs, [ran, ["queued", mainInstance, "backgroundWork"]]);
+
+      yield* jobs([]);
+      yield* sweep;
+      yield* sweep;
+      assert.deepEqual(yield* runs, [ran, ["starting", spareInstance, undefined]]);
+      const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(
+        turnItems.filter((item) => item.type === "account_switch"),
+        1,
+      );
+    }).pipe(
+      Effect.provide(
+        UsageLimitRecoveryWorker.layer.pipe(
+          Layer.provide(
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_: string, work: Effect.Effect<void, E, R>) =>
+                Effect.map(Effect.context<R>(), (context) => {
+                  sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+                }),
+            }),
+          ),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provideMerge(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "account-turn-planner" },
+              ProviderAdapterRegistry.layerFromAdapters([
+                adapterFor(mainInstance),
+                adapterFor(spareInstance),
+              ]),
+              { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
