@@ -85,13 +85,13 @@ it has taken. A row with neither shows nothing extra.
 
 ## When a step has a fault
 
-A step with faults shows one card in the chat, with up to six recent faults and up to eight recent tries per fault. When several tasks have faults, each fault has its own task label. A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the fault. **Fixed** means it did. A finished try can take **under a minute**. If the fixer stops mid-try, that try has no duration. The card shows a progress bar for plans with more than one step.
+A step with faults shows one card in the chat, with up to six recent faults and up to eight recent tries per fault. The task label sits above each fault. A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the fault. **Fixed** means it did. A finished try can take **under a minute**. A **stopped** try has no duration. The card shows a progress bar for plans with more than one step.
 
-If the fixer cannot go on, it asks the coordinator first. **Asked the coordinator** means it is waiting for the coordinator. The coordinator may decide, have the driver take over, or pass the question to you. When the card says **The coordinator needs your pick**, it summarizes what still needs a fix and the available choices. Select **Answer in Needs you** to answer alongside your other questions. **The driver is fixing it** means the driver has taken over. **The fixer stopped** means the driver must restart it before it can continue. **Fixed, but the step’s checks failed** means the fix was made and the driver needs to investigate the failed checks.
+If the fixer cannot go on, it asks the coordinator first. **Asked the coordinator** means it is waiting for the coordinator. The coordinator may decide, have the driver take over, or pass the question to you. When the card says **Needs your answer**, it shows the available choices. Select **Answer in Needs you** to answer alongside your other questions. **The driver is fixing it** means the driver has taken over. **The fixer stopped** means the driver must restart it before it can continue. When a step is fixed and its checks fail, the card names the failed checks that were recorded. The driver needs to investigate them.
 
 Once a step is fixed and its checks have not failed, the card folds into one line, such as **Step 3 fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
 
-If the driver was launched from a planning thread, **Driver for** at the top of the chat opens that thread.
+If the driver was launched from a planning thread, **Driver for** in the thread’s details opens that thread. On a phone, the shortcut is at the top of the chat.
 
 This needs a dispatch version with the fix loop switched on. Without it, the ordinary run card stays.
 

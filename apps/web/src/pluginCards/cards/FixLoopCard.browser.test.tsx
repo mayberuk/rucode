@@ -112,8 +112,8 @@ const question: QuestionInboxItem = {
   question: "Step 3, task 1: the fix loop stopped. Run `dp wave fixloop 3` to continue.",
   initiative: null,
   options: [
-    { key: "try-again", label: "Try again" },
-    { key: "take-over", label: "Have the driver take over" },
+    { key: "try-again", label: "one more try" },
+    { key: "take-over", label: "the driver goes on by hand" },
   ],
   protected: true,
   estimateUsd: null,
@@ -214,7 +214,7 @@ function setup(
   };
 }
 
-function runCard(fixLoop: DispatchFixLoop) {
+function runCard(fixLoop: DispatchFixLoop, reason: string | null = null) {
   return {
     kind: "dispatch.runProgress",
     id: "dispatch.runProgress:ticket",
@@ -230,7 +230,7 @@ function runCard(fixLoop: DispatchFixLoop) {
       initiative: null,
       spec: "ticket.md",
       outcome: "aborted",
-      reason: null,
+      reason,
       phases: [],
       phasesTotal: 0,
       startedAt: start,
@@ -326,12 +326,17 @@ it.each([
     await expect.element(app.getByText("Try 2, fixed · 4 min", { exact: true })).toBeVisible();
     await folded.click();
     await expect.element(folded).toHaveAttribute("aria-expanded", "false");
-    const planning = page
-      .elementLocator(app.container.querySelector("[data-chat-driver-link]")!)
-      .getByRole("button", { name: "Driver for Ticket page plan", exact: true });
+    const planning = app.getByRole("button", { name: "Driver for Ticket page plan", exact: true });
     await expect.element(planning).toBeVisible();
-    if (width === 390) await tap(planning.element());
-    else await planning.click();
+    const shortcut = planning.element().closest("[data-chat-driver-link]");
+    if (width === 390) {
+      expect(shortcut).not.toBeNull();
+      expect(planning.element().getBoundingClientRect().left).toBe(16);
+      await tap(planning.element());
+    } else {
+      expect(shortcut).toBeNull();
+      await planning.click();
+    }
     await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(planningId)));
   },
 );
@@ -398,10 +403,12 @@ it.each([
     ],
   });
   await using screen = await render(card(value));
-  await expect
-    .element(screen.getByText(`Step 3 of 7 · ${longTitle}`, { exact: true }))
-    .toBeVisible();
-  expect(screen.getByText(faultText, { exact: true }).element().textContent).toBe(faultText);
+  const region = screen.getByRole("region", { name: "Step 3 of 7", exact: true });
+  await expect.element(region.getByText("Step 3 of 7", { exact: true })).toBeVisible();
+  const task = getComputedStyle(region.getByText("Ticket page", { exact: true }).element());
+  const fault = getComputedStyle(region.getByText(faultText, { exact: true }).element());
+  expect(parseFloat(task.fontSize)).toBeLessThan(parseFloat(fault.fontSize));
+  expect(task.color).not.toBe(fault.color);
   expect(screen.getByRole("list").element().textContent).toBe(
     `Try 1, still there · 5 minTry 2, ${label} · ${state === "fixed" || state === "failed" ? "under a minute" : "just started"}`,
   );
@@ -412,7 +419,10 @@ it.each([
   [asked, "Asked the coordinator · 2 min"],
   [loop({ state: "stopped" }), "The fixer stopped. It goes on when the driver restarts it."],
   [loop({ state: "taken-over" }), "The driver is fixing it"],
-  [{ ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" }, "Fixed, but the step’s checks failed"],
+  [
+    { ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" },
+    "Fixed, but the step’s checks failed. The driver needs to look into it.",
+  ],
 ] as const)("fits the $state moment at phone width", async (value, label) => {
   await using _phone = await phone();
   using _view = setup();
@@ -421,10 +431,12 @@ it.each([
   expect(screen.getByRole("button").elements()).toEqual([]);
   if (value.state === "stopped") {
     expect(screen.container.querySelector("[data-live]")).toBeNull();
-    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2");
+    const stopped = screen.getByRole("listitem").last().element();
+    expect(stopped.textContent).toBe("Try 2, stopped");
+    expect(stopped.querySelector(".lucide-circle-stop")).not.toBeNull();
     using _minute = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-05T10:15");
     await screen.rerender(card(value, true));
-    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2");
+    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2, stopped");
     await expect.element(screen.getByText("Try 1, still there · 5 min")).toBeVisible();
   }
   if (value.gateFailedAt) {
@@ -497,18 +509,19 @@ it.each(["light", "dark"])(
     const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
     expect(getComputedStyle(region).borderTopWidth).toBe("0px");
     await view.push(inbox());
-    await expect
-      .element(screen.getByRole("heading", { name: "The coordinator needs your pick" }))
-      .toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Needs your answer" })).toBeVisible();
     await expect
       .element(
         screen.getByText(
-          "The fixer couldn’t clear “Closing a ticket leaves the list hidden”. You can give it one more try or have the driver take over.",
+          "2 tries didn’t fix this. You can choose “one more try” or “the driver goes on by hand”.",
           { exact: true },
         ),
       )
       .toBeVisible();
     expect(screen.getByText(question.question, { exact: true }).elements()).toEqual([]);
+    expect(
+      screen.getByText("Closing a ticket leaves the list hidden", { exact: true }).elements(),
+    ).toHaveLength(1);
     expect(screen.getByRole("button").elements()).toEqual([]);
     expect(getComputedStyle(region).borderTopWidth).toBe("2px");
     checkFits(screen);
@@ -527,7 +540,7 @@ it.each(["light", "dark"])(
     await expect
       .element(
         screen.getByText(
-          "You can give it one more try, have the driver take over, or try once more after the driver gives the fixer access to the other file.",
+          "You can choose “one more try”, “the driver goes on by hand”, or “try once more after the driver gives the fixer access to the other file”.",
           { exact: false },
         ),
       )
@@ -544,14 +557,14 @@ it.each(["light", "dark"])(
   },
 );
 
-it("explains that the fixer stopped when there is no fault description", async () => {
+it("explains that the fixer stopped when there is no recorded try", async () => {
   using _view = setup(inbox());
-  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "" }] };
+  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "", tries: [] }] };
   await using screen = await render(card(value));
   await expect
     .element(
       screen.getByText(
-        "The fixer couldn’t finish. You can give it one more try or have the driver take over.",
+        "The fixer couldn’t finish. You can choose “one more try” or “the driver goes on by hand”.",
         { exact: true },
       ),
     )
@@ -572,22 +585,44 @@ it("shows the fault and answer link without a partial list of unfamiliar choices
     ]),
   );
   await using screen = await render(card(value));
-  await expect
-    .element(
-      screen.getByText("The fixer couldn’t clear “The ticket list is hidden”.", { exact: true }),
-    )
-    .toBeVisible();
-  expect(screen.container.textContent).not.toContain("You can");
+  await expect.element(screen.getByText("2 tries didn’t fix this.", { exact: true })).toBeVisible();
+  expect(screen.getByText("The ticket list is hidden", { exact: true }).elements()).toHaveLength(1);
+  expect(screen.container.textContent).not.toContain("You can choose");
   expect(screen.container.textContent).not.toContain("Run the internal recovery command");
   await expect
     .element(screen.getByRole("link", { name: "Answer in Needs you" }))
     .toHaveAttribute("href", "/needs-you");
 });
 
+it("uses the unsuccessful task’s try count and keeps dispatch’s choice labels in Spanish", async () => {
+  using _view = setup(inbox());
+  const value = {
+    ...asked,
+    faults: [
+      { ...asked.faults[0]!, tries: [attempt({ number: 1, state: "failed", endedAt: askedAt })] },
+      {
+        taskId: "other",
+        task: "Other task",
+        text: "Other fault",
+        tries: [attempt({ number: 4, state: "fixed", endedAt: askedAt })],
+      },
+    ],
+  };
+  await using screen = await render(card(value), { locale: "es" });
+  await expect
+    .element(
+      screen.getByText(
+        "Un intento no bastó. Puedes elegir «one more try» o «the driver goes on by hand».",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+});
+
 it.each([
-  ["try-again", "You picked “Try again”"],
-  ["take-over", "You picked “The driver takes over”"],
-  ["widen", "You picked “Let it change the other file”"],
+  ["try-again", "You picked “one more try”"],
+  ["take-over", "You picked “the driver goes on by hand”"],
+  ["widen", "You picked “try once more after the driver gives the fixer access to the other file”"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
   using _view = setup();
@@ -633,7 +668,7 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
   await tap(summary.element());
   await expect.element(summary).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Try 2, fixed · 4 min")).toBeVisible();
-  expect(screen.getByText(`Step 3 of 7 · ${longTitle}`, { exact: true }).elements()).toEqual([]);
+  expect(screen.getByText("Step 3 of 7", { exact: true }).elements()).toEqual([]);
   await expect.element(screen.getByText("Ticket page", { exact: true })).toBeVisible();
   expect(screen.container.getAnimations({ subtree: true })).toEqual([]);
   checkFits(screen);
@@ -655,7 +690,9 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   } as const;
   await using screen = await render(card(old, true));
   const gateFailure = screen
-    .getByText("Fixed, but the step’s checks failed", { exact: true })
+    .getByText("Fixed, but the step’s checks failed. The driver needs to look into it.", {
+      exact: true,
+    })
     .last();
   await expect.element(gateFailure).toBeVisible();
   await screen.rerender(card(old, true, [passed]));
@@ -665,6 +702,25 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   expect(screen.getByRole("list").elements()).toEqual([]);
   await tap(folded);
   await expect.element(gateFailure).toBeVisible();
+});
+
+it("names the failed check without including command output", async () => {
+  await using _phone = await phone();
+  using _view = setup();
+  const value = runCard({ ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" }, "Unit");
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <DispatchRunProgressCard
+        card={value}
+        environmentId={environmentId}
+        threadRef={{ environmentId, threadId }}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  const status = "Fixed, but Unit failed. The driver needs to look into it.";
+  await expect.element(screen.getByText(status, { exact: true }).last()).toBeVisible();
+  expect(screen.getByRole("status").element().textContent).toBe(status);
+  checkFits(screen);
 });
 
 it.each([

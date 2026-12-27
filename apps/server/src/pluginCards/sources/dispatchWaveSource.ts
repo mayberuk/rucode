@@ -36,6 +36,7 @@ import {
   findPart,
   toRunProgressData,
   toVerifyChecks,
+  verifyCheckName,
 } from "./dispatchWaveSnapshot.ts";
 import {
   type CommandSegment,
@@ -411,7 +412,27 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     const fixLoop = trail === undefined ? null : yield* loopOf(trail, ownEntry);
     const run = snapshot === null ? null : toRunProgressData(snapshot, part, wave, dir);
     if (run === null) return null;
-    const data = fixLoop === null || ownEntry === null ? run : { ...run, fixLoop };
+    const gateFailedAt = fixLoop?.gateFailedAt;
+    const gate =
+      gateFailedAt == null
+        ? undefined
+        : trail?.rows.findLast(
+            (row) =>
+              row.event === "gate-settled" && row.outcome === "failed" && row.ts === gateFailedAt,
+          );
+    const checks =
+      gate?.event === "gate-settled"
+        ? gate.failed
+            ?.split(",")
+            .map((name) => name.trim())
+            .filter(Boolean)
+            .map(verifyCheckName)
+            .join(", ")
+        : undefined;
+    const data =
+      fixLoop === null || ownEntry === null
+        ? run
+        : { ...run, fixLoop, reason: gateFailedAt == null ? run.reason : checks || null };
     const updatedAt = yield* stamp(`${RUN_KIND}:${key}`, data);
     return { kind: RUN_KIND, updatedAt, actions: [], data } as const;
   });

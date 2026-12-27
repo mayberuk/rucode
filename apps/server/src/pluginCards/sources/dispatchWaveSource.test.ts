@@ -2069,17 +2069,25 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         expect((yield* h.runData(3)).fixLoop).toMatchObject(fixed);
 
         yield* h.appendFeed(
-          loopRow(h.root, "gate-settled", "2026-11-21T10:50:00Z", { wave: 4, outcome: "failed" }),
+          loopRow(h.root, "gate-settled", "2026-11-21T10:50:00Z", {
+            wave: 4,
+            outcome: "failed",
+            failed: "review",
+          }),
         );
-        expect((yield* h.runData(3)).fixLoop).toMatchObject(fixed);
+        expect(yield* h.runData(3)).toMatchObject({ fixLoop: fixed, reason: null });
         expect(yield* h.runData(4)).not.toHaveProperty("fixLoop");
 
         yield* h.appendFeed(
-          loopRow(h.root, "gate-settled", "2026-11-21T10:55:00Z", { wave: 3, outcome: "failed" }),
+          loopRow(h.root, "gate-settled", "2026-11-21T10:55:00Z", {
+            wave: 3,
+            outcome: "failed",
+            failed: "unit,integration",
+          }),
         );
-        expect((yield* h.runData(3)).fixLoop).toMatchObject({
-          ...fixed,
-          gateFailedAt: "2026-11-21T10:55:00Z",
+        expect(yield* h.runData(3)).toMatchObject({
+          fixLoop: { ...fixed, gateFailedAt: "2026-11-21T10:55:00Z" },
+          reason: "Unit, Integration",
         });
       }),
     );

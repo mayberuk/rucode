@@ -117,6 +117,8 @@ const CHECK_NAMES: Readonly<Record<string, string>> = {
   "commit-identity": "Commit identity",
 };
 
+export const verifyCheckName = (name: string) => CHECK_NAMES[name] ?? name;
+
 const RUN_OUTCOMES: Readonly<Record<string, DispatchRunProgressCardData["outcome"]>> = {
   running: "running",
   passed: "passed",
@@ -334,12 +336,12 @@ export function toVerifyChecks(
   const gate = part.gate;
   const running = gate?.state === "running" && gate.currentCheck !== "" ? gate.currentCheck : null;
   const rows = (gate?.checks ?? []).map((check) => ({
-    name: CHECK_NAMES[check.name] ?? check.name,
+    name: verifyCheckName(check.name),
     summary: summaryOf(check.reason),
     state: check.name === running ? ("running" as const) : checkState(check.state, stale),
   }));
   if (running !== null && !gate!.checks.some((check) => check.name === running)) {
-    rows.push({ name: CHECK_NAMES[running] ?? running, summary: "", state: "running" });
+    rows.push({ name: verifyCheckName(running), summary: "", state: "running" });
   }
   return [...rows, ...evidenceRow(evidence)];
 }

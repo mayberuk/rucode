@@ -492,12 +492,12 @@ export function DriverPlanningLink({
   if (hidden) return null;
   const title = liveTitle || planning.title || gt`Thread`;
   return (
-    <div data-chat-driver-link className="shrink-0 px-3 sm:px-5">
+    <div data-chat-driver-link className="shrink-0 px-4 sm:hidden">
       <div className="chat-content-lane">
         <ContextChip
           kind="neutral"
           render={<button type="button" onClick={() => onOpen(ref.threadId, ref.environmentId)} />}
-          className="min-h-8 gap-1.5 px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11"
+          className="min-h-11 gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowRightIcon aria-hidden />
           <ContextChipLabel className="self-center whitespace-normal wrap-anywhere">

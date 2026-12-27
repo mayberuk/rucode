@@ -102,7 +102,7 @@ export const DispatchRunFeedRow = Schema.Union([
     reason: Schema.Literals(["two-failed", "outside", "disagree", "time", "no-start"]),
     decision: optionalString,
   }),
-  feedRow("gate-settled", { ...stepOfRun, outcome: Schema.String }),
+  feedRow("gate-settled", { ...stepOfRun, outcome: Schema.String, failed: optionalString }),
 ]);
 export type DispatchRunFeedRow = typeof DispatchRunFeedRow.Type;
 

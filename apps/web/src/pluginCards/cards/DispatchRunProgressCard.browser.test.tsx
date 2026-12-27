@@ -112,7 +112,8 @@ it("uses the loop in place of the ordinary run progress and its abort reason", a
       }),
     ),
   );
-  await expect.element(screen.getByText("Step 3 of 7 · Ticket page")).toBeVisible();
+  await expect.element(screen.getByText("Step 3 of 7", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Ticket page", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Try 1, fixing now · 5 min")).toBeVisible();
   expect(rows(screen.container)).toHaveLength(0);
   expect(screen.container.textContent).not.toMatch(/Plan|Build|Aborted/);

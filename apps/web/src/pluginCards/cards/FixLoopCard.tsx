@@ -7,10 +7,11 @@ import {
 } from "@t3tools/client-runtime/state/fix-loop";
 import type { DispatchFixLoop, DispatchFixTry, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, useLocale, useMessages } from "gt-react";
+import { msg, part, plural, useLocale, useMessages } from "gt-react";
 import {
   CheckIcon,
   CircleDashedIcon,
+  CircleStopIcon,
   ClockIcon,
   EyeIcon,
   MessageSquareIcon,
@@ -42,28 +43,37 @@ const TRY_PRESENTATION = {
   fixed: { icon: CheckIcon, label: (n: number) => msg`Try ${{ n }}, fixed` },
 } satisfies Record<DispatchFixTry["state"], unknown>;
 
+// Needs you displays dispatch’s labels verbatim. The widen label contains a command.
 const PICK_LABELS = new Map<string, string>([
-  ["try-again", msg("Try again")],
-  ["take-over", msg("The driver takes over")],
-  ["widen", msg("Let it change the other file")],
-]);
-
-const ANSWER_CHOICES = new Map<string, string>([
-  ["try-again", msg("give it one more try")],
-  ["take-over", msg("have the driver take over")],
+  ["try-again", "one more try"],
+  ["take-over", "the driver goes on by hand"],
   ["widen", msg("try once more after the driver gives the fixer access to the other file")],
 ]);
+
+const choiceLabel = (key: string, resolve: MessageResolver) => {
+  const label = PICK_LABELS.get(key);
+  return label === undefined || key !== "widen" ? label : resolve(label);
+};
 
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
   "taken-over": msg("The driver is fixing it"),
   stopped: msg("The fixer stopped. It goes on when the driver restarts it."),
-  "needs-you": msg("The coordinator needs your pick"),
-  "gate-failed": msg("Fixed, but the step’s checks failed"),
+  "needs-you": msg("Needs your answer"),
+  "gate-failed": msg("Fixed, but the step’s checks failed. The driver needs to look into it."),
 } as const;
 
-function momentLabel(view: FixLoopView, resolve: MessageResolver): string {
+function momentLabel(
+  view: FixLoopView,
+  failedChecks: string | null,
+  resolve: MessageResolver,
+): string {
   if (view.moment === "fixed") return fixedStepLabel(view.loop, view.triesUsed, resolve);
+  if (view.moment === "gate-failed" && failedChecks) {
+    return resolve(
+      msg`Fixed, but ${{ checks: failedChecks }} failed. The driver needs to look into it.`,
+    );
+  }
   if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
   const { faults } = view.loop;
   const current = faults.flatMap(({ task, tries }) =>
@@ -182,8 +192,8 @@ function TryRow({
     endedAt === null &&
     (state === "fixing" || state === "checking" || state === "reviewing");
   const presentation = TRY_PRESENTATION[state];
-  const Icon = stopped ? ClockIcon : presentation.icon;
-  const label = resolve(stopped ? msg`Try ${{ number }}` : presentation.label(number));
+  const Icon = stopped ? CircleStopIcon : presentation.icon;
+  const label = resolve(stopped ? msg`Try ${{ number }}, stopped` : presentation.label(number));
   const minutes = fixTryMinutes(attempt, now);
   const elapsed =
     minutes === 0
@@ -217,13 +227,13 @@ function FixLoopTrail({
   resolve: MessageResolver;
 }) {
   const { loop, personPicked } = view;
-  const choice = personPicked === null ? undefined : PICK_LABELS.get(personPicked);
+  const choice = personPicked === null ? undefined : choiceLabel(personPicked, resolve);
   const picked =
     personPicked === null
       ? null
       : choice === undefined
         ? resolve(msg("You answered"))
-        : resolve(msg`You picked “${{ label: resolve(choice) }}”`);
+        : resolve(msg`You picked “${{ label: choice }}”`);
   const answerAt = loop.asked?.answer?.at;
   const answerTime = answerAt === undefined ? Number.NaN : Date.parse(answerAt);
   const afterAnswer = (entry: DispatchFixTry) => Date.parse(entry.startedAt) >= answerTime;
@@ -237,15 +247,14 @@ function FixLoopTrail({
     <>
       {loop.faults.map((fault, index) => {
         const nextTry = index === nextFault ? fault.tries.find(afterAnswer) : undefined;
+        const task = fault.task || (loop.faults.length === 1 ? loop.title : "");
         return (
           <div key={fault.taskId} className="min-w-0 space-y-2">
             <div>
-              {(loop.faults.length > 1 || view.moment === "fixed") && fault.task ? (
-                <p className="text-xs text-muted-foreground wrap-anywhere">{fault.task}</p>
-              ) : null}
+              {task ? <p className="text-xs text-muted-foreground wrap-anywhere">{task}</p> : null}
               <p className="font-medium wrap-anywhere">{fault.text}</p>
             </div>
-            <ol aria-label={fault.task || undefined} className="space-y-2">
+            <ol aria-label={task || undefined} className="space-y-2">
               {fault.tries.map((attempt) => (
                 <Fragment key={attempt.number}>
                   {attempt === nextTry ? pickedRow : null}
@@ -271,24 +280,33 @@ function NeedsYou({
   resolve: MessageResolver;
 }) {
   const locale = useLocale();
-  const faults = view.loop.faults.flatMap(({ text, tries }) =>
-    text && tries.at(-1)?.state !== "fixed" ? [resolve(msg`“${{ text }}”`)] : [],
-  );
-  const problem =
-    faults.length > 0
-      ? resolve(
-          msg`The fixer couldn’t clear ${{ faults: new Intl.ListFormat(locale).format(faults) }}.`,
-        )
-      : resolve(msg("The fixer couldn’t finish."));
+  const unfinished = view.loop.faults
+    .map(({ tries }) => tries.at(-1))
+    .filter((attempt) => attempt?.state !== "fixed");
+  const [latest] = unfinished;
+  const count = latest?.number ?? 0;
+  const counted =
+    latest?.state === "failed" && unfinished.every((attempt) => attempt?.number === count);
+  const problem = counted
+    ? resolve(
+        msg`${plural(
+          { count },
+          {
+            one: "One try didn’t fix this.",
+            other: part`${{ count }} tries didn’t fix this.`,
+          },
+        )}`,
+      )
+    : resolve(msg("The fixer couldn’t finish."));
   const options = view.question?.options ?? [];
   const choices = options.flatMap(({ key }) => {
-    const choice = ANSWER_CHOICES.get(key);
-    return choice === undefined ? [] : [resolve(choice)];
+    const choice = choiceLabel(key, resolve);
+    return choice === undefined ? [] : [resolve(msg`“${{ text: choice }}”`)];
   });
   const next =
     choices.length > 0 && choices.length === options.length
       ? resolve(
-          msg`You can ${{ choices: new Intl.ListFormat(locale, { type: "disjunction" }).format(choices) }}.`,
+          msg`You can choose ${{ choices: new Intl.ListFormat(locale, { type: "disjunction" }).format(choices) }}.`,
         )
       : null;
 
@@ -343,18 +361,14 @@ function FixLoopContent({
   resolve: MessageResolver;
 }) {
   const now = toServerClock(threadRef.environmentId, Date.parse(`${useNowMinute()}:00Z`));
-  const { step, stepsTotal: total, title, faults } = view.loop;
+  const { step, stepsTotal: total } = view.loop;
   const stepLabel = resolve(msg`Step ${{ step }} of ${{ total }}`);
-  const heading =
-    title && faults.length <= 1
-      ? resolve(msg`Step ${{ step }} of ${{ total }} · ${{ title }}`)
-      : stepLabel;
   const fixed = view.moment === "fixed";
 
   return (
     <PluginCardShell
-      label={fixed ? status : heading}
-      title={fixed ? null : <span className="py-1 text-sm wrap-anywhere">{heading}</span>}
+      label={fixed ? status : stepLabel}
+      title={fixed ? null : <span className="py-1 text-sm wrap-anywhere">{stepLabel}</span>}
       className={view.moment === "needs-you" ? "border-2 border-primary" : undefined}
     >
       <div className={cn("min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed", fixed && "pt-3")}>
@@ -386,10 +400,12 @@ function FixLoopContent({
 
 export function FixLoopCard({
   loop,
+  failedChecks,
   threadRef,
   collapsed,
 }: {
   loop: DispatchFixLoop;
+  failedChecks: string | null;
   threadRef: ScopedThreadRef;
   collapsed: boolean;
 }) {
@@ -403,7 +419,7 @@ export function FixLoopCard({
       : null,
   );
   const view = fixLoopView(loop, threadRef.threadId, inbox.isSuccess ? inbox.data : null);
-  const status = momentLabel(view, resolve);
+  const status = momentLabel(view, failedChecks, resolve);
   return (
     <>
       <span role="status" className="sr-only">

@@ -199,10 +199,18 @@ export function DispatchRunProgressCard(
   props: PluginCardRendererProps<"dispatch.runProgress"> & { readonly collapsed?: boolean },
 ) {
   const loop = props.card.data.fixLoop;
+  // Older servers can report an unknown run outcome in the reason even when checks failed.
+  const failedChecks =
+    props.card.data.reason === "dp reported no outcome" ? null : props.card.data.reason;
   return loop === undefined ? (
     <RunProgressCard {...props} />
   ) : (
-    <FixLoopCard loop={loop} threadRef={props.threadRef} collapsed={props.collapsed ?? false} />
+    <FixLoopCard
+      loop={loop}
+      failedChecks={failedChecks}
+      threadRef={props.threadRef}
+      collapsed={props.collapsed ?? false}
+    />
   );
 }
 
