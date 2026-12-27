@@ -161,7 +161,7 @@ const handlers = {
   ),
   coordinator_standing_order: handler("coordinator", (service, caller, input) =>
     Effect.gen(function* () {
-      if (!("retire" in input)) {
+      if ("text" in input) {
         return yield* service.addStandingOrder(caller, input);
       }
       const order = yield* service.activeStandingOrder(input.retire);

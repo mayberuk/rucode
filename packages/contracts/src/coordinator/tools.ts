@@ -208,15 +208,22 @@ export const WatchResult = Schema.Struct({ watch: CoordinatorWatch });
 export const UnwatchParameters = Schema.Struct({ id: WatchId });
 export const UnwatchResult = NoResult;
 
+const newOrderFields = {
+  text: Text(500),
+  codexShare: StandingOrder.fields.codexShare,
+  forPerson: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True when the person gave this rule and you are recording it for them.",
+  }),
+};
+
+// A union drops the keys its matched branch does not name, so each branch that adds names `retire`.
 export const StandingOrderParameters = Schema.Union([
   Schema.Struct({
-    text: Text(500),
+    ...newOrderFields,
     scope: StandingOrder.fields.scope,
-    codexShare: StandingOrder.fields.codexShare,
-    forPerson: Schema.optionalKey(Schema.Boolean).annotate({
-      description: "True when the person gave this rule and you are recording it for them.",
-    }),
+    retire: Schema.optionalKey(StandingOrderId),
   }),
+  Schema.Struct({ ...newOrderFields, retire: StandingOrderId }),
   Schema.Struct({ retire: StandingOrderId }),
 ]);
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;

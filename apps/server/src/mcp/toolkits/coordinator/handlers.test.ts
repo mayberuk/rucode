@@ -880,6 +880,17 @@ it.effect("returns the service's standing-order warning and left-out orders to t
         );
         expect(set.structuredContent).toStrictEqual({ order, warning: "order_1 is not shown" });
         expect(calls[0]).toMatchObject(["addStandingOrder", {}, { forPerson: true }]);
+        // A replacement is one call: neither half may be dropped while the parameters decode.
+        const replacements = [
+          { text: order.text, scope: order.scope, retire: "order_0" },
+          { text: order.text, retire: "order_0" },
+        ];
+        for (const replacement of replacements) {
+          yield* call("coordinator_standing_order", replacement, callers.coordinator);
+        }
+        expect(calls.slice(1).map(([method, , input]) => [method, input])).toStrictEqual(
+          replacements.map((replacement) => ["addStandingOrder", replacement]),
+        );
         const read = yield* call(
           "coordinator_report_status",
           { update: "Reading orders", needs: "nothing" },
