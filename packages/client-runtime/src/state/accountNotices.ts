@@ -1,0 +1,174 @@
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type AccountKey,
+  type AccountPoolBook,
+  type AccountPoolKey,
+  type AccountRunWait,
+  type AccountSwitchRecord,
+} from "@t3tools/contracts";
+import {
+  orderPool,
+  planPoolTurn,
+  poolCandidates,
+  resolveThreadPool,
+  type PoolThread,
+  type PoolTurnInput,
+} from "@t3tools/shared/accountPools";
+import { accountLeftPercent, accountViewIssue, type AccountViewInput } from "./accountMenu.ts";
+import type { ContextWindowSnapshot } from "./contextWindow.ts";
+
+type WaitingThread = PoolThread & { readonly accountWait?: AccountRunWait | undefined };
+
+const waitBanners = {
+  limit: ["poolAtLimit", ["chooseAccount"]],
+  pinnedLimit: ["pinnedWait", ["unpin"]],
+  pinnedSignedOut: ["pinnedWait", ["signIn", "unpin"]],
+  signedOut: ["noSignIn", ["signIn"]],
+  emptyPool: ["emptyPool", ["addAccount"]],
+  modelMissing: ["modelMissing", ["chooseModel"]],
+  backgroundWork: ["backgroundWork", []],
+  memoryUnavailable: ["memoryUnavailable", ["retry"]],
+  crossingNeedsYes: ["crossingNeedsYes", ["chooseAccount"]],
+  spending: ["spending", []],
+} as const satisfies Record<AccountRunWait["reason"], readonly [string, readonly string[]]>;
+
+function useLast(input: PoolTurnInput, accountKey: AccountKey) {
+  const percent = accountLeftPercent(input, accountKey);
+  return percent !== null && percent > 0
+    ? ({ _tag: "useLast", accountKey, percent } as const)
+    : null;
+}
+
+function waitReserve(input: PoolTurnInput, wait: AccountRunWait, poolId: AccountPoolKey | null) {
+  if (!wait.canSpendKept || poolId === null) return null;
+  // The first account to reset can be empty while a different one has something left.
+  const held = orderPool(poolCandidates({ ...input, poolId })).filter(
+    (row) => row.block === "keepReached",
+  );
+  const account = held.find((row) => row.accountKey === wait.accountKey) ?? held[0];
+  return account ? useLast(input, account.accountKey) : null;
+}
+
+function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
+  const [tag, actions] = waitBanners[wait.reason];
+  const poolId = resolveThreadPool(input)?.poolId ?? null;
+  const signIn = wait.reason === "signedOut" || wait.reason === "pinnedSignedOut";
+  return {
+    _tag: "ready",
+    banner: {
+      _tag: tag,
+      poolId,
+      environmentId: input.environmentId,
+      wait,
+      actions,
+      useLast: waitReserve(input, wait, poolId),
+    },
+    waitingBox: {
+      action: "queue",
+      line: signIn
+        ? "sendsAfterSignIn"
+        : wait.accountKey !== null && wait.until !== null
+          ? "sendsWhenBack"
+          : "reason",
+      wait,
+    },
+  } as const;
+}
+
+export function threadAccountNotice(
+  input: PoolTurnInput &
+    AccountViewInput & {
+      readonly thread: WaitingThread;
+      readonly conversation: Pick<ContextWindowSnapshot, "usedTokens"> | null;
+      readonly shortenedSinceLastTurn: boolean;
+    },
+) {
+  const issue = accountViewIssue(input);
+  if (issue) return issue;
+  if (input.thread.accountWait) return waitingNotice(input, input.thread.accountWait);
+  const plan = planPoolTurn(input);
+  if (plan._tag === "wait") return waitingNotice(input, plan.wait);
+  const from = input.currentAccountKey;
+  if (plan._tag === "stay" || from === null) {
+    return { _tag: "ready", banner: null, waitingBox: null } as const;
+  }
+
+  const estimatedTokens = input.conversation?.usedTokens ?? null;
+  const shorten =
+    estimatedTokens !== null &&
+    estimatedTokens >= DEFAULT_ACCOUNT_SWITCHING_SETTINGS.compactOverTokens &&
+    !input.shortenedSinceLastTurn &&
+    planPoolTurn({
+      ...input,
+      thread: { ...input.thread, accountChoice: { _tag: "pinned", accountKey: from } },
+    })._tag === "stay"
+      ? ({ message: "/compact", estimatedTokens } as const)
+      : null;
+  return {
+    _tag: "ready",
+    banner: {
+      _tag: "nextTurnMoves",
+      from,
+      to: plan.to.accountKey,
+      cause: plan.cause,
+      percent: accountLeftPercent(input, from),
+      useLast: plan.cause === "keepReached" ? useLast(input, from) : null,
+      shorten,
+    },
+    waitingBox: null,
+  } as const;
+}
+
+function accountName(book: AccountPoolBook, key: AccountKey | null) {
+  return book.accounts.find((account) => account.key === key)?.settings.name ?? null;
+}
+
+export function accountWaitRow(
+  input: AccountViewInput & {
+    readonly book: AccountPoolBook;
+    readonly thread: WaitingThread;
+  },
+) {
+  const issue = accountViewIssue(input);
+  if (issue) return issue;
+  const wait = input.thread.accountWait;
+  if (!wait) return { _tag: "ready", row: null } as const;
+  const { accountKey, until } = wait;
+  return {
+    _tag: "ready",
+    row: {
+      _tag: accountKey === null ? "waiting" : until === null ? "waitsFor" : "waitsUntil",
+      accountKey,
+      name: accountName(input.book, accountKey),
+      until,
+    },
+  } as const;
+}
+
+function markerLine(record: AccountSwitchRecord, owner: string | undefined) {
+  if (record.cause === "limitedMidTurn") return "continued";
+  if (record.trigger === null) return "moved";
+  if (record.crossedOwner && owner?.startsWith("org:")) return "companyAccount";
+  if (record.method === "summaryHandoff") return "summary";
+  return record.trigger.resetsAt === null ? "downTo" : "downToWithReset";
+}
+
+export function accountMoveMarker(
+  input: AccountViewInput & {
+    readonly book: AccountPoolBook;
+    readonly record: AccountSwitchRecord;
+  },
+) {
+  const issue = accountViewIssue(input);
+  if (issue) return issue;
+  const { book, record } = input;
+  const to = book.accounts.find((account) => account.key === record.toAccountKey);
+  return {
+    _tag: "ready",
+    line: markerLine(record, to?.owner),
+    from: { accountKey: record.fromAccountKey, name: accountName(book, record.fromAccountKey) },
+    to: { accountKey: record.toAccountKey, name: to?.settings.name ?? null },
+    reason: record.cause ?? record.reason,
+    record,
+  } as const;
+}

@@ -1,0 +1,468 @@
+import {
+  AccountKey,
+  AccountPoolKey,
+  EnvironmentId,
+  ProviderInstanceId,
+  type AccountPoolBook,
+  type AccountSignIn,
+  type PoolBookAccount,
+  type PoolBookMembership,
+  type ThreadAccountChoice,
+  type UsageAccountReading,
+} from "@t3tools/contracts";
+import type { PoolTurnInput } from "@t3tools/shared/accountPools";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import { accountMenuModel, modelAccountLine } from "./accountMenu.ts";
+
+const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
+const reset = DateTime.add(now, { hours: 5 });
+const environmentId = EnvironmentId.make("laptop");
+const stamp = { by: environmentId, at: 1 };
+const poolId = AccountPoolKey.make("1");
+const office = AccountPoolKey.make("2");
+const home = AccountKey.make("a");
+const spare = AccountKey.make("b");
+const work = AccountKey.make("c");
+const instance = (key: AccountKey) => ProviderInstanceId.make(key);
+const account = (key: AccountKey, name: string, owner = "personal"): PoolBookAccount => ({
+  key,
+  provider: "claudeAgent",
+  kind: "plan",
+  owner,
+  existence: { removed: false, stamp },
+  settings: { name, icon: "house", color: "#aaaaaa", stamp },
+});
+const member = (accountKey: AccountKey, backup = false): PoolBookMembership => ({
+  accountKey,
+  poolId,
+  existence: { removed: false, crossingAcceptedAt: null, stamp },
+  settings: { backup, order: 0, keep: backup ? { _tag: "percent", left: 10 } : null, stamp },
+});
+const book: AccountPoolBook = {
+  version: 1,
+  accounts: [account(home, "Home"), account(spare, "Spare"), account(work, "Acme", "org:acme")],
+  pools: [
+    {
+      id: poolId,
+      provider: "claudeAgent",
+      existence: { removed: false, replacedBy: null, stamp },
+      settings: {
+        name: "Personal",
+        owner: "personal",
+        switchAutomatically: true,
+        keep: { _tag: "percent", left: 2 },
+        stamp,
+      },
+    },
+  ],
+  memberships: [member(home), member(spare, true)],
+  machineDefaults: [{ environmentId, provider: "claudeAgent", poolId, stamp }],
+  instances: [],
+};
+const signIn = (
+  accountKey: AccountKey,
+  status: AccountSignIn["status"] = "signedIn",
+): AccountSignIn => ({
+  accountKey,
+  instanceId: instance(accountKey),
+  origin: "addAccount",
+  status,
+  mismatchKind: null,
+  observedAccountKey: accountKey,
+  loginExpiresAt: null,
+  boundaryOverride: false,
+  eligibleForAutomatic: true,
+  checkedAt: now,
+});
+const reading = (accountKey: AccountKey, usedPercent: number): UsageAccountReading => ({
+  accountKey,
+  providerInstanceIds: [instance(accountKey)],
+  activeSessions: 0,
+  lastReadingAt: now,
+  limitedUntil: null,
+  windows: [
+    {
+      windowId: "seven_day",
+      kind: "weekly",
+      label: "Week",
+      usedPercent,
+      resetsAt: reset,
+      windowDurationMins: 10080,
+      observedAt: now,
+      stale: false,
+      pointsPerHour: null,
+      pace: null,
+      runsOutAt: null,
+      unusedAtResetPercent: null,
+    },
+  ],
+});
+const input: PoolTurnInput = {
+  environmentId,
+  book,
+  provider: "claudeAgent",
+  signIns: [signIn(home), signIn(spare), signIn(work)],
+  readings: [reading(home, 40), reading(spare, 20)],
+  model: "opus",
+  turnedOff: new Set(),
+  withoutModel: new Set(),
+  withoutMemory: new Set(),
+  now,
+  thread: {},
+  currentAccountKey: home,
+  projectPoolId: null,
+  parentPoolId: null,
+  choiceMadeAt: null,
+  lastRunEndedAt: now,
+  backgroundWork: false,
+  midTurnLimit: null,
+};
+const picked = { _tag: "picked", accountKey: spare } as const;
+const pinned = { _tag: "pinned", accountKey: spare } as const;
+function menu(changes: Partial<PoolTurnInput> & { preview?: ThreadAccountChoice } = {}) {
+  const result = accountMenuModel({ ...input, ...changes });
+  if (result._tag !== "ready") throw new Error(result._tag);
+  return result;
+}
+
+describe("accountMenuModel", () => {
+  it.each([
+    [89, "picked", 10],
+    [90, "spendKept", 10],
+    [91, "spendKept", 9],
+  ] as const)(
+    "previews a pick at %i%% used without changing the confirmed choice",
+    (used, tag, percent) => {
+      const readings = [reading(spare, used)];
+      const expected = { _tag: tag, accountKey: spare, percent };
+      const preview = menu({ preview: picked, readings });
+      expect(preview.bottomLine).toEqual(expected);
+      expect(preview.choice).toEqual({ _tag: "automatic" });
+      expect(menu({ thread: { accountChoice: picked }, readings }).bottomLine).toEqual(expected);
+    },
+  );
+
+  it("uses the default percentage for a plan with a dollar keep or outside this pool", () => {
+    const pool = book.pools[0]!;
+    const settings = { ...pool.settings, keep: { _tag: "dollarsPerDay", dollars: 7 } as const };
+    const result = menu({
+      book: { ...book, pools: [{ ...pool, settings }] },
+      preview: { _tag: "picked", accountKey: home },
+    });
+    expect(result.bottomLine).toEqual({ _tag: "picked", accountKey: home, percent: 2 });
+    expect(
+      menu({ readings: [reading(work, 98)], preview: { _tag: "picked", accountKey: work } })
+        .bottomLine,
+    ).toEqual({ _tag: "spendKept", accountKey: work, percent: 2 });
+  });
+
+  it("uses the tightest current window for a pick and ignores other models and old periods", () => {
+    const weekly = reading(home, 25);
+    const window = weekly.windows[0]!;
+    const readings = [
+      {
+        ...weekly,
+        windows: [
+          window,
+          { ...window, windowId: "five_hour", kind: "session" as const, usedPercent: 99 },
+          { ...window, windowId: "seven_day_fable", usedPercent: 100 },
+          { ...window, windowId: "primary", usedPercent: 100, resetsAt: now },
+        ],
+      },
+    ];
+    expect(menu({ readings, preview: { _tag: "picked", accountKey: home } }).bottomLine).toEqual({
+      _tag: "spendKept",
+      accountKey: home,
+      percent: 1,
+    });
+  });
+
+  it("marks the planned account separately from Automatic and reports the draft's pool source", () => {
+    const result = menu({ currentAccountKey: null, projectPoolId: poolId });
+    expect(result.automaticChecked).toBe(true);
+    expect(result.pin).toBeNull();
+    expect(
+      result.sections.map(({ _tag, rows }) => [
+        _tag,
+        rows.map((row) => [row.accountKey, row.mark]),
+      ]),
+    ).toEqual([
+      ["pool", [[home, "nextTurn"]]],
+      ["backup", [[spare, null]]],
+      ["outside", [[work, null]]],
+    ]);
+    expect(result.details).toEqual({
+      account: home,
+      afterThat: { _tag: "next", accountKey: spare },
+      pool: { poolId, from: "project", name: "Personal" },
+    });
+    expect(result.bottomLine).toEqual({ _tag: "next", accountKey: spare });
+  });
+
+  it.each([
+    [picked, "picked", false, pinned, { _tag: "picked", accountKey: spare, percent: 10 }],
+    [pinned, "pinned", true, picked, { _tag: "pinned", accountKey: spare }],
+  ] as const)("toggles the pin on a %o account", (choice, mark, checked, next, line) => {
+    const result = menu({ thread: { accountChoice: choice } });
+    expect(result.automaticChecked).toBe(false);
+    expect(result.sections.flatMap((s) => s.rows.map((r) => r.mark))).toEqual([null, mark, null]);
+    expect(result.pin).toEqual({ accountKey: spare, checked, choice: next });
+    expect(result.bottomLine).toEqual(line);
+    expect(result.details.account).toBe(spare);
+  });
+
+  it("shows when a primary account returns while on Backup and still honours a legacy return", () => {
+    const result = menu({ currentAccountKey: spare, readings: [reading(home, 98)] });
+    expect(result.bottomLine).toEqual({ _tag: "backTo", accountKey: home, at: reset });
+    const thread = {
+      accountMode: { _tag: "returnAtReset", accountKey: spare, at: reset },
+    } as const;
+    expect(menu({ thread }).bottomLine).toEqual({ _tag: "backTo", accountKey: spare, at: reset });
+  });
+
+  it("previews Automatic without carrying the pin into the plan", () => {
+    const thread = { accountChoice: pinned };
+    const preview = { _tag: "automatic" } as const;
+    expect(menu({ thread, preview }).bottomLine).toEqual({ _tag: "runsNow", accountKey: home });
+    expect(menu({ thread, preview, signIns: [] }).bottomLine).toEqual({
+      _tag: "wait",
+      wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
+    });
+  });
+
+  it.each([
+    ["limited", { readings: [reading(spare, 100)] }],
+    ["accountNotFound", { book: { ...book, accounts: book.accounts.slice(0, 1) } }],
+  ] as const)("never promises a pick that is unavailable due to %s", (reason, change) => {
+    expect(menu({ ...change, preview: picked }).bottomLine).toEqual({
+      _tag: "unavailable",
+      accountKey: spare,
+      reason,
+    });
+  });
+
+  const answer = {
+    target: { _tag: "account", accountKey: work },
+    fromOwner: "personal",
+    toOwner: "org:acme",
+  } as const;
+  it("requires an exact yes for an outside company account and sends nothing on cancel", () => {
+    const outside = menu().sections[2]!.rows[0]!;
+    expect(outside.crossing).toEqual({
+      warning: "companyInThread",
+      accountKey: work,
+      poolId,
+      answer,
+      cancel: null,
+    });
+    expect(
+      menu({ thread: { acceptedCrossings: [{ ...answer, at: now }] } }).sections[2]!.rows[0]!
+        .crossing,
+    ).toBeNull();
+    expect(
+      menu({ thread: { acceptedCrossings: [{ ...answer, toOwner: "org:old", at: now }] } })
+        .sections[2]!.rows[0]!.crossing?.answer,
+    ).toEqual(answer);
+  });
+
+  it("distinguishes the pool and personal account when leaving a company pool", () => {
+    const pool = book.pools[0]!;
+    const result = menu({
+      book: {
+        ...book,
+        pools: [
+          ...book.pools,
+          { ...pool, id: office, settings: { ...pool.settings, owner: "org:acme" } },
+        ],
+      },
+      thread: { accountPool: { poolId: office, from: "parent" } },
+    });
+    const crossing = { fromOwner: "org:acme", toOwner: "personal" };
+    expect(result.pools[0]!.crossing).toEqual({
+      warning: "personalToCompany",
+      poolId: office,
+      accountKey: null,
+      answer: { ...crossing, target: { _tag: "pool", poolId } },
+      cancel: null,
+    });
+    expect(result.sections[0]!.rows[0]!.crossing).toEqual({
+      warning: "personalToCompany",
+      poolId: office,
+      accountKey: home,
+      answer: { ...crossing, target: { _tag: "account", accountKey: home } },
+      cancel: null,
+    });
+    expect(result.sections[0]!.rows[2]!.crossing).toBeNull();
+  });
+
+  it("honours a membership acceptance and does not ask again", () => {
+    const row = member(work, true);
+    const result = menu({
+      book: {
+        ...book,
+        memberships: [
+          member(home),
+          { ...row, existence: { ...row.existence, crossingAcceptedAt: 1 } },
+        ],
+      },
+    });
+    expect(result.sections[1]!.rows[0]!.crossing).toBeNull();
+  });
+
+  it.each([
+    ["signedOut", "signedOut", "signIn"],
+    ["expired", "signedOut", "signIn"],
+    ["mismatch", "otherLogin", "signIn"],
+    ["unknown", "checking", "retry"],
+  ] as const)("explains a %s login and its fix", (status, reason, fix) => {
+    const result = menu({ signIns: [signIn(home), signIn(spare, status)] });
+    expect(result.sections[1]!.rows[0]).toMatchObject({
+      accountKey: spare,
+      reason,
+      fix,
+      selectable: false,
+    });
+    expect(result.sections[2]!.rows[0]).toMatchObject({
+      accountKey: work,
+      reason: "signedOut",
+      fix: "signIn",
+      selectable: false,
+    });
+    expect(result.showChip).toBe(false);
+  });
+
+  it.each([
+    ["keepReached", spare, "useLast", true, reset, { readings: [reading(spare, 90)] }],
+    ["limited", work, "wait", false, reset, { readings: [reading(work, 100)] }],
+    [
+      "modelMissing",
+      spare,
+      "chooseModel",
+      false,
+      null,
+      { withoutModel: new Set([instance(spare)]) },
+    ],
+    ["notAllowedHere", work, "settings", false, null, { turnedOff: new Set([instance(work)]) }],
+    ["memoryUnavailable", spare, "retry", false, null, { withoutMemory: new Set([spare]) }],
+    [
+      "kindUnsupported",
+      work,
+      null,
+      false,
+      null,
+      {
+        book: {
+          ...book,
+          accounts: [...book.accounts.slice(0, 2), { ...book.accounts[2]!, kind: "apiCredit" }],
+        },
+      },
+    ],
+  ] as const)(
+    "shows the fix and pick eligibility for %s",
+    (reason, accountKey, fix, selectable, backAt, changes) => {
+      const rows = menu(changes).sections.flatMap((section) => section.rows);
+      expect(rows.find((row) => row.accountKey === accountKey)).toMatchObject({
+        reason,
+        fix,
+        selectable,
+        backAt,
+      });
+    },
+  );
+
+  it("hides the chip only with one usable account and no pool choice", () => {
+    const pool = book.pools[0]!;
+    const one = { signIns: [signIn(home)] };
+    expect(menu(one).showChip).toBe(false);
+    expect(
+      menu({ ...one, book: { ...book, pools: [pool, { ...pool, id: office }] } }).showChip,
+    ).toBe(true);
+    expect(
+      menu({ ...one, book: { ...book, pools: [pool, { ...pool, id: office, provider: "codex" }] } })
+        .showChip,
+    ).toBe(false);
+    expect(menu().showChip).toBe(true);
+    expect(menu({ signIns: [] }).showChip).toBe(true);
+  });
+
+  it("offers only Add account when all provider accounts are removed or unrelated", () => {
+    const first = book.accounts[0]!;
+    const accounts = [
+      { ...first, existence: { removed: true, stamp } },
+      { ...account(work, "Other"), provider: "codex" as const },
+    ];
+    expect(accountMenuModel({ ...input, book: { ...book, accounts } })).toEqual({
+      _tag: "empty",
+      actions: ["addAccount"],
+    });
+  });
+});
+
+describe("modelAccountLine", () => {
+  const withoutModel = new Set([instance(home)]);
+  it("names the backup only for a model that has to move", () => {
+    expect(modelAccountLine(input)).toEqual({ _tag: "current", accountKey: home });
+    expect(modelAccountLine({ ...input, withoutModel })).toEqual({
+      _tag: "runsOn",
+      accountKey: spare,
+      name: "Spare",
+    });
+  });
+
+  it("does not send a pinned model to a capable spare", () => {
+    const thread = { accountMode: { _tag: "pinned", accountKey: home } } as const;
+    expect(modelAccountLine({ ...input, thread, withoutModel })).toEqual({
+      _tag: "unavailable",
+      reason: "pinnedModelMissing",
+      accountKey: home,
+      name: "Home",
+      model: "opus",
+    });
+  });
+
+  it("checks the pin even before the thread has moved to it", () => {
+    expect(
+      modelAccountLine({
+        ...input,
+        thread: { accountChoice: pinned, accountMode: { _tag: "automatic" } },
+        withoutModel: new Set([instance(spare)]),
+      }),
+    ).toEqual({
+      _tag: "unavailable",
+      reason: "pinnedModelMissing",
+      accountKey: spare,
+      name: "Spare",
+      model: "opus",
+    });
+  });
+
+  it("distinguishes a missing model across the pool from a pin", () => {
+    expect(
+      modelAccountLine({ ...input, withoutModel: new Set([instance(home), instance(spare)]) }),
+    ).toEqual({
+      _tag: "unavailable",
+      reason: "modelMissing",
+      accountKey: null,
+      name: null,
+      model: "opus",
+    });
+  });
+});
+
+it.each([
+  ["loading", "readingsLoading", []],
+  ["failed", "readingsFailed", ["retry"]],
+  ["unknown", "editOutcomeUnknown", ["retry"]],
+] as const)("keeps the last confirmed choice while %s", (state, reason, actions) => {
+  const pending = { ...input, thread: { accountChoice: pinned }, state };
+  const expected = { _tag: state, currentAccountKey: home, choice: pinned, reason, actions };
+  expect(accountMenuModel({ ...pending, preview: { _tag: "automatic" } })).toEqual(expected);
+  expect(modelAccountLine(pending)).toEqual(expected);
+  expect(accountMenuModel({ ...pending, state: "ready" })).toMatchObject({
+    _tag: "ready",
+    choice: pinned,
+    bottomLine: { _tag: "pinned", accountKey: spare },
+  });
+});
