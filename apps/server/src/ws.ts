@@ -3491,8 +3491,9 @@ function accountForClient(
 
 function accountsForClient(
   registry: AccountRegistrySnapshot,
-  { book }: AccountPoolSnapshot,
+  { book, state }: AccountPoolSnapshot,
 ): AccountRegistrySnapshot {
+  if (state === "notConverted") return { ...registry, hasPools: true };
   const selected = AccountPoolStore.primaryPools(book);
   const members = new Map<string, AccountKey[]>();
   for (const [key, pool] of selected) {
