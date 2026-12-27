@@ -3532,7 +3532,8 @@ function accountsForClient(
   registry: AccountRegistrySnapshot,
   { book, state }: AccountPoolSnapshot,
 ): AccountRegistrySnapshot {
-  if (state === "notConverted") return { ...registry, hasPools: true };
+  if (state === "notConverted" || state === "converting" || state === "undone")
+    return { ...registry, hasPools: true };
   const selected = AccountPoolStore.primaryPools(book);
   const members = new Map<string, AccountKey[]>();
   for (const [key, pool] of selected) {
@@ -4763,6 +4764,11 @@ export const layerWsRpc = (
                   (s.status === "signedIn" || s.status === "expiring"),
               );
               const outcome = yield* instance.consumeResetCredit(input.creditId).pipe(
+                Effect.tapError((error) =>
+                  login && error.resetApplied
+                    ? clearReset(login.accountKey, before, undefined, input.creditId)
+                    : Effect.void,
+                ),
                 Effect.mapError(
                   (error) =>
                     new ProviderSetupError({

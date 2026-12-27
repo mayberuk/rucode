@@ -583,6 +583,16 @@ const make = Effect.fn("AccountRegistry.make")(function* (convertOnStart: boolea
     };
   }, withInstance);
 
+  const registryPlacement = Effect.fn("AccountRegistry.registryPlacement")(function* (
+    entry: AccountRegistryEntry,
+    poolKey: AccountPoolKey | undefined,
+  ) {
+    if (!convertOnStart || poolKey === undefined || poolKey !== derivedPoolKey(entry)) return entry;
+    const { state } = yield* pools.service.read;
+    if (state === "ready" || state === "readOnly") return entry;
+    return { ...entry, scope: poolScopeOf(poolKey), poolOverride: null };
+  });
+
   const confirm = Effect.fn("AccountRegistry.confirm")(function* (input: Input<"accountsConfirm">) {
     const { instanceId, accountKey, label, color, icon, poolKey, boundaryOverride } = input;
     const login = yield* readLogin(instanceId);
@@ -597,16 +607,19 @@ const make = Effect.fn("AccountRegistry.make")(function* (convertOnStart: boolea
         )
           return yield* failure("outsideMachineBoundary");
         const now = yield* DateTime.now;
-        const entry = {
-          ...defaultEntry(data, observed, now),
-          label,
-          icon,
-          color,
-          plan: observed.plan,
-          organizationId: observed.organizationId,
-          planKind: observed.planKind,
-          updatedAt: now,
-        };
+        const entry = yield* registryPlacement(
+          {
+            ...defaultEntry(data, observed, now),
+            label,
+            icon,
+            color,
+            plan: observed.plan,
+            organizationId: observed.organizationId,
+            planKind: observed.planKind,
+            updatedAt: now,
+          },
+          poolKey,
+        );
         const origin = Object.hasOwn(data.pending, instanceId)
           ? "addAccount"
           : (data.bindings[instanceId]?.origin ?? "adopted");
@@ -622,7 +635,7 @@ const make = Effect.fn("AccountRegistry.make")(function* (convertOnStart: boolea
       if (!current || !Object.hasOwn(data.accounts, accountKey))
         return yield* failure("unknownAccount");
       const entry = {
-        ...current,
+        ...(yield* registryPlacement(current, poolKey)),
         label: label === undefined ? current.label : label,
         icon: icon ?? current.icon,
         color: color ?? current.color,

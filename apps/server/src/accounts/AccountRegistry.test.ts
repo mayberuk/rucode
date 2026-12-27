@@ -84,7 +84,7 @@ const entry = {
   poolOverride: null,
   createdAt: now,
   updatedAt: now,
-};
+} as const;
 const binding = { accountKey, origin: "addAccount", boundaryOverride: false, boundAt: now };
 const provider = (id: ProviderInstanceId): ServerProvider => ({
   instanceId: id,
@@ -1991,7 +1991,43 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("Undo keeps a pending sign-in and refuses pool moves until reconversion", () =>
+it.effect("registry moves and renames persist without a pool file until reconversion", () =>
+  Effect.gen(function* () {
+    const store = yield* AccountRegistryStore.open();
+    yield* store.write({
+      ...store.initial,
+      accounts: { [accountKey]: { ...entry, scope: "work", poolOverride: workPool } },
+      bindings: { [instanceId]: { ...binding, origin: "adopted" } },
+    });
+    const activate = yield* Deferred.make<void>();
+    const t = yield* start([provider(instanceId)], {}, undefined, true).pipe(
+      Effect.provideService(ServerActivation, Deferred.await(activate)),
+    );
+    yield* t.registry.renamePool({ poolKey: workPool, name: "Office" });
+    expect((yield* t.pools.read).book.pools[0]?.settings.name).toBe("Office");
+    yield* Deferred.succeed(activate, undefined);
+    yield* ready(t);
+    yield* t.pools.undoConversion();
+    expect((yield* t.snapshot()).pools[0]?.name).toBe("Office");
+    const moved = yield* t.registry.update({ accountKey, poolKey, poolOverride: false });
+    expect(moved.poolOverride).toBeNull();
+    expect(moved.scope).toBe("personal");
+    yield* t.registry.renamePool({ poolKey, name: "Home" });
+    expect((yield* t.disk).poolNames[poolKey]?.name).toBe("Home");
+    expect((yield* t.disk).accounts[accountKey]?.poolOverride).toBeNull();
+    expect((yield* t.snapshot()).pools[0]).toMatchObject({ key: poolKey, name: "Home" });
+    const undone = yield* t.pools.read;
+    expect(undone.state).toBe("undone");
+    expect(undone.book.pools[0]).toMatchObject({ id: poolKey, settings: { name: "Home" } });
+    expect(yield* t.fs.exists(t.path.join(t.stateDir, "accounts", "pools.json"))).toBe(false);
+    yield* t.pools.convertAgain();
+    expect((yield* t.pools.read).book.pools.find((p) => p.id === poolKey)?.settings.name).toBe(
+      "Home",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("Undo keeps a pending sign-in and refuses unsupported pool moves", () =>
   Effect.gen(function* () {
     const t = yield* start([], {}, undefined, true);
     yield* ready(t);

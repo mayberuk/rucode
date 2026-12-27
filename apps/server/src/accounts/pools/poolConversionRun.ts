@@ -102,9 +102,12 @@ export const open = Effect.fn("PoolConversionRun.open")(function* () {
     if (journal?.step !== "converting") return yield* unavailable;
     return yield* save({ ...journal, step: "done" });
   });
-  const dismiss = Effect.fn("PoolConversionRun.dismiss")(function* () {
+  const saveNotice = Effect.fn("PoolConversionRun.saveNotice")(function* (
+    step: "done" | "undone",
+    notice: PoolConversionNotice,
+  ) {
     if (!journal || journal.step === "undoing") return yield* unavailable;
-    return yield* save({ ...journal, notice: { ...journal.notice, dismissed: true } });
+    return yield* save({ ...journal, step, notice });
   });
   const undo = Effect.fn("PoolConversionRun.undo")(function* (
     restored: (registry: AccountRegistryStore.Registry) => Effect.Effect<void>,
@@ -180,7 +183,16 @@ export const open = Effect.fn("PoolConversionRun.open")(function* () {
       }),
     ),
   );
-  return { initial, store, recoveryNotice, journal: () => journal, begin, finish, undo, dismiss };
+  return {
+    initial,
+    store,
+    recoveryNotice,
+    journal: () => journal,
+    begin,
+    finish,
+    undo,
+    saveNotice,
+  };
 });
 
 export class Storage extends Context.Service<Storage, Effect.Success<ReturnType<typeof open>>>()(

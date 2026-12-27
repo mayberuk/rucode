@@ -617,6 +617,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 instanceId,
                 detail:
                   "The reset was applied, but Claude could not confirm the new limits. Refresh to check.",
+                resetApplied: true,
               }),
           ),
         ),

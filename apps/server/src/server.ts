@@ -1101,7 +1101,6 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
-  AccountRegistry.layer({ convertOnStart: true }).pipe(Layer.provide(ProviderLoginIdentity.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
@@ -1133,7 +1132,15 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 )
-  .pipe(Layer.provide(layerQuestionHolds))
+  .pipe(
+    Layer.provide(layerQuestionHolds),
+    // The coordinator's sampling fibers inherit the pool store when the layer starts.
+    Layer.provideMerge(
+      AccountRegistry.layer({ convertOnStart: true }).pipe(
+        Layer.provide(ProviderLoginIdentity.layer),
+      ),
+    ),
+  )
   .pipe(
     Layer.provideMerge(layerOrchestrationApplication),
     // One hub, which the feeders above and the workflow store inside the runtime publish to.

@@ -393,11 +393,26 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
 
   const rename = Effect.fn("AccountPoolStore.rename")(
     function* (key: AccountPoolKey, name: string | null) {
-      const { book, state } = yield* read;
-      if (!editable(state)) return yield* readOnly;
+      const current = yield* read;
+      if (current.state === "readOnly") return yield* readOnly;
+      const { book } = current;
       const pool = poolResolver(book)(key);
       if (!pool)
         return yield* new AccountPoolError({ reason: "poolNotFound", message: "Unknown pool." });
+      if (!editable(current.state)) {
+        yield* writable;
+        const data = registry();
+        const next = {
+          ...data,
+          poolNames: { ...data.poolNames, [key]: { name, updatedAt: yield* DateTime.now } },
+        };
+        yield* saveRegistry(next).pipe(Effect.mapError(() => readOnly));
+        yield* SubscriptionRef.set(snapshots, {
+          ...current,
+          book: fromRegistry(next, environmentId),
+        });
+        return;
+      }
       yield* persist(yield* apply(book, { _tag: "renamePool", poolId: pool.id, name }, "person"));
     },
     Effect.uninterruptible,
@@ -653,13 +668,10 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
             priorEntry.icon === entry.icon &&
             priorEntry.color === entry.color)));
     if (!editable(current.state) || (current.state === "notConverted" && canDerive)) {
-      if (
-        change &&
-        change.kind !== "signOut" &&
-        change.poolKey !== undefined &&
-        (!entry || change.poolKey !== effectivePoolKey(entry))
-      )
-        return yield* readOnly;
+      if (change && change.kind !== "signOut" && change.poolKey !== undefined) {
+        const placed = change.kind === "update" ? next.accounts[change.accountKey] : entry;
+        if (!placed || change.poolKey !== effectivePoolKey(placed)) return yield* readOnly;
+      }
       const derived = fromRegistry(next, environmentId);
       return Equal.equals(current.book, derived)
         ? Effect.void
@@ -713,17 +725,16 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
         changes.withPermit(
           Effect.gen(function* () {
             const current = yield* read;
-            yield* SubscriptionRef.set(snapshots, {
-              ...current,
-              state: lastContents === null ? previous.state : "readOnly",
-              conversion: {
-                at: yield* Clock.currentTimeMillis,
-                canUndo: false,
-                dismissed: false,
-                notes: [error.message],
-                setupHomes: previous.conversion?.setupHomes ?? [],
-              },
-            });
+            const state = lastContents === null ? previous.state : "readOnly";
+            const notice = {
+              at: yield* Clock.currentTimeMillis,
+              canUndo: false,
+              dismissed: false,
+              notes: [error.message],
+              setupHomes: previous.conversion?.setupHomes ?? [],
+            };
+            yield* SubscriptionRef.set(snapshots, { ...current, state, conversion: notice });
+            if (state === "undone") yield* storage.saveNotice("undone", notice);
           }),
         ),
       ),
@@ -768,10 +779,9 @@ export const open = Effect.fn("AccountPoolStore.open")(function* ({
       if (!current.conversion || current.conversion.dismissed || current.state === "converting")
         return;
       if (current.state === "readOnly") return yield* readOnly;
-      const notice =
-        current.state === "notConverted"
-          ? { ...current.conversion, dismissed: true }
-          : yield* storage.dismiss();
+      const notice = { ...current.conversion, dismissed: true };
+      if (current.state !== "notConverted")
+        yield* storage.saveNotice(current.state === "undone" ? "undone" : "done", notice);
       yield* SubscriptionRef.set(snapshots, { ...current, conversion: notice });
     },
     Effect.uninterruptible,

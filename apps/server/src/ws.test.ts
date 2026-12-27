@@ -8,6 +8,7 @@ import {
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { assert, it } from "@effect/vitest";
@@ -6042,6 +6043,9 @@ it.effect.each(["ready", "converting", "notConverted", "undone", "readOnly"] as 
 
 it.effect.each([
   "copy",
+  "refreshFailed",
+  "redemptionFailed",
+  "unnamedRefreshFailed",
   "hub",
   "ambiguous",
   "unknown",
@@ -6053,7 +6057,9 @@ it.effect.each([
 ] as const)("reset credit through %s clears only confirmed refills", (route) =>
   Effect.gen(function* () {
     const sourceId = UsageLimitSourceId.make("hub");
-    const hub = route !== "copy" && route !== "noCredit";
+    const failure =
+      route === "refreshFailed" || route === "redemptionFailed" || route === "unnamedRefreshFailed";
+    const hub = !failure && route !== "copy" && route !== "noCredit";
     const outcome =
       route === "noCredit" || route === "alreadyRedeemed" || route === "nothingToReset"
         ? route
@@ -6089,7 +6095,9 @@ it.effect.each([
                   availableCount: 1,
                   label: "session",
                   description: "session",
-                  ...(route === "fallback" || route === "unchanged"
+                  ...(route === "fallback" ||
+                  route === "unchanged" ||
+                  route === "unnamedRefreshFailed"
                     ? {}
                     : { clears: ["five_hour"] }),
                 },
@@ -6109,7 +6117,8 @@ it.effect.each([
           }
         : localAccounts;
     const request = { sourceId, accountId: "acct", creditId };
-    const instance = makeTestProviderInstance({ instanceId: localCopy });
+    const driverKind = ProviderDriverKind.make(failure ? "claudeAgent" : "codex");
+    const instance = makeTestProviderInstance({ instanceId: localCopy, driverKind });
     const client = yield* accountClient.pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -6130,6 +6139,19 @@ it.effect.each([
                 },
                 consumeResetCredit: (id) => {
                   assert.equal(id, creditId);
+                  if (failure) {
+                    return Effect.fail(
+                      new ProviderDriverError({
+                        instanceId: localCopy,
+                        driver: driverKind,
+                        detail:
+                          route === "redemptionFailed"
+                            ? "Claude could not redeem the reset."
+                            : "The reset was applied, but Claude could not confirm the new limits. Refresh to check.",
+                        ...(route !== "redemptionFailed" && { resetApplied: true as const }),
+                      }),
+                    );
+                  }
                   redeemed = true;
                   return Effect.succeed(outcome);
                 },
@@ -6173,15 +6195,14 @@ it.effect.each([
         },
       }),
     );
-    assert.deepEqual(
-      yield* client[WS_METHODS.providerConsumeResetCredit](
-        hub ? request : { instanceId: localCopy, creditId },
-      ),
-      { outcome },
+    const consume = client[WS_METHODS.providerConsumeResetCredit](
+      hub ? request : { instanceId: localCopy, creditId },
     );
+    if (failure) assert.equal((yield* Effect.flip(consume))._tag, "ProviderSetupError");
+    else assert.deepEqual(yield* consume, { outcome });
     assert.deepEqual(
       changes,
-      ["copy", "hub", "fallback"].includes(route)
+      ["copy", "hub", "fallback", "refreshFailed"].includes(route)
         ? [[localKey, { windowIds: ["five_hour"], unnamed: false }]]
         : [],
     );

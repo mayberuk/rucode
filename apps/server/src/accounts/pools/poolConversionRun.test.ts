@@ -125,13 +125,17 @@ const open = Effect.fn("test.open")(function* (
   return { ...service, startup, prepare, registry: () => registry, checks: () => checks };
 });
 
-const failWrite = (files: Effect.Success<typeof seed>, sequence: readonly string[]) => {
+const failWrite = (
+  files: Effect.Success<typeof seed>,
+  sequence: readonly string[],
+  failAt = sequence.length,
+) => {
   const { fs, dir, pools } = files;
   const writes: string[] = [];
   const fail = (name: string) => {
     writes.push(name);
     expect(name).toBe(sequence[writes.length - 1]);
-    return writes.length === sequence.length;
+    return writes.length === failAt;
   };
   const error = PlatformError.systemError({
     _tag: "Unknown",
@@ -348,6 +352,28 @@ it.effect(
         "Changed",
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("dismissing a failed reconversion keeps Undo in effect across a restart", () =>
+  Effect.gen(function* () {
+    const files = yield* seed;
+    const first = yield* open();
+    yield* first.startup;
+    yield* first.undoConversion();
+    const { flaky } = failWrite(files, [...conversionWrites, "pool-conversion.json"], 4);
+    const retry = yield* open().pipe(Effect.provideService(FileSystem.FileSystem, flaky));
+    expect((yield* Effect.flip(retry.convertAgain())).reason).toBe("bookReadOnly");
+    const failed = yield* retry.read;
+    expect(failed.state).toBe("undone");
+    expect(failed.conversion?.canUndo).toBe(false);
+    expect(yield* (yield* open()).read).toEqual(failed);
+    yield* retry.dismissNotice();
+    const dismissed = { ...failed, conversion: { ...failed.conversion, dismissed: true } };
+    expect(yield* retry.read).toEqual(dismissed);
+    const restarted = yield* open();
+    yield* restarted.startup;
+    expect(yield* restarted.read).toEqual(dismissed);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["corrupt journal", "missing Undo backup"] as const)(
