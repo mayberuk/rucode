@@ -192,7 +192,12 @@ const makeHarness = (
       missing: false,
       note: automaticNote,
       activeRunId: null as RunId | null,
-      queuedRuns: [] as ReadonlyArray<{ readonly status: "queued"; readonly queueHeld?: boolean }>,
+      queuedRuns: [] as ReadonlyArray<{
+        readonly status: "queued";
+        readonly queueHeld?: boolean;
+        readonly freshContext?: true;
+        readonly userMessageId?: string;
+      }>,
       tasks: [] as ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
       subagents: [] as ReadonlyArray<ReturnType<typeof nativeAgent>>,
     };
@@ -341,6 +346,13 @@ const makeHarness = (
                 activeProviderThreadId: "provider-thread-active",
               }
             : null,
+        ),
+      getMessagesById: () =>
+        Effect.succeed(
+          new Map([
+            ["message:person", {}],
+            ["message:schedule", { scheduledTaskId: "task:daily" }],
+          ]),
         ),
       getThreadRecords: (_: ThreadId, fields: ReadonlyArray<string>) =>
         Effect.succeed({
@@ -1208,6 +1220,22 @@ it.effect.each(["85% of the limit", "60 minutes"] as const)(
         expect(h.delivered).toHaveLength(1);
       }),
     ),
+);
+
+it.effect("does not force a handover while a person's fresh start is queued", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.activeRunId = turn;
+      const queued = { status: "queued", freshContext: true } as const;
+      h.current.queuedRuns = [{ ...queued, userMessageId: "message:person" }];
+      yield* h.usage(204000, { maxTokens: 240000 });
+      expect(yield* Queue.size(h.attempts)).toBe(0);
+
+      h.current.queuedRuns = [{ ...queued, userMessageId: "message:schedule" }];
+      yield* h.usage(204001, { maxTokens: 240000 });
+      expect(h.delivered).toHaveLength(1);
+    }),
+  ),
 );
 
 it.effect("drops a held handover when the person starts fresh, but not one held since", () =>

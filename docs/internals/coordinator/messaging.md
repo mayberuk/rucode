@@ -109,7 +109,9 @@ and treated as no entries so it can never stop a turn from starting.
 - A coordinator that never stops must still rotate, so a held swap is sent in the middle of a turn at
   85% of the limit, or 60 minutes after it was first held. Only that path can cut work off, so its
   message lists the background work that was running.
-- A person's **Start fresh** drops a held swap, which would otherwise replace the session twice.
+- A person's **Start fresh** drops a held swap, which would otherwise replace the session twice. While
+  it is still queued, nothing is sent in the middle of the turn. A schedule's fresh run is a side
+  conversation the session outlives, so neither its start nor its token usage counts here.
 - Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
   turn on the full old context, which is the cost the swap exists to avoid. A model call after
   arming moves the lapse later, so the send time is re-read before it fires. With the window

@@ -427,13 +427,25 @@ export const layer = Layer.effect(
 
     /** A person's queued message must run in the old session, or the fresh one takes it unread. */
     const threadTurn = Effect.fn("CoordinatorHandover.threadTurn")(
-      function* (threadId: ThreadId) {
+      function* (threadId: ThreadId, force: boolean) {
         const shell = yield* threads.getThreadShell(threadId);
         if (shell === null) return "none";
-        if (shell.activeRunId !== null) return "running";
+        if (shell.activeRunId !== null && !force) return "running";
         const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
           runStatuses: ["queued", "waiting"],
         });
+        if (shell.activeRunId !== null) {
+          const fresh = runs.filter((run) => run.status === "queued" && run.freshContext === true);
+          if (fresh.length === 0) return "running";
+          const messages = yield* threads.getMessagesById(
+            threadId,
+            fresh.map((run) => run.userMessageId),
+          );
+          // A person's fresh start is about to replace the session; a handover would do it twice.
+          return fresh.some((run) => messages.get(run.userMessageId)?.scheduledTaskId === undefined)
+            ? "next"
+            : "running";
+        }
         return runs.some((run) => run.queueHeld !== true) ? "next" : "none";
       },
       Effect.catch((error) =>
@@ -453,8 +465,7 @@ export const layer = Layer.effect(
         ["providerThreads", "runs", "subagents"],
         { providerThreadIds: [activeId], omitSettledSubagents: true },
       );
-      const tasks =
-        providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
+      const tasks = providerThreads.find(({ id }) => id === activeId)?.pendingBackgroundTasks ?? [];
       const listed = new Set(tasks.map(({ taskId }) => taskId));
       // Claude keeps its own background agents out of the task list.
       const agents = subagents.filter(
@@ -507,7 +518,7 @@ export const layer = Layer.effect(
       const held = { ...state, held: true };
       armed = held;
       heldSince ??= now;
-      const turn = yield* threadTurn(state.threadId);
+      const turn = yield* threadTurn(state.threadId, force);
       if (turn !== "none" && !(force && turn === "running")) return null;
       const idleSince = turn === "running" ? null : DateTime.makeUnsafe(now);
       const result = yield* send(held, idleSince).pipe(Effect.result);

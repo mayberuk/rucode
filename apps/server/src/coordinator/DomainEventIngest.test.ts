@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type Fact,
@@ -1990,6 +1991,64 @@ it.effect("reports the end of every coordinator run and the start of a fresh one
       });
     }
     assert.deepStrictEqual(yield* Queue.take(changes), personMessage(worker, START));
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("a scheduled fresh run is neither a fresh start nor a usage reading", () =>
+  Effect.gen(function* () {
+    const { changes } = yield* started;
+    const scheduled = {
+      ...run(coordinator, "run:scheduled", 1, "running"),
+      freshContext: true as const,
+    };
+    const base = spendTurn("scheduled");
+    const usage = { usedTokens: 250000, updatedAt: START };
+    yield* write(
+      runEvent("run.created", scheduled),
+      {
+        type: "turn-item.updated",
+        id: EventId.make("event:scheduled-prompt"),
+        threadId: coordinator,
+        runId: scheduled.id,
+        occurredAt: at(START),
+        payload: {
+          type: "user_message",
+          id: TurnItemId.make("item:scheduled-prompt"),
+          createdBy: "agent",
+          creationSource: "server",
+          scheduledTaskId: ScheduledTaskId.make("task:daily"),
+          threadId: coordinator,
+          runId: scheduled.id,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: null,
+          completedAt: null,
+          updatedAt: at(START),
+          messageId: scheduled.userMessageId,
+          inputIntent: "turn_start",
+          text: "Daily check",
+          attachments: [],
+        },
+      },
+      {
+        ...base,
+        threadId: coordinator,
+        runId: scheduled.id,
+        payload: { ...base.payload, tokenUsage: usage },
+      },
+      runEvent("run.updated", { ...scheduled, status: "completed", completedAt: at(START) }),
+    );
+    assert.deepStrictEqual(yield* Queue.take(changes), {
+      kind: "coordinator-run-ended",
+      threadId: coordinator,
+      runId: scheduled.id,
+    });
   }).pipe(Effect.provide(testLayer)),
 );
 
