@@ -255,9 +255,22 @@ export function crossesOwner(
   return ownersDiffer(account?.owner, pool?.settings.owner);
 }
 
-// Deleting a pool asked for its own yes, so members it handed over need no second one.
-const membershipAccepted = (row: PoolBookMembership, poolId: AccountPoolKey) =>
-  row.existence.crossingAcceptedAt !== null || row.poolId !== poolId;
+function membershipAccepted(book: AccountPoolBook, row: PoolBookMembership, pool: PoolBookPool) {
+  const accepted = row.existence.crossingAcceptedAt !== null;
+  if (row.poolId === pool.id) return accepted;
+  let source = book.pools.find((entry) => entry.id === row.poolId);
+  const account = accountOf(book, row.accountKey);
+  if (!accepted && source?.settings.owner !== account?.owner) return false;
+
+  // membershipRows already resolved this path. Deletion asks about owner changes only
+  // between two owned pools, so an ownerless step cannot establish consent.
+  while (source && source.id !== pool.id) {
+    if (source.settings.owner === null) return false;
+    const next = source.existence.replacedBy;
+    source = book.pools.find((entry) => entry.id === next);
+  }
+  return source !== undefined && pool.settings.owner !== null;
+}
 
 /** Whether a yes given for `target` still counts, judged by the owners in today's book. */
 export function crossingAccepted(
@@ -272,7 +285,7 @@ export function crossingAccepted(
   if (target._tag === "account") {
     if (current) {
       const member = activeMembership(book, current.id, target.accountKey);
-      if (member && membershipAccepted(member, current.id)) return true;
+      if (member && membershipAccepted(book, member, current)) return true;
       fromOwner = current.settings.owner;
     }
     toOwner = book.accounts.find((account) => account.key === target.accountKey)?.owner;
@@ -307,7 +320,8 @@ export function poolCandidates(
     });
     // Two machines can each add the first account of an empty pool; the merge then keeps one
     // owner, and nobody was asked about the other's account.
-    const unasked = crossesOwner(book, account.key, pool.id) && !membershipAccepted(row, pool.id);
+    const unasked =
+      crossesOwner(book, account.key, pool.id) && !membershipAccepted(book, row, pool);
     members.set(
       account.key,
       unasked ? { ...candidate, block: "notAllowedHere", backAt: null } : candidate,
@@ -585,6 +599,24 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   const hold = held();
   if (hold) return plan(hold);
 
+  const switches = pool?.settings.switchAutomatically ?? true;
+  if (switches && limitedMidTurn && midTurnLimit.alreadyMoved) {
+    const stoppedAt = input.lastRunEndedAt;
+    // A retry may use a reset since the stop. An account already usable then must
+    // not trigger a second immediate move.
+    const returned = candidates.some(({ accountKey, block, keep }) => {
+      if (block !== null || stoppedAt === null) return false;
+      const reading = input.readings.find((entry) => entry.accountKey === accountKey);
+      return allowanceOf(reading, input.model, keep, millis(stoppedAt)).block !== null;
+    });
+    if (!returned) {
+      const waiting = candidates.filter(
+        ({ block }) => block === "limited" || block === "keepReached",
+      );
+      return plan(waitForAny(waiting));
+    }
+  }
+
   if (returning && !ends) {
     const target = candidates.find(({ accountKey }) => accountKey === returning.accountKey);
     if (target?.block === null) {
@@ -593,10 +625,16 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
     }
   }
 
-  const switches = pool?.settings.switchAutomatically ?? true;
   const here = candidates.find(({ accountKey }) => accountKey === currentAccountKey);
-  const pickedHere = choice._tag === "picked" && choice.accountKey === currentAccountKey;
+  if (!switches && currentAccountKey !== null) {
+    const current = here ?? single(currentAccountKey);
+    if (!current) return plan(waitFor("signedOut", currentAccountKey));
+    if (!here && needsYes(currentAccountKey))
+      return plan(waitFor("crossingNeedsYes", currentAccountKey));
+    return plan(canStayOn(current) ? STAY : waitForAny([current]));
+  }
 
+  const pickedHere = choice._tag === "picked" && choice.accountKey === currentAccountKey;
   if (here === undefined) {
     const open = switches ? candidates : candidates.filter((candidate) => !candidate.backup);
     const to = choosePoolAccount(open);
@@ -610,9 +648,6 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   }
 
   const runs = canStayOn(here);
-  if (!switches) return plan(runs ? STAY : waitForAny([here]));
-  if (limitedMidTurn && midTurnLimit.alreadyMoved) return plan(waitForAny([here]));
-
   const best = choosePoolAccount(candidates);
   const cause = ((): AccountSwitchCause | null => {
     if (limitedMidTurn) return "limitedMidTurn";
