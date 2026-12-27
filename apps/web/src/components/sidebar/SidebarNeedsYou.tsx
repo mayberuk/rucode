@@ -27,7 +27,11 @@ export function SidebarNeedsYou() {
         >
           <CircleHelpIcon aria-hidden />
           <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{gt`Needs you`}</span>
-          {failed ? <TriangleAlertIcon aria-hidden className="size-3.5 text-warning" /> : null}
+          {failed ? (
+            <span className="shrink-0 text-warning-foreground">
+              <TriangleAlertIcon aria-hidden className="size-3.5" />
+            </span>
+          ) : null}
           {count === null ? null : (
             <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">{count}</span>
           )}
