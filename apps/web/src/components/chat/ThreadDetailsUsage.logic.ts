@@ -236,6 +236,9 @@ export function threadDetailsAccount(
         if (current?.keep._tag === "percent" && current.reason !== "keepReached")
           afterThatNote = m(copy.whenDownTo(nameOf(current.accountKey), current.keep.left));
         break;
+      case "nextBack":
+        following = m(menu.nextBack(afterName, timeOf(afterThat.at)));
+        break;
       case "waitsAfterThis":
         // A pin already says it waits for that account.
         following = pinned ? null : m(copy.waitsUntilBack(afterName));

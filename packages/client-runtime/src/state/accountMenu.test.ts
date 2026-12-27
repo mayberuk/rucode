@@ -10,7 +10,7 @@ import {
   type ThreadAccountChoice,
   type UsageAccountReading,
 } from "@t3tools/contracts";
-import type { PoolTurnInput } from "@t3tools/shared/accountPools";
+import { planPoolTurn, type PoolTurnInput } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -261,6 +261,56 @@ describe("accountMenuModel", () => {
         bottomLine: { _tag: "runsNow", accountKey: home },
       });
     }
+  });
+
+  describe("when every other account is used up", () => {
+    const at = (hours: number) => DateTime.add(now, { hours });
+    const used = (key: AccountKey, usedPercent: number, resetsAt: DateTime.Utc) => {
+      const row = reading(key, usedPercent);
+      return { ...row, windows: row.windows.map((window) => ({ ...window, resetsAt })) };
+    };
+    const second = AccountKey.make("d");
+    const pool = {
+      ...book,
+      accounts: [...book.accounts, account(second, "Second")],
+      memberships: [...book.memberships, member(second)],
+    };
+    const signIns = [...input.signIns, signIn(second)];
+
+    it.each([
+      { name: "a backup", spareBack: 1, secondBack: 3, next: spare, back: 1 },
+      { name: "a primary before a backup", spareBack: 2, secondBack: 2, next: second, back: 2 },
+    ])("names $name that is back before this one's reset", ({ spareBack, secondBack, ...then }) => {
+      const readings = [
+        used(home, 40, at(120)),
+        used(spare, 100, at(spareBack)),
+        used(second, 100, at(secondBack)),
+      ];
+      const line = { _tag: "nextBack", accountKey: then.next, at: at(then.back) };
+      const result = menu({ book: pool, signIns, readings });
+      expect(result.bottomLine).toEqual(line);
+      expect(result.details.afterThat).toEqual(line);
+      const later = planPoolTurn({
+        ...input,
+        book: pool,
+        signIns,
+        readings: [used(home, 100, at(120)), ...readings.slice(1)],
+        now: at(then.back),
+      });
+      expect(later).toMatchObject({ _tag: "move", to: { accountKey: then.next } });
+    });
+
+    it.each([
+      { name: "this one is back first", own: 1, other: 3, status: "signedIn" },
+      { name: "the other is signed out", own: 120, other: 1, status: "signedOut" },
+      { name: "the other's sign-in is unchecked", own: 120, other: 1, status: "unknown" },
+    ] as const)("waits for this account when $name", ({ own, other, status }) => {
+      const result = menu({
+        signIns: [signIn(home), signIn(spare, status)],
+        readings: [used(home, 40, at(own)), used(spare, 100, at(other))],
+      });
+      expect(result.bottomLine).toEqual({ _tag: "waitsAfterThis", accountKey: home });
+    });
   });
 
   it("keeps a temporarily blocked pick but shows where the turn runs", () => {

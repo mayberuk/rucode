@@ -149,6 +149,7 @@ export const accountPoolCopy = {
     backTo: (account: string, time: string) => msg`Back to ${{ account }}, ${{ time }}.`,
     onlySignedIn: (account: string) => msg`Only ${{ account }} is signed in here.`,
     next: (account: string) => msg`Next is ${{ account }}.`,
+    nextBack: (account: string, time: string) => msg`Next is ${{ account }}, back ${{ time }}.`,
     waitsAfterThis: (account: string) =>
       msg`When ${{ account }} runs out, this thread waits for it.`,
     orderWithBackup: msg(

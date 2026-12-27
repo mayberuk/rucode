@@ -311,13 +311,46 @@ it.each([
     from: "thread",
     poolSource: "Chosen for this thread",
   },
-] as const)("shows what follows and where the pool came from (pinned: $pinned)", (expected) => {
+  {
+    pinned: false,
+    homeUsedUp: true,
+    afterThat: "Next is Home Claude, back Wed.",
+    afterThatNote: null,
+    accountState: null,
+    from: "thread",
+    poolSource: "Chosen for this thread",
+  },
+] as const)("shows $afterThat after a turn (pinned: $pinned)", (expected) => {
   const homeKey = AccountKey.make("home");
   const accountKey = AccountKey.make("spare");
   const source = AccountPoolKey.make("old-team");
   const poolId = AccountPoolKey.make("new-team");
   const environmentId = EnvironmentId.make("studio");
   const stamp = { at: 0, by: environmentId };
+  const homeBack = DateTime.makeUnsafe(now + 3_600_000);
+  const reading = (key: AccountKey, usedPercent: number, resetsAt: DateTime.Utc) => ({
+    accountKey: key,
+    providerInstanceIds: [ProviderInstanceId.make(key)],
+    activeSessions: 0,
+    lastReadingAt: DateTime.makeUnsafe(now),
+    limitedUntil: null,
+    windows: [
+      {
+        windowId: "seven_day",
+        kind: "weekly" as const,
+        label: "Week",
+        usedPercent,
+        resetsAt,
+        windowDurationMins: 10080,
+        observedAt: DateTime.makeUnsafe(now),
+        stale: false,
+        pointsPerHour: null,
+        pace: null,
+        runsOutAt: null,
+        unusedAtResetPercent: null,
+      },
+    ],
+  });
   const settings = { owner: "personal", keep: DEFAULT_KEEP, switchAutomatically: true, stamp };
   expect(
     threadDetailsAccount(
@@ -384,14 +417,23 @@ it.each([
           eligibleForAutomatic: true,
           checkedAt: DateTime.makeUnsafe(now),
         })),
-        readings: [],
+        readings:
+          "homeUsedUp" in expected
+            ? [
+                reading(homeKey, 100, homeBack),
+                reading(accountKey, 40, DateTime.makeUnsafe(now + 86_400_000)),
+              ]
+            : [],
         turnedOff: new Set(),
         withoutModel: new Set(),
         withoutMemory: new Set(),
         now: DateTime.makeUnsafe(now),
       },
       "Studio",
-      () => "",
+      (at) => {
+        expect(at).toEqual(homeBack);
+        return "Wed";
+      },
       () => "Unknown account",
     ),
   ).toEqual({

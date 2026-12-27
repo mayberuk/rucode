@@ -11457,6 +11457,7 @@
   "dcdd8f2d4f72d485": ["Zurück zu ", ["account"], ": ", ["time"], "."],
   "58c0db74273542fe": ["Hier ist nur ", ["account"], " angemeldet."],
   "f6b99549dd3eebdb": ["Als Nächstes ", ["account"], "."],
+  "3c972008da5bcd46": ["Als Nächstes ", ["account"], ", wieder verfügbar: ", ["time"], "."],
   "118a3cea5a9a86a6": ["Wenn ", ["account"], " aufgebraucht ist, wartet dieser Thread darauf."],
   "b5bc94419d014756": ["Bleibt auf ", ["account"], ", bis ", ["percent"], " % übrig sind, dann Automatisch."],
   "2f6bf7755411668f": ["Läuft mit ", ["account"], ", bis ", ["percent"], " % übrig sind, dann ", ["next"], "."],

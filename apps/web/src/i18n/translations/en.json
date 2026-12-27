@@ -10689,6 +10689,7 @@
   "dcdd8f2d4f72d485": ["Back to ", ["account"], ", ", ["time"], "."],
   "58c0db74273542fe": ["Only ", ["account"], " is signed in here."],
   "f6b99549dd3eebdb": ["Next is ", ["account"], "."],
+  "3c972008da5bcd46": ["Next is ", ["account"], ", back ", ["time"], "."],
   "118a3cea5a9a86a6": ["When ", ["account"], " runs out, this thread waits for it."],
   "b5bc94419d014756": ["Stays on ", ["account"], " until ", ["percent"], "% is left, then Automatic."],
   "2f6bf7755411668f": ["Runs on ", ["account"], " until ", ["percent"], "% is left, then ", ["next"], "."],

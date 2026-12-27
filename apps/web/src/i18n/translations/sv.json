@@ -10951,6 +10951,7 @@
   "dcdd8f2d4f72d485": ["Tillbaka till ", ["account"], " ", ["time"], "."],
   "58c0db74273542fe": ["Bara ", ["account"], " är inloggat här."],
   "f6b99549dd3eebdb": ["Nästa är ", ["account"], "."],
+  "3c972008da5bcd46": ["Nästa är ", ["account"], ", tillbaka ", ["time"], "."],
   "118a3cea5a9a86a6": ["När ", ["account"], " tar slut väntar den här tråden på det."],
   "b5bc94419d014756": ["Stannar på ", ["account"], " tills ", ["percent"], " % är kvar, sedan Automatiskt."],
   "2f6bf7755411668f": ["Körs med ", ["account"], " tills ", ["percent"], " % är kvar, sedan ", ["next"], "."],

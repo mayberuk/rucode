@@ -11908,6 +11908,7 @@
   "dcdd8f2d4f72d485": ["Powrót do konta ", ["account"], ": ", ["time"], "."],
   "58c0db74273542fe": ["Tutaj zalogowane jest tylko konto ", ["account"], "."],
   "f6b99549dd3eebdb": ["Następne konto: ", ["account"], "."],
+  "3c972008da5bcd46": ["Następne konto: ", ["account"], ", wraca ", ["time"], "."],
   "118a3cea5a9a86a6": ["Gdy limit konta ", ["account"], " się wyczerpie, ten wątek na nie poczeka."],
   "b5bc94419d014756": ["Zostaje na koncie ", ["account"], ", aż zostanie ", ["percent"], "%, potem Automatycznie."],
   "2f6bf7755411668f": ["Działa na koncie ", ["account"], ", aż zostanie ", ["percent"], "%, potem ", ["next"], "."],

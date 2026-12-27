@@ -11294,6 +11294,7 @@
   "dcdd8f2d4f72d485": ["Retour sur ", ["account"], " : ", ["time"], "."],
   "58c0db74273542fe": ["Seul ", ["account"], " est connecté ici."],
   "f6b99549dd3eebdb": ["Ensuite, ", ["account"], "."],
+  "3c972008da5bcd46": ["Ensuite, ", ["account"], ", de retour à ", ["time"], "."],
   "118a3cea5a9a86a6": ["Quand ", ["account"], " sera épuisé, ce fil l’attendra."],
   "b5bc94419d014756": ["Reste sur ", ["account"], " jusqu’à ce qu’il reste ", ["percent"], " %, puis Automatique."],
   "2f6bf7755411668f": ["Utilise ", ["account"], " jusqu’à ce qu’il reste ", ["percent"], " %, puis ", ["next"], "."],

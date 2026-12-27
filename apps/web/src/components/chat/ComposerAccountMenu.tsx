@@ -110,6 +110,8 @@ function bottomText(
       return line.at ? m(copy.menu.backTo(account, time(line.at))) : m(copy.menu.next(account));
     case "onlySignedIn":
       return m(copy.menu.onlySignedIn(account));
+    case "nextBack":
+      return m(copy.menu.nextBack(account, time(line.at)));
     case "waitsAfterThis":
       return m(copy.menu.waitsAfterThis(account));
   }

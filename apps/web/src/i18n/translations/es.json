@@ -11222,6 +11222,7 @@
   "dcdd8f2d4f72d485": ["Vuelve a ", ["account"], ": ", ["time"], "."],
   "58c0db74273542fe": ["Aquí solo ", ["account"], " tiene la sesión iniciada."],
   "f6b99549dd3eebdb": ["Sigue ", ["account"], "."],
+  "3c972008da5bcd46": ["Sigue ", ["account"], ", disponible de nuevo: ", ["time"], "."],
   "118a3cea5a9a86a6": ["Cuando ", ["account"], " se agote, este hilo la esperará."],
   "b5bc94419d014756": ["Se queda en ", ["account"], " hasta que quede un ", ["percent"], " %, después Automático."],
   "2f6bf7755411668f": ["Usa ", ["account"], " hasta que quede un ", ["percent"], " %, después ", ["next"], "."],

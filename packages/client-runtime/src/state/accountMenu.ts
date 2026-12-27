@@ -120,8 +120,41 @@ function outsideCandidates(input: PoolTurnInput, accounts: readonly PoolBookAcco
   });
 }
 
-function followingAccount(
+/** The planner's pick once `current` is used up, when it comes back before `current` does. */
+function backBeforeCurrent(
+  input: PoolTurnInput,
   members: readonly PoolCandidate[],
+  current: PoolCandidate | undefined,
+) {
+  const until = current?.limit?.resetsAt;
+  if (!current || !until) return null;
+  const times = members
+    .flatMap(({ accountKey, backAt }) =>
+      backAt && accountKey !== current.accountKey && DateTime.isLessThan(backAt, until)
+        ? [backAt]
+        : [],
+    )
+    .sort(DateTime.Order);
+  for (const at of times) {
+    const plan = planPoolTurn({
+      ...input,
+      now: at,
+      currentAccountKey: current.accountKey,
+      thread: { ...input.thread, accountChoice: { _tag: "automatic" } },
+      backgroundWork: false,
+      midTurnLimit: { alreadyMoved: false, until },
+    });
+    if (plan._tag === "move") {
+      return { _tag: "nextBack", accountKey: plan.to.accountKey, at } as const;
+    }
+  }
+  return null;
+}
+
+function followingAccount(
+  input: PoolTurnInput,
+  members: readonly PoolCandidate[],
+  outside: readonly PoolCandidate[],
   key: AccountKey | null,
   switches: boolean,
 ) {
@@ -141,6 +174,9 @@ function followingAccount(
       }
     }
     if (next) return { _tag: "next", accountKey: next.accountKey } as const;
+    const current = [...members, ...outside].find((row) => row.accountKey === key);
+    const returning = backBeforeCurrent(input, members, current);
+    if (returning) return returning;
   }
   return { _tag: "waitsAfterThis", accountKey: key } as const;
 }
@@ -244,7 +280,9 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   const rows = sections.flatMap((section) => section.rows);
   const pinnedRow = rows.find((row) => row.mark === "pinned");
   const afterThat = followingAccount(
+    input,
     members,
+    outside,
     selected,
     choice._tag !== "pinned" && (pool?.settings.switchAutomatically ?? true),
   );

@@ -11179,6 +11179,7 @@
   "dcdd8f2d4f72d485": ["Volta para ", ["account"], ": ", ["time"], "."],
   "58c0db74273542fe": ["Só ", ["account"], " está conectada aqui."],
   "f6b99549dd3eebdb": ["Próxima conta: ", ["account"], "."],
+  "3c972008da5bcd46": ["Próxima conta: ", ["account"], ", volta em ", ["time"], "."],
   "118a3cea5a9a86a6": ["Quando ", ["account"], " esgotar, esta conversa vai esperar por ela."],
   "b5bc94419d014756": ["Fica em ", ["account"], " até restar ", ["percent"], "%, depois Automático."],
   "2f6bf7755411668f": ["Usa ", ["account"], " até restar ", ["percent"], "%, depois ", ["next"], "."],
