@@ -31,9 +31,7 @@ import {
 import { act } from "../../test/render";
 
 await installFakeDriver();
-const { finishTestAfter, loadRoutes, openApp } = await import("../../test/openApp");
-// "/" redirects to a new draft.
-await loadRoutes("/", "/draft/new");
+const { finishTestAfter, openApp } = await import("../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 const { readEnvironment } = await import("~/state/environments");

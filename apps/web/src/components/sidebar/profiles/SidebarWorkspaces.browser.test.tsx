@@ -33,7 +33,7 @@ import {
 import { ACTIVE_PROFILE_STORAGE_KEY } from "./activeProfile";
 
 await installFakeDriver();
-const { openApp } = await import("../../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { environmentPresentations } = await import("~/state/presentation");
@@ -101,6 +101,7 @@ async function openWorkspaces(
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY);
   const uiState = useUiStateStore.getState();
   stack.defer(() => useUiStateStore.setState(uiState));
