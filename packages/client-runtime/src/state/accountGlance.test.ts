@@ -33,7 +33,6 @@ import {
   accountGlance,
   accountReadingsOf,
   accountSwitchView,
-  boundInstanceIds,
   combineAccountSnapshots,
   uniformAutomaticSwitching,
 } from "./accountGlance.ts";
@@ -728,14 +727,6 @@ describe("uniformAutomaticSwitching", () => {
     { values: [off, on], expected: null },
   ])("reads $expected", ({ values, expected }) => {
     expect(uniformAutomaticSwitching(values)).toBe(expected);
-  });
-});
-
-describe("boundInstanceIds", () => {
-  it("names every instance an account is signed in on", () => {
-    expect(boundInstanceIds(mockFleet)).toEqual(
-      new Set(["main", "spare", "work", "pro", "plus"].map(instance)),
-    );
   });
 });
 

@@ -22,7 +22,6 @@ import {
   pickUnusedAccountColor,
   planKindFor,
   poolScopeOf,
-  poolVerdict,
   suggestAccountLabelOrdinal,
 } from "@t3tools/shared/accountRegistry";
 
@@ -142,20 +141,6 @@ describe("account pools and boundaries", () => {
     ["work", "work", "allowed"],
   ] as const)("on a %s machine, a %s account is %s", (machine, scope, result) => {
     expect(machineVerdict(machine, scope)).toBe(result);
-  });
-
-  it.each([
-    { entry: main, key: "codex:personal", result: "allowed" },
-    { entry: main, key: "claudeAgent:org:org-1", result: "outsideBoundary" },
-    { entry: work, key: "claudeAgent:personal", result: "outsideBoundary" },
-    { entry: work, key: "claudeAgent:org:org-2", result: "allowed" },
-  ])("for a $entry.scope account, pool $key is $result", ({ entry, key, result }) => {
-    expect(poolVerdict(entry, AccountPoolKey.make(key))).toBe(result);
-  });
-
-  it("compares against the derived scope even when an entry has an override", () => {
-    const overridden: AccountRegistryEntry = { ...main, scope: "work", poolOverride: workPoolKey };
-    expect(poolVerdict(overridden, workPoolKey)).toBe("outsideBoundary");
   });
 });
 

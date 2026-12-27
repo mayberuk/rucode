@@ -357,12 +357,6 @@ export function accountGlance(input: {
   });
 }
 
-export function boundInstanceIds(fleet: AccountFleet): ReadonlySet<ProviderInstanceId> {
-  return new Set(
-    fleet.accounts.flatMap((account) => account.signIns.map((signIn) => signIn.instanceId)),
-  );
-}
-
 interface SwitchParty {
   readonly accountKey: AccountKey;
   readonly label: AccountLabel | null;
