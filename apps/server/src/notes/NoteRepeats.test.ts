@@ -1009,6 +1009,28 @@ it.layer(layer)("NoteRepeats", (it) => {
         }),
     );
 
+    it.effect.each([1, 2])(
+      "after step %i keeps the helper's not-seen when the next comparison names nothing to try",
+      (stopAfter) =>
+        Effect.gen(function* () {
+          let tryIt: string | null = LOOK;
+          const app = yield* setup({
+            compare: () => Effect.sync(() => same(tryIt)),
+            finds: Effect.succeed("not-seen"),
+          });
+          const report = yield* app.reported(REPORT, yield* app.fixed(FIXED));
+          const before = yield* app.startServer(stopAfter);
+          yield* before.stopped;
+
+          tryIt = null;
+          yield* (yield* app.startServer()).finish;
+
+          expect(app.started()).toEqual([]);
+          expect((yield* app.notes.get(report.key)).repeatOf?.state).toBe("unclear");
+          expect(app.helpers()).toHaveLength(1);
+        }),
+    );
+
     it.effect.each<{
       name: string;
       meanwhile?: NotesDriver.NotePatch;

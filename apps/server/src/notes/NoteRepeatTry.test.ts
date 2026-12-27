@@ -178,11 +178,12 @@ const setup = Effect.fn("setup")(function* (
     NodeCrypto.layerSecureRandom,
     ServerSettings.layerTest({ threadRecapModelSelection: model }),
   );
-  const service = yield* NoteRepeatTry.NoteRepeatTry.pipe(
-    Effect.provide(NoteRepeatTry.layer.pipe(Layer.provide(deps))),
-  );
+  const [service, settings] = yield* Effect.all([
+    NoteRepeatTry.NoteRepeatTry,
+    ServerSettings.ServerSettingsService,
+  ]).pipe(Effect.provide(NoteRepeatTry.layer.pipe(Layer.provideMerge(deps))));
   return {
-    run: (changes: Partial<typeof input> = {}) =>
+    run: (changes: Partial<Parameters<NoteRepeatTry.NoteRepeatTry["Service"]["run"]>[0]> = {}) =>
       service
         .run({ ...input, ...changes })
         .pipe(
@@ -198,6 +199,7 @@ const setup = Effect.fn("setup")(function* (
     acts,
     logs,
     helper,
+    settings,
     waiting: Deferred.await(waiting),
   };
 });
@@ -255,6 +257,53 @@ it.layer(layer)("NoteRepeatTry", (it) => {
       expect(yield* app.run()).toBe("could-not-try");
       expect(app.launches).toEqual([]);
       expect(app.acts).toEqual([]);
+    }),
+  );
+
+  it.effect("reads the existing helper's answer after the recap model switches to Codex", () =>
+    Effect.gen(function* () {
+      const app = yield* setup();
+      const interrupted = yield* Effect.forkChild(app.run());
+      yield* app.waiting;
+      yield* Fiber.interrupt(interrupted);
+      app.helper.ending = answers("not-seen");
+      yield* app.settings.updateSettings({ threadRecapModelSelection: light.codex });
+
+      expect(yield* app.run()).toBe("not-seen");
+      expect(app.launches).toHaveLength(1);
+      expect(app.acts).toEqual([{ "thread.archive": app.launches[0]!.threadId }]);
+    }),
+  );
+
+  it.effect("fails when the answer of a helper left before a restart cannot be read", () =>
+    Effect.gen(function* () {
+      const app = yield* setup();
+      const interrupted = yield* Effect.forkChild(app.run());
+      yield* app.waiting;
+      yield* Fiber.interrupt(interrupted);
+      app.helper.ending = "cannot be waited for";
+
+      expect(yield* Effect.flip(app.run({ tryIt: null, projectId: null }))).toMatchObject({
+        reason: "failed",
+      });
+      app.helper.ending = answers("not-seen");
+      expect(yield* app.run({ tryIt: null, projectId: null })).toBe("not-seen");
+      expect(app.launches).toHaveLength(1);
+    }),
+  );
+
+  it.effect("fails when a helper left before a restart gives no answer in time", () =>
+    Effect.gen(function* () {
+      const app = yield* setup();
+      const interrupted = yield* Effect.forkChild(app.run());
+      yield* app.waiting;
+      yield* Fiber.interrupt(interrupted);
+
+      const running = yield* Effect.forkChild(Effect.flip(app.run()), { startImmediately: true });
+      yield* TestClock.adjust("10 minutes");
+      expect(yield* Fiber.join(running)).toMatchObject({ reason: "failed" });
+      app.helper.ending = "times out";
+      expect(yield* app.run()).toBe("could-not-try");
     }),
   );
 
@@ -349,14 +398,13 @@ it.layer(layer)("NoteRepeatTry", (it) => {
         app.helper.ending = answers("not-seen");
         expect(yield* app.run()).toBe("not-seen");
         yield* app.run({ key: "2026-11-30-other" });
-        const [first, again, other] = app.launches.map(
-          ({ threadId, commandId, initialMessage }) => ({
-            threadId,
-            commandId,
-            messageId: initialMessage?.messageId,
-          }),
-        );
-        expect(again).toEqual(first);
+        expect(app.launches).toHaveLength(2);
+        const [first, other] = app.launches;
+        expect(app.waits.map(({ threadId }) => threadId)).toEqual([
+          first?.threadId,
+          first?.threadId,
+          other?.threadId,
+        ]);
         expect(other?.threadId).not.toBe(first?.threadId);
         expect(other?.commandId).not.toBe(first?.commandId);
         expect(app.acts).toEqual([
