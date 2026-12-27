@@ -234,26 +234,6 @@ function AddToAccountsWizard({
     return transition({ ...current, sequence: failed }, { _tag: "retry" });
   }
 
-  const advance = useStableCallback(function advanceSequence(current: Run): void {
-    const next = current.sequence;
-    if (work.current.closed) return;
-    if (next._tag === "done") {
-      setRun(current);
-      return;
-    }
-    const { environmentId } = next.mode;
-    if (!available.has(environmentId) || !manageable.has(environmentId)) {
-      const failed = transition(current, { _tag: "registryFailed", reason: "probeFailed" });
-      advanceSequence({
-        ...current,
-        sequence: transition({ ...current, sequence: failed }, { _tag: "skip" }),
-        offline: new Set([...current.offline, environmentId]),
-      });
-      return;
-    }
-    void prepareMachine(current, environmentId);
-  });
-
   async function prepareMachine(current: Run, environmentId: EnvironmentId) {
     if (work.current.busy || work.current.closed) return;
     work.current.busy = true;
@@ -282,6 +262,26 @@ function AddToAccountsWizard({
       view: { kind: "signIn", instanceId },
     });
   }
+
+  const advance = useStableCallback(function advanceSequence(current: Run): void {
+    const next = current.sequence;
+    if (work.current.closed) return;
+    if (next._tag === "done") {
+      setRun(current);
+      return;
+    }
+    const { environmentId } = next.mode;
+    if (!available.has(environmentId) || !manageable.has(environmentId)) {
+      const failed = transition(current, { _tag: "registryFailed", reason: "probeFailed" });
+      advanceSequence({
+        ...current,
+        sequence: transition({ ...current, sequence: failed }, { _tag: "skip" }),
+        offline: new Set([...current.offline, environmentId]),
+      });
+      return;
+    }
+    void prepareMachine(current, environmentId);
+  });
 
   async function readMachine(environmentId: EnvironmentId) {
     return Effect.runPromiseExit(

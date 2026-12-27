@@ -197,7 +197,7 @@ function BackupRow({
   const m = useMessages();
   const { disabled } = display;
   const { setNodeRef, isOver } = useDroppable({ id: row.accountKey });
-  const drag = useDraggable({ id: row.accountKey, disabled });
+  const { setNodeRef: setHandleRef, listeners } = useDraggable({ id: row.accountKey, disabled });
   return (
     <div
       ref={setNodeRef}
@@ -207,8 +207,8 @@ function BackupRow({
       )}
     >
       <span
-        ref={drag.setNodeRef}
-        {...drag.listeners}
+        ref={setHandleRef}
+        {...listeners}
         className="flex h-9 cursor-grab touch-none items-center text-foreground/80"
       >
         <GripVerticalIcon aria-hidden className="size-4" />

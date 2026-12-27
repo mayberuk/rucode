@@ -300,8 +300,15 @@ export function PoolCanvas({ display }: { display: Display }) {
   const { nodes, pools, height } = sceneLayout(display, size.height);
   const fitted = fitCanvasView({ x: 0, y: 0, width, height }, size);
   const view = manual ?? { ...fitted, y: Math.max(CANVAS.poolGap, fitted.y) };
-  const zoom = (factor: number, anchor = { x: size.width / 2, y: size.height / 2 }) =>
-    setManual(zoomFleetView(view, factor, anchor, fitted.scale));
+  const zoom = (factor: number, anchor?: { x: number; y: number }) =>
+    setManual(
+      zoomFleetView(
+        view,
+        factor,
+        anchor ?? { x: size.width / 2, y: size.height / 2 },
+        fitted.scale,
+      ),
+    );
   const wheel = useEffectEvent((e: WheelEvent) => {
     if (!canvas) return;
     e.preventDefault();
