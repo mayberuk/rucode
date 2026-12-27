@@ -155,13 +155,23 @@ export function openAssistantCitation(
   navigate: ReturnType<typeof useNavigate>,
   citation: AssistantCitation,
   parentThreadId: ThreadId | null,
+  onCoordinatorRoute = false,
 ) {
   const threadRef = scopeThreadRef(citation.environmentId, citation.threadId);
   if (revealThreadPopout(threadRef)) {
     showThreadPopoutCitation(threadRef, { citation, activation: randomUUID() });
     return;
   }
-  void navigate(assistantCitationNavigation(citation, parentThreadId));
+  const target = assistantCitationNavigation(citation, parentThreadId);
+  void navigate(
+    onCoordinatorRoute
+      ? {
+          ...target,
+          to: "/coordinator/$environmentId",
+          params: { environmentId: citation.environmentId },
+        }
+      : target,
+  );
 }
 
 /**

@@ -199,12 +199,14 @@ it.effect("records both question formats with the run's completion time", () =>
           text: "Keep the existing name?",
           kind: "needs-your-call",
           runId: completion(1).id,
+          messageId: MessageId.make(`${completion(1).id}:answer`),
           firstAskedAt: completion(1).completedAt,
         }),
         expect.objectContaining({
           text: "Ship this on Friday?",
           kind: "just-confirm",
           runId: completion(1).id,
+          messageId: MessageId.make(`${completion(1).id}:answer`),
           firstAskedAt: completion(1).completedAt,
         }),
       ]),
@@ -246,7 +248,7 @@ it.effect("keeps the person's questions through an agent's run, until the overse
       threadId,
       overseenByThreadId: coordinator,
       waitingCalls: [],
-      closedOnCards: [],
+      settledQuestions: [],
     });
     const overseen = yield* completeRun(3, "Done.", fromAgent);
     expect(overseen.overseenByThreadId).toBe(coordinator);

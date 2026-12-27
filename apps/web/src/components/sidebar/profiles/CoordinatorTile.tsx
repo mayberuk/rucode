@@ -18,12 +18,11 @@ import { useId, type ReactNode } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
-import { textDirection } from "~/textDirection";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorFeed } from "../../coordinator/coordinatorView.logic";
 import { Button, InlineButton } from "../../ui/button";
-import { useAskWords } from "./AskLine";
+import { AskWords, useAskWords } from "./AskLine";
 import { LivePillBadge } from "./LivePillBadge";
 
 export interface CoordinatorTileProps {
@@ -47,6 +46,8 @@ export interface CoordinatorTileProps {
   /** The id of the `DriverFoldList` the fold button controls. */
   readonly driverListId: string;
   readonly onToggleDrivers: () => void;
+  /** Opens the coordinator's chat at the message that asks, when that is known. */
+  readonly onOpenAsk?: (() => void) | undefined;
   readonly onOpenWorkspaceSettings: () => void;
 }
 
@@ -81,16 +82,22 @@ function Line({ className, children }: { className?: string; children: ReactNode
   return <span className={cn("flex min-w-0 items-center gap-1.5", className)}>{children}</span>;
 }
 
-function Question({ ask, nowMs }: { ask: ThreadAsk; nowMs: number }) {
+function Question({
+  ask,
+  nowMs,
+  onOpen,
+}: {
+  ask: ThreadAsk;
+  nowMs: number;
+  onOpen: (() => void) | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const words = useAskWords(ask);
   return (
     <>
       <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
-      <span className="min-w-0 truncate text-sidebar-foreground" dir={textDirection(words)}>
-        {words}
-      </span>
+      <AskWords text={words} onOpen={onOpen} />
       {ask.more > 0 ? <span className="shrink-0">{gt`+${{ count: ask.more }} more`}</span> : null}
       {ask.askedAt === null ? null : (
         <span className="ms-auto shrink-0 text-sidebar-foreground tabular-nums">
@@ -187,7 +194,7 @@ export function CoordinatorTile(props: CoordinatorTileProps) {
   } else if (ask !== null) {
     third = (
       <>
-        <Question ask={ask} nowMs={nowMs} />
+        <Question ask={ask} nowMs={nowMs} onOpen={props.onOpenAsk} />
         {offlineWords === null ? null : (
           <span className={cn("shrink-0", ask.askedAt === null && "ms-auto")}>{offlineWords}</span>
         )}

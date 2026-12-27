@@ -252,9 +252,9 @@ describe("resolveThreadAsk", () => {
         "08:05",
       ],
       [
-        "the line without its emphasis",
-        "All green.\n\n**Should I merge?**\n",
-        "Should I merge?",
+        "the line without its Markdown",
+        "All green.\n\n**Should I merge `main`?**\n",
+        "Should I merge main?",
         "08:05",
       ],
       ["no text when no line asks", "The build is green.", null, "08:00"],
@@ -267,6 +267,7 @@ describe("resolveThreadAsk", () => {
         text: expected,
         more: 0,
         askedAt: `2026-06-20T${askedAt}:00.000Z`,
+        ...(expected === null ? {} : { messageId: "message-1" }),
       });
     });
 
