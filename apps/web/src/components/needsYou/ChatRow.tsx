@@ -59,6 +59,10 @@ function useWaitingWords({ thread, ask, unlistedAsk, listedCount: count }: Waiti
       { one: "Its question is in the list above", other: "Its questions are in the list above" },
     )}`;
   }
+  // The chat can ask a listed question again in other words, which nothing here can tell apart.
+  if (count > 0 && ask.kind === "question" && unlistedAsk.text !== null) {
+    return gt`Its question is in the list above. In the chat it asks: “${{ question: unlistedAsk.text }}”`;
+  }
   if (ask.kind === "request") {
     return gt`${plural(
       { count: thread.pendingGuestMessageCount ?? 1 },

@@ -118,10 +118,21 @@ export function ConfirmBlock({
       />
     );
   }
-  return <ReadonlyConfirmBlock questions={section.questions} />;
+  return (
+    <ReadonlyConfirmBlock
+      questions={section.questions}
+      endedElsewhere={canAnswer && owner === null}
+    />
+  );
 }
 
-function ReadonlyConfirmBlock({ questions }: { questions: ReadonlyArray<ConfirmQuestion> }) {
+function ReadonlyConfirmBlock({
+  questions,
+  endedElsewhere,
+}: {
+  questions: ReadonlyArray<ConfirmQuestion>;
+  endedElsewhere: boolean;
+}) {
   const gt = useGT();
   return (
     <div
@@ -145,6 +156,9 @@ function ReadonlyConfirmBlock({ questions }: { questions: ReadonlyArray<ConfirmQ
           </div>
         </Fragment>
       ))}
+      {endedElsewhere ? (
+        <p className="ms-7 text-xs text-muted-foreground">{gt`No answer needed any more`}</p>
+      ) : null}
     </div>
   );
 }

@@ -822,6 +822,12 @@ describe("chats waiting for you", () => {
     await app.push(inbox({ questions: [question("q1", { ...card, source: "call" })] }));
     await expect.element(row("Fix retries", "What about work")).toBeVisible();
     await expect.element(row("Review retries", inList)).toBeVisible();
+    await app.push(
+      inbox({ questions: [question("q1", { ...card, source: "call", question: "Other words?" })] }),
+    );
+    await expect
+      .element(row("Review retries", `${inList}. In the chat it asks: “What about other`))
+      .toBeVisible();
 
     await app.push(inbox());
     await expect.element(main().getByText("What about other?")).toBeVisible();

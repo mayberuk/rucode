@@ -569,7 +569,7 @@ const RECORDING_MS = 10_000;
 
 /**
  * Whether the reply's questions ended without the person writing here, such as on a coordinator's
- * card. A message they type leaves the buttons, since it can be about something else.
+ * card. When the next message is theirs the buttons stay, since it can be about something else.
  */
 export function questionsEndedElsewhere(
   items: ReadonlyArray<OrchestrationV2TurnItem>,
