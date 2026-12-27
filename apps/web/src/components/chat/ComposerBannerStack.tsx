@@ -188,7 +188,7 @@ function NoticeCard({
           {item.icon}
         </ComposerBanner.Icon>
         {item.wrap ? (
-          <ComposerBanner.Content className="flex-col items-start gap-0 py-1 pe-1 whitespace-normal wrap-anywhere">
+          <ComposerBanner.Content className="flex-col items-start gap-0 py-1 pe-1 whitespace-normal wrap-break-word">
             <span dir="auto" className="max-w-full font-medium">
               {item.title}
             </span>

@@ -241,6 +241,8 @@ describe("threadAccountNotice", () => {
         wait: pinnedWait,
         actions: ["unpin"],
         useLast: null,
+        // The readings show room, so there is no limit to name.
+        blocked: null,
         // Unpinning would only land on the account already being waited for.
         unpinTo: null,
       },
@@ -336,7 +338,7 @@ describe("threadAccountNotice", () => {
         wait,
         actions,
         useLast: null,
-        ...(tag === "pinnedWait" && { unpinTo: null }),
+        ...(tag === "pinnedWait" && { unpinTo: null, blocked: null }),
       },
       waitingBox: { action: "queue", line, wait },
     });
@@ -353,7 +355,13 @@ describe("threadAccountNotice", () => {
       },
     ];
     const notice = threadAccountNotice({ ...long, currentAccountKey: spare, readings, thread });
-    expect(notice).toMatchObject({ banner: { _tag: "pinnedWait", unpinTo: home } });
+    expect(notice).toMatchObject({
+      banner: {
+        _tag: "pinnedWait",
+        unpinTo: home,
+        blocked: { limit: { kind: "session", leftPercent: 0, state: "reached" }, backAt: until },
+      },
+    });
   });
 });
 

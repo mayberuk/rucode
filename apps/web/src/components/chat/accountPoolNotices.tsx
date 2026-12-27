@@ -1,4 +1,5 @@
 import { threadAccountNotice } from "@t3tools/client-runtime/state/accountNotices";
+import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
 import type { AccountKey, AccountRunWait } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
@@ -9,6 +10,7 @@ import type { DraftAccount } from "../../composerDraftStore";
 import type { MessageResolver } from "../../i18n/messages";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { Button } from "../ui/button";
@@ -22,6 +24,7 @@ type Options = {
   pool: string;
   machine: string;
   disabled: boolean;
+  time: (at: DateTime.Utc) => string;
   chooseAccount: ReactNode;
   chooseModel?: ReactNode;
   onChange: (update: DraftAccount) => void;
@@ -80,7 +83,10 @@ export function accountPoolBannerItem(
     }
   };
   const description = () => {
-    if (banner._tag === "pinnedWait") return m(copy.waitingBox.reasons[banner.wait.reason]);
+    if (banner._tag === "pinnedWait")
+      return banner.blocked
+        ? accountLimitText(banner.blocked, options.time, m)
+        : m(copy.waitingBox.reasons[banner.wait.reason]);
     if (banner._tag !== "nextTurnMoves") return null;
     if (banner.shorten && onCompact && !disabled)
       return m(copy.banners.shortenWhy(name(banner.to)));
@@ -191,6 +197,7 @@ export function useAccountPoolNotice(
 ) {
   const m = useMessages();
   const gt = useGT();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   if (!account) return null;
   const { input, menu, error } = account;
   if (error)
@@ -221,6 +228,14 @@ export function useAccountPoolNotice(
     notice.banner,
     {
       ...account,
+      time: (at) =>
+        formatUpcomingTimestamp(
+          DateTime.formatIso(at),
+          timestampFormat,
+          DateTime.toEpochMillis(input.now),
+          undefined,
+          m,
+        ),
       onManage: (key) =>
         account.onManage(
           key ??

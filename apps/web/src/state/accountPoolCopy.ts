@@ -185,15 +185,12 @@ export const accountPoolCopy = {
       "The account whose week resets soonest runs first. Backup accounts run last.",
     ),
     switchingOff: msg("This pool does not switch accounts by itself."),
-
     pickedUntil: (account: string, percent: number) =>
       msg`Stays on ${{ account }} until ${{ percent }}% is left, then Automatic`,
     runsUntil: (account: string, percent: number, next: string) =>
       msg`Runs on ${{ account }} until ${{ percent }}% is left, then ${{ next }}`,
     runsThen: (account: string, next: string) => msg`Runs on ${{ account }}, then ${{ next }}`,
     nextTurnOn: (account: string) => msg`Next turn runs on ${{ account }}`,
-    pickUsesLast: (percent: number) =>
-      msg`Down to the amount it keeps. Pick it to use its last ${{ percent }}%.`,
     choosePool: msg("This thread will use the accounts in the pool you choose."),
     offline: msg("This machine is offline, so its account can’t be changed now."),
   },
@@ -326,7 +323,6 @@ export const accountPoolCopy = {
     machineDefault: (machine: string) => msg`${{ machine }} default`,
     projectDefault: msg("Project default"),
     parentPool: msg("From the parent thread"),
-
     threadPool: msg("Chosen for this thread"),
     whenDownTo: (account: string, percent: number) =>
       msg`When ${{ account }} is down to ${{ percent }}%`,

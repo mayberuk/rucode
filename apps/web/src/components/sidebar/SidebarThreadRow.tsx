@@ -845,10 +845,10 @@ function ThreadAccountWaitLabel({
   return (
     <span
       id={id}
-      className="inline-flex min-w-0 items-start gap-1 font-medium text-muted-foreground"
+      className="inline-flex min-w-0 items-start gap-1 py-0.5 font-medium text-muted-foreground"
     >
       <ClockIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-      <span dir="auto" className="min-w-0 text-pretty whitespace-normal wrap-anywhere">
+      <span dir="auto" className="min-w-0 text-pretty whitespace-normal wrap-break-word">
         {account === null
           ? m(
               thread.accountWait?.reason === "signedOut"
@@ -2480,6 +2480,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             <div
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip",
+                // As tall as the status slot's first line, so the two read as one line.
+                accountWaitStatus && "min-h-5",
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >

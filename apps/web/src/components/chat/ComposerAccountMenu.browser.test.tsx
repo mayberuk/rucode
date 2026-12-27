@@ -368,6 +368,47 @@ it("says the running order, how long a pick lasts and where each pool leads befo
     .toBeVisible();
 });
 
+it("fits long account and pool names in the phone sheet", async () => {
+  await page.viewport(390, 844);
+  const { view } = setup();
+  const [personal] = book.pools;
+  await using _screen = await render(
+    view({
+      book: {
+        ...book,
+        accounts: [
+          account(home, "Genevieve Okonkwo-Bright personal Max"),
+          account(spare, "Weekend experiments and open source work"),
+        ],
+        pools: [
+          {
+            ...personal!,
+            settings: { ...personal!.settings, name: "Northwind Research Platform shared seats" },
+          },
+          { ...personal!, id: office, settings: { ...personal!.settings, name: null } },
+        ],
+      },
+      readings: [reading(home, 100), reading(spare, 99)],
+    }),
+  );
+  await button(/Genevieve/).click();
+  await expect.element(page.getByText(/^Weekly limit reached, back /)).toBeVisible();
+  const sheet = page.getByRole("dialog").element();
+  const edge = sheet.getBoundingClientRect();
+  const outside = Array.from(sheet.querySelectorAll<HTMLElement>("span, p, button")).filter(
+    (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && (box.left < edge.left - 1 || box.right > edge.right + 1);
+    },
+  );
+  expect(outside).toEqual([]);
+  // A greyed-out row keeps its sentence under the name, not under the icon.
+  const left = (text: RegExp) => {
+    const element = page.getByRole("dialog").getByText(text).element();
+    return element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft);
+  };
+  expect(left(/^Weekly limit reached, back /)).toBeCloseTo(left(/^Genevieve.*Max$/), 0);
+});
 it("says that picking an account at its kept amount uses the rest, and sends that", async () => {
   const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   await using _screen = await render(
@@ -378,7 +419,7 @@ it("says that picking an account at its kept amount uses the rest, and sends tha
   );
   await button(/Spare/).click();
   await expect
-    .element(page.getByText("Down to the amount it keeps. Pick it to use its last 2%."))
+    .element(page.getByText(/^The pool keeps the last 2% of the week, back /))
     .toBeVisible();
   await button(/^Home/).click();
   expect(send.mock.calls).toEqual([

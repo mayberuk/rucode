@@ -206,7 +206,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     plan._tag === "wait" && plan.wait.reason === "emptyPool"
       ? null
       : (nextAccountKey ?? explicit?.accountKey ?? currentAccountKey);
-  const rowOf = ({ accountKey, instanceId, block, backAt, keep }: PoolCandidate) => {
+  const rowOf = ({ accountKey, instanceId, block, backAt, limit, keep }: PoolCandidate) => {
     const { settings, owner } = byKey.get(accountKey)!;
     return {
       accountKey,
@@ -217,6 +217,7 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
       percent: accountLeftPercent(input, accountKey),
       keep,
       backAt,
+      limit,
       mark:
         explicit?.accountKey === accountKey
           ? explicit._tag

@@ -1,4 +1,5 @@
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
 import type {
   AccountKey,
   AccountPoolKey,
@@ -342,6 +343,10 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                           },
                         }
                       : null;
+            const note =
+              row.reason === null || row.reason === "limited" || row.reason === "keepReached"
+                ? accountLimitText(row, time, m)
+                : m(copy.accountDetails.blocks[row.reason]);
             return (
               <div key={row.accountKey} className="flex items-center gap-1">
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -371,14 +376,12 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                             {m(copy.menu.nextTurn)}
                           </span>
                         ) : null}
+                        {row.selectable ? (
+                          <span className="text-xs font-normal text-foreground/85 tabular-nums">
+                            {note}
+                          </span>
+                        ) : null}
                       </span>
-                      {row.backAt || (row.selectable && row.percent !== null) ? (
-                        <span className="max-w-32 text-end text-xs font-normal text-foreground/85 tabular-nums">
-                          {row.backAt
-                            ? m(copy.accountDetails.back(time(row.backAt)))
-                            : m(copy.accountDetails.left(Math.round(row.percent!)))}
-                        </span>
-                      ) : null}
                       <span className="grid size-4 shrink-0 place-items-center">
                         {row.mark === "picked" ? (
                           <CheckIcon />
@@ -388,13 +391,12 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                       </span>
                     </span>
                   </Button>
-                  {row.reason ? (
-                    <span className="ps-8 pe-2 pb-1.5 text-xs text-foreground/85">
-                      {row.reason === "keepReached" && row.percent !== null && row.percent >= 0.5
-                        ? m(copy.menu.pickUsesLast(Math.round(row.percent)))
-                        : m(copy.accountDetails.blocks[row.reason])}
+                  {row.selectable ? null : (
+                    // Outside the button, so a disabled row does not dim why it is disabled.
+                    <span className="ps-9.5 pe-2 pb-1.5 text-xs text-foreground/85 tabular-nums">
+                      {note}
                     </span>
-                  ) : null}
+                  )}
                 </div>
                 {fix ? (
                   <Button size="xs" variant="outline" disabled={disabled} onClick={fix.run}>

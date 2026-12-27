@@ -1,5 +1,6 @@
 import "~/index.css";
 import { AccountKey, AccountPoolKey, EnvironmentId, type AccountRunWait } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { ComposerBannerStack } from "./ComposerBannerStack";
@@ -32,6 +33,7 @@ function setup(banner: Parameters<typeof accountPoolBannerItem>[0]) {
 
     onRetry,
     disabled: false,
+    time: () => "7:39 AM",
     chooseAccount: null,
   });
   return {
@@ -143,6 +145,29 @@ it("releases a waiting pin into Automatic", async () => {
   await expect.element(screen.getByText("This thread waits for Home")).toBeVisible();
   await screen.getByRole("button", { name: "Unpin" }).click();
   expect(onChange.mock.calls).toEqual([[{ choice: { _tag: "automatic" } }]]);
+});
+it("names the limit a pinned thread waits on and when it ends", async () => {
+  const { view } = setup({
+    ...waiting,
+    _tag: "pinnedWait",
+    actions: ["unpin"],
+    wait: { ...wait, canSpendKept: false, reason: "pinnedLimit" },
+    blocked: {
+      accountKey: home,
+      instanceId: null,
+      backup: false,
+      order: 0,
+      keep: { _tag: "percent", left: 2 },
+      block: "limited",
+      leftPercent: 40,
+      resetsAt: null,
+      backAt: DateTime.makeUnsafe("2026-12-26T17:00:00Z"),
+      limit: { kind: "session", leftPercent: 0, resetsAt: null, state: "reached" },
+      verified: true,
+    },
+  });
+  await using screen = await render(view);
+  await expect.element(screen.getByText("5-hour limit reached, back 7:39 AM")).toBeVisible();
 });
 it("offers sign in on the affected machine", async () => {
   const { view, onManage } = setup({

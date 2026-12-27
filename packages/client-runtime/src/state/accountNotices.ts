@@ -64,6 +64,15 @@ function unpinTarget(input: PoolTurnInput, pinned: AccountKey | null) {
   return plan._tag === "move" && plan.to.accountKey !== pinned ? plan.to.accountKey : null;
 }
 
+/** The pinned account's candidate when the readings show the limit it waits on. */
+function pinnedBlock(input: PoolTurnInput, wait: AccountRunWait, poolId: AccountPoolKey | null) {
+  if (wait.reason !== "pinnedLimit" || poolId === null) return null;
+  const row = poolCandidates({ ...input, poolId }).find(
+    (candidate) => candidate.accountKey === wait.accountKey,
+  );
+  return row?.limit && row.limit.state !== "open" ? row : null;
+}
+
 function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
   const [tag, actions] = waitBanners[wait.reason];
   const poolId = resolveThreadPool(input)?.poolId ?? null;
@@ -77,7 +86,10 @@ function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
       wait,
       actions,
       useLast: waitReserve(input, wait, poolId),
-      ...(tag === "pinnedWait" && { unpinTo: unpinTarget(input, wait.accountKey) }),
+      ...(tag === "pinnedWait" && {
+        unpinTo: unpinTarget(input, wait.accountKey),
+        blocked: pinnedBlock(input, wait, poolId),
+      }),
     },
     waitingBox: {
       action: "queue",
