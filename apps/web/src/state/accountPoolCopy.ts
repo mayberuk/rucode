@@ -120,6 +120,12 @@ export const accountPoolCopy = {
     shortenAndMove: msg("Shorten and move"),
     moveWithoutShortening: msg("Move without shortening"),
   },
+  handoffCard: {
+    account: (account: string) => msg`The agent asks to continue it on ${{ account }}.`,
+    unnamedAccount: msg("The agent asks to continue it on a specific account."),
+    pool: (pool: string) => msg`The agent asks to continue it in the pool ${{ pool }}.`,
+    unnamedPool: msg("The agent asks to continue it in a specific pool."),
+  },
   firstOpen: {
     notice: msg("Your accounts are now in pools. Nothing was signed out."),
     undo: msg("Undo"),

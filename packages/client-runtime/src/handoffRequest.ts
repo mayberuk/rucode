@@ -1,6 +1,7 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type {
+  AccountPoolBook,
   AuthMcpClientAccess,
   EnvironmentId,
   OrchestrationV2TurnItem,
@@ -18,6 +19,21 @@ export type HandoffRequestDisplay =
   /** Inherited by a fork: only the thread that asked can move. */
   | { readonly kind: "pending-elsewhere"; readonly label: string }
   | { readonly kind: "answered"; readonly accepted: boolean; readonly label: string };
+
+/** The account or pool the agent asked for; `name` is null when this book cannot name it. */
+export function handoffRequestedAccount(
+  item: Pick<HandoffRequestItem, "requestedAccount">,
+  book: AccountPoolBook | undefined,
+): { readonly kind: "account" | "pool"; readonly name: string | null } | null {
+  const { accountKey, poolId } = item.requestedAccount ?? {};
+  if (accountKey !== undefined) {
+    const account = book?.accounts.find((row) => row.key === accountKey);
+    return { kind: "account", name: account?.settings.name ?? null };
+  }
+  if (poolId === undefined) return null;
+  const pool = book?.pools.find((row) => row.id === poolId);
+  return { kind: "pool", name: pool?.settings.name ?? null };
+}
 
 export function handoffRequestDisplay(
   item: Pick<HandoffRequestItem, "handoffStatus" | "acceptedLabel">,
