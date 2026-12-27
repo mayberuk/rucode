@@ -1054,6 +1054,35 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
   }),
 );
 
+it.effect("does not call a later time passed when a launch without one is retried", () =>
+  Effect.gen(function* () {
+    const { projectId, built, call } = yield* clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      realLaunch: true,
+      launched: [],
+      callerThread: launcherThread,
+      coordinatorStore: true,
+    });
+    const launch = (driverDoneBy: string) =>
+      call("t3_thread_launch", {
+        title: "Driver",
+        projectId,
+        clientRequestId: "driver-retry-later",
+        modelSelection: launcherThread.modelSelection,
+        driverDoneBy,
+      });
+    yield* Effect.gen(function* () {
+      yield* launch("1970-01-01T00:00:00.000Z");
+      yield* TestClock.adjust("1 hour");
+      const repeated = (yield* launch(expectedTime)).at(-1)?.result;
+      expect(repeated).toHaveProperty(
+        "launchRecord.notDoneReason",
+        "This call repeated an earlier launch, whose record stays as it was.",
+      );
+    }).pipe(Effect.provideContext(built));
+  }),
+);
+
 it.effect.each([{ provider: "claudeAgent" }, { provider: "codex" }])(
   "a $provider driver for an approved plan records the time and joins the launcher's group",
   ({ provider }) =>

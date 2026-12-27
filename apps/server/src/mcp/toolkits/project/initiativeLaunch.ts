@@ -149,7 +149,7 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
           .pipe(Effect.orElseSucceed(() => undefined));
         if (launcher === null || launcher?.deletedAt != null)
           notDone.push("The launching thread is not on this machine, so it will not sleep.");
-        else if (record.doneBy == null)
+        else if (doneBy === undefined && record.doneBy == null)
           notDone.push(
             "The time given has passed, so the launching thread sleeps until this thread has been quiet for a day.",
           );

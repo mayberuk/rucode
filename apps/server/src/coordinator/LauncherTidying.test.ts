@@ -1335,7 +1335,7 @@ it.effect("sleeps until the expected time and wakes once, whatever the driver do
     const { state, commands, publish, launch } = yield* launching({
       ...timedWorking,
       drivers: [
-        [driverA, driverShell(driverA, { latestRunStartedAt: null, status: "queued" })],
+        [driverA, driverShell(driverA)],
         [driverB, driverShell(driverB, { latestRunStartedAt: at(5 * HOUR) })],
       ],
     });
@@ -1637,5 +1637,91 @@ it.effect("does not let a driver that never started override another's expected 
       ],
     });
     expect(commands).toEqual([timedSnooze]);
+  }),
+);
+
+const driverC = ThreadId.make("driver-c");
+const timedAndUntimed = {
+  facts: [timedLaunch(driverA, inThreeHours), launchFact(driverB)],
+  drivers: [
+    [driverA, driverShell(driverA)],
+    [driverB, driverShell(driverB)],
+  ],
+} satisfies LauncherSetup;
+
+it.effect.each<{ name: string; third: Partial<OrchestrationV2ThreadShell> }>([
+  { name: "never started", third: { latestRunStartedAt: null, status: "failed" } },
+  { name: "has ended", third: { settledOverride: "settled" } },
+])("does not sleep longer for a driver that $name once the timed driver is settled", ({ third }) =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      facts: [...timedAndUntimed.facts, launchFact(driverC)],
+      drivers: [
+        ...timedAndUntimed.drivers,
+        [driverC, driverShell(driverC, { latestRunCompletedAt: at(2 * HOUR), ...third })],
+      ],
+      startedAt: start + 2 * HOUR,
+    });
+    expect(commands).toEqual([firstSnooze]);
+    state.drivers.set(driverA, driverShell(driverA, { settledOverride: "settled" }));
+    yield* publish(driverEnded(driverA, "thread.settled"));
+    expect(commands).toEqual([firstSnooze]);
+  }),
+);
+
+it.effect("stays awake for a timed driver until it has started, also when a start fails", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching({
+      ...timedWorking,
+      drivers: [[driverA, driverShell(driverA, { latestRunStartedAt: null, status: "preparing" })]],
+    });
+    expect(commands).toEqual([]);
+    state.drivers.set(
+      driverA,
+      driverShell(driverA, { latestRunStartedAt: null, status: "failed" }),
+    );
+    yield* publish(runUpdated(driverA, 0));
+    expect(commands).toEqual([]);
+    state.drivers.set(driverA, driverShell(driverA));
+    yield* publish(runUpdated(driverA, MINUTE));
+    expect(commands).toEqual([timedSnooze]);
+  }),
+);
+
+it.effect.each([
+  { name: "under a day", quietSince: at(0), expected: [firstSnooze] },
+  { name: "over a day", quietSince: at(-2 * DAY), expected: [] },
+])("keeps a passed time as it is next to a driver quiet for $name", ({ quietSince, expected }) =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: timedAndUntimed.facts,
+      drivers: [
+        [driverA, driverShell(driverA, { latestRunCompletedAt: at(3 * HOUR) })],
+        [
+          driverB,
+          driverShell(driverB, {
+            latestRunRequestedAt: quietSince,
+            latestRunStartedAt: quietSince,
+          }),
+        ],
+      ],
+      startedAt: start + 4 * HOUR,
+    });
+    expect(commands).toEqual(expected);
+  }),
+);
+
+it.effect("sleeps past the expected time while a driver without one is still working", () =>
+  Effect.gen(function* () {
+    const { state, commands, publish } = yield* launching(timedAndUntimed);
+    yield* TestClock.adjust(2 * HOUR);
+    state.drivers.set(driverB, driverShell(driverB, { latestRunCompletedAt: at(2 * HOUR) }));
+    yield* publish(runUpdated(driverB, 2 * HOUR));
+    const later = [firstSnooze, launcherSnooze("2026-12-14T12:00:00.000Z")];
+    expect(commands).toEqual(later);
+    yield* TestClock.adjust(DAY - 1);
+    expect(commands).toEqual(later);
+    yield* TestClock.adjust(1);
+    expect(commands).toEqual([...later, launcherUnsnooze]);
   }),
 );
