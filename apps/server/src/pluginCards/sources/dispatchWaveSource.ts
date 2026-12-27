@@ -64,7 +64,7 @@ const CLOCK_TICKS_PER_SECOND = 100;
 const PID_REUSE_SLACK_MS = 5_000;
 /** A process that dies writes no event, so a loop that says it works is looked at again this often. */
 const LOOP_CHECK = Duration.minutes(1);
-const TRAILS_MAX = 128;
+const RECENT_TRAILS_MAX = 128;
 const TRAIL_ROWS_MAX = 200;
 const MAX_GATE_LOG_BYTES = 256 * 1024;
 const WAVE_VERBS = new Set(["run", "gate", "wait", "settle", "status"]);
@@ -223,6 +223,27 @@ const withinLimit = (rows: ReadonlyArray<FixLoopTrailRow>) => {
   return rows.toSpliced(rows.indexOf(drop), 1);
 };
 
+const hasOpenTrailDecision = (rows: ReadonlyArray<FixLoopTrailRow>) => {
+  const lastLoopIndex = rows.findLastIndex(isFixLoopRow);
+  const last = rows[lastLoopIndex];
+  if (last?.event !== "fixloop-settled" || last.state !== "stuck" || !last.decision) return false;
+
+  const decision = rows.findLast(
+    (row) =>
+      (row.event === "decision-raised" || row.event === "decision-resolved") &&
+      row.id === last.decision,
+  );
+  if (decision?.event === "decision-resolved") return false;
+
+  const gate = rows
+    .slice(lastLoopIndex + 1)
+    .findLast(
+      (row) =>
+        row.event === "gate-settled" && (row.outcome === "passed" || row.outcome === "failed"),
+    );
+  return gate?.event !== "gate-settled" || gate.outcome !== "passed";
+};
+
 export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* () {
   const path = yield* Path.Path;
   const feedPath = runFeedPath(yield* HostProcess.Environment, yield* HostProcess.HomeDirectory);
@@ -347,6 +368,7 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
   });
 
   const trails = new Map<string, StepTrail>();
+  const recentTrails = new Set<string>();
   const trailKey = (step: StepIdentity) => openedKey({ ...step, dir: path.resolve(step.dir) });
 
   const livenessOf = Effect.fnUntraced(function* (
@@ -468,11 +490,19 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
             working: false,
           };
           if (row.event === "gate-settled" && !trail.rows.some(isFixLoopRow)) continue;
-          trails.delete(key);
-          if (endedClean(row)) continue;
+          recentTrails.delete(key);
+          if (endedClean(row)) {
+            trails.delete(key);
+            continue;
+          }
           trail.rows = withinLimit([...trail.rows, row]);
           trails.set(key, trail);
-          if (trails.size > TRAILS_MAX) trails.delete(trails.keys().next().value!);
+          if (!hasOpenTrailDecision(trail.rows)) recentTrails.add(key);
+          if (recentTrails.size > RECENT_TRAILS_MAX) {
+            const oldest = recentTrails.values().next().value!;
+            recentTrails.delete(oldest);
+            trails.delete(oldest);
+          }
           continue;
         }
         if (row.event === "run-settled") {
@@ -481,7 +511,10 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
           }
           continue;
         }
-        if (previous?.run !== row.run) trails.delete(key);
+        if (previous?.run !== row.run) {
+          trails.delete(key);
+          recentTrails.delete(key);
+        }
         if (previous !== undefined && previous.run !== row.run) {
           rememberedThreads.delete(runIdKey(previous));
           unmappedRuns.delete(runIdKey(previous));

@@ -527,7 +527,7 @@ it.each(["light", "dark"])(
     await expect
       .element(
         screen.getByText(
-          "You can give it one more try, have the driver take over, or let the fixer change the other file and try again.",
+          "You can give it one more try, have the driver take over, or try once more after the driver gives the fixer access to the other file.",
           { exact: false },
         ),
       )
@@ -543,6 +543,46 @@ it.each(["light", "dark"])(
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
   },
 );
+
+it("explains that the fixer stopped when there is no fault description", async () => {
+  using _view = setup(inbox());
+  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "" }] };
+  await using screen = await render(card(value));
+  await expect
+    .element(
+      screen.getByText(
+        "The fixer couldn’t finish. You can give it one more try or have the driver take over.",
+        { exact: true },
+      ),
+    )
+    .toBeVisible();
+});
+
+it("shows the fault and answer link without a partial list of unfamiliar choices", async () => {
+  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "The ticket list is hidden" }] };
+  using _view = setup(
+    inbox([
+      {
+        ...question,
+        options: [
+          ...question.options,
+          { key: "unknown", label: "Run the internal recovery command" },
+        ],
+      },
+    ]),
+  );
+  await using screen = await render(card(value));
+  await expect
+    .element(
+      screen.getByText("The fixer couldn’t clear “The ticket list is hidden”.", { exact: true }),
+    )
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("You can");
+  expect(screen.container.textContent).not.toContain("Run the internal recovery command");
+  await expect
+    .element(screen.getByRole("link", { name: "Answer in Needs you" }))
+    .toHaveAttribute("href", "/needs-you");
+});
 
 it.each([
   ["try-again", "You picked “Try again”"],

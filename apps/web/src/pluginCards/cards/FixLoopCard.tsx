@@ -51,7 +51,7 @@ const PICK_LABELS = new Map<string, string>([
 const ANSWER_CHOICES = new Map<string, string>([
   ["try-again", msg("give it one more try")],
   ["take-over", msg("have the driver take over")],
-  ["widen", msg("let the fixer change the other file and try again")],
+  ["widen", msg("try once more after the driver gives the fixer access to the other file")],
 ]);
 
 const MOMENT_LABELS = {

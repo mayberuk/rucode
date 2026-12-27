@@ -13932,7 +13932,7 @@
   "44b04de0f4d55a39": "Permitir que altere o outro arquivo",
   "3ff674f848f696fd": "tentar mais uma vez",
   "735528b56fb7f437": "deixar que o executor assuma",
-  "9e67897094845124": "permitir que o agente altere o outro arquivo e tente de novo",
+  "1a3d5e6ea6f311ac": "tentar mais uma vez depois que o executor der ao agente acesso ao outro arquivo",
   "5469e7f2fd433369": "Coordenador consultado",
   "a233fdc30821b81c": "O executor está corrigindo o problema",
   "3f6086eb13c27776": "A correção parou. Ela continua quando o executor a reiniciar.",
