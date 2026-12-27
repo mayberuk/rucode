@@ -88,7 +88,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswer?: AnswerList
     }
     if (refused?.reason === "nowhere-to-answer") {
       if (question.threads.length === 0) {
-        return gt`This can't be saved from here, and no chat is listed for it.`;
+        return gt`No chat can take this answer yet. Make one chat Chief, then answer again.`;
       }
       return closing
         ? gt`This can't be closed from here. Tell the agent in its chat.`

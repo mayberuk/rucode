@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -25,6 +25,19 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import type { InboxReadyItem } from "./useQuestionInbox";
 
+/** One line for each version, however many places have it. */
+function installs(copies: InboxReadyItem["installedOn"]) {
+  const lines = new Map<string, { copy: string; checked: boolean; places: Array<string> }>();
+  for (const { checked, item, place, version } of copies) {
+    const copy = version === null ? item : `${item} ${version}`;
+    const key = `${checked}:${copy}`;
+    const line = lines.get(key) ?? { copy, checked, places: [] };
+    line.places.push(place);
+    lines.set(key, line);
+  }
+  return [...lines.values()];
+}
+
 export function ReadyRow(props: {
   item: InboxReadyItem;
   projectTitle: string | null;
@@ -38,6 +51,7 @@ export function ReadyRow(props: {
   const { item } = props;
   const { environmentId, threadId } = item;
   const gt = useGT();
+  const list = new Intl.ListFormat(useLocale(), { type: "conjunction" });
   const navigate = useNavigate();
   const openLink = useOpenLink(null);
   const threadRef = scopeThreadRef(environmentId, threadId);
@@ -134,13 +148,13 @@ export function ReadyRow(props: {
         ) : null}
         {item.installedOn.length > 0 ? (
           <ul className="space-y-1 text-muted-foreground text-xs">
-            {item.installedOn.map(({ item: name, place, version, checked }) => {
-              const copy = version === null ? name : `${name} ${version}`;
+            {installs(item.installedOn).map(({ copy, checked, places }) => {
+              const where = list.format(places);
               return (
-                <li key={`${place}:${name}`} className="wrap-anywhere">
+                <li key={`${checked}:${copy}`} className="wrap-anywhere">
                   {checked
-                    ? gt`${{ copy }} is installed on ${{ place }}.`
-                    : gt`${{ copy }} should already be on ${{ place }}. Nobody has checked.`}
+                    ? gt`Installed on ${{ where }}: ${{ copy }}`
+                    : gt`Should be on ${{ where }}: ${{ copy }}. Nobody has checked.`}
                 </li>
               );
             })}
@@ -180,10 +194,15 @@ export function ReadyRow(props: {
             {gt`It stays here until you answer. “It works” takes it off the list, “It doesn't work” opens its chat.`}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:gap-y-0">
-          <InlineButton tone="muted" touchTarget="padded" onClick={openThread}>
-            <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-            <span className="truncate">{gt`Open chat: ${{ name: item.threadTitle }}`}</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs pointer-coarse:-mx-1.5 pointer-coarse:-my-2 pointer-coarse:gap-y-0">
+          <InlineButton
+            tone="muted"
+            touchTarget="padded"
+            className="min-w-0 shrink"
+            onClick={openThread}
+          >
+            <MessageSquareIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+            <span className="truncate">{gt`Open chat “${{ name: item.threadTitle }}”`}</span>
           </InlineButton>
           {link !== null && page === null ? (
             <InlineButton tone="muted" touchTarget="padded" onClick={() => openIt(link)}>

@@ -204,6 +204,7 @@ const questionItem = (
           ...(command === null ? {} : { command }),
         };
       }),
+    ...(question.decision === null ? {} : { final: true }),
     protected: question.protected !== null,
     estimateUsd: question.estimateUsd,
     raisedAt: question.raisedAt,

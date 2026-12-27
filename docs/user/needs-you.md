@@ -37,11 +37,11 @@ finish a piece of work.
 
 ## Answer
 
-Choose an answer, or press its number. The next question opens by itself, and takes numbers once you
-open it yourself, so a key pressed twice answers only one. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
+Choose an answer, or press its number while the question has the focus. The next question opens by
+itself, and takes numbers once you open it yourself, so a key pressed twice answers only one. **Suggested** marks the one the agent would pick. If the question asks you to judge something, open that first
 with the button above the answers. Choose **Close without answering** if it no longer matters: nothing is picked, not even the answer it would have chosen by itself. An answer
 goes to the thread that asked. For a thread a coordinator oversees, or a Codex thread, it is posted in Chief's
-chat and passed on. While an answer is held, **Undo** shows the seconds left. Your last answer stays in
+chat and passed on. While an answer is held, **Undo** shows the seconds left. A question whose answer can't be undone says so before you choose. Your last answer stays in
 its place until you leave the page.
 
 If the question was already closed with another answer, a short correction follows yours in the
@@ -70,7 +70,7 @@ the thread that asked. If your yes can't be used, the list says why, and you can
 A thread reports here once its work is merged and installed, with how to try it. A report is
 refused while a linked pull request is still open.
 
-**Is installed on** means the version was checked. **Should already be on** means only the thread's word.
+**Installed on** means the version was checked. **Should be on** means only the thread's word.
 
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.

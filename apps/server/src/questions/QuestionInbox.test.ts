@@ -461,6 +461,7 @@ it.effect(
               { key: "yes", label: "Buy it" },
               { key: "no", label: "Do not buy" },
             ],
+            final: true,
             protected: true,
             estimateUsd: 12.5,
             raisedAt: "2026-03-08T12:00:00Z",

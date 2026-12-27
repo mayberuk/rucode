@@ -43,6 +43,8 @@ export const QuestionInboxItem = Schema.Struct({
   waitsFor: Schema.optionalKey(Fact),
   /** An older dispatch wrote this step for agents, so show only which work it belongs to. */
   agentNotes: Schema.optionalKey(Schema.Boolean),
+  /** An answer is recorded at once, so it cannot be undone. */
+  final: Schema.optionalKey(Schema.Boolean),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,

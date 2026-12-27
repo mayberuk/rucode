@@ -282,7 +282,7 @@ function Questions(props: {
       );
     }
     return (
-      <li key={key} data-question={question.id} data-inbox-item={key}>
+      <li key={key} data-question={question.id} data-inbox-item={key} className="group/item">
         <QuestionRow
           question={question}
           environmentName={inbox.multiple ? inbox.name(question.environmentId) : null}

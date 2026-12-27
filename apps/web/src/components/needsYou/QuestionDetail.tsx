@@ -3,7 +3,7 @@ import type { ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -26,10 +26,16 @@ import type { InboxQuestion } from "./useQuestionInbox";
 const TYPES_OR_CHOOSES =
   "input, textarea, select, [contenteditable='true'], [role=menu], [role=dialog], [role=listbox]";
 
-function useDigits(count: number, press: (index: number) => void) {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener while a question can be answered by number
+/** Number keys work while the focus is in the item, so a stray key elsewhere never answers. */
+function useDigits(
+  list: RefObject<HTMLElement | null>,
+  count: number,
+  press: (index: number) => void,
+) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a keydown listener on the item while its question can be answered by number
   useEffect(() => {
-    if (count === 0) return;
+    const item = list.current?.closest<HTMLElement>("[data-inbox-item]");
+    if (count === 0 || !item) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -39,9 +45,9 @@ function useDigits(count: number, press: (index: number) => void) {
       event.preventDefault();
       press(index);
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [count, press]);
+    item.addEventListener("keydown", onKeyDown);
+    return () => item.removeEventListener("keydown", onKeyDown);
+  }, [list, count, press]);
 }
 
 function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digits: boolean }) {
@@ -55,7 +61,8 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
     setPressed(option.key);
     if (option.command === undefined) answer.answer(option.key);
   };
-  useDigits(props.digits ? options.length : 0, press);
+  const list = useRef<HTMLUListElement>(null);
+  useDigits(list, props.digits ? options.length : 0, press);
   const chosen = options.find(({ key, command }) => key === pressed && command !== undefined);
 
   return (
@@ -65,7 +72,7 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
           {gt`For safety, this answer is given in a terminal. Choose one to get its command.`}
         </p>
       ) : null}
-      <ul className="space-y-2 px-3">
+      <ul ref={list} className="space-y-2 px-3">
         {options.map((option, index) => (
           <li key={option.key}>
             <Button
@@ -97,9 +104,11 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               ) : chosen === option ? (
                 <CheckIcon aria-hidden className="size-4 shrink-0" />
               ) : props.digits ? (
-                <Kbd variant="inherit" aria-hidden className="shrink-0 pointer-coarse:hidden">
-                  {index + 1}
-                </Kbd>
+                <span className="invisible shrink-0 group-focus-within/item:visible pointer-coarse:hidden">
+                  <Kbd variant="inherit" aria-hidden>
+                    {index + 1}
+                  </Kbd>
+                </span>
               ) : null}
             </Button>
           </li>
@@ -172,16 +181,22 @@ export function QuestionDetail(props: {
       <InlineButton
         tone="muted"
         touchTarget="padded"
+        className="min-w-0 shrink"
         onClick={() => void navigate({ to: "/board", search: { environmentId, slug } })}
       >
-        <SquareKanbanIcon aria-hidden className="me-1 size-3.5" />
-        <span className="truncate">{gt`Open board: ${{ name: question.initiative ?? slug }}`}</span>
+        <SquareKanbanIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+        <span className="truncate">{gt`Open board “${{ name: question.initiative ?? slug }}”`}</span>
       </InlineButton>
     ) : null
   ) : count === 1 ? (
-    <InlineButton tone="muted" touchTarget="padded" onClick={() => openThread(thread.threadId)}>
-      <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
-      <span className="truncate">{gt`Open chat: ${{ name: thread.title }}`}</span>
+    <InlineButton
+      tone="muted"
+      touchTarget="padded"
+      className="min-w-0 shrink"
+      onClick={() => openThread(thread.threadId)}
+    >
+      <MessageSquareIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+      <span className="truncate">{gt`Open chat “${{ name: thread.title }}”`}</span>
     </InlineButton>
   ) : (
     <Menu>
@@ -303,16 +318,20 @@ export function QuestionDetail(props: {
           )}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 text-muted-foreground text-xs pointer-coarse:gap-y-0 pointer-coarse:px-1.5">
-        {later ? null : (
-          <span className="min-w-0 wrap-anywhere max-sm:basis-full pointer-coarse:px-1.5">
-            {silence}
-          </span>
-        )}
+      {later ? null : (
+        <p className="px-3 text-muted-foreground text-xs wrap-anywhere">
+          {question.final && answers === "shown"
+            ? `${silence} ${gt`An answer can't be undone.`}`
+            : silence}
+        </p>
+      )}
+      <div className="flex items-center gap-x-4 px-3 text-muted-foreground text-xs pointer-coarse:-mt-2 pointer-coarse:gap-x-1 pointer-coarse:px-1.5">
         {source}
-        {props.environmentName ? <span>{props.environmentName}</span> : null}
+        {props.environmentName ? (
+          <span className="min-w-0 truncate">{props.environmentName}</span>
+        ) : null}
         {answer.readOnly ? null : (
-          <span className="ms-auto flex flex-wrap items-center gap-x-4 pointer-coarse:gap-x-1">
+          <span className="ms-auto flex shrink-0 items-center gap-x-4 pointer-coarse:gap-x-1">
             {answers === "folded" ? (
               <InlineButton tone="muted" touchTarget="padded" onClick={answerEarly}>
                 {gt`Answer it early`}

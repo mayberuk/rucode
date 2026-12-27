@@ -546,6 +546,11 @@ describe("a question row", () => {
     const order = [...pageRoot().querySelectorAll<HTMLElement>("[data-question]")];
     expect(order.map((item) => item.dataset.question)).toEqual(["soon", "q1", "q2"]);
 
+    // A key pressed outside the question answers nothing.
+    await act(() => (row("Should we merge q1?").element() as HTMLElement).focus());
+    await userEvent.keyboard("2");
+    expect(app.calls.answer).toEqual([]);
+
     await act(() => (row("Should we merge soon?").element() as HTMLElement).focus());
     await userEvent.keyboard("2");
 
@@ -581,11 +586,15 @@ describe("a question row", () => {
             open: { url: "https://example.test/preview", label: "Open the preview" },
             options: [{ key: "yes", label: "Ship it", effect: "It goes into the next release." }],
             wouldPick: "yes",
+            final: true,
           }),
         ],
       }),
     );
     await expect.element(text("Only you can judge how it looks.")).toBeVisible();
+    await expect
+      .element(text("Nothing is decided until you answer. An answer can't be undone."))
+      .toBeVisible();
     await expect.element(button("Open the preview")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: /^Ship it.*Suggested.*It goes into the next/ }))
@@ -766,7 +775,7 @@ describe("ready to try", () => {
       .poll(() => dispatchedCommands().filter((command) => command.type === "thread.unsettle"))
       .toMatchObject([{ threadId: WORK, reason: "user" }]);
 
-    await userEvent.click(button("Open chat: Title of thread-work"));
+    await userEvent.click(button("Open chat “Title of thread-work”"));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
   });
 
@@ -778,19 +787,18 @@ describe("ready to try", () => {
             installedOn: [
               { item: "dispatch", place: "devbox", version: "2.1", checked: true },
               { item: "dispatch", place: "laptop", version: "2.1", checked: false },
+              { item: "dispatch", place: "server", version: "2.1", checked: true },
               { item: "gitty", place: "laptop", version: null, checked: false },
             ],
           }),
         ],
       }),
     );
-    await expect.element(text("dispatch 2.1 is installed on devbox.")).toBeVisible();
+    await expect.element(text("Installed on devbox and server: dispatch 2.1")).toBeVisible();
     await expect
-      .element(text("dispatch 2.1 should already be on laptop. Nobody has checked."))
+      .element(text("Should be on laptop: dispatch 2.1. Nobody has checked."))
       .toBeVisible();
-    await expect
-      .element(text("gitty should already be on laptop. Nobody has checked."))
-      .toBeVisible();
+    await expect.element(text("Should be on laptop: gitty. Nobody has checked.")).toBeVisible();
   });
 
   it("names the pull requests it could not check", async () => {
@@ -879,7 +887,7 @@ describe("ready to try", () => {
     await userEvent.click(page.getByRole("button", { name: "Older 1" }));
 
     await userEvent.click(row("Change from thread-old"));
-    await expect.element(button("Open chat: Title of thread-old")).toBeVisible();
+    await expect.element(button("Open chat “Title of thread-old”")).toBeVisible();
     await expect.element(button("It works")).not.toBeInTheDocument();
     expect(app.calls.older).toBe(1);
   });
