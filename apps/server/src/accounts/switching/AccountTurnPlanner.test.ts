@@ -2606,120 +2606,221 @@ it.effect.each([
   );
 });
 
-it.effect("a pinned thread's message waits for the job on its old account, then moves once", () =>
-  withPlanner(layerFor({ readings: [reading(mainKey, 10, 10), reading(spareKey, 10, 10)] }), () => {
-    let sweep: Effect.Effect<void> = Effect.die("The resume worker has not registered its sweep");
-    return Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const events = yield* EventSink.EventSinkV2;
-      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
-      const send = (id: string) =>
-        orchestrator.dispatch({
-          ...by,
-          type: "message.dispatch",
-          commandId: CommandId.make(id),
-          messageId: MessageId.make(id),
-          text: id,
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-        });
-      const jobs = (pendingBackgroundTasks: ReadonlyArray<{ taskId: string; kind: "command" }>) =>
-        Effect.gen(function* () {
-          const [providerThread] = (yield* orchestrator.getThreadProjection(threadId))
-            .providerThreads;
-          yield* events.write({
-            events: [
-              {
-                id: EventId.make(`event:jobs:${pendingBackgroundTasks.length}`),
-                type: "provider-thread.updated",
-                threadId,
-                occurredAt: now,
-                payload: { ...providerThread!, pendingBackgroundTasks },
-              },
-            ],
+it.effect.each([
+  { name: "after a finished turn", limited: false },
+  { name: "after a turn that used up the old account", limited: true },
+])(
+  "a pinned thread's message waits for the old account's jobs and their wake $name",
+  ({ limited }) =>
+    withPlanner(
+      layerFor({ readings: [reading(mainKey, 10, 10), reading(spareKey, 10, 10)] }),
+      () => {
+        let sweep: Effect.Effect<void> = Effect.die(
+          "The resume worker has not registered its sweep",
+        );
+        return Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const events = yield* EventSink.EventSinkV2;
+          const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+          const send = (id: string) =>
+            orchestrator.dispatch({
+              ...by,
+              type: "message.dispatch",
+              commandId: CommandId.make(id),
+              messageId: MessageId.make(id),
+              text: id,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+          const runOf = (messageId: string) =>
+            Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) =>
+              runs.find((run) => run.userMessageId === messageId)!,
+            );
+          const stateOf = (messageId: string) =>
+            Effect.map(
+              runOf(messageId),
+              (run) => [run.status, run.providerInstanceId, run.accountWait?.reason] as const,
+            );
+          const end = (messageId: string, status: "completed" | "failed" = "completed") =>
+            Effect.gen(function* () {
+              const run = yield* runOf(messageId);
+              yield* events.write({
+                events: [
+                  {
+                    id: EventId.make(`event:ended:${messageId}`),
+                    type: "run.updated",
+                    threadId,
+                    runId: run.id,
+                    occurredAt: now,
+                    payload: { ...run, status, completedAt: now },
+                  },
+                ],
+              });
+            });
+          const jobs = (...taskIds: ReadonlyArray<string>) =>
+            Effect.gen(function* () {
+              const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+              const old = providerThreads.find(
+                (entry) => entry.providerInstanceId === mainInstance,
+              )!;
+              yield* events.write({
+                events: [
+                  {
+                    id: EventId.make(`event:jobs:${taskIds.join()}`),
+                    type: "provider-thread.updated",
+                    threadId,
+                    occurredAt: now,
+                    payload: {
+                      ...old,
+                      pendingBackgroundTasks: taskIds.map((taskId) => ({
+                        taskId,
+                        kind: "command",
+                      })),
+                    },
+                  },
+                ],
+              });
+            });
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.create",
+            commandId: CommandId.make("create"),
+            projectId: workProject,
+            title: "Pinned",
+            modelSelection: selection(mainInstance),
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: "/project",
           });
-        });
-      const runs = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
-        projection.runs.map((run) => [run.status, run.providerInstanceId, run.accountWait?.reason]),
-      );
-      yield* orchestrator.dispatch({
-        ...by,
-        type: "thread.create",
-        commandId: CommandId.make("create"),
-        projectId: workProject,
-        title: "Pinned",
-        modelSelection: selection(mainInstance),
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: "/project",
-      });
-      yield* orchestrator.dispatch({
-        ...by,
-        type: "thread.account-choice.set",
-        commandId: CommandId.make("pick"),
-        choice: { _tag: "picked", accountKey: mainKey },
-      });
-      yield* send("first");
-      const [first] = (yield* orchestrator.getThreadProjection(threadId)).runs;
-      yield* events.write({
-        events: [
-          {
-            id: EventId.make("event:first-completed"),
-            type: "run.updated",
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.account-choice.set",
+            commandId: CommandId.make("pick"),
+            choice: { _tag: "picked", accountKey: mainKey },
+          });
+          yield* send("first");
+          if (limited) {
+            const first = yield* runOf("first");
+            yield* events.write({
+              events: [
+                {
+                  id: EventId.make("event:limit"),
+                  type: "turn-item.updated",
+                  threadId,
+                  occurredAt: now,
+                  payload: {
+                    id: TurnItemId.make("item:limit"),
+                    threadId,
+                    runId: first.id,
+                    nodeId: first.rootNodeId,
+                    providerThreadId: null,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 50,
+                    status: "failed",
+                    title: "Usage limit reached",
+                    startedAt: now,
+                    completedAt: now,
+                    updatedAt: now,
+                    type: "error",
+                    failure: {
+                      class: "usage_limit",
+                      message: "Plan limit reached.",
+                      code: "usageLimitExceeded",
+                      retryable: null,
+                    },
+                  },
+                },
+              ],
+            });
+          }
+          yield* end("first", limited ? "failed" : "completed");
+          yield* jobs("build", "tests");
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "thread.account-choice.set",
+            commandId: CommandId.make("pin"),
+            choice: pinnedToSpare,
+          });
+          yield* send("second");
+          yield* sweep;
+          const waiting = ["queued", mainInstance, "backgroundWork"] as const;
+          assert.deepEqual(yield* stateOf("second"), waiting);
+
+          // The adapter keeps a finished job listed until the run that delivers its output starts.
+          yield* TestClock.adjust("1 minute");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("wake"),
             threadId,
-            runId: first!.id,
-            occurredAt: now,
-            payload: { ...first!, status: "completed", completedAt: now },
-          },
-        ],
-      });
-      yield* jobs([{ taskId: "dev-server", kind: "command" }]);
-      yield* orchestrator.dispatch({
-        ...by,
-        type: "thread.account-choice.set",
-        commandId: CommandId.make("pin"),
-        choice: pinnedToSpare,
-      });
+            messageId: MessageId.make("wake"),
+            text: "Background activity updated",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "updated",
+              summary: "Background activity updated",
+            },
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "provider",
+          });
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("wake"), ["starting", mainInstance, undefined]);
+          yield* jobs("tests");
+          yield* end("wake");
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("second"), waiting);
 
-      yield* send("second");
-      yield* sweep;
-      const ran = ["completed", mainInstance, undefined];
-      assert.deepEqual(yield* runs, [ran, ["queued", mainInstance, "backgroundWork"]]);
-
-      yield* jobs([]);
-      yield* sweep;
-      yield* sweep;
-      assert.deepEqual(yield* runs, [ran, ["starting", spareInstance, undefined]]);
-      const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
-      assert.lengthOf(
-        turnItems.filter((item) => item.type === "account_switch"),
-        1,
-      );
-    }).pipe(
-      Effect.provide(
-        UsageLimitRecoveryWorker.layer.pipe(
-          Layer.provide(
-            Layer.succeed(Scheduler.Scheduler, {
-              register: <E, R>(_: string, work: Effect.Effect<void, E, R>) =>
-                Effect.map(Effect.context<R>(), (context) => {
-                  sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+          yield* jobs();
+          yield* sweep;
+          if (limited) {
+            // The turn the limit stopped goes on first.
+            const { runs } = yield* orchestrator.getThreadProjection(threadId);
+            const continued = runs.find((run) => run.usageLimitContinuationOfRunId !== undefined)!;
+            assert.deepEqual(
+              [continued.status, continued.providerInstanceId],
+              ["starting", spareInstance],
+            );
+            yield* end(continued.userMessageId);
+          }
+          yield* sweep;
+          yield* sweep;
+          assert.deepEqual(yield* stateOf("second"), ["starting", spareInstance, undefined]);
+          const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
+          const moves = turnItems.flatMap((item) =>
+            item.type === "account_switch" ? [item.runId] : [],
+          );
+          assert.lengthOf(moves, limited ? 2 : 1);
+          assert.lengthOf(new Set(moves), moves.length);
+          assert.include(moves, (yield* runOf("second")).id);
+        }).pipe(
+          Effect.provide(
+            UsageLimitRecoveryWorker.layer.pipe(
+              Layer.provide(
+                Layer.succeed(Scheduler.Scheduler, {
+                  register: <E, R>(_: string, work: Effect.Effect<void, E, R>) =>
+                    Effect.map(Effect.context<R>(), (context) => {
+                      sweep = work.pipe(Effect.provideContext(context), Effect.orDie);
+                    }),
                 }),
-            }),
-          ),
-          Layer.provide(ServerSettings.layerTest()),
-          Layer.provideMerge(
-            ProviderReplayHarness.layerWithRegistry(
-              { name: "account-turn-planner" },
-              ProviderAdapterRegistry.layerFromAdapters([
-                adapterFor(mainInstance),
-                adapterFor(spareInstance),
-              ]),
-              { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+              ),
+              Layer.provide(ServerSettings.layerTest()),
+              Layer.provideMerge(
+                ProviderReplayHarness.layerWithRegistry(
+                  { name: "account-turn-planner" },
+                  ProviderAdapterRegistry.layerFromAdapters([
+                    adapterFor(mainInstance),
+                    adapterFor(spareInstance),
+                  ]),
+                  { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }),
+        );
+      },
+    ),
 );

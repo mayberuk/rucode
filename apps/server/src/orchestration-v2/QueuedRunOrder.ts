@@ -6,6 +6,8 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
+
 // Stored queue positions only order runs within one of these lanes; nothing keeps them comparable
 // across lanes, so each lane is ordered by itself.
 const LANES = ["completion", "notification", "message"] as const;
@@ -27,11 +29,30 @@ export function isAutomaticCompletionRun(
   );
 }
 
+/** Finished work stays listed until its wake starts, so a run waiting for it can't hold the wake. */
+export function wakeEndsQueuedWait(
+  { runs, messages }: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+  wake: OrchestrationV2Run,
+): boolean {
+  return (
+    runs.some((run) => run.status === "queued" && run.accountWait?.reason === "backgroundWork") &&
+    messages.some(
+      ({ id, ...rest }) => id === wake.userMessageId && isBufferedProviderNotification(rest),
+    )
+  );
+}
+
 export function queuedRunsInDeliveryOrder(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ): ReadonlyArray<OrchestrationV2Run> {
   const queued = projection.runs.filter((run) => run.status === "queued");
   if (queued.length < 2) return queued;
+  const wakes = queued.filter((run) => wakeEndsQueuedWait(projection, run));
+  if (wakes.length > 0) {
+    return [wakes, queued.filter((run) => !wakes.includes(run))].flatMap((runs) =>
+      queuedRunsInDeliveryOrder({ ...projection, runs }),
+    );
+  }
 
   const queuedIds = new Set(queued.map((run) => run.userMessageId));
   const laneByMessageId = new Map<MessageId, (typeof LANES)[number]>();

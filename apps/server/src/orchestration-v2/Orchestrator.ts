@@ -298,7 +298,11 @@ import { BackgroundCompactions } from "./BackgroundCompactionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import type { ProviderSessionTransition } from "./ProviderSessionTransitionPolicy.ts";
-import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import {
+  isAutomaticCompletionRun,
+  queuedRunsInDeliveryOrder,
+  wakeEndsQueuedWait,
+} from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
@@ -3585,6 +3589,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A limited provider would fail and consume every waiting message.
       if (
         !storedQueuedRun.accountWait &&
+        !wakeEndsQueuedWait(projection, storedQueuedRun) &&
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
