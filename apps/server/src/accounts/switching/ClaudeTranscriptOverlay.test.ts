@@ -3,13 +3,16 @@ import { expect, it } from "@effect/vitest";
 import {
   AccountKey,
   AccountPoolKey,
+  DEFAULT_KEEP,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type AccountPoolSnapshot,
   type AccountRegistryEntry,
   type AccountSignIn,
   type AccountSignInOrigin,
 } from "@t3tools/contracts";
+import { effectivePoolKey } from "@t3tools/shared/accountRegistry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,11 +21,16 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as Settings from "../../serverSettings.ts";
 import * as AccountRegistry from "../AccountRegistry.ts";
+import * as AccountPoolStore from "../pools/AccountPoolStore.ts";
+import * as ClaudePoolMemory from "../pools/ClaudePoolMemory.ts";
+import * as ClaudeHomeUse from "./ClaudeHomeUse.ts";
 import * as ClaudeTranscriptOverlay from "./ClaudeTranscriptOverlay.ts";
 
 const personalPool = AccountPoolKey.make("claudeAgent:personal");
@@ -162,16 +170,96 @@ const setup = Effect.fn("test.setup")(function* (
       yield* fs.symlink(path.join(root, spec.projectsLink), path.join(homes[id]!, "projects"));
     }
   }
-  const layer = ClaudeTranscriptOverlay.layer.pipe(
+  const environmentId = EnvironmentId.make("devbox");
+  const stamp = { at: 0, by: environmentId };
+  const existence = { removed: false, stamp };
+  /** What the test changes between calls; the conversion gave every account its first pool. */
+  const machine = {
+    state: "ready" as AccountPoolSnapshot["state"],
+    setupHomes: [] as ProviderInstanceId[],
+    /** Homes with a running Claude process. */
+    inUse: new Set<string>(),
+    /** Gets a home each time the overlay asks whether it is in use. */
+    asked: yield* Queue.unbounded<string>(),
+    /** Pools an account is in, by instance, where they differ from the registry's one. */
+    pools: {} as Record<string, ReadonlyArray<AccountPoolKey>>,
+  };
+  const firstPools = signIns.map(({ instanceId }, index) => ({
+    environmentId,
+    instanceId,
+    accountKey: accounts[index]!.key,
+    poolId: effectivePoolKey(accounts[index]!),
+    sharesLoginOf: null,
+    stamp,
+  }));
+  const poolSnapshot = Effect.sync((): AccountPoolSnapshot => {
+    const memberships = firstPools.flatMap(({ instanceId, accountKey }) => {
+      const entry = accounts.find(({ key }) => key === accountKey);
+      const poolIds = machine.pools[instanceId] ?? (entry ? [effectivePoolKey(entry)] : []);
+      return poolIds.map((poolId) => ({
+        poolId,
+        accountKey,
+        existence: { ...existence, crossingAcceptedAt: null },
+        settings: { backup: false, order: 0, keep: null, stamp },
+      }));
+    });
+    return {
+      state: machine.state,
+      conversion: {
+        at: 0,
+        notes: [],
+        canUndo: true,
+        dismissed: false,
+        setupHomes: machine.setupHomes,
+      },
+      book: {
+        version: 1,
+        accounts: accounts.map(({ key, label: name, icon, color }) => ({
+          key,
+          provider: "claudeAgent",
+          kind: "plan",
+          owner: "personal",
+          existence,
+          settings: { name, icon, color, stamp },
+        })),
+        pools: [...new Set(memberships.map(({ poolId }) => poolId))].map((id) => ({
+          id,
+          provider: "claudeAgent",
+          existence: { ...existence, replacedBy: null },
+          settings: {
+            name: null,
+            owner: null,
+            switchAutomatically: true,
+            keep: DEFAULT_KEEP,
+            stamp,
+          },
+        })),
+        memberships,
+        machineDefaults: [],
+        instances: firstPools,
+      },
+    };
+  });
+  const layer = ClaudeTranscriptOverlay.layerWithServices.pipe(
     Layer.provide(
       Layer.mergeAll(
         layerConfig,
+        Layer.mock(AccountPoolStore.AccountPoolStore)({ read: poolSnapshot }),
+        Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({}),
+        Layer.mock(ClaudeHomeUse.ClaudeHomeUse)({
+          isInUse: (home) =>
+            Effect.gen(function* () {
+              expect(Object.values(homes)).toContain(home);
+              yield* Queue.offer(machine.asked, home);
+              return machine.inUse.has(home);
+            }),
+        }),
         Settings.layerTest({ providerInstances }),
         Layer.mock(AccountRegistry.AccountRegistry)({
           subscribe: (...args: unknown[]) => {
             expect(args).toEqual([]);
             return Stream.make({
-              environmentId: EnvironmentId.make("devbox"),
+              environmentId,
               machineScope: "any" as const,
               accounts,
               pools: [],
@@ -183,13 +271,29 @@ const setup = Effect.fn("test.setup")(function* (
     ),
   );
   // Each run builds the service again, like another server start.
-  const ensureWhen = (when: "startup" | "running", fileSystem = fs) =>
-    ClaudeTranscriptOverlay.ClaudeTranscriptOverlay.pipe(
-      Effect.flatMap((overlay) => overlay.ensure(when)),
+  const withOverlay = <A, E, R>(
+    use: (
+      overlay: ClaudeTranscriptOverlay.ClaudeTranscriptOverlay["Service"],
+      slot: typeof ClaudeHomeUse.ClaudeHomeSlot.Service,
+    ) => Effect.Effect<A, E, R>,
+    fileSystem = fs,
+  ) =>
+    Effect.gen(function* () {
+      return yield* use(
+        yield* ClaudeTranscriptOverlay.ClaudeTranscriptOverlay,
+        yield* ClaudeHomeUse.ClaudeHomeSlot,
+      );
+    }).pipe(
       Effect.provide(layer),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(HostProcess.HomeDirectory, root),
+      // The process running the tests may itself have a Claude home.
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(ClaudePoolMemory.SessionPools, { current: null }),
+      Effect.provideService(ClaudeHomeUse.ClaudeHomeSlot, { current: null }),
     );
+  const ensureWhen = (when: "startup" | "running", fileSystem = fs) =>
+    withOverlay((overlay) => overlay.ensure(when), fileSystem);
   const accountOf = (instanceId: string) =>
     accounts.findIndex(
       ({ key }) => key === signIns.find((entry) => entry.instanceId === instanceId)?.accountKey,
@@ -205,7 +309,17 @@ const setup = Effect.fn("test.setup")(function* (
       1,
     );
   };
-  return { root, homes, ensure: ensureWhen("startup"), ensureWhen, movePool, signOut };
+  return {
+    root,
+    stateDir,
+    homes,
+    machine,
+    ensure: ensureWhen("startup"),
+    ensureWhen,
+    withOverlay,
+    movePool,
+    signOut,
+  };
 });
 
 const id = ProviderInstanceId.make;
@@ -591,6 +705,17 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
     "projects/-workspace/memory/MEMORY.md": "main memory",
   };
   const sharedNames = [...new Set(Object.keys(mainFiles).map((file) => file.split("/")[0]!))];
+  const settingsNames = ["settings.json", "settings.local.json"];
+  const historyNames = [
+    "file-history",
+    "tasks",
+    "todos",
+    "plans",
+    "paste-cache",
+    "session-env",
+    "projects",
+  ];
+  const setupNames = sharedNames.filter((name) => !historyNames.includes(name));
   const main = {
     label: "Main",
     pool: "personal",
@@ -718,7 +843,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
 
   it.effect("moves nothing out of a used home while the server runs", () =>
     Effect.gen(function* () {
-      const { homes, ensureWhen } = yield* setup({
+      const { homes, machine, ensureWhen } = yield* setup({
         claudeAgent: main,
         claudeAgent_account_1: { ...added, files: usedFiles },
         // Signing in leaves plugin files behind before the first conversation.
@@ -727,6 +852,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
           files: { "plugins/store/p.json": "sign-in plugins", "projects/-tmp/memory/": "" },
         },
       });
+      machine.inUse.add(homes.claudeAgent_account_1!);
       const usedBefore = yield* readTree(homes.claudeAgent_account_1!);
 
       expect(yield* ensureWhen("running")).toEqual([
@@ -739,7 +865,11 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         },
       ]);
       expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual({
-        ...linksTo(homes.claudeAgent!, sharedNames),
+        // Settings would make Claude install every plugin into the home's own folder.
+        ...linksTo(
+          homes.claudeAgent!,
+          sharedNames.filter((name) => !settingsNames.includes(name)),
+        ),
         ...usedBefore,
       });
       const freshAfter = yield* readTree(homes.claudeAgent_account_2!);
@@ -751,35 +881,38 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
     }),
   );
 
-  it.effect("shares only projects with a home the user set up, or from a created one", () =>
-    Effect.gen(function* () {
-      const { homes, ensure } = yield* setup({
-        claudeAgent: main,
-        claude_own: { label: "Own", pool: "personal", origin: "adopted" },
-        claude_own_used: {
-          label: "Own used",
-          pool: "personal",
-          origin: "adopted",
-          files: usedFiles,
-        },
-        claudeAgent_account_1: {
-          ...added,
-          pool: "work",
-          files: { ...transcript, "CLAUDE.md": "instructions" },
-        },
-        claudeAgent_account_2: { ...added, pool: "work" },
-      });
-      const usedBefore = yield* readTree(homes.claude_own_used!);
+  it.effect(
+    "changes only projects in a home the user set up, and shares only projects from a created one",
+    () =>
+      Effect.gen(function* () {
+        const { homes, ensure } = yield* setup({
+          claudeAgent: main,
+          claude_own: { label: "Own", pool: "personal", origin: "adopted" },
+          claude_own_used: {
+            label: "Own used",
+            pool: "personal",
+            origin: "adopted",
+            files: usedFiles,
+          },
+          claudeAgent_account_1: {
+            ...added,
+            pool: "work",
+            files: { ...transcript, "CLAUDE.md": "instructions" },
+          },
+          claudeAgent_account_2: { ...added, pool: "work" },
+        });
+        const usedBefore = yield* readTree(homes.claude_own_used!);
 
-      yield* ensure;
-      expect(linksOf(yield* readTree(homes.claude_own!))).toEqual(
-        linksTo(homes.claudeAgent!, ["projects"]),
-      );
-      expect(yield* readTree(homes.claude_own_used!)).toEqual(usedBefore);
-      expect(linksOf(yield* readTree(homes.claudeAgent_account_2!))).toEqual(
-        linksTo(homes.claudeAgent_account_1!, ["projects"]),
-      );
-    }),
+        yield* ensure;
+        expect(linksOf(yield* readTree(homes.claude_own!))).toEqual(
+          linksTo(homes.claudeAgent!, ["projects"]),
+        );
+        expect(yield* readTree(homes.claude_own_used!)).toEqual(usedBefore);
+        expect(linksOf(yield* readTree(homes.claudeAgent_account_2!))).toEqual({
+          ...linksTo(homes.claudeAgent!, setupNames),
+          ...linksTo(homes.claudeAgent_account_1!, ["projects"]),
+        });
+      }),
   );
 
   it.effect("prefers the user's home over a created one that holds the transcripts", () =>
@@ -837,7 +970,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
       expect(linksOf(addedAfter)).toEqual(
         linksTo(
           homes.claudeAgent!,
-          sharedNames.filter((name) => !failing.includes(name)),
+          sharedNames.filter((name) => ![...failing, ...settingsNames].includes(name)),
         ),
       );
 
@@ -845,27 +978,44 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
     }),
   );
 
+  const pluginFiles = {
+    "settings.json": "{}",
+    "plugins/installed_plugins.json": "added plugins",
+    "plugins/data/both/state.json": "added both",
+    "plugins/data/only-added/state.json": "added only",
+  };
+  const mainWithPluginData = {
+    ...main,
+    files: { ...mainFiles, "plugins/data/both/state.json": "main both" },
+  };
+  /** A server that stops at the given change to the disk. */
+  const dyingAt = (steps: number, fs: FileSystem.FileSystem) => {
+    let left = steps;
+    const step = <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.suspend(() => (left-- === 1 ? Effect.die("server died") : effect));
+    return FileSystem.FileSystem.of({
+      ...fs,
+      link: (from, to) => step(fs.link(from, to)),
+      rename: (from, to) => step(fs.rename(from, to)),
+      remove: (target, options) => step(fs.remove(target, options)),
+      symlink: (target, link) => step(fs.symlink(target, link)),
+      copyFile: (from, to) => step(fs.copyFile(from, to)),
+      makeDirectory: (target, options) => step(fs.makeDirectory(target, options)),
+    });
+  };
+
   it.effect("loses no file when the server dies at any step, and finishes at the next start", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       let steps = 0;
       for (let died = true; died;) {
         steps += 1;
-        let left = steps;
-        const step = <A, E>(effect: Effect.Effect<A, E>) =>
-          Effect.suspend(() => (left-- === 1 ? Effect.die("server died") : effect));
-        const dying = FileSystem.FileSystem.of({
-          ...fs,
-          link: (from, to) => step(fs.link(from, to)),
-          rename: (from, to) => step(fs.rename(from, to)),
-          remove: (target, options) => step(fs.remove(target, options)),
-          symlink: (target, link) => step(fs.symlink(target, link)),
-          makeDirectory: (target, options) => step(fs.makeDirectory(target, options)),
+        const dying = dyingAt(steps, fs);
+        const { root, homes, machine, ensure, ensureWhen } = yield* setup({
+          claudeAgent: mainWithPluginData,
+          claudeAgent_account_1: { ...added, files: { ...usedFiles, ...pluginFiles } },
         });
-        const { root, homes, ensure, ensureWhen } = yield* setup({
-          claudeAgent: main,
-          claudeAgent_account_1: { ...added, files: usedFiles },
-        });
+        machine.setupHomes = [id("claudeAgent_account_1")];
         const before = contentsOf(yield* readTree(root));
 
         died = (yield* ensureWhen("startup", dying).pipe(Effect.exit))._tag === "Failure";
@@ -880,6 +1030,8 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         expect(filesOf(yield* readTree(homes.claudeAgent!))).toMatchObject({
           ...mainFiles,
           "projects/-workspace/session-3.jsonl": "added session 3",
+          "plugins/data/both/state.json": "main both",
+          "plugins/data/only-added/state.json": "added only",
         });
       }
       expect(steps).toBeGreaterThan(sharedNames.length);
@@ -929,7 +1081,7 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
   );
 
   it.effect(
-    "unlinks a home from the pool it left at the next start, and no conversation moves",
+    "ends the shared history of a home that left its pool at the next start, and keeps its setup",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -963,11 +1115,16 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
             unlinkedInstanceIds: [id("claudeAgent_account_1")],
           },
         ]);
-        expect(yield* readTree(home)).toEqual({ ...fresh, projects: { type: "directory" } });
+        expect(yield* readTree(home)).toEqual({
+          ...fresh,
+          ...linksTo(homes.claudeAgent!, setupNames),
+          projects: { type: "directory" },
+        });
         expect(yield* readTree(homes.claudeAgent!)).toEqual(mainBefore);
         expect(yield* readTree(homes.claude_own!)).toEqual(ownBefore);
 
         yield* fs.makeDirectory(`${root}/dotfiles/rules`, { recursive: true });
+        yield* fs.remove(`${home}/rules`);
         yield* fs.symlink(`${root}/dotfiles/rules`, `${home}/rules`);
         const settled = yield* readTree(root);
         expect(yield* ensure).toEqual([]);
@@ -975,49 +1132,52 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
       }),
   );
 
-  it.effect("links a home that changed pools to its new pool only, at the next start", () =>
-    Effect.gen(function* () {
-      const { root, homes, ensure, ensureWhen, movePool } = yield* setup({
-        claudeAgent: main,
-        claudeAgent_account_1: added,
-        claude_work: {
-          label: "Work",
-          pool: "work",
-          origin: "adopted",
-          files: { ...transcript, "CLAUDE.md": "work", "workflows/w.md": "work" },
-        },
-      });
-      const fresh = yield* readTree(homes.claudeAgent_account_1!);
-      yield* ensure;
-      movePool("claudeAgent_account_1", workPool);
-      const before = yield* readTree(root);
-      const result = {
-        poolKey: workPool,
-        anchorInstanceId: id("claude_work"),
-        linkedInstanceIds: [],
-        changedInstanceIds: [],
-        unlinkedInstanceIds: [id("claudeAgent_account_1")],
-      };
+  it.effect(
+    "moves the history of a home that changed pools to its new pool only, at the next start",
+    () =>
+      Effect.gen(function* () {
+        const { root, homes, ensure, ensureWhen, movePool } = yield* setup({
+          claudeAgent: main,
+          claudeAgent_account_1: added,
+          claude_work: {
+            label: "Work",
+            pool: "work",
+            origin: "adopted",
+            files: { ...transcript, "CLAUDE.md": "work", "workflows/w.md": "work" },
+          },
+        });
+        const fresh = yield* readTree(homes.claudeAgent_account_1!);
+        yield* ensure;
+        movePool("claudeAgent_account_1", workPool);
+        const before = yield* readTree(root);
+        const result = {
+          poolKey: workPool,
+          anchorInstanceId: id("claude_work"),
+          linkedInstanceIds: [],
+          changedInstanceIds: [],
+          unlinkedInstanceIds: [id("claudeAgent_account_1")],
+        };
 
-      expect(yield* ensureWhen("running")).toEqual([result]);
-      expect(yield* readTree(root)).toEqual(before);
+        expect(yield* ensureWhen("running")).toEqual([result]);
+        expect(yield* readTree(root)).toEqual(before);
 
-      expect(yield* ensure).toEqual([
-        {
-          ...result,
-          linkedInstanceIds: [id("claudeAgent_account_1")],
-          changedInstanceIds: [id("claudeAgent_account_1")],
-          unlinkedInstanceIds: [],
-        },
-      ]);
-      expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual({
-        ...fresh,
-        ...linksTo(homes.claude_work!, ["CLAUDE.md", "workflows", "projects"]),
-      });
-    }),
+        expect(yield* ensure).toEqual([
+          {
+            ...result,
+            linkedInstanceIds: [id("claudeAgent_account_1")],
+            changedInstanceIds: [id("claudeAgent_account_1")],
+            unlinkedInstanceIds: [],
+          },
+        ]);
+        expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual({
+          ...fresh,
+          ...linksTo(homes.claudeAgent!, setupNames),
+          ...linksTo(homes.claude_work!, ["projects"]),
+        });
+      }),
   );
 
-  it.effect("unlinks created homes from a main home that signed out", () =>
+  it.effect("keeps the setup and history of a main home that signed out", () =>
     Effect.gen(function* () {
       const { root, homes, ensure, signOut } = yield* setup({
         claudeAgent: {
@@ -1029,26 +1189,484 @@ it.layer(NodeServices.layer)("ClaudeTranscriptOverlay", (it) => {
         claudeAgent_account_2: added,
       });
       yield* ensure;
+      const linked = yield* readTree(root);
       signOut("claudeAgent");
-      const mainBefore = yield* readTree(homes.claudeAgent!);
-      const storeBefore = yield* readTree(`${root}/store`);
 
       expect(yield* ensure).toEqual([
         {
           poolKey: personalPool,
-          anchorInstanceId: id("claudeAgent_account_1"),
-          linkedInstanceIds: [id("claudeAgent_account_2")],
-          changedInstanceIds: [id("claudeAgent_account_2"), id("claudeAgent_account_1")],
+          anchorInstanceId: id("claudeAgent"),
+          linkedInstanceIds: [id("claudeAgent_account_1"), id("claudeAgent_account_2")],
+          changedInstanceIds: [],
           unlinkedInstanceIds: [],
         },
       ]);
-      expect(linksOf(yield* readTree(homes.claudeAgent_account_1!))).toEqual({});
-      expect(linksOf(yield* readTree(homes.claudeAgent_account_2!))).toEqual(
-        linksTo(homes.claudeAgent_account_1!, ["projects"]),
-      );
-      expect(yield* readTree(homes.claudeAgent!)).toEqual(mainBefore);
-      expect(yield* readTree(`${root}/store`)).toEqual(storeBefore);
-      expect((yield* ensure)[0]?.changedInstanceIds).toEqual([]);
+      expect(yield* readTree(root)).toEqual(linked);
+      expect(linksOf(yield* readTree(homes.claudeAgent_account_1!))).toEqual({
+        ...linksTo(homes.claudeAgent!, ["CLAUDE.md"]),
+        projects: { type: "link", target: `${root}/store` },
+      });
     }),
+  );
+
+  const alone = { ...added, pool: "work" } as const;
+
+  it.effect.each([
+    { name: "alone in its pool", pools: undefined },
+    { name: "in two pools", pools: [personalPool, workPool] },
+    { name: "in no pool", pools: [] },
+  ])("gives a created home $name the main home's setup and no history", ({ pools }) =>
+    Effect.gen(function* () {
+      const { root, homes, machine, ensure } = yield* setup({
+        claudeAgent: main,
+        claudeAgent_account_1: { ...alone, files: transcript },
+      });
+      if (pools) machine.pools.claudeAgent_account_1 = pools;
+      const mainBefore = yield* readTree(homes.claudeAgent!);
+      const before = yield* readTree(homes.claudeAgent_account_1!);
+
+      const [result] = yield* ensure;
+      expect(result?.changedInstanceIds).toEqual([id("claudeAgent_account_1")]);
+      expect(result?.linkedInstanceIds).toEqual([]);
+      expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual({
+        ...before,
+        ...linksTo(homes.claudeAgent!, setupNames),
+      });
+      expect(yield* readTree(homes.claudeAgent!)).toEqual(mainBefore);
+
+      const settled = yield* readTree(root);
+      expect((yield* ensure).flatMap((pool) => pool.changedInstanceIds)).toEqual([]);
+      expect(yield* readTree(root)).toEqual(settled);
+    }),
+  );
+
+  it.effect(
+    "takes the setup of the first home a person set up when RuCode made the default one",
+    () =>
+      Effect.gen(function* () {
+        const own = { label: "Own", pool: "personal", origin: "adopted" } as const;
+        const { homes, ensure } = yield* setup({
+          claudeAgent: { ...added, files: { "CLAUDE.md": "created" } },
+          claude_b: { ...own, files: { "CLAUDE.md": "second" } },
+          claude_a: { ...own, files: { "CLAUDE.md": "first" } },
+          claudeAgent_account_1: alone,
+        });
+        yield* ensure;
+        for (const home of [homes.claudeAgent!, homes.claudeAgent_account_1!]) {
+          expect((yield* readTree(home))["CLAUDE.md"]).toEqual({
+            type: "link",
+            target: `${homes.claude_a!}/CLAUDE.md`,
+          });
+        }
+      }),
+  );
+
+  it.effect("shares no setup on a machine where RuCode made every home", () =>
+    Effect.gen(function* () {
+      const { homes, ensure } = yield* setup({
+        claudeAgent: { ...added, files: { "CLAUDE.md": "created" } },
+        claudeAgent_account_1: alone,
+      });
+      const before = yield* readTree(homes.claudeAgent_account_1!);
+      expect(yield* ensure).toEqual([]);
+      expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual(before);
+    }),
+  );
+
+  it.effect("moves a setup link into another Claude home to the main home, only at a start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, homes, ensure, ensureWhen } = yield* setup({
+        claudeAgent: main,
+        claude_work: {
+          label: "Work",
+          pool: "work",
+          origin: "adopted",
+          files: {
+            ...transcript,
+            "rules/work.md": "work",
+            "plugins/work.json": "work",
+            "settings.json": "{}",
+          },
+        },
+        claudeAgent_account_1: alone,
+      });
+      const home = homes.claudeAgent_account_1!;
+      for (const name of ["rules", "plugins", "settings.json"]) {
+        yield* fs.symlink(`${homes.claude_work!}/${name}`, `${home}/${name}`);
+      }
+      yield* fs.makeDirectory(`${root}/dotfiles`);
+      yield* fs.symlink(`${root}/dotfiles`, `${home}/skills`);
+      yield* fs.symlink(`${root}/dotfiles/gone`, `${home}/agents`);
+      const own = {
+        skills: { type: "link", target: `${root}/dotfiles` },
+        agents: { type: "link", target: `${root}/dotfiles/gone` },
+      } as const;
+      const workBefore = yield* readTree(homes.claude_work!);
+
+      yield* ensureWhen("running");
+      const running = linksOf(yield* readTree(home));
+      expect(running).toMatchObject({
+        ...linksTo(homes.claude_work!, ["rules", "plugins", "settings.json"]),
+        ...own,
+      });
+      expect(running).not.toHaveProperty(["settings.local.json"]);
+
+      yield* ensure;
+      expect(linksOf(yield* readTree(home))).toMatchObject({
+        ...linksTo(homes.claudeAgent!, setupNames),
+        ...own,
+      });
+      expect(yield* readTree(homes.claude_work!)).toEqual(workBefore);
+    }),
+  );
+
+  /** A home that joined while RuCode ran: linked settings, and its own plugins kept so far. */
+  const withOwnPlugins = Effect.fn("test.withOwnPlugins")(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const made = yield* setup({
+      claudeAgent: mainWithPluginData,
+      claudeAgent_account_1: { ...added, files: { ...transcript, ...pluginFiles } },
+    });
+    const home = made.homes.claudeAgent_account_1!;
+    yield* fs.remove(`${home}/settings.json`);
+    yield* fs.symlink(`${made.homes.claudeAgent!}/settings.json`, `${home}/settings.json`);
+    made.machine.inUse.add(home);
+    return { ...made, fs, home, plugins: `${home}/plugins`, mainHome: made.homes.claudeAgent! };
+  });
+  const pluginTree = (tree: Record<string, TreeEntry>) =>
+    Object.fromEntries(Object.entries(tree).filter(([name]) => name.split("/")[0] === "plugins"));
+  const pluginsMoved = Effect.fn("test.pluginsMoved")(function* (home: string, mainHome: string) {
+    const tree = yield* readTree(home);
+    expect(tree.plugins).toEqual({ type: "link", target: `${mainHome}/plugins` });
+    expect(filesOf(pluginTree(yield* readTree(mainHome)))).toEqual({
+      "plugins/installed_plugins.json": "plugins",
+      "plugins/data/both/state.json": "main both",
+      "plugins/data/only-added/state.json": "added only",
+    });
+    expect(
+      Object.entries(filesOf(tree)).flatMap(([name, content]) =>
+        /^set-aside-[^/]+\/plugins\//.test(name)
+          ? [[name.split("/").slice(1).join("/"), content]]
+          : [],
+      ),
+    ).toEqual([
+      ["plugins/data/both/state.json", "added both"],
+      ["plugins/installed_plugins.json", "added plugins"],
+    ]);
+  });
+
+  it.effect("replaces a home's own plugins within a minute of its last session, and once", () =>
+    Effect.gen(function* () {
+      const { root, fs, home, mainHome, plugins, machine, withOverlay } = yield* withOwnPlugins();
+      const links = yield* Queue.unbounded<string>();
+      const watched = FileSystem.FileSystem.of({
+        ...fs,
+        symlink: (target, link) =>
+          fs.symlink(target, link).pipe(Effect.tap(() => Queue.offer(links, link))),
+      });
+      const logged: string[] = [];
+      const logger = Logger.make(({ message }) => logged.push(JSON.stringify(message)));
+      const before = pluginTree(yield* readTree(home));
+
+      yield* withOverlay(
+        (overlay) =>
+          Effect.gen(function* () {
+            yield* overlay.ensure("running");
+            expect(pluginTree(yield* readTree(home))).toEqual(before);
+            expect(yield* readTree(home)).not.toHaveProperty(["settings.local.json"]);
+
+            yield* Queue.clear(machine.asked);
+            yield* TestClock.adjust("1 minute");
+            expect(yield* Queue.take(machine.asked)).toBe(home);
+            yield* overlay.ensure("running");
+            expect(pluginTree(yield* readTree(home))).toEqual(before);
+
+            yield* Queue.clear(links);
+            machine.inUse.clear();
+            yield* TestClock.adjust("1 minute");
+            expect(yield* Queue.take(links)).toBe(plugins);
+            expect(yield* Queue.take(links)).toBe(`${home}/settings.local.json`);
+            yield* pluginsMoved(home, mainHome);
+            expect(yield* fs.readDirectory(plugins)).toEqual(
+              yield* fs.readDirectory(`${mainHome}/plugins`),
+            );
+
+            yield* overlay.ensure("running");
+            const settled = yield* readTree(root);
+            expect((yield* overlay.ensure("running"))[0]?.changedInstanceIds).toEqual([]);
+            yield* Queue.clear(machine.asked);
+            yield* TestClock.adjust("2 minutes");
+            expect(yield* Queue.size(machine.asked)).toBe(0);
+            expect(yield* readTree(root)).toEqual(settled);
+          }),
+        watched,
+      ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+      expect(logged.filter((line) => line.includes("plugins/data/both"))).toHaveLength(1);
+      expect(logged.join()).not.toContain("only-added");
+    }),
+  );
+
+  it.effect("replaces a home's own plugins before a session opens there, never under one", () =>
+    Effect.gen(function* () {
+      const { fs, home, mainHome, plugins, machine, withOverlay } = yield* withOwnPlugins();
+      yield* withOverlay((overlay, slot) =>
+        Effect.gen(function* () {
+          yield* overlay.ensure("running");
+          const before = pluginTree(yield* readTree(home));
+          yield* Effect.scoped(slot.current!.claim(home));
+          expect(pluginTree(yield* readTree(home))).toEqual(before);
+
+          machine.inUse.clear();
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* slot.current!.claim(home);
+              yield* pluginsMoved(home, mainHome);
+
+              // The session has written no file yet, so only the claim tells that it runs.
+              yield* fs.remove(plugins);
+              yield* fs.makeDirectory(plugins);
+              yield* fs.writeFileString(`${plugins}/new.json`, "new");
+              yield* Effect.scoped(slot.current!.claim(home));
+              yield* overlay.ensure("startup");
+              expect((yield* readTree(home))["plugins/new.json"]).toEqual({
+                type: "file",
+                content: "new",
+              });
+            }),
+          );
+          yield* overlay.ensure("running");
+          expect((yield* readTree(home)).plugins).toMatchObject({ type: "link" });
+        }),
+      );
+    }),
+  );
+
+  it.effect("copies plugin data to a main home on another disk and sets the original aside", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { homes, ensureWhen } = yield* setup({
+        claudeAgent: mainWithPluginData,
+        claudeAgent_account_1: { ...alone, files: pluginFiles },
+      });
+      const home = homes.claudeAgent_account_1!;
+      const mainHome = homes.claudeAgent!;
+      const twoDisks = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (from, to) =>
+          from.startsWith(home) && to.startsWith(mainHome)
+            ? fs.readFileString(`${mainHome}/missing`).pipe(Effect.asVoid)
+            : fs.rename(from, to),
+      });
+      yield* ensureWhen("startup", twoDisks);
+      const tree = yield* readTree(home);
+      expect(tree.plugins).toEqual({ type: "link", target: `${mainHome}/plugins` });
+      expect(filesOf(yield* readTree(`${mainHome}/plugins`))).toEqual({
+        "installed_plugins.json": "plugins",
+        "data/both/state.json": "main both",
+        "data/only-added/state.json": "added only",
+      });
+      expect(contentsOf(tree)).toEqual(expect.arrayContaining(Object.values(pluginFiles)));
+    }),
+  );
+
+  it.effect("gives a main home without plugins the folder, so settings do not wait for it", () =>
+    Effect.gen(function* () {
+      const { homes, ensure } = yield* setup({
+        claudeAgent: { ...main, files: { "settings.json": "{}" } },
+        claudeAgent_account_1: { ...alone, files: { "plugins/data/one/state.json": "one" } },
+      });
+      yield* ensure;
+      expect(linksOf(yield* readTree(homes.claudeAgent_account_1!))).toEqual(
+        linksTo(homes.claudeAgent!, ["plugins", "settings.json"]),
+      );
+      expect(filesOf(yield* readTree(homes.claudeAgent!))).toMatchObject({
+        "plugins/data/one/state.json": "one",
+      });
+    }),
+  );
+
+  it.effect(
+    "keeps a shared history while the account is in its pool, and joins none from two",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { root, stateDir, homes, machine, ensure, ensureWhen } = yield* setup({
+          claudeAgent: main,
+          claudeAgent_account_1: added,
+          claudeAgent_account_2: added,
+          claude_work: { label: "Work", pool: "work", origin: "adopted", files: transcript },
+        });
+        const joined = homes.claudeAgent_account_1!;
+        const setupLinks = linksTo(homes.claudeAgent!, setupNames);
+        const result = {
+          poolKey: personalPool,
+          anchorInstanceId: id("claudeAgent"),
+          linkedInstanceIds: [id("claudeAgent_account_1")],
+          changedInstanceIds: [],
+          unlinkedInstanceIds: [id("claudeAgent_account_2")],
+        };
+        machine.pools.claudeAgent_account_2 = [workPool, personalPool];
+        expect(yield* ensure).toEqual([
+          {
+            ...result,
+            changedInstanceIds: [id("claudeAgent_account_1"), id("claudeAgent_account_2")],
+          },
+        ]);
+        expect(linksOf(yield* readTree(joined))).toEqual(linksTo(homes.claudeAgent!, sharedNames));
+        expect(linksOf(yield* readTree(homes.claudeAgent_account_2!))).toEqual(setupLinks);
+
+        machine.pools.claudeAgent_account_1 = [workPool, personalPool];
+        // An earlier version saved no pool for the homes it joined.
+        yield* fs.remove(`${stateDir}/accounts/claude-setup-links.json`);
+        const homesOnly = () => readTree(`${stateDir}/accounts/homes`);
+        const before = yield* homesOnly();
+        for (const when of ["running", "startup"] as const) {
+          expect(yield* ensureWhen(when)).toEqual([result]);
+          expect(yield* homesOnly()).toEqual(before);
+        }
+
+        const mainBefore = yield* readTree(homes.claudeAgent!);
+        machine.pools.claudeAgent_account_1 = [workPool, AccountPoolKey.make("claudeAgent:org:2")];
+        yield* ensureWhen("running");
+        expect(yield* homesOnly()).toEqual(before);
+        yield* ensure;
+        const left = yield* readTree(joined);
+        expect(linksOf(left)).toEqual(setupLinks);
+        expect(left.projects).toEqual({ type: "directory" });
+        expect(yield* readTree(homes.claudeAgent!)).toEqual(mainBefore);
+        const settled = yield* readTree(root);
+        expect((yield* ensure).flatMap((pool) => pool.changedInstanceIds)).toEqual([]);
+        expect(yield* readTree(root)).toEqual(settled);
+      }),
+  );
+
+  it.effect("restores a home exactly after Undo, whichever step the server died at", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let steps = 0;
+      for (let died = true; died;) {
+        steps += 1;
+        const { root, homes, machine, ensure, ensureWhen } = yield* setup({
+          claudeAgent: mainWithPluginData,
+          claudeAgent_account_1: {
+            ...alone,
+            files: { ...pluginFiles, "CLAUDE.md": "added", "agents/": "", ...transcript },
+          },
+        });
+        const home = homes.claudeAgent_account_1!;
+        yield* fs.symlink(`${homes.claudeAgent!}/skills`, `${home}/skills`);
+        yield* fs.symlink(`${root}/dotfiles`, `${home}/rules`);
+        machine.setupHomes = [id("claudeAgent_account_1")];
+        const before = yield* readTree(home);
+        yield* ensure;
+        expect(linksOf(yield* readTree(home))).toMatchObject(
+          linksTo(
+            homes.claudeAgent!,
+            setupNames.filter((name) => name !== "rules"),
+          ),
+        );
+        const contents = contentsOf(yield* readTree(root));
+
+        machine.state = "undone";
+        const linked = yield* readTree(root);
+        expect((yield* ensureWhen("running")).flatMap((pool) => pool.changedInstanceIds)).toEqual(
+          [],
+        );
+        expect(yield* readTree(root)).toEqual(linked);
+        died =
+          (yield* ensureWhen("startup", dyingAt(steps, fs)).pipe(Effect.exit))._tag === "Failure";
+        expect(contentsOf(yield* readTree(root))).toEqual(
+          expect.arrayContaining(contents.filter((one) => !one.startsWith('{"version"'))),
+        );
+        yield* ensure;
+        const { ...after } = yield* readTree(home);
+        for (const [name, entry] of Object.entries(after)) {
+          if (name.startsWith("set-aside-")) {
+            expect(entry).toEqual({ type: "directory" });
+            delete after[name];
+          }
+        }
+        expect(after).toEqual(before);
+        expect(filesOf(yield* readTree(homes.claudeAgent!))).toMatchObject({
+          ...mainWithPluginData.files,
+          "plugins/data/only-added/state.json": "added only",
+        });
+        const settled = yield* readTree(root);
+        expect(yield* ensure).toEqual([]);
+        expect(yield* readTree(root)).toEqual(settled);
+      }
+      expect(steps).toBeGreaterThan(setupNames.length);
+    }),
+  );
+
+  it.effect("keeps a link the person changed, and every link the conversion did not add", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { root, homes, machine, ensure } = yield* setup({
+        claudeAgent: main,
+        claudeAgent_account_1: alone,
+        claudeAgent_account_2: { ...added, pool: "otherWork", files: pluginFiles },
+      });
+      machine.setupHomes = [id("claudeAgent_account_1")];
+      const original = yield* readTree(homes.claudeAgent_account_1!);
+      yield* ensure;
+      const changed = `${homes.claudeAgent_account_1!}/skills`;
+      yield* fs.remove(changed);
+      yield* fs.symlink(`${root}/dotfiles`, changed);
+      const other = yield* readTree(homes.claudeAgent_account_2!);
+
+      machine.state = "undone";
+      expect(yield* ensure).toEqual([
+        {
+          poolKey: workPool,
+          anchorInstanceId: null,
+          linkedInstanceIds: [],
+          changedInstanceIds: [id("claudeAgent_account_1")],
+          unlinkedInstanceIds: [id("claudeAgent_account_1")],
+        },
+      ]);
+      expect(yield* readTree(homes.claudeAgent_account_1!)).toEqual({
+        ...original,
+        skills: { type: "link", target: `${root}/dotfiles` },
+      });
+      expect(yield* readTree(homes.claudeAgent_account_2!)).toEqual(other);
+      expect(other.plugins).toMatchObject({ type: "link" });
+    }),
+  );
+
+  it.effect("adds no setup link before the conversion has run", () =>
+    Effect.gen(function* () {
+      const { root, machine, ensure, ensureWhen } = yield* setup({
+        claudeAgent: main,
+        claudeAgent_account_1: alone,
+      });
+      const before = yield* readTree(root);
+      for (const state of ["notConverted", "converting"] as const) {
+        machine.state = state;
+        expect(yield* ensureWhen("running")).toEqual([]);
+        expect(yield* ensure).toEqual([]);
+        expect(yield* readTree(root)).toEqual(before);
+      }
+    }),
+  );
+
+  it.effect.each(["unreadable link record", "read-only pools"] as const)(
+    "changes no home with an %s",
+    (fault) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { root, stateDir, machine, ensure } = yield* setup({
+          claudeAgent: main,
+          claudeAgent_account_1: { ...alone, files: pluginFiles },
+          claudeAgent_account_2: added,
+        });
+        yield* fs.makeDirectory(`${stateDir}/accounts`, { recursive: true });
+        if (fault === "read-only pools") machine.state = "readOnly";
+        else yield* fs.writeFileString(`${stateDir}/accounts/claude-setup-links.json`, "{");
+        const before = yield* readTree(root);
+        expect(yield* ensure).toEqual([]);
+        expect(yield* readTree(root)).toEqual(before);
+      }),
   );
 });

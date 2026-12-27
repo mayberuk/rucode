@@ -448,6 +448,42 @@ it.effect("rebuilds exactly the instances whose transcripts were just linked", (
   ),
 );
 
+it.effect("rebuilds the homes the first conversion changes, without a restart", () =>
+  run(
+    (h) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(h.pools, { ...poolSnapshot, state: "notConverted" as const });
+        const result = {
+          poolKey: pool,
+          anchorInstanceId: null,
+          linkedInstanceIds: [],
+          changedInstanceIds: [],
+          unlinkedInstanceIds: [],
+        };
+        yield* Ref.set(h.overlays, [[result], [{ ...result, changedInstanceIds: [workInstance] }]]);
+      }),
+    (h) =>
+      Effect.gen(function* () {
+        yield* awaitStart(h);
+        yield* SubscriptionRef.set(h.pools, { ...poolSnapshot, state: "converting" as const });
+        yield* SubscriptionRef.set(h.pools, poolSnapshot);
+        assert.strictEqual(yield* Queue.take(h.ensures), "running");
+        assert.deepEqual(yield* Queue.take(h.rebuilds), [workInstance]);
+
+        // Later edits keep the state, and a registry change runs its own pass.
+        yield* SubscriptionRef.set(h.pools, {
+          ...poolSnapshot,
+          book: { ...poolSnapshot.book, memberships: [] },
+        });
+        yield* SubscriptionRef.set(h.registry, snapshotWith([mainKey, spareKey]));
+        yield* Queue.take(h.ensures);
+        yield* Queue.take(h.reads);
+        assert.strictEqual(yield* Queue.size(h.ensures), 0);
+        assert.strictEqual(yield* Queue.size(h.rebuilds), 0);
+      }),
+  ),
+);
+
 it.effect("settles account homes before the server activates and its sessions start", () =>
   Effect.gen(function* () {
     const harness = yield* makeHarness;

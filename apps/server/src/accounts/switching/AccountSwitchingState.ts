@@ -201,6 +201,7 @@ const make = Effect.gen(function* () {
     );
   });
 
+  let poolState = (yield* pools.read).state;
   // Not parked: files move here, and once the server activates its sessions write to these homes.
   const linkedAtStartup = yield* linkHomes("startup");
   // Rebuilding can wait for a vault unlock, which must not hold up the start.
@@ -212,6 +213,16 @@ const make = Effect.gen(function* () {
   yield* registry.subscribe().pipe(
     Stream.filter((next) => next !== initialRegistry),
     Stream.runForEach(onRegistry),
+    forkParked,
+  );
+  // The conversion changes which homes share their setup, and leaves the registry as it is.
+  yield* pools.subscribe().pipe(
+    Stream.filter(({ state: next }) => {
+      const converted = next === "ready" && poolState !== "ready";
+      poolState = next;
+      return converted;
+    }),
+    Stream.runForEach(() => linkHomes("running").pipe(Effect.flatMap(rebuild))),
     forkParked,
   );
   yield* settingsService.streamChanges.pipe(

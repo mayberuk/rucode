@@ -106,6 +106,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 import { CLAUDE_ACCOUNT_SWITCH_NATIVE } from "@t3tools/shared/accountSwitching";
 import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
+import { ClaudeHomeSlot } from "../../accounts/switching/ClaudeHomeUse.ts";
 import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -17286,6 +17287,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const canRetryMcp = allowMcpRetry && !hasMcpWait(turnInput.runtimePolicy.environment);
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
+          const homes = (yield* ClaudeHomeSlot).current;
+          const homeClaim = yield* Scope.fork(queryStreamScope);
+          if (homes !== null) yield* homes.claim(homePath).pipe(Scope.provide(homeClaim));
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
@@ -17317,6 +17321,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? openQueryRuntime
               : adapterOptions.installationGate.execute(adapterOptions.instanceId, openQueryRuntime)
           ).pipe(
+            Effect.onError(() => Scope.close(homeClaim, Exit.void)),
             Effect.onError(() =>
               closedExistingNativeThreadId === nativeThreadId
                 ? Effect.gen(function* () {
@@ -17584,6 +17589,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }),
             ),
             Effect.ensuring(Deferred.succeed(closed, undefined)),
+            Effect.ensuring(Scope.close(homeClaim, Exit.void)),
             Effect.forkIn(queryStreamScope),
           );
           return context;

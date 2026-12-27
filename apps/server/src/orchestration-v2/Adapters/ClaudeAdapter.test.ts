@@ -86,6 +86,7 @@ import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ClaudeHomeUse from "../../accounts/switching/ClaudeHomeUse.ts";
 import type { ClaudeScopedLimitNames } from "../../provider/claudeUsageLimits.ts";
 import { UsageLedgerUnavailableError } from "../../usage/ledger/UsageLedgerStore.ts";
 import * as ConfirmedLimits from "../../usage/ledger/ConfirmedLimits.ts";
@@ -2874,6 +2875,54 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         assert.lengthOf(recoveryCalls, 2);
         assert.equal(recoveryCalls[0]?.cwd, recoveryCalls[1]?.cwd);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("opens no session before its home is finished, and lets the home go when it ends", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-claim-" });
+      const steps = yield* Queue.unbounded<string>();
+      const finished = yield* Deferred.make<void>();
+      let opens = 0;
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+        query: {
+          onOpen: () =>
+            Queue.offer(steps, "open").pipe(
+              Effect.andThen(
+                ++opens === 1
+                  ? Effect.void
+                  : Effect.fail(
+                      new ClaudeAdapter.ClaudeAgentSdkQueryRunnerError({
+                        method: "open",
+                        cause: "no program",
+                      }),
+                    ),
+              ),
+            ),
+        },
+      });
+      const claim = (home: string) =>
+        Effect.acquireRelease(Queue.offer(steps, `claim ${home}`), () =>
+          Queue.offer(steps, "release"),
+        ).pipe(Effect.andThen(Deferred.await(finished)));
+
+      yield* Effect.gen(function* () {
+        const turn = yield* Effect.forkChild(h.startTurn("Hello."));
+        assert.equal(yield* Queue.take(steps), `claim ${homePath}`);
+        assert.equal(h.claude.processCount(), 0);
+        yield* Deferred.succeed(finished, undefined);
+        assert.equal(yield* Queue.take(steps), "open");
+        yield* Fiber.join(turn);
+        yield* h.finishTurn();
+        assert.equal(yield* Queue.size(steps), 0);
+
+        yield* h.claude.endStream;
+        assert.equal(yield* Queue.take(steps), "release");
+        yield* Effect.flip(h.startTurn("Again."));
+        assert.deepEqual(yield* Queue.takeAll(steps), [`claim ${homePath}`, "open", "release"]);
+      }).pipe(Effect.provideService(ClaudeHomeUse.ClaudeHomeSlot, { current: { claim } }));
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
