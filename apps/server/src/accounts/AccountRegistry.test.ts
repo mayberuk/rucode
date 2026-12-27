@@ -3,11 +3,14 @@ import { expect, it, vi } from "@effect/vitest";
 import {
   AccountKey,
   AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   ProviderSetupError,
+  RunId,
+  ThreadId,
   type ProviderAuthState,
   type ServerProvider,
   type ServerSettings,
@@ -15,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,18 +35,26 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { ProviderInstanceRegistryMutator } from "../provider/ProviderInstanceRegistryMutator.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
+import * as UsageInsights from "../usage/ledger/UsageInsights.ts";
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as AccountRegistry from "./AccountRegistry.ts";
 import * as AccountRegistryStore from "./AccountRegistryStore.ts";
 import * as AccountPoolStore from "./pools/AccountPoolStore.ts";
 import * as PoolConversionRun from "./pools/poolConversionRun.ts";
 import * as ProviderLoginIdentity from "./ProviderLoginIdentity.ts";
+import * as ClaudePoolMemory from "./pools/ClaudePoolMemory.ts";
+import * as AccountSwitchingState from "./switching/AccountSwitchingState.ts";
+import * as AccountTurnPlanner from "./switching/AccountTurnPlanner.ts";
+import * as ClaudeTranscriptOverlay from "./switching/ClaudeTranscriptOverlay.ts";
 
 const instanceId = ProviderInstanceId.make("claudeAgent_account_1");
 const codexId = ProviderInstanceId.make("codex");
@@ -225,6 +237,7 @@ const start = Effect.fn("test.start")(function* (
   const snapshot = (accept: (s: AccountRegistrySnapshot) => boolean = () => true) =>
     registry.subscribe().pipe(Stream.filter(accept), Stream.runHead, Effect.map(Option.getOrThrow));
   return {
+    context,
     registry,
     pools: Context.get(context, AccountPoolStore.AccountPoolStore),
     settings,
@@ -2025,6 +2038,111 @@ it.effect("registry moves and renames persist without a pool file until reconver
       "Home",
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("after Undo, switching off keeps turns on the account they name", () =>
+  Effect.gen(function* () {
+    const spareId = ProviderInstanceId.make("claudeAgent_account_2");
+    const t = yield* start([provider(instanceId)], {}, undefined, true);
+    yield* ready(t);
+    t.results.set(spareId, { ...login, accountKey: otherKey });
+    yield* t.publish([provider(instanceId), provider(spareId)]);
+    yield* t.snapshot((s) => s.signIns.filter((i) => i.status === "signedIn").length === 2);
+    yield* t.pools.undoConversion();
+    const reading = (key: AccountKey, usedPercent: number) => ({
+      accountKey: key,
+      providerInstanceIds: [],
+      windows: [
+        {
+          windowId: "session",
+          kind: "session" as const,
+          label: "5-hour",
+          usedPercent,
+          resetsAt: null,
+          windowDurationMins: 300,
+          observedAt: now,
+          stale: false,
+          pointsPerHour: null,
+          pace: null,
+          runsOutAt: null,
+          unusedAtResetPercent: null,
+        },
+      ],
+      limitedUntil: null,
+      activeSessions: 0,
+      lastReadingAt: now,
+    });
+    const services = yield* Layer.build(
+      AccountTurnPlanner.layerWithServices.pipe(
+        Layer.provide(AccountSwitchingState.layer),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeedContext(t.context),
+            Layer.mock(UsageInsights.UsageInsights)({
+              read: () =>
+                Effect.succeed({
+                  environmentId,
+                  asOf: now,
+                  status: {
+                    state: "ready",
+                    reason: null,
+                    lastIngestAt: null,
+                    otelReceiver: "off",
+                  },
+                  body: {
+                    _tag: "accounts",
+                    result: [reading(accountKey, 100), reading(otherKey, 10)],
+                  },
+                }),
+            }),
+            Layer.mock(ClaudeTranscriptOverlay.ClaudeTranscriptOverlay)({
+              ensure: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProviderInstanceRegistryMutator)({ rebuild: () => Effect.void }),
+            Layer.mock(ProjectStore.ProjectStoreV2)({}),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+            Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
+            Layer.mock(ClaudePoolMemory.ClaudePoolMemory)({ prepare: () => Effect.succeed(null) }),
+            SecureRandom.layerWebCrypto,
+          ),
+        ),
+      ),
+    );
+    // Past the age at which the switching state reads usage again.
+    yield* TestClock.adjust("2 minutes");
+    const planner = Context.get(services, AccountTurnPlanner.AccountTurnPlanner);
+    const modelSelection = { instanceId, model: "opus" };
+    const turnStart = planner.planTurnStart({
+      thread: {
+        thread: { id: ThreadId.make("thread"), worktreePath: "/project", title: "Thread" },
+        runs: [],
+        messages: [],
+        providerThreads: [],
+        providerTurns: [],
+        turnItems: [],
+      } as unknown as AccountTurnPlanner.TurnStartInput["thread"],
+      run: { id: RunId.make("run"), modelSelection, message: { text: "Keep going" } },
+      isInstanceDisabled: () => false,
+    });
+    const newThread = planner.planThreadCreate({
+      modelSelection,
+      accountMode: undefined,
+      isInstanceDisabled: () => false,
+    });
+    expect(yield* turnStart).toMatchObject({
+      _tag: "move",
+      modelSelection: { instanceId: spareId },
+    });
+    expect((yield* newThread).modelSelection.instanceId).toBe(spareId);
+    yield* t.settings.updateSettings({
+      accountSwitching: { ...DEFAULT_ACCOUNT_SWITCHING_SETTINGS, automatic: false },
+    });
+    expect((yield* turnStart)._tag).toBe("stay");
+    expect((yield* newThread).modelSelection.instanceId).toBe(instanceId);
+  }).pipe(
+    Effect.provide(layer),
+    Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
+  ),
 );
 
 it.effect("Undo keeps a pending sign-in and refuses unsupported pool moves", () =>

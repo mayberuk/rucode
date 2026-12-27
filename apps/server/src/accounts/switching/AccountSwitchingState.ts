@@ -39,6 +39,8 @@ export interface AccountSwitchingSnapshot {
   readonly settings: AccountSwitchingSettings;
   /** When `readings` were last asked for, whether or not the ledger answered. */
   readonly readAt: DateTime.Utc;
+  /** Undo removed the pools, so no pool holds a switch and the machine's setting decides. */
+  readonly poolsUndone?: boolean;
 }
 
 export type AccountSwitchingRefreshReason =
@@ -125,8 +127,13 @@ const make = Effect.gen(function* () {
   const snapshot = Effect.gen(function* () {
     if (yield* isStale(yield* Ref.get(state))) yield* refresh("stale");
     const current = yield* Ref.get(state);
-    const { book } = yield* pools.read;
-    const snapshot = { ...current, book, providers: yield* providers.getProviders };
+    const { book, state: poolState } = yield* pools.read;
+    const snapshot = {
+      ...current,
+      book,
+      poolsUndone: poolState === "undone",
+      providers: yield* providers.getProviders,
+    };
     if (Option.isNone(limits)) return snapshot;
     // The adapter may have recorded a limit since the last probe, even before the first reading.
     const active = yield* limits.value.list(yield* DateTime.now).pipe(Effect.option);

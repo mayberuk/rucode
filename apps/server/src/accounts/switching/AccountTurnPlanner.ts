@@ -680,6 +680,17 @@ const make = Effect.gen(function* () {
           bound.account,
         );
     }
+    if (
+      snapshot.poolsUndone &&
+      !launch.settings.accountSwitching.automatic &&
+      choice._tag !== "pinned" &&
+      choice._tag !== "picked"
+    )
+      return {
+        ...start(modelSelection.instanceId),
+        accountPool,
+        ...(input.accountChoice && { accountChoice: input.accountChoice }),
+      };
     const now = yield* DateTime.now;
     const available = facts(snapshot, modelSelection, input.isInstanceDisabled, launch, now);
     if (isClaudeInstance(launch.settings, launch.instanceId) && !launch.canCarry) {
@@ -910,6 +921,16 @@ const make = Effect.gen(function* () {
     const mismatch = registry.signIns.some(
       (s) => s.instanceId === current && s.status === "mismatch",
     );
+    // As before pools, switching off moves a thread only to an account someone named.
+    if (
+      snapshot.poolsUndone &&
+      !launch.settings.accountSwitching.automatic &&
+      choice._tag !== "pinned" &&
+      !(plan._tag === "move" && (plan.cause === "picked" || plan.cause === "returnedAfterReset"))
+    )
+      return mismatch
+        ? { ...assign, _tag: "refuse", error: refusal("signInMismatch", account) }
+        : { ...fields, _tag: "stay" };
     if (plan._tag === "wait") {
       if (
         plan.wait.reason === "crossingNeedsYes" &&
