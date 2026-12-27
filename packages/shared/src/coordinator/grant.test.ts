@@ -5,8 +5,10 @@ import {
   GrantEntryId,
   type GrantFacts,
   type GrantLimits,
-  type GrantRequest,
+  GrantRequest,
+  GrantVerdict,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { evaluateGrant, normalizePath } from "./grant.ts";
@@ -73,29 +75,121 @@ const decide = (
 const allowed = (action: GrantAction) => ({ allowed: true, entryId: id(action) });
 
 describe("evaluateGrant: merge and publish", () => {
-  it.each(["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"])(
-    "allows a merge in %s",
-    (repository) => {
-      expect(decide({ action: "merge", repository, pullRequest: 7 })).toEqual(allowed("merge"));
-    },
-  );
-
-  it.each([
-    "github.com/pingdotgg/t3code",
-    "github.com/mayberuk/rucode-fork",
-    "github.com/mayberuk/rucode/extra",
-    "gitlab.com/mayberuk/rucode",
-  ])("refuses a merge in %s as outside the grant, with a call card", (repository) => {
-    expect(decide({ action: "merge", repository, pullRequest: 7 })).toEqual({
-      allowed: false,
-      reason: "outside-grant",
-      entryId: null,
-      needsCallCard: true,
-    });
+  it("allows merging another repository named in the grant", () => {
+    expect(
+      decide({ action: "merge", repository: "github.com/mayberuk/cc-plugins", pullRequest: 7 }),
+    ).toEqual(allowed("merge"));
   });
 
   it.each(["dispatch", "rucode"] as const)("allows publishing %s", (target) => {
     expect(decide({ action: "publish", target })).toEqual(allowed("publish"));
+  });
+});
+
+describe("evaluateGrant: repository scope", () => {
+  const merge = (repository: string): GrantRequest => ({
+    action: "merge",
+    repository,
+    pullRequest: 7,
+  });
+  const open = (repository: string): GrantRequest => ({
+    action: "open-pull-request",
+    repository,
+    draft: true,
+  });
+  const outsideGrant = {
+    allowed: false,
+    reason: "outside-grant",
+    entryId: null,
+    needsCallCard: true,
+  };
+
+  it.each([
+    "github.com/mayberuk/rucode",
+    "mayberuk/rucode",
+    "https://github.com/mayberuk/rucode",
+    "https://github.com/mayberuk/rucode/",
+    "https://github.com/mayberuk/rucode.git",
+    "https://github.com/mayberuk/rucode.git/",
+    "https://GitHub.COM/Mayberuk/RuCode.GIT",
+  ])("allows a merge and a draft pull request for %s", (repository) => {
+    expect(decide(merge(repository))).toEqual(allowed("merge"));
+    expect(decide(open(repository))).toEqual(allowed("open-draft-pull-request"));
+  });
+
+  it.each([
+    "gitlab.example.com/mayberuk/rucode",
+    "evil.com/rucode",
+    "github.com.evil.com/mayberuk/rucode",
+    "https://evil.com/github.com/mayberuk/rucode",
+    "gitHub.com@evil.com/mayberuk/rucode",
+    "https://github.com@evil.com/mayberuk/rucode",
+    "other-owner/rucode",
+    "https://github.com/MayberuK-Other/RuCode.git/",
+    "https://gitlab.example.com/mayberuk/rucode.git",
+    "mayberuk/rucode/extra",
+    "github.com/mayberuk/rucode/extra",
+    "https://github.com/mayberuk/other/../rucode",
+    "https://github.com/mayberuk//rucode",
+    "https://github.com/mayberuk/rucode?ref=main",
+    "http://github.com/mayberuk/rucode",
+    "git@github.com:mayberuk/rucode.git",
+    "ssh://git@github.com/mayberuk/rucode.git",
+    "github.com/mayberuk/",
+    "github.com/mayberuk/..",
+    "github.com/mayberuk/rucode.git",
+    "mayberuk/rucode.git",
+    "https://github.com/mayberuk/rucode.git.git",
+    "",
+  ])(
+    "refuses a merge and a draft pull request for %j with their repository scopes",
+    (repository) => {
+      expect(decide(merge(repository))).toEqual({
+        ...outsideGrant,
+        repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
+      });
+      expect(decide(open(repository))).toEqual({
+        ...outsideGrant,
+        repositories: ["github.com/mayberuk/*"],
+      });
+    },
+  );
+
+  it.each(["github.com/mayberuk/rucode-fork", "https://github.com/mayberuk/RuCode-Fork.git"])(
+    "does not treat %s as the granted repository",
+    (repository) => {
+      expect(decide(merge(repository))).toMatchObject(outsideGrant);
+      expect(
+        decide(open(repository), {}, [
+          entry("open-draft-pull-request", {}, { repositories: ["github.com/mayberuk/rucode"] }),
+        ]),
+      ).toMatchObject(outsideGrant);
+    },
+  );
+
+  it("only reports repository patterns from enabled, unretired entries", () => {
+    expect(
+      decide(merge("other/repository"), {}, [
+        entry("merge", {}, { repositories: ["github.com/first/repo"] }),
+        entry("merge", { enabled: false }, { repositories: ["github.com/disabled/repo"] }),
+        entry(
+          "merge",
+          { retiredAt: "2026-12-12T10:00:00.000Z" },
+          { repositories: ["github.com/retired/repo"] },
+        ),
+        entry("merge", {}, { repositories: ["github.com/second/repo", "github.com/first/repo"] }),
+      ]),
+    ).toEqual({
+      ...outsideGrant,
+      repositories: ["github.com/first/repo", "github.com/second/repo"],
+    });
+  });
+
+  it("decodes current and older refusals", () => {
+    const decode = Schema.decodeUnknownSync(GrantVerdict);
+    expect(decode(outsideGrant)).toEqual(outsideGrant);
+    const refusal = { ...outsideGrant, repositories: ["github.com/mayberuk/rucode"] };
+    expect(decode(refusal)).toEqual(refusal);
   });
 });
 
@@ -109,6 +203,14 @@ describe("evaluateGrant: dispatch decisions", () => {
 
   it("allows answering a decision that is not person-only", () => {
     expect(decide(answer(null))).toEqual(allowed("answer-dispatch-decision"));
+  });
+
+  it("requires an explicit personOnly value on the wire", () => {
+    const decode = Schema.decodeUnknownSync(GrantRequest);
+    expect(() =>
+      decode({ action: "answer-dispatch-decision", dir: "/repo/wt", decisionId: "d1" }),
+    ).toThrow("personOnly");
+    expect(decode(answer(null))).toEqual(answer(null));
   });
 
   it.each([
@@ -169,6 +271,7 @@ describe("evaluateGrant: draft pull requests", () => {
       reason: "outside-grant",
       entryId: null,
       needsCallCard: true,
+      repositories: ["github.com/mayberuk/*"],
     });
   });
 
@@ -189,6 +292,7 @@ describe("evaluateGrant: draft pull requests", () => {
     expect(decide(open("github.com/pingdotgg/t3code", true), {}, bare)).toMatchObject({
       allowed: false,
       needsCallCard: true,
+      repositories: ["github.com/mayberuk/*"],
     });
   });
 

@@ -17,7 +17,14 @@ const refuse = (
   reason: Refusal,
   entryId: GrantEntryId | null,
   needsCallCard: boolean,
-): GrantVerdict => ({ allowed: false, reason, entryId, needsCallCard });
+  repositories?: ReadonlyArray<string>,
+): GrantVerdict => ({
+  allowed: false,
+  reason,
+  entryId,
+  needsCallCard,
+  ...(repositories === undefined ? {} : { repositories }),
+});
 
 const grantedBy = (entryId: GrantEntryId): GrantVerdict => ({ allowed: true, entryId });
 
@@ -36,6 +43,18 @@ const actionOf = (request: GrantRequest): GrantAction => {
 
 const repositoryOf = (request: GrantRequest): string | null =>
   request.action === "merge" || request.action === "open-pull-request" ? request.repository : null;
+
+const normalizeRepository = (repository: string): string | undefined => {
+  const urlPath = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/?$/i.exec(repository)?.[1];
+  const selector =
+    urlPath === undefined ? repository : `github.com/${urlPath.replace(/\.git$/i, "")}`;
+  const match = /^(?:([a-z\d-]+(?:\.[a-z\d-]+)+)\/)?([a-z\d_-]+)\/([a-z\d_.-]+)$/i.exec(selector);
+  if (match === null) return undefined;
+  const [, host = "github.com", owner, name] = match;
+  if (name === undefined || name === "." || name === "..") return undefined;
+  if (host.toLowerCase() === "github.com" && /\.git$/i.test(name)) return undefined;
+  return `${host}/${owner}/${name}`;
+};
 
 const globMatches = (glob: string, value: string): boolean =>
   new RegExp(
@@ -98,21 +117,35 @@ export function evaluateGrant(
   const action = actionOf(request);
   const sameAction = entries.filter((entry) => entry.action === action);
   const repository = repositoryOf(request);
+  const normalizedRepository = repository === null ? undefined : normalizeRepository(repository);
+  const repositoryLimits = (entry: GrantEntry) =>
+    entry.limits.repositories ??
+    (request.action === "open-pull-request" ? DRAFT_PULL_REQUEST_REPOSITORIES : undefined);
   const inScope = (entry: GrantEntry): boolean => {
     if (repository === null) return true;
-    const globs =
-      entry.limits.repositories ??
-      (request.action === "open-pull-request" ? DRAFT_PULL_REQUEST_REPOSITORIES : undefined);
-    return globs === undefined || globs.some((glob) => globMatches(glob, repository));
+    if (normalizedRepository === undefined) return false;
+    const globs = repositoryLimits(entry);
+    return (
+      globs === undefined ||
+      globs.some((glob) => globMatches(glob, normalizedRepository) || globMatches(glob, repository))
+    );
   };
-  const scoped = sameAction.filter((entry) => entry.section === "without-asking" && inScope(entry));
+  const withoutAsking = sameAction.filter((entry) => entry.section === "without-asking");
+  const scoped = withoutAsking.filter(inScope);
   const entry = scoped.find((candidate) => candidate.enabled && candidate.retiredAt === null);
   if (entry === undefined) {
     if (scoped[0] !== undefined) return refuse("disabled", scoped[0].id, true);
     const stillYours = sameAction.find((candidate) => candidate.section === "still-yours");
-    return stillYours === undefined
-      ? refuse("outside-grant", null, true)
-      : refuse("still-yours", stillYours.id, true);
+    if (stillYours !== undefined) return refuse("still-yours", stillYours.id, true);
+    if (repository !== null) {
+      const limits = withoutAsking
+        .filter((candidate) => candidate.enabled && candidate.retiredAt === null)
+        .map(repositoryLimits);
+      if (limits.length > 0 && limits.every((limit) => limit !== undefined)) {
+        return refuse("outside-grant", null, true, [...new Set(limits.flat())]);
+      }
+    }
+    return refuse("outside-grant", null, true);
   }
 
   switch (request.action) {
