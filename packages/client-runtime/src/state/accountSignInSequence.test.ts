@@ -134,6 +134,10 @@ describe("sign-in across machines", () => {
     expect(retry).toEqual(start);
     const prepared = send(retry, laptop, { _tag: "prepared", instanceId });
     const reading = send(prepared, laptop, { _tag: "authSettled" });
+    for (const reason of ["unknownInstance", "notPending"] as const) {
+      const discarded = send(reading, laptop, { _tag: "registryFailed", reason });
+      expect(send(discarded, laptop, { _tag: "retry" })).toEqual(start);
+    }
     const confirm = send(reading, laptop, { _tag: "readBack", readBack: readBack(other) });
     expect(confirm).toMatchObject({
       step: { _tag: "confirm", readBack: readBack(other) },

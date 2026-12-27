@@ -279,11 +279,16 @@ describe("live pool books", () => {
       const offline = yield* h.until((state) => state.book !== null);
       expect(offline.notUpdated).toEqual([{ environmentId: desk, reason: "offline" }]);
       expect(h.writes).toEqual([]);
-      h.registry.set(h.presentations, machines("reconnecting", false));
-      expect(h.registry.get(h.atoms.fleetAtom)).toMatchObject({ state: "ready", notUpdated: [] });
+      for (const phase of ["connecting", "reconnecting"] as const) {
+        h.registry.set(h.presentations, machines(phase, false));
+        expect(h.registry.get(h.atoms.fleetAtom)).toMatchObject({
+          state: "ready",
+          notUpdated: [{ environmentId: desk, reason: "offline" }],
+        });
+      }
       for (const [phase, state, reason] of [
         ["connecting", "loading", "loading"],
-        ["reconnecting", "loading", "loading"],
+        ["reconnecting", "ready", "offline"],
         ["unsupported", "ready", "incompatible"],
       ] as const) {
         h.registry.set(h.presentations, machines(phase));

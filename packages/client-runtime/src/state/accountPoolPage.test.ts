@@ -140,6 +140,30 @@ describe("account pool page", () => {
     ]);
   });
 
+  it("shows read-only books without making them a sync source or destination", () => {
+    const viewer = syncPoolBooks([
+      { environmentId, snapshot: { state: "readOnly", book, conversion: null } },
+    ]);
+    const page = accountPoolPageModel({ ...input, sync: viewer });
+    expect(viewer.book).toBeNull();
+    expect(viewer.targets).toEqual([]);
+    expect(page.state).toEqual({ _tag: "ready" });
+    expect(page.readOnly).toBe(true);
+    expect(order(page)).toEqual([
+      [home, [b, a, c]],
+      [spare, [b]],
+    ]);
+    expect(page.problems).toContainEqual({ environmentId, reason: "readOnly" });
+    expect(poolForecast(page, spare)).toMatchObject({ _tag: "ready" });
+    const empty = syncPoolBooks([
+      { environmentId, snapshot: { state: "readOnly", book: emptyPoolBook(), conversion: null } },
+    ]);
+    expect(accountPoolPageModel({ ...input, sync: empty, previous: page }).state).toEqual({
+      _tag: "empty",
+      action: null,
+    });
+  });
+
   it("only forecasts the open pool", () => {
     using forecast = vi.spyOn(rules, "forecastPoolRuns");
     const page = accountPoolPageModel(input);

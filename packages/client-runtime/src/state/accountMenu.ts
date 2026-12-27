@@ -181,13 +181,11 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   };
 
   const plan = planPoolTurn(input);
-  const stored = threadAccountChoice(thread);
-  const pickEnded = stored._tag === "picked" && plan.endsChoice;
-  const choice = pickEnded ? ({ _tag: "automatic" } as const) : stored;
+  const choice = plan.endsChoice ? ({ _tag: "automatic" } as const) : threadAccountChoice(thread);
   const explicit = choice._tag === "picked" || choice._tag === "pinned" ? choice : null;
   const nextAccountKey =
     plan._tag === "move" ? plan.to.accountKey : plan._tag === "stay" ? currentAccountKey : null;
-  const selected = explicit?.accountKey ?? nextAccountKey ?? currentAccountKey;
+  const selected = nextAccountKey ?? explicit?.accountKey ?? currentAccountKey;
   const rowOf = ({ accountKey, instanceId, block, backAt, keep }: PoolCandidate) => {
     const { settings, owner } = byKey.get(accountKey)!;
     return {
@@ -227,11 +225,11 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     const line = preview ?? choice;
     switch (line._tag) {
       case "automatic": {
-        if (!preview && !pickEnded) return afterThat;
         const automatic = preview
           ? planPoolTurn({ ...input, thread: { ...thread, accountChoice: line } })
           : plan;
         if (automatic._tag === "wait") return { _tag: "wait", wait: automatic.wait } as const;
+        if (!preview && !plan.endsChoice) return afterThat;
         return {
           _tag: "runsNow",
           accountKey: automatic._tag === "move" ? automatic.to.accountKey : currentAccountKey,

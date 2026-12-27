@@ -93,8 +93,9 @@ function connectionStatus({ entry, connection }: Presentation) {
     case "connected":
       return "connected";
     case "connecting":
-    case "reconnecting":
       return "loading";
+    case "reconnecting":
+      return connection.awaitingApproval ? "loading" : "offline";
     case "unsupported":
       return "incompatible";
     default:
@@ -151,14 +152,12 @@ export function createAccountPoolAtoms<R, E>(
     for (const [environmentId, value] of environments) {
       const status = connectionStatus(value);
       if (status !== "connected") {
-        if (
+        const expectedOffline =
           status === "loading" &&
           hasAlternative &&
           value.serverConfig?.environment.alwaysOn === false &&
-          !value.connection.awaitingApproval
-        )
-          continue;
-        machines.push({ environmentId, snapshot: status });
+          !value.connection.awaitingApproval;
+        machines.push({ environmentId, snapshot: expectedOffline ? "offline" : status });
         continue;
       }
       const result = get(snapshot(environmentId));

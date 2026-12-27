@@ -242,16 +242,42 @@ describe("accountMenuModel", () => {
       accountMode: { _tag: "returnAtReset", accountKey: spare, at: reset },
     } as const;
     expect(menu({ thread }).bottomLine).toEqual({ _tag: "backTo", accountKey: spare, at: reset });
+    for (const currentAccountKey of [home, spare]) {
+      expect(
+        menu({
+          currentAccountKey,
+          thread: { accountMode: { _tag: "returnAtReset", accountKey: home, at: now } },
+        }),
+      ).toMatchObject({
+        choice: { _tag: "automatic" },
+        bottomLine: { _tag: "runsNow", accountKey: home },
+      });
+    }
   });
 
-  it("previews Automatic without carrying the pin into the plan", () => {
+  it("keeps a temporarily blocked pick but shows where the turn runs", () => {
+    const result = menu({
+      thread: { accountChoice: picked },
+      withoutModel: new Set([instance(spare)]),
+    });
+    expect(result.choice).toEqual(picked);
+    expect(result.details).toMatchObject({
+      account: home,
+      afterThat: { _tag: "waitsAfterThis", accountKey: home },
+    });
+  });
+
+  it("shows the current wait for Automatic on threads, drafts and previews", () => {
     const thread = { accountChoice: pinned };
     const preview = { _tag: "automatic" } as const;
     expect(menu({ thread, preview }).bottomLine).toEqual({ _tag: "runsNow", accountKey: home });
-    expect(menu({ thread, preview, signIns: [] }).bottomLine).toEqual({
+    const waiting = {
       _tag: "wait",
       wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
-    });
+    };
+    expect(menu({ thread, preview, signIns: [] }).bottomLine).toEqual(waiting);
+    expect(menu({ signIns: [] }).bottomLine).toEqual(waiting);
+    expect(menu({ signIns: [], currentAccountKey: null }).bottomLine).toEqual(waiting);
   });
 
   it.each([

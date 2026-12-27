@@ -1,10 +1,12 @@
 import type {
   AccountKey,
+  AccountPoolBook,
   AccountPoolKey,
   AccountSignIn,
   EnvironmentId,
   UsageAccountReading,
 } from "@t3tools/contracts";
+import { mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import {
   forecastPoolRuns,
   orderPool,
@@ -28,14 +30,9 @@ type PageState =
   | { readonly _tag: "ready" }
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed" | "unknown"; readonly action: "retry" }
-  | { readonly _tag: "empty"; readonly action: "addAccount" };
+  | { readonly _tag: "empty"; readonly action: "addAccount" | null };
 
-function pageState(
-  sync: ReturnType<typeof syncPoolBooks>,
-  readings: Readings,
-  count: number,
-): PageState {
-  const state = sync.state === "ready" ? readings._tag : sync.state;
+function pageState(state: Readings["_tag"], count: number, readOnly: boolean): PageState {
   switch (state) {
     case "failed":
     case "unknown":
@@ -43,7 +40,9 @@ function pageState(
     case "loading":
       return { _tag: state };
     case "ready":
-      return count === 0 ? { _tag: "empty", action: "addAccount" } : { _tag: state };
+      return count === 0
+        ? { _tag: "empty", action: readOnly ? null : "addAccount" }
+        : { _tag: state };
   }
 }
 
@@ -61,10 +60,17 @@ export function accountPoolPageModel(input: {
   const { sync, readings } = input;
   const { machines } = sync;
   const previous = input.previous?.facts;
+  const displayBook =
+    sync.book ??
+    machines.reduce<AccountPoolBook | null>((book, { snapshot }) => {
+      if (typeof snapshot === "string" || snapshot.state !== "readOnly") return book;
+      return book ? mergePoolBooks(book, snapshot.book) : snapshot.book;
+    }, null);
+  const readOnly = sync.book === null;
   let facts: PageFacts | null = null;
-  if (sync.book) {
+  if (displayBook) {
     facts = {
-      book: sync.book,
+      book: displayBook,
       signIns: input.signIns,
       readings: readings._tag === "ready" ? readings.values : (previous?.readings ?? []),
       now: readings._tag === "ready" ? input.now : (previous?.now ?? input.now),
@@ -85,7 +91,11 @@ export function accountPoolPageModel(input: {
   const byKey = new Map(facts?.readings.map((value) => [value.accountKey, value]));
   const accounts = book?.accounts.filter((account) => !account.existence.removed) ?? [];
   const accountsByKey = new Map(accounts.map((account) => [account.key, account]));
-  const state = pageState(sync, readings, accounts.length);
+  const state = pageState(
+    displayBook && sync.state !== "loading" ? readings._tag : sync.state,
+    accounts.length,
+    readOnly,
+  );
   const pools = (book?.pools ?? [])
     .filter((pool) => !pool.existence.removed)
     .map((pool) => {
@@ -132,7 +142,7 @@ export function accountPoolPageModel(input: {
     weeklyLeftPercent: weeklyValues.reduce<number>((sum, value) => sum + (value ?? 0), 0),
     unknownWeeklyAccounts: weeklyValues.filter((value) => value === null).length,
   };
-  return { state, machines, accounts, pools, lines, problems, totals, facts };
+  return { state, readOnly, machines, accounts, pools, lines, problems, totals, facts };
 }
 
 export function poolForecast(

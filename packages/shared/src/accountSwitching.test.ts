@@ -1375,7 +1375,7 @@ describe("pool predictions in a mixed fleet", () => {
     },
     { name: "a mismatched member", key: spare, status: "mismatch", hasPools: true, managed: false },
     { name: "an expired member", key: spare, status: "expired", hasPools: true, managed: false },
-    { name: "an unverified member", key: spare, status: "unknown", hasPools: true, managed: false },
+    { name: "an unverified member", key: spare, status: "unknown", hasPools: true, managed: true },
     {
       name: "a signed-in nonmember",
       key: work,

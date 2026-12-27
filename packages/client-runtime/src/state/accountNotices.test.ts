@@ -370,6 +370,12 @@ describe("accountMoveMarker", () => {
       reason: "fiveHourLow",
       record,
     });
+    expect(
+      accountMoveMarker({
+        book: input.book,
+        record: { ...record, reason: "limited", trigger: { ...record.trigger!, leftPercent: 40 } },
+      }),
+    ).toMatchObject({ line: "continued", reason: "limited" });
   });
 
   it.each([
@@ -411,6 +417,13 @@ describe("accountMoveMarker", () => {
     });
     expect(accountMoveMarker({ book: input.book, record: moved })).toMatchObject({
       line: "summary",
+    });
+    const picked = { ...moved, reason: "pinned", cause: "picked", trigger: null } as const;
+    expect(accountMoveMarker({ book: { ...input.book, accounts }, record: picked })).toMatchObject({
+      line: "movedToCompany",
+    });
+    expect(accountMoveMarker({ book: input.book, record: picked })).toMatchObject({
+      line: "movedWithSummary",
     });
   });
 });

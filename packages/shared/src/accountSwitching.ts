@@ -100,7 +100,9 @@ export function isServerManagedPool(pool: AccountFleetPool, fleet: AccountFleet)
   return poolAccounts(pool, fleet).some((account) =>
     account.signIns.some(
       (signIn) =>
-        (signIn.status === "signedIn" || signIn.status === "expiring") &&
+        (signIn.status === "signedIn" ||
+          signIn.status === "expiring" ||
+          signIn.status === "unknown") &&
         machines.some((machine) => machine.environmentId === signIn.environmentId),
     ),
   );

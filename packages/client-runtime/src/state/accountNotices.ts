@@ -149,11 +149,17 @@ export function accountWaitRow(
 }
 
 function markerLine(record: AccountSwitchRecord, owner: string | undefined) {
-  if (record.cause === "limitedMidTurn") return "continued";
-  if (record.cause === "cacheExpired" || record.trigger === null) return "moved";
-  if (record.crossedOwner && owner?.startsWith("org:")) return "companyAccount";
-  if (record.method === "summaryHandoff") return "summary";
-  return record.trigger.resetsAt === null ? "downTo" : "downToWithReset";
+  if (
+    record.cause === "limitedMidTurn" ||
+    (record.cause === undefined && record.reason === "limited")
+  )
+    return "continued";
+  const trigger = record.cause === "cacheExpired" ? null : record.trigger;
+  if (record.crossedOwner && owner?.startsWith("org:"))
+    return trigger ? "companyAccount" : "movedToCompany";
+  if (record.method === "summaryHandoff") return trigger ? "summary" : "movedWithSummary";
+  if (!trigger) return "moved";
+  return trigger.resetsAt === null ? "downTo" : "downToWithReset";
 }
 
 export function accountMoveMarker(

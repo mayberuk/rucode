@@ -67,7 +67,8 @@ export function nextSignInStep(
   if (step._tag === "failed" && event._tag !== "retry") return sequence;
   const next =
     step._tag === "failed" && !step.retryable
-      ? step.instanceId === null
+      ? step.instanceId === null ||
+        (mode._tag === "add" && (step.reason === "unknownInstance" || step.reason === "notPending"))
         ? initialAccountSignInStep(mode)
         : { _tag: "signingIn" as const, instanceId: step.instanceId }
       : reduceAccountSignIn(mode, step, event, fleet);
