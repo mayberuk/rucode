@@ -63,6 +63,7 @@ interface PrepareInput {
 }
 
 const messages = {
+  pool: "The thread's Claude memory pool is unavailable.",
   folder: "The Claude memory folder cannot be created or written.",
   record:
     "Cannot establish Claude memory ownership. Check claude-memory.json, claude-memory-copy.json and claude-memory-started.",
@@ -74,7 +75,7 @@ const messages = {
 export class PoolMemoryUnavailable extends Schema.TaggedError<PoolMemoryUnavailable>()(
   "PoolMemoryUnavailable",
   {
-    reason: Schema.Literals(["folder", "record", "settingsFile", "program"]),
+    reason: Schema.Literals(["pool", "folder", "record", "settingsFile", "program"]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
@@ -103,6 +104,13 @@ export class SessionPools extends Context.Reference<{
   defaultValue: () => ({ current: null }),
 }) {}
 
+const poolChangedSince = (opened: AccountPoolKey | undefined) =>
+  Effect.fn("ClaudePoolMemory.poolChanged")(function* (poolId: AccountPoolKey | undefined) {
+    if (opened === undefined || poolId === undefined) return opened !== poolId;
+    const pools = (yield* SessionPools).current;
+    return !pools || poolResolver(yield* pools.book)(poolId)?.id !== opened;
+  });
+
 export const prepareSession = Effect.fn("ClaudePoolMemory.prepareSession")(function* ({
   instanceId,
   poolId,
@@ -119,7 +127,7 @@ export const prepareSession = Effect.fn("ClaudePoolMemory.prepareSession")(funct
   const pools = (yield* SessionPools).current;
   if (!pools) {
     if (poolId !== undefined) return yield* new PoolMemoryUnavailable({ reason: "record" });
-    return {};
+    return { session: {}, poolChanged: poolChangedSince(undefined) };
   }
   const { environmentId, memory } = pools;
   const book = yield* pools.book;
@@ -129,13 +137,16 @@ export const prepareSession = Effect.fn("ClaudePoolMemory.prepareSession")(funct
   const accountKey = instance?.sharesLoginOf
     ? binding(instance.sharesLoginOf)?.accountKey
     : instance?.accountKey;
+  const resolved = poolId === undefined ? undefined : poolResolver(book)(poolId)?.id;
+  if (poolId !== undefined && resolved === undefined)
+    return yield* new PoolMemoryUnavailable({ reason: "pool" });
   const poolMemory =
-    poolId === undefined
+    resolved === undefined
       ? null
       : yield* memory.prepare({
           book,
           environmentId,
-          poolId,
+          poolId: resolved,
           instanceId,
           cwd: runtimePolicy.cwd ?? (yield* HostProcess.WorkingDirectory),
           executable: settings.binaryPath,
@@ -143,7 +154,10 @@ export const prepareSession = Effect.fn("ClaudePoolMemory.prepareSession")(funct
           remoteMemoryDirectory:
             runtimePolicyEnvironment(runtimePolicy)[remoteMemory] ?? remoteMemoryDirectory,
         });
-  return { ...(accountKey && { accountKey }), ...(poolMemory && { poolMemory }) };
+  return {
+    session: { ...(accountKey && { accountKey }), ...(poolMemory && { poolMemory }) },
+    poolChanged: poolChangedSince(resolved),
+  };
 });
 
 const driver = ProviderDriverKind.make("claudeAgent");
@@ -625,7 +639,10 @@ const make = Effect.gen(function* () {
   );
 
   const prepare = Effect.fn("ClaudePoolMemory.prepare")(
-    function* (input: PrepareInput) {
+    function* (request: PrepareInput) {
+      const pool = poolResolver(request.book)(request.poolId);
+      if (pool?.provider !== driver) return yield* new PoolMemoryUnavailable({ reason: "pool" });
+      const input = { ...request, poolId: pool.id };
       const owners = yield* load();
       const instances = yield* getInstances();
       const running = yield* instanceHome(instances, input.instanceId);

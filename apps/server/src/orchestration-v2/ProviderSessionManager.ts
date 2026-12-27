@@ -380,7 +380,9 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly openedCwd: string | null;
-  readonly poolId?: AccountPoolKey | undefined;
+  readonly poolChanged:
+    | ((poolId: AccountPoolKey | undefined) => Effect.Effect<boolean>)
+    | undefined;
   readonly launchInstanceId: ProviderInstanceId;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly lastDetachedThreadId?: ThreadId;
@@ -3943,8 +3945,9 @@ export const layerWithOptions = (
                 !existing.supportsMultipleProviderThreads &&
                 existing.attachedThreadIds.has(input.threadId) &&
                 existing.openedCwd !== cwd;
-              const poolChanged =
-                existing !== undefined && "poolId" in existing && existing.poolId !== launch.poolId;
+              const poolChanged = existing?.poolChanged
+                ? yield* existing.poolChanged(launch.poolId)
+                : false;
               const launchChanged =
                 existing !== undefined &&
                 (existing.launchInstanceId !== launch.instanceId || poolChanged);
@@ -4050,7 +4053,7 @@ export const layerWithOptions = (
                   Effect.forkIn(sessionScope),
                 );
               }
-              const runtime = yield* installationGate
+              const { runtime, poolChanged: checkPool } = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
                   Effect.gen(function* () {
@@ -4060,8 +4063,8 @@ export const layerWithOptions = (
                         runtimePolicy: input.runtimePolicy,
                       }) ?? Effect.undefined
                     );
-                    return yield* adapter.openSession({
-                      ...pool,
+                    const runtime = yield* adapter.openSession({
+                      ...pool?.session,
                       threadId: input.threadId,
                       providerSessionId: input.providerSessionId,
                       modelSelection: input.modelSelection,
@@ -4083,6 +4086,7 @@ export const layerWithOptions = (
                               input.initialProviderItemIdentityVersion,
                           }),
                     });
+                    return { runtime, poolChanged: pool?.poolChanged };
                   }),
                   requestIdleRelease && adapter.requiresInstallationWhileRunning
                     ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }
@@ -4137,7 +4141,7 @@ export const layerWithOptions = (
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
                 openedCwd: cwd,
-                ...(adapter.preparePoolSession && { poolId: launch.poolId }),
+                poolChanged: checkPool,
                 launchInstanceId: launch.instanceId,
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),

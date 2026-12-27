@@ -1129,7 +1129,13 @@ export class ProviderAdapter extends Context.Service<
     readonly preparePoolSession?: (input: {
       readonly poolId: AccountPoolKey | undefined;
       readonly runtimePolicy: ProviderAdapterRuntimePolicy;
-    }) => Effect.Effect<Pick<ProviderAdapterOpenSessionInput, "accountKey" | "poolMemory">, Error>;
+    }) => Effect.Effect<
+      {
+        readonly session: Pick<ProviderAdapterOpenSessionInput, "accountKey" | "poolMemory">;
+        readonly poolChanged: (poolId: AccountPoolKey | undefined) => Effect.Effect<boolean>;
+      },
+      Error
+    >;
     /**
      * Completes once the provider instance behind this adapter is torn down (settings change,
      * disable, removal). Sessions it opened are dead from then on and must not be reused.
