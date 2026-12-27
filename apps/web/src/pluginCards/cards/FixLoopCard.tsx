@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/fix-loop";
 import type { DispatchFixLoop, DispatchFixTry, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, useMessages } from "gt-react";
+import { msg, useLocale, useMessages } from "gt-react";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -20,6 +20,7 @@ import {
 import { Fragment } from "react";
 
 import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
+import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
@@ -47,6 +48,12 @@ const PICK_LABELS = new Map<string, string>([
   ["widen", msg("Let it change the other file")],
 ]);
 
+const ANSWER_CHOICES = new Map<string, string>([
+  ["try-again", msg("give it one more try")],
+  ["take-over", msg("have the driver take over")],
+  ["widen", msg("let the fixer change the other file and try again")],
+]);
+
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
   "taken-over": msg("The driver is fixing it"),
@@ -58,12 +65,18 @@ const MOMENT_LABELS = {
 function momentLabel(view: FixLoopView, resolve: MessageResolver): string {
   if (view.moment === "fixed") return fixedStepLabel(view.loop, view.triesUsed, resolve);
   if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
-  const current = view.loop.faults.flatMap(({ tries }) => tries.slice(-1));
-  const live = current.filter(({ endedAt }) => endedAt === null);
+  const { faults } = view.loop;
+  const current = faults.flatMap(({ task, tries }) =>
+    tries.slice(-1).map((attempt) => ({ task, attempt })),
+  );
+  const live = current.filter(({ attempt }) => attempt.endedAt === null);
   const shown = live.length > 0 ? live : current.slice(-1);
-  return shown.length === 0
-    ? resolve(msg("Working"))
-    : shown.map(({ state, number }) => resolve(TRY_PRESENTATION[state].label(number))).join(" · ");
+  if (shown.length === 0) return resolve(msg("Working"));
+  const labels = shown.map(({ task, attempt: { state, number } }) => {
+    const label = resolve(TRY_PRESENTATION[state].label(number));
+    return faults.length > 1 && task ? resolve(msg`${{ task }} · ${{ label }}`) : label;
+  });
+  return [...new Set(labels)].join(" · ");
 }
 
 function StepProgress({ view, label }: { view: FixLoopView; label: string }) {
@@ -71,7 +84,12 @@ function StepProgress({ view, label }: { view: FixLoopView; label: string }) {
   const complete = view.moment === "fixed" || view.moment === "gate-failed";
   const held = view.moment === "asked" || view.moment === "needs-you" || view.moment === "stopped";
   const done = complete ? step : step - 1;
-  const currentColor = held ? "bg-info/40" : "bg-info-foreground";
+  const currentColor =
+    view.moment === "needs-you"
+      ? "bg-primary"
+      : held
+        ? "bg-info-foreground/65"
+        : "bg-info-foreground";
   const track = "h-1.5 min-w-0 overflow-hidden rounded-full bg-foreground/12";
   return (
     <div
@@ -167,7 +185,10 @@ function TryRow({
   const Icon = stopped ? ClockIcon : presentation.icon;
   const label = resolve(stopped ? msg`Try ${{ number }}` : presentation.label(number));
   const minutes = fixTryMinutes(attempt, now);
-  const elapsed = minutes === 0 ? resolve(msg("just started")) : fixMinutesLabel(minutes, resolve);
+  const elapsed =
+    minutes === 0
+      ? resolve(endedAt === null ? msg("just started") : msg("under a minute"))
+      : fixMinutesLabel(minutes, resolve);
   return (
     <li className="relative flex min-w-0 items-start gap-2.5 not-last:after:absolute not-last:after:-bottom-1.5 not-last:after:start-2.75 not-last:after:top-6.5 not-last:after:w-px not-last:after:bg-foreground/14">
       <span
@@ -180,7 +201,7 @@ function TryRow({
         <Icon aria-hidden className="size-3.5" />
       </span>
       <span className="min-w-0 pt-0.5 text-muted-foreground wrap-anywhere">
-        {resolve(msg`${{ label }} · ${{ elapsed }}`)}
+        {stopped ? label : resolve(msg`${{ label }} · ${{ elapsed }}`)}
       </span>
     </li>
   );
@@ -218,11 +239,12 @@ function FixLoopTrail({
         const nextTry = index === nextFault ? fault.tries.find(afterAnswer) : undefined;
         return (
           <div key={fault.taskId} className="min-w-0 space-y-2">
-            <p className="font-medium wrap-anywhere">
-              {loop.faults.length > 1 && fault.task
-                ? resolve(msg`${{ task: fault.task }} · ${{ fault: fault.text }}`)
-                : fault.text}
-            </p>
+            <div>
+              {(loop.faults.length > 1 || view.moment === "fixed") && fault.task ? (
+                <p className="text-xs text-muted-foreground wrap-anywhere">{fault.task}</p>
+              ) : null}
+              <p className="font-medium wrap-anywhere">{fault.text}</p>
+            </div>
             <ol aria-label={fault.task || undefined} className="space-y-2">
               {fault.tries.map((attempt) => (
                 <Fragment key={attempt.number}>
@@ -236,6 +258,50 @@ function FixLoopTrail({
         );
       })}
     </>
+  );
+}
+
+function NeedsYou({
+  view,
+  status,
+  resolve,
+}: {
+  view: FixLoopView;
+  status: string;
+  resolve: MessageResolver;
+}) {
+  const locale = useLocale();
+  const faults = view.loop.faults.flatMap(({ text, tries }) =>
+    text && tries.at(-1)?.state !== "fixed" ? [resolve(msg`“${{ text }}”`)] : [],
+  );
+  const problem =
+    faults.length > 0
+      ? resolve(
+          msg`The fixer couldn’t clear ${{ faults: new Intl.ListFormat(locale).format(faults) }}.`,
+        )
+      : resolve(msg("The fixer couldn’t finish."));
+  const options = view.question?.options ?? [];
+  const choices = options.flatMap(({ key }) => {
+    const choice = ANSWER_CHOICES.get(key);
+    return choice === undefined ? [] : [resolve(choice)];
+  });
+  const next =
+    choices.length > 0 && choices.length === options.length
+      ? resolve(
+          msg`You can ${{ choices: new Intl.ListFormat(locale, { type: "disjunction" }).format(choices) }}.`,
+        )
+      : null;
+
+  return (
+    <div className="min-w-0 space-y-1.5 border-t border-foreground/10 pt-2.5">
+      <h3 className="font-medium text-foreground">{status}</h3>
+      <p className="wrap-anywhere">
+        {problem} {next}
+      </p>
+      <Button render={<Link to="/needs-you" />} size="sm-touch">
+        {resolve(msg("Answer in Needs you"))}
+      </Button>
+    </div>
   );
 }
 
@@ -277,25 +343,27 @@ function FixLoopContent({
   resolve: MessageResolver;
 }) {
   const now = toServerClock(threadRef.environmentId, Date.parse(`${useNowMinute()}:00Z`));
-  const { step, stepsTotal: total, title } = view.loop;
+  const { step, stepsTotal: total, title, faults } = view.loop;
   const stepLabel = resolve(msg`Step ${{ step }} of ${{ total }}`);
-  const heading = title ? resolve(msg`Step ${{ step }} of ${{ total }} · ${{ title }}`) : stepLabel;
+  const heading =
+    title && faults.length <= 1
+      ? resolve(msg`Step ${{ step }} of ${{ total }} · ${{ title }}`)
+      : stepLabel;
+  const fixed = view.moment === "fixed";
 
   return (
     <PluginCardShell
-      label={heading}
-      title={<span className="py-1 text-sm wrap-anywhere">{heading}</span>}
+      label={fixed ? status : heading}
+      title={fixed ? null : <span className="py-1 text-sm wrap-anywhere">{heading}</span>}
+      className={view.moment === "needs-you" ? "border-2 border-primary" : undefined}
     >
-      <div className="min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed">
-        <StepProgress view={view} label={stepLabel} />
+      <div className={cn("min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed", fixed && "pt-3")}>
+        {total > 1 ? <StepProgress view={view} label={stepLabel} /> : null}
         <FixLoopTrail view={view} now={now} resolve={resolve} />
         {view.moment === "asked" ? (
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
-        ) : view.question !== null ? (
-          <div className="min-w-0 border-t border-foreground/10 pt-2.5">
-            <h3 className="font-medium text-foreground">{status}</h3>
-            <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{view.question.question}</p>
-          </div>
+        ) : view.moment === "needs-you" ? (
+          <NeedsYou view={view} status={status} resolve={resolve} />
         ) : view.moment === "gate-failed" ||
           view.moment === "stopped" ||
           view.moment === "taken-over" ? (

@@ -720,7 +720,13 @@ function setupDriver(remote = false, connected = false) {
   const fixture = makeThreadProjectionFixture();
   const planning = {
     ...fixture,
-    thread: { ...fixture.thread, id: planningId, title: "Ticket page plan" },
+    thread: {
+      ...fixture.thread,
+      id: planningId,
+      title: "Ticket page plan",
+      activityRunStatus: "completed" as const,
+      snoozedUntil: "2099-01-01T02:00:00Z",
+    },
   };
   const driver = {
     ...fixture,
@@ -826,8 +832,11 @@ it.each([
       </ToastProvider>,
       { router: "/environment/driver" },
     );
-    const row = screen.getByRole("button", { name: /Ticket page plan/ });
-    await expect.element(row.getByText("Driver for", { exact: true })).toBeVisible();
+    const row = screen.getByRole("button", { name: /^Driver for Ticket page plan/ });
+    await expect
+      .element(row.getByText("Driver for Ticket page plan", { exact: true }))
+      .toBeVisible();
+    expect(row.getByText("Done", { exact: true }).elements()).toEqual([]);
     await tapDriver(row.element());
     if (remote && !connected) {
       await expect

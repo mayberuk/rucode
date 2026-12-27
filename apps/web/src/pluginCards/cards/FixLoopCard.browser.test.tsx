@@ -79,7 +79,17 @@ const loop = (overrides: Partial<DispatchFixLoop> = {}): DispatchFixLoop => ({
   asked: null,
   ...overrides,
 });
-const asked = loop({ state: "asked", asked: { at: askedAt, decision, answer: null } });
+const working = loop();
+const asked = loop({
+  state: "asked",
+  asked: { at: askedAt, decision, answer: null },
+  faults: [
+    {
+      ...working.faults[0]!,
+      tries: [working.faults[0]!.tries[0]!, attempt({ state: "failed", endedAt: askedAt })],
+    },
+  ],
+});
 const fixed = loop({
   state: "fixed",
   endedAt: "2026-12-05T10:00:00Z",
@@ -98,12 +108,11 @@ const question: QuestionInboxItem = {
   id: "question",
   source: "question",
   decision,
-  question: "What should happen to the page that opened the ticket when the ticket is closed?",
+  question: "Step 3, task 1: the fix loop stopped. Run `dp wave fixloop 3` to continue.",
   initiative: null,
   options: [
     { key: "try-again", label: "Try again" },
     { key: "take-over", label: "Have the driver take over" },
-    { key: "widen", label: "Update the other file too" },
   ],
   protected: true,
   estimateUsd: null,
@@ -310,13 +319,12 @@ it.each([
     await expect.element(app.getByText("Try 2, fixed · 4 min", { exact: true })).toBeVisible();
     await folded.click();
     await expect.element(folded).toHaveAttribute("aria-expanded", "false");
-    const toggleDetails = app.getByRole("button", { name: "Toggle thread details panel" });
-    if (toggleDetails.element().getAttribute("aria-pressed") !== "true") {
-      await toggleDetails.click();
-    }
-    const planning = page.getByRole("button", { name: /Ticket page plan.*Driver for/ });
-    await expect.element(planning.getByText("Driver for", { exact: true })).toBeVisible();
-    await planning.click();
+    const planning = page
+      .elementLocator(app.container.querySelector("[data-chat-driver-link]")!)
+      .getByRole("button", { name: "Driver for Ticket page plan", exact: true });
+    await expect.element(planning).toBeVisible();
+    if (width === 390) await tap(planning.element());
+    else await planning.click();
     await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(planningId)));
   },
 );
@@ -371,7 +379,14 @@ it.each([
     faults: [
       {
         ...asked.faults[0]!,
-        tries: [asked.faults[0]!.tries[0]!, attempt({ state, startedAt: "2026-12-05T09:59:30Z" })],
+        tries: [
+          asked.faults[0]!.tries[0]!,
+          attempt({
+            state,
+            startedAt: "2026-12-05T09:59:30Z",
+            endedAt: state === "fixed" || state === "failed" ? `${now}:00Z` : null,
+          }),
+        ],
       },
     ],
   });
@@ -381,7 +396,7 @@ it.each([
     .toBeVisible();
   expect(screen.getByText(faultText, { exact: true }).element().textContent).toBe(faultText);
   expect(screen.getByRole("list").element().textContent).toBe(
-    `Try 1, still there · 5 minTry 2, ${label} · just started`,
+    `Try 1, still there · 5 minTry 2, ${label} · ${state === "fixed" || state === "failed" ? "under a minute" : "just started"}`,
   );
   checkFits(screen);
 });
@@ -397,7 +412,14 @@ it.each([
   await using screen = await render(card(value, true));
   await expect.element(screen.getByText(label, { exact: true }).first()).toBeVisible();
   expect(screen.getByRole("button").elements()).toEqual([]);
-  if (value.state === "stopped") expect(screen.container.querySelector("[data-live]")).toBeNull();
+  if (value.state === "stopped") {
+    expect(screen.container.querySelector("[data-live]")).toBeNull();
+    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2");
+    using _minute = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-05T10:15");
+    await screen.rerender(card(value, true));
+    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2");
+    await expect.element(screen.getByText("Try 1, still there · 5 min")).toBeVisible();
+  }
   if (value.gateFailedAt) {
     expect(screen.container.querySelector(".lucide-x.text-destructive-foreground")).not.toBeNull();
     expect(screen.container.querySelector(".text-success")).toBeNull();
@@ -444,22 +466,76 @@ it("opens the coordinator by touch with no question to answer", async () => {
   );
 });
 
-it("shows the coordinator’s question without answer buttons at phone width", async () => {
-  await using _phone = await phone();
-  using view = setup();
-  await using screen = await render(card(asked, true));
-  await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-  await view.push(inbox());
-  await expect
-    .element(screen.getByRole("heading", { name: "The coordinator needs your pick" }))
-    .toBeVisible();
-  await expect.element(screen.getByText(question.question, { exact: true })).toBeVisible();
-  expect(screen.getByRole("button").elements()).toEqual([]);
-  expect(screen.getByRole("link").elements()).toEqual([]);
-  checkFits(screen);
-  await view.push(inbox([]));
-  await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-});
+it.each(["light", "dark"])(
+  "summarizes the open fault and sends answers to Needs you in %s mode",
+  async (theme) => {
+    await using _phone = await phone();
+    using view = setup();
+    const container = document.createElement("div");
+    container.classList.toggle("dark", theme === "dark");
+    const value = {
+      ...asked,
+      faults: [
+        { ...asked.faults[0]!, text: "Closing a ticket leaves the list hidden" },
+        {
+          taskId: "search",
+          task: "Search",
+          text: "Filters reset",
+          tries: [attempt({ state: "fixed", endedAt: askedAt })],
+        },
+      ],
+    };
+    await using screen = await render(card(value, true), { container });
+    await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
+    const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
+    expect(getComputedStyle(region).borderTopWidth).toBe("0px");
+    await view.push(inbox());
+    await expect
+      .element(screen.getByRole("heading", { name: "The coordinator needs your pick" }))
+      .toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          "The fixer couldn’t clear “Closing a ticket leaves the list hidden”. You can give it one more try or have the driver take over.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    expect(screen.getByText(question.question, { exact: true }).elements()).toEqual([]);
+    expect(screen.getByRole("button").elements()).toEqual([]);
+    expect(getComputedStyle(region).borderTopWidth).toBe("2px");
+    checkFits(screen);
+
+    await view.push(
+      inbox([
+        {
+          ...question,
+          options: [
+            ...question.options,
+            { key: "widen", label: "Run `dp wave widen 3` and retry" },
+          ],
+        },
+      ]),
+    );
+    await expect
+      .element(
+        screen.getByText(
+          "You can give it one more try, have the driver take over, or let the fixer change the other file and try again.",
+          { exact: false },
+        ),
+      )
+      .toBeVisible();
+    expect(region.textContent).not.toContain("dp wave widen");
+
+    await view.push(inbox([]));
+    await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
+    await view.push(inbox());
+    const answer = screen.getByRole("link", { name: "Answer in Needs you" });
+    await expect.element(answer).toHaveAttribute("href", "/needs-you");
+    await tap(answer.element());
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/needs-you"));
+  },
+);
 
 it.each([
   ["try-again", "You picked “Try again”"],
@@ -510,6 +586,8 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
   await tap(summary.element());
   await expect.element(summary).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Try 2, fixed · 4 min")).toBeVisible();
+  expect(screen.getByText(`Step 3 of 7 · ${longTitle}`, { exact: true }).elements()).toEqual([]);
+  await expect.element(screen.getByText("Ticket page", { exact: true })).toBeVisible();
   expect(screen.container.getAnimations({ subtree: true })).toEqual([]);
   checkFits(screen);
   await tap(summary.element());
@@ -519,26 +597,54 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
 });
 
 it("renders each fault with its own task name and ordered trail", async () => {
+  await using _phone = await phone();
   using _view = setup();
   const faults = [
-    asked.faults[0]!,
+    { ...asked.faults[0]!, tries: [attempt({ number: 1, state: "fixing" })] },
     {
       taskId: "search",
       task: "Search",
       text: "Filters reset",
-      tries: [attempt({ number: 1, state: "reviewing" })],
+      tries: [attempt({ number: 1, state: "fixing" })],
     },
   ];
-  await using screen = await render(card(loop({ faults })));
+  const value = loop({ faults, step: 1, stepsTotal: 1, title: "Ticket page" });
+  await using screen = await render(card(value));
+  const region = screen.getByRole("region", { name: "Step 1 of 1", exact: true });
+  await expect.element(region.getByText("Step 1 of 1", { exact: true })).toBeVisible();
+  expect(screen.getByRole("progressbar").elements()).toEqual([]);
   expect(
     screen
       .getByRole("list")
       .elements()
-      .map((entry) => [entry.previousElementSibling?.textContent, entry.textContent]),
+      .map((entry) => [
+        [...(entry.previousElementSibling?.children ?? [])].map((child) => child.textContent),
+        entry.textContent,
+      ]),
   ).toEqual([
-    [`Ticket page · ${faultText}`, "Try 1, still there · 5 minTry 2, fixing now · 4 min"],
-    ["Search · Filters reset", "Try 1, reviewer checking · 4 min"],
+    [["Ticket page", faultText], "Try 1, fixing now · 4 min"],
+    [["Search", "Filters reset"], "Try 1, fixing now · 4 min"],
   ]);
+  const task = getComputedStyle(screen.getByText("Search", { exact: true }).element());
+  const fault = getComputedStyle(screen.getByText("Filters reset", { exact: true }).element());
+  expect(parseFloat(task.fontSize)).toBeLessThan(parseFloat(fault.fontSize));
+  expect(task.color).not.toBe(fault.color);
+  const status = screen.getByRole("status");
+  expect(status.element().textContent).toBe(
+    "Ticket page · Try 1, fixing now · Search · Try 1, fixing now",
+  );
+  checkFits(screen);
+  await screen.rerender(
+    card({
+      ...value,
+      faults: [
+        { ...faults[0]!, tries: [attempt({ number: 1, state: "fixed", endedAt: askedAt })] },
+        faults[1]!,
+      ],
+    }),
+  );
+  await expect.element(region.getByText("Step 1 of 1", { exact: true })).toBeVisible();
+  expect(status.element().textContent).toBe("Search · Try 1, fixing now");
 });
 
 it.each([
@@ -556,6 +662,10 @@ it.each([
       "current",
       ...Array.from({ length: 9 }, () => "pending"),
     ]);
+    await screen.rerender(card({ ...asked, stepsTotal: total }));
+    expect(
+      bar.querySelector('[data-step-state="current"]')?.classList.contains("bg-info-foreground/65"),
+    ).toBe(true);
   }
 });
 
