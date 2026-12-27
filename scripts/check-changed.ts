@@ -419,12 +419,14 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       trailing !== "" ||
       records.length % 2 !== 0 ||
       records.some((value, i) => (i % 2 ? value.includes("\uFFFD") : !regular.test(value)));
+    const trackedFiles = needsPatch ? yield* changedFiles : paths;
     const tracked = needsPatch
-      ? yield* hashFiles(yield* changedFiles, yield* git(root, ["diff", "--binary", ...flags]))
-      : yield* hashFiles(paths, raw);
+      ? yield* hashFiles(trackedFiles, yield* git(root, ["diff", "--binary", ...flags]))
+      : yield* hashFiles(trackedFiles, raw);
     const ignored = yield* ignoredCheckInputs(root);
+    const untracked = yield* untrackedFiles;
     const byCategory = {
-      untracked: [...(yield* untrackedFiles)],
+      untracked: [...untracked],
       generated: [] as Array<string>,
       declarations: [] as Array<string>,
       env: [] as Array<string>,
@@ -446,12 +448,13 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     for (const category of Object.keys(INPUT_CATEGORY_LABELS) as ReadonlyArray<InputCategory>) {
       keyHash.update(`${category}:${categories[category]}\0`);
     }
-    return { key: keyHash.digest("hex"), categories };
+    const files = [...new Set([...trackedFiles, ...untracked])].sort();
+    return { key: keyHash.digest("hex"), categories, files };
   });
   let snapshot = yield* inputSnapshot;
-  // Listed after the snapshot: a file added in between then changes the closing
-  // snapshot, so a pass that never checked it is not cached.
-  files = yield* listChangedFiles;
+  // The plan covers exactly the files the key hashes, or a pass could be reused for a file no
+  // step checked.
+  files = snapshot.files;
   const cachePath = inRoot("node_modules/.cache/check-changed.json");
   // A missing or unreadable cache is a miss, never a failure.
   const readCache = (file: string) =>
@@ -503,7 +506,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       );
       if (formatted.every((result) => result.outcome === "pass")) {
         snapshot = yield* inputSnapshot;
-        files = yield* listChangedFiles;
+        files = snapshot.files;
         if (files.length === 0) {
           yield* Console.log(`check:changed: no changes since ${base.slice(0, 12)} (${ref}).`);
           return true;
