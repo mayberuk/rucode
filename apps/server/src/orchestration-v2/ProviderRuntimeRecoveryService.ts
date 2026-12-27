@@ -776,6 +776,7 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
+        if (run.accountWait !== undefined) continue;
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),

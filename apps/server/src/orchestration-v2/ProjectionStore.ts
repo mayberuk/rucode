@@ -251,6 +251,7 @@ export type ProjectionStoreV2Error = typeof ProjectionStoreV2Error.Type;
 
 export type ProjectionRecoveryKind =
   | "queued-runs"
+  | "account-waits"
   | "runtime"
   | "restart-continuations"
   | "subagent-results"
@@ -1912,6 +1913,7 @@ type ShellThreadRow = {
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly active_run_requested_at: string | null;
+  readonly account_wait_json: string | null;
   readonly handoff_blocked: number;
   readonly activity_run_status: string | null;
   readonly activity_run_started_at: string | null;
@@ -2141,6 +2143,9 @@ const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
 const decodeThreadPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+);
+const decodeAccountWait = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.accountWait),
 );
 const decodeRunPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema),
@@ -2626,12 +2631,19 @@ export function threadShellFromProjection(
   // RuCode's own idle compactions stay out of the shell unless they fail, so thread lists,
   // notifications and the relay keep presenting the user's last turn.
   const runs = projection.runs.filter((run) => !isSilentRunForShell(run, projection));
+  const accountWait = runs
+    .filter((run) => run.status === "queued" && run.accountWait)
+    .sort(
+      (a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal),
+    )[0]?.accountWait;
   const latestRun =
-    usageLimitRunPresentedAsLatest(
-      runs,
-      projection.turnItems,
-      providerSession?.lastError ?? null,
-    ) ?? latestUnheldRun(runs);
+    (accountWait
+      ? null
+      : usageLimitRunPresentedAsLatest(
+          runs,
+          projection.turnItems,
+          providerSession?.lastError ?? null,
+        )) ?? latestUnheldRun(runs);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -2854,6 +2866,7 @@ export function threadShellFromProjection(
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
     ...shellAccountFields(projection.thread),
+    ...(accountWait && { accountWait }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
@@ -3037,6 +3050,7 @@ type ShellThreadState = {
   readonly latestRunQuiet: boolean;
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
+  readonly accountWait: OrchestrationV2ThreadShell["accountWait"];
   readonly handoffBlocked: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
@@ -3186,6 +3200,7 @@ function shellFromState(input: {
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
     ...shellAccountFields(input.state.thread),
+    ...(input.state.accountWait && { accountWait: input.state.accountWait }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
@@ -7613,6 +7628,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
                 : sql`(${waitsOnLimit} OR ${crossAccountRetry})
             AND t.archived_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs pending
+              WHERE pending.thread_id = t.thread_id AND pending.status = 'queued'
+                AND json_extract(pending.payload_json, '$.usageLimitContinuationOfRunId') = r.run_id
+            )
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND (
               (
@@ -7782,10 +7802,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         // The outer IN deduplicates candidates before ordering threads for recovery.
         const candidates = (() => {
           switch (kind) {
+            case "account-waits":
             case "queued-runs":
               return sql`
                 SELECT thread_id FROM (${recoveryRuns}) AS queued
                 WHERE status = 'queued'
+                  ${
+                    kind === "account-waits"
+                      ? sql`AND CASE WHEN json_valid(payload_json)
+                    THEN json_extract(payload_json, '$.accountWait') IS NOT NULL
+                    ELSE 0 END`
+                      : sql``
+                  }
                   AND NOT EXISTS (
                     SELECT 1 FROM orchestration_v2_projection_runs AS active
                     WHERE active.thread_id = queued.thread_id
@@ -7907,6 +7935,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 -- A held queue already went through recovery.
                 WHERE status <> 'queued' OR CASE WHEN json_valid(payload_json)
                   THEN json_extract(payload_json, '$.queueHeld') IS NOT 1
+                    AND json_extract(payload_json, '$.accountWait') IS NULL
                   ELSE 1 END
                 UNION ALL
                 SELECT thread_id FROM orchestration_v2_projection_runtime_requests
@@ -7992,7 +8021,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND thread_id IN (${candidates})
             ${projects?.include === undefined ? sql`` : sql`AND project_id IN (SELECT value FROM json_each(${encodeIdList(projects.include)}))`}
             ${projects?.exclude === undefined ? sql`` : sql`AND project_id NOT IN (SELECT value FROM json_each(${encodeIdList(projects.exclude)}))`}
-            ${kind === "queued-runs" ? sql`AND archived_at IS NULL` : sql``}
+            ${kind === "queued-runs" || kind === "account-waits" ? sql`AND archived_at IS NULL` : sql``}
           ORDER BY updated_at ASC, thread_id ASC
         `;
         return rows.map((row) => ThreadId.make(row.thread_id));
@@ -13256,6 +13285,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               active.requested_at AS active_run_requested_at,
+              (
+                SELECT json_extract(q.payload_json, '$.accountWait')
+                FROM orchestration_v2_projection_runs q
+                  INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                WHERE q.thread_id = t.thread_id AND q.status = 'queued'
+                  AND json_extract(q.payload_json, '$.accountWait') IS NOT NULL
+                ORDER BY coalesce(json_extract(q.payload_json, '$.queuePosition'), q.ordinal), q.ordinal LIMIT 1
+              ) AS account_wait_json,
               -- Mirrors ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES over every run, held ones too.
               EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs r
@@ -14093,7 +14130,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
         let latestRunQuietWake = row.latest_run_quiet_wake === 1;
         let latestRunQuiet = yield* quietRunFromToolsJson(row.latest_run_quiet_tools_json);
-        if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
+        if (
+          row.account_wait_json === null &&
+          row.blocking_run_id !== null &&
+          row.blocking_failure_payload_json !== null
+        ) {
           const blockingFailure = yield* decodeTurnItemPayload(
             row.blocking_failure_payload_json,
           ).pipe(Effect.orElseSucceed(() => null));
@@ -14169,6 +14210,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : { id: RunId.make(row.active_run_id), status: "running" },
             turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
+          accountWait:
+            row.account_wait_json === null
+              ? undefined
+              : yield* decodeAccountWait(row.account_wait_json),
           handoffBlocked: row.handoff_blocked === 1,
           ...shellActivity(row),
           ...threadErrorSummary(

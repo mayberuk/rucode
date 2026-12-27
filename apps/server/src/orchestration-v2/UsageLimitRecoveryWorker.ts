@@ -5,6 +5,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   RunId,
   type OrchestrationV2Command,
+  type ThreadId,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
 import { isSwitchingProvider } from "@t3tools/shared/accountSwitching";
@@ -68,58 +69,57 @@ const makeSweep = Effect.gen(function* () {
   const due = DueHint.make();
   // A continuation another account already took, or that the orchestrator declined, is not resent.
   const continued = new Set<string>();
+  let waiting: ReadonlyArray<ThreadId> = [];
 
-  const movesToAnotherAccount = Effect.fn("UsageLimitRecoveryWorker.movesToAnotherAccount")(
-    function* (
-      thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
-      failedRunId: RunId,
-      preferences: ServerSettingsValue,
-    ) {
-      const active = planner.current;
-      if (active === null) return false;
-      const { activeProviderThreadId } = yield* projections.getThread(thread.id);
-      const providerThreadIds = activeProviderThreadId === null ? [] : [activeProviderThreadId];
-      const records = yield* projections.getThreadRecords(
-        thread.id,
-        ["runs", "messages", "providerThreads", "providerTurns", "turnItems"],
-        {
-          messageRunIds: [failedRunId],
-          runStatuses: UNFINISHED_RUN_STATUSES,
-          includeLatestExecutedRun: true,
-          providerThreadIds,
-          providerTurnThreadIds: providerThreadIds,
-          latestProviderTurnUsageOnly: true,
-          turnItemTypes: ["account_switch", "error"],
-          turnItemRunIds: [failedRunId],
-        },
-      );
-      // A run that began on a limited move is the continuation's own retry, so its limit waits.
-      if (
-        records.turnItems.some(
-          (item) =>
-            item.type === "account_switch" &&
-            item.switch.runId === failedRunId &&
-            item.switch.reason === "limited",
-        )
+  const shouldContinue = Effect.fn("UsageLimitRecoveryWorker.shouldContinue")(function* (
+    thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+    failedRunId: RunId,
+    preferences: ServerSettingsValue,
+  ) {
+    const active = planner.current;
+    if (active === null) return false;
+    const { activeProviderThreadId } = yield* projections.getThread(thread.id);
+    const providerThreadIds = activeProviderThreadId === null ? [] : [activeProviderThreadId];
+    const records = yield* projections.getThreadRecords(
+      thread.id,
+      ["runs", "messages", "providerThreads", "providerTurns", "turnItems"],
+      {
+        messageRunIds: [failedRunId],
+        runStatuses: UNFINISHED_RUN_STATUSES,
+        includeLatestExecutedRun: true,
+        providerThreadIds,
+        providerTurnThreadIds: providerThreadIds,
+        latestProviderTurnUsageOnly: true,
+        turnItemTypes: ["account_switch", "error"],
+        turnItemRunIds: [failedRunId],
+      },
+    );
+    if (yield* projections.hasRunInterruptRequest(thread.id, failedRunId)) return false;
+    // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
+    if (records.messages.some(isCompactionCommandMessage)) return false;
+    const decision = yield* active.planTurnStart({
+      thread: { ...records, messages: [] },
+      run: {
+        id: RunId.make(`cross-account:${failedRunId}`),
+        modelSelection: records.thread.modelSelection,
+        usageLimitContinuationOfRunId: failedRunId,
+        message: { text: CONTINUATION_TEXT, createdBy: "agent", creationSource: "server" },
+      },
+      isInstanceDisabled: (instanceId) =>
+        !resolveProjectProviderInstanceEnabled(preferences, records.thread.projectId, instanceId),
+    });
+    if (decision._tag === "wait") return true;
+    return (
+      decision._tag === "move" &&
+      isSwitchingProvider(decision.record.provider) &&
+      !records.turnItems.some(
+        (item) =>
+          item.type === "account_switch" &&
+          item.switch.runId === failedRunId &&
+          item.switch.reason === "limited",
       )
-        return false;
-      if (yield* projections.hasRunInterruptRequest(thread.id, failedRunId)) return false;
-      // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
-      if (records.messages.some(isCompactionCommandMessage)) return false;
-      const decision = yield* active.planTurnStart({
-        thread: { ...records, messages: [] },
-        run: {
-          id: RunId.make(`cross-account:${failedRunId}`),
-          modelSelection: records.thread.modelSelection,
-          usageLimitContinuationOfRunId: failedRunId,
-          message: { text: CONTINUATION_TEXT, createdBy: "agent", creationSource: "server" },
-        },
-        isInstanceDisabled: (instanceId) =>
-          !resolveProjectProviderInstanceEnabled(preferences, records.thread.projectId, instanceId),
-      });
-      return decision._tag === "move" && isSwitchingProvider(decision.record.provider);
-    },
-  );
+    );
+  });
 
   yield* forkParked(
     Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) =>
@@ -130,8 +130,22 @@ const makeSweep = Effect.gen(function* () {
   return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
-    if (yield* due.isIdle(nowMs)) return;
     const readVersion = yield* due.version;
+    const idle = yield* due.isIdle(nowMs);
+    if (!idle) waiting = yield* projections.getRecoveryThreadIds("account-waits");
+    // Sign-ins, pool readings and live session work can change before a stored reset
+    // without writing a thread event. Only the planner sees all three.
+    for (const threadId of waiting) {
+      yield* orchestrator.resumeAccountWait(threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.limit-recovery.resume-wait-failed", {
+            threadId,
+            cause,
+          }),
+        ),
+      );
+    }
+    if (idle) return;
     const preferences = yield* settings.getSettings;
     const crossAccount = planner.current !== null && preferences.accountSwitching.automatic;
     const candidates = yield* projections.getLimitRecoveryCandidates({
@@ -150,7 +164,7 @@ const makeSweep = Effect.gen(function* () {
           MAX_OVERDUE_ARM_MS &&
         !continued.has(`${thread.id}:${thread.latestRunId}`)
       ) {
-        const moved = yield* movesToAnotherAccount(thread, thread.latestRunId, preferences).pipe(
+        const continueNow = yield* shouldContinue(thread, thread.latestRunId, preferences).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("orchestration-v2.limit-recovery.cross-account-plan-failed", {
               threadId: thread.id,
@@ -158,7 +172,7 @@ const makeSweep = Effect.gen(function* () {
             }).pipe(Effect.as(false)),
           ),
         );
-        if (moved) {
+        if (continueNow) {
           acted = true;
           const sent = yield* threads
             .dispatch(crossAccountContinuationCommand(thread, thread.latestRunId))

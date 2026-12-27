@@ -1,0 +1,376 @@
+import { assert, it } from "@effect/vitest";
+import {
+  AccountKey,
+  CommandId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import {
+  AccountTurnPlannerSlot,
+  type TurnStartDecision,
+  type TurnStartInput,
+} from "../accounts/switching/AccountTurnPlanner.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
+import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+
+const threadId = ThreadId.make("thread:account-wait");
+const instanceId = ProviderInstanceId.make("codex");
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const runtime = (
+  databaseLayer: Layer.Layer<SqlClient.SqlClient> | typeof SqlitePersistence.layerMemory,
+) =>
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "account-wait" },
+    ProviderAdapterRegistry.layerSingle({
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+      openSession: () => Effect.die("Unexpected provider session"),
+    } as ProviderAdapter.ProviderAdapter["Service"]),
+    { runEffectWorker: false, databaseLayer },
+  );
+const send = {
+  type: "message.dispatch",
+  commandId: CommandId.make("send:first"),
+  threadId,
+  messageId: MessageId.make("message:first"),
+  text: "First",
+  attachments: [],
+  dispatchMode: { type: "start_immediately" },
+  createdBy: "user",
+  creationSource: "web",
+} as const;
+const later = {
+  ...send,
+  commandId: CommandId.make("send:later"),
+  messageId: MessageId.make("message:later"),
+  text: "Later",
+};
+const wait = {
+  reason: "limit",
+  until: DateTime.makeUnsafe(10_000),
+  accountKey: AccountKey.make("account:main"),
+  canSpendKept: true,
+} as const;
+
+const setup = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const slot = yield* AccountTurnPlannerSlot;
+  const plans: TurnStartInput[] = [];
+  let decision: TurnStartDecision = { _tag: "wait", wait };
+  slot.current = {
+    planThreadCreate: (input) => {
+      assert.deepEqual(input.modelSelection, modelSelection);
+      return Effect.succeed({ modelSelection, accountMode: undefined });
+    },
+    validateAccountMode: () => Effect.die("Unexpected account mode"),
+    planTurnStart: (input) => {
+      assert.strictEqual(input.thread.thread.id, threadId);
+      assert.deepEqual(input.run.modelSelection, modelSelection);
+      assert.include(["First", "Edited", "Later"], input.run.message.text);
+      plans.push(input);
+      return Effect.succeed(decision);
+    },
+  };
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create:wait"),
+    threadId,
+    projectId: ProjectId.make("project:wait"),
+    title: "Waiting",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const projection = orchestrator.getThreadProjection(threadId);
+  const starts = (run: OrchestrationV2Run) =>
+    outbox
+      .listByCommandId(CommandId.make(`command:system:start-queued:${run.id}`))
+      .pipe(Effect.map((effects) => effects.map((effect) => effect.request)));
+  return {
+    orchestrator,
+    projection,
+    outbox,
+    plans,
+    starts,
+    decide: (next: TurnStartDecision) => {
+      decision = next;
+    },
+  };
+});
+const provide = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  program.pipe(
+    Effect.provide(runtime(SqlitePersistence.layerMemory)),
+    Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+  );
+
+it.effect(
+  "a direct wait keeps the edited prompt ahead of later messages and starts only once",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, projection, outbox, plans, decide, starts } = yield* setup;
+      yield* orchestrator.dispatch(send);
+      const [first] = (yield* projection).runs;
+      assert.strictEqual(first!.status, "queued");
+      assert.deepEqual(first!.accountWait, wait);
+      assert.isUndefined(first!.queueHeld);
+      assert.deepEqual(
+        (yield* projection).messages.map(({ text }) => text),
+        ["First"],
+      );
+      assert.deepEqual(yield* outbox.listByCommandId(send.commandId), []);
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        threadId,
+        commandId: CommandId.make("edit:first"),
+        runId: first!.id,
+        text: "Edited",
+      });
+      yield* orchestrator.dispatch(later);
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [
+          run.userMessageId,
+          run.status,
+          run.queuePosition,
+          run.accountWait,
+        ]),
+        [
+          [send.messageId, "queued", 1, wait],
+          [later.messageId, "queued", 2, undefined],
+        ],
+      );
+      assert.deepEqual(yield* outbox.listByCommandId(later.commandId), []);
+      decide({ _tag: "stay" });
+      yield* Effect.all(
+        [
+          orchestrator.resumeAccountWait(threadId),
+          orchestrator.dispatch({
+            type: "queue.resume",
+            threadId,
+            commandId: CommandId.make("retry"),
+          }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.strictEqual(plans.at(-1)!.run.message.text, "Edited");
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [run.userMessageId, run.status, run.accountWait]),
+        [
+          [send.messageId, "starting", undefined],
+          [later.messageId, "queued", undefined],
+        ],
+      );
+      assert.deepEqual(yield* starts(first!), [{ type: "provider-turn.start", runId: first!.id }]);
+    }).pipe(provide),
+);
+
+it.effect.each(["queue.resume", "queued-run.start"] as const)(
+  "%s immediately replans an indefinite wait",
+  (type) =>
+    Effect.gen(function* () {
+      const { orchestrator, projection, plans, decide, starts } = yield* setup;
+      decide({ _tag: "wait", wait: { ...wait, reason: "signedOut", until: null } });
+      yield* orchestrator.dispatch(send);
+      const [first] = (yield* projection).runs;
+      decide({ _tag: "stay" });
+      yield* orchestrator.dispatch({
+        threadId,
+        commandId: CommandId.make("retry"),
+        type,
+        runId: first!.id,
+      });
+      assert.deepEqual(
+        plans.map(({ run }) => run.id),
+        [first!.id, first!.id],
+      );
+      assert.deepEqual(yield* starts(first!), [{ type: "provider-turn.start", runId: first!.id }]);
+      assert.isUndefined((yield* orchestrator.getThreadShell(threadId))?.accountWait);
+    }).pipe(provide),
+);
+
+it.effect(
+  "cancelling the waiting head releases its successor and cannot revive the deleted prompt",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, projection, decide, starts } = yield* setup;
+      yield* orchestrator.dispatch(send);
+      yield* orchestrator.dispatch(later);
+      const [first, second] = (yield* projection).runs;
+      decide({ _tag: "stay" });
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        threadId,
+        commandId: CommandId.make("cancel:first"),
+        runId: first!.id,
+      });
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [run.status, run.accountWait]),
+        [
+          ["cancelled", undefined],
+          ["starting", undefined],
+        ],
+      );
+      assert.deepEqual(yield* starts(first!), []);
+      assert.deepEqual(yield* starts(second!), [
+        { type: "provider-turn.start", runId: second!.id },
+      ]);
+    }).pipe(provide),
+);
+
+const recoveryWorker = UsageLimitRecoveryWorker.layer.pipe(
+  Layer.provide(Scheduler.layer),
+  Layer.provide(ServerSettings.layerTest()),
+);
+
+it.effect("a new runtime rediscovers the wait from storage and starts exactly at reset", () =>
+  Effect.gen(function* () {
+    const database = Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient);
+    const { first, decide } = yield* Effect.gen(function* () {
+      const { orchestrator, projection, decide } = yield* setup;
+      yield* orchestrator.dispatch(send);
+      return { first: (yield* projection).runs[0]!, decide };
+    }).pipe(Effect.provide(runtime(database)));
+    yield* Effect.gen(function* () {
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const starts = outbox
+        .listByCommandId(CommandId.make(`command:system:start-queued:${first.id}`))
+        .pipe(Effect.map((effects) => effects.map((effect) => effect.request)));
+      yield* recovery.reconcile("startup");
+      const projection = orchestrator.getThreadProjection(threadId);
+      assert.deepEqual((yield* projection).runs[0]?.accountWait, wait);
+      const slot = yield* AccountTurnPlannerSlot;
+      const planner = slot.current;
+      slot.current = null;
+      yield* orchestrator.resumeQueuedRuns;
+      assert.deepEqual(yield* starts, []);
+      slot.current = planner;
+      yield* Layer.build(recoveryWorker);
+      yield* TestClock.adjust("9999 millis");
+      assert.deepEqual(yield* starts, []);
+      decide({ _tag: "stay" });
+      yield* TestClock.adjust("1 millis");
+      assert.deepEqual(yield* starts, [{ type: "provider-turn.start", runId: first.id }]);
+      yield* TestClock.adjust("5 seconds");
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [run.id, run.status, run.accountWait]),
+        [[first.id, "starting", undefined]],
+      );
+    }).pipe(Effect.provide(runtime(database)));
+  }).pipe(
+    Effect.provide(SqlitePersistence.layerMemory),
+    Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+  ),
+);
+
+it.effect("a queued delivery can enter a wait and change its reason before becoming ready", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, starts, decide } = yield* setup;
+    decide({ _tag: "stay" });
+    yield* orchestrator.dispatch(send);
+    yield* orchestrator.dispatch({ ...later, dispatchMode: { type: "queue_after_active" } });
+    const [active, second] = (yield* projection).runs;
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      threadId,
+      commandId: CommandId.make("interrupt"),
+      runId: active!.id,
+    });
+    decide({ _tag: "wait", wait });
+    yield* orchestrator.dispatch({
+      type: "queue.resume",
+      commandId: CommandId.make("resume"),
+      threadId,
+    });
+    const queued = (yield* projection).runs[1]!;
+    assert.strictEqual(queued.status, "queued");
+    assert.deepEqual(queued.accountWait, wait);
+    assert.isUndefined(queued.queueHeld);
+    assert.deepEqual(yield* starts(second!), []);
+    const signedOut = { ...wait, reason: "signedOut", until: null, canSpendKept: false } as const;
+    yield* Layer.build(recoveryWorker);
+    decide({ _tag: "wait", wait: signedOut });
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual((yield* projection).runs[1]!.accountWait, signedOut);
+    decide({ _tag: "stay" });
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual(yield* starts(second!), [{ type: "provider-turn.start", runId: second!.id }]);
+  }).pipe(provide),
+);
+
+it.effect("a waiting user message blocks settlement and is cancelled by archive", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, starts, decide } = yield* setup;
+    yield* orchestrator.dispatch(send);
+    const [first] = (yield* projection).runs;
+    const error = yield* Effect.flip(
+      orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle"),
+        threadId,
+      }),
+    );
+    assert.strictEqual(
+      error._tag === "OrchestratorDispatchError" && error.cause,
+      `Thread ${threadId} has a queued message. Send it or remove it from the queue before settling.`,
+    );
+    yield* orchestrator.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("archive"),
+      threadId,
+    });
+    decide({ _tag: "stay" });
+    yield* orchestrator.resumeQueuedRuns;
+    assert.deepEqual(
+      (yield* projection).runs.map((run) => [run.status, run.accountWait]),
+      [["cancelled", undefined]],
+    );
+    assert.deepEqual(yield* starts(first!), []);
+  }).pipe(provide),
+);
+
+it.effect("workspace preparation releases a waiting turn to the queue without starting it", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, outbox, starts } = yield* setup;
+    yield* orchestrator.dispatch({ ...send, dispatchMode: { type: "defer_start" } });
+    const [first] = (yield* projection).runs;
+    const commandId = CommandId.make("release");
+    yield* orchestrator.dispatch({
+      type: "prepared-run.release",
+      threadId,
+      commandId,
+      runId: first!.id,
+    });
+    const released = (yield* projection).runs[0]!;
+    assert.strictEqual(released.status, "queued");
+    assert.deepEqual(released.accountWait, wait);
+    assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+    assert.deepEqual(yield* starts(first!), []);
+  }).pipe(provide),
+);

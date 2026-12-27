@@ -98,6 +98,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
     const threadId = ThreadId.make("thread:limit-recovery-idle-sweep");
     const armedRunId = RunId.make("run:limit-recovery-armed");
     const failedRunId = RunId.make("run:limit-recovery-failed");
+    const waitingId = ThreadId.make("thread:account-wait-idle-sweep");
 
     yield* Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
@@ -176,6 +177,27 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
       yield* TestClock.adjust("5 seconds");
       // A streaming item does not wake the worker; the failed run does on the 95s tick.
       assert.equal(yield* Queue.take(queries), 95_000);
+      yield* sink.write({
+        events: [
+          threadCreatedEvent("event:wait:thread", makeThread(waitingId, startAt), startAt),
+          runEvent(
+            "event:wait:queued",
+            "run.created",
+            makeRun(waitingId, RunId.make("run:wait"), startAt, {
+              status: "queued",
+              accountWait: {
+                reason: "emptyPool",
+                accountKey: null,
+                until: null,
+                canSpendKept: false,
+              },
+            }),
+            startAt,
+          ),
+        ],
+      });
+      yield* TestClock.adjust("15 seconds");
+      assert.deepEqual(Array.from(yield* Queue.takeAll(queries)), [100_000]);
     }).pipe(Effect.provide(workerDeps));
   }),
 );
@@ -497,6 +519,10 @@ describe("cross-account retry", () => {
           Layer.mergeAll(
             Scheduler.layer,
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getRecoveryThreadIds: (kind) => {
+                assert.strictEqual(kind, "account-waits");
+                return Effect.succeed([]);
+              },
               getLimitRecoveryCandidates: (query) =>
                 Effect.sync(() => {
                   queries.push({ crossAccount: query.crossAccount });
@@ -554,7 +580,10 @@ describe("cross-account retry", () => {
                 ) as never,
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({
-              streamDomainEvents: Stream.never,
+              streamReactorEvents: (kind) => {
+                assert.strictEqual(kind, "withTurnItems");
+                return Stream.never;
+              },
               autoArmLimitRecovery: (command) => Effect.sync(() => void armed.push(command)),
             }),
             Layer.mock(ServerSettings.ServerSettingsService)({
@@ -701,6 +730,43 @@ describe("cross-account retry", () => {
       assert.lengthOf(result.dispatched, 1);
       assert.lengthOf(result.planned, 1);
     }),
+  );
+
+  it.effect.each([false, true])(
+    "dispatches a waiting continuation once even without auto-resume (already moved: %s)",
+    (afterLimitedSwitch) =>
+      Effect.gen(function* () {
+        const result = yield* sweepOnce({
+          candidate: unarmed(null),
+          decision: {
+            _tag: "wait",
+            wait: {
+              reason: "limit",
+              accountKey: null,
+              until: null,
+              canSpendKept: false,
+            },
+          },
+          autoResume: false,
+          afterLimitedSwitch,
+        });
+        assert.deepEqual(result.dispatched, [
+          {
+            type: "message.dispatch",
+            commandId: CommandId.make("limit-cross-account:thread:limited:run:limited"),
+            messageId: MessageId.make("limit-cross-account:thread:limited:run:limited"),
+            threadId: ThreadId.make("thread:limited"),
+            usageLimitContinuationOfRunId: limitedRunId,
+            text: "Continue where you left off.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "server",
+          },
+        ]);
+        assert.deepEqual(result.armed, []);
+        assert.lengthOf(result.planned, 1);
+      }),
   );
 
   it.effect("arms as today when the failed run is the first run after a limited switch", () =>

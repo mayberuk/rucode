@@ -2194,6 +2194,62 @@ it.effect("shows the running run past removed queue entries without walking olde
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("both shells show an account wait even behind a newer prompt and clear it on start", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:shell-wait");
+    const now = yield* DateTime.now;
+    const accountWait = {
+      reason: "pinnedLimit",
+      accountKey: AccountKey.make("account:main"),
+      until: DateTime.makeUnsafe("2027-01-05T11:00:00Z"),
+      canSpendKept: false,
+    } as const;
+    yield* store.apply(threadCreatedEvent("wait:create", makeThread(threadId, now), now));
+    const first = makeRun(threadId, RunId.make("run:wait"), now, {
+      status: "queued",
+      queuePosition: 1,
+    });
+    yield* store.apply(runEvent("wait:first", "run.created", { ...first, accountWait }, now));
+    yield* store.apply(
+      runEvent(
+        "wait:second",
+        "run.created",
+        makeRun(threadId, RunId.make("run:later"), now, {
+          ordinal: 2,
+          status: "queued",
+          queuePosition: 2,
+        }),
+        now,
+      ),
+    );
+    const shells = Effect.gen(function* () {
+      return [
+        (yield* store.getShellSnapshot()).threads[0]!,
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+      ];
+    });
+    for (const shell of yield* shells) {
+      assert.deepEqual(shell.accountWait, accountWait);
+      assert.strictEqual(shell.status, "queued");
+      assert.isNull(shell.activeRunId);
+    }
+    yield* store.apply(
+      runEvent(
+        "wait:start",
+        "run.updated",
+        {
+          ...first,
+          status: "starting",
+          queuePosition: null,
+        },
+        now,
+      ),
+    );
+    for (const shell of yield* shells) assert.isUndefined(shell.accountWait);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("SQL queue readiness skips held runs without bypassing active work", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

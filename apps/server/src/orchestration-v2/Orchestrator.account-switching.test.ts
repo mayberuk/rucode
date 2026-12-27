@@ -49,7 +49,10 @@ vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
   },
 }));
 
+let backgroundRunning = true;
+
 afterEach(() => {
+  backgroundRunning = true;
   nativeSwitch.codex = false;
 });
 
@@ -90,7 +93,7 @@ const makeBusyAdapter = (
             lastError: null,
           },
           events: Stream.never,
-          hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
+          hasPendingBackgroundWorkForThread: () => Effect.succeed(backgroundRunning),
         }) as Partial<ProviderAdapter.ProviderAdapterSessionRuntime> as ProviderAdapter.ProviderAdapterSessionRuntime,
     ),
 });
@@ -671,6 +674,57 @@ it.effect("a pin the planner accepts is recorded", () => {
   }).pipe(withPlanner(planner));
 });
 
+it.effect.each(["thread.account-choice.set", "thread.account-mode.set"] as const)(
+  "%s replans a waiting first message on the selected account immediately",
+  (type) => {
+    const wait = {
+      reason: "signedOut",
+      accountKey: mainKey,
+      until: null,
+      canSpendKept: false,
+    } as const;
+    const assignPool = { poolId: switchRecord.poolKey, from: "account" } as const;
+    const planner = stubPlanner({
+      turnStarts: [
+        { _tag: "wait", wait, assignPool },
+        { ...moveToSpare, clearsMode: false, canStay: false },
+      ],
+    });
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch(create());
+      yield* orchestrator.dispatch(send);
+      const before = yield* readThread;
+      assert.deepEqual(before.turnStartRunIds, []);
+      assert.deepEqual(before.projection.thread.accountPool, assignPool);
+      const first = before.projection.runs[0]!;
+      assert.deepEqual(first.accountWait, wait);
+      const choice = { _tag: "picked", accountKey: spareKey } as const;
+      const accountMode = { _tag: "pinned", accountKey: spareKey } as const;
+      const commandId = CommandId.make("choose:other");
+      yield* orchestrator.dispatch(
+        type === "thread.account-choice.set"
+          ? { threadId, commandId, type, choice }
+          : { threadId, commandId, type, accountMode },
+      );
+      assert.deepEqual(
+        planner.turnStarts.map(({ run }) => run.id),
+        [first.id, first.id],
+      );
+      assert.deepEqual(
+        planner.turnStarts[1]!.thread.thread.accountChoice,
+        type === "thread.account-choice.set" ? choice : accountMode,
+      );
+      const resumed = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(
+        resumed.runs.map((run) => [run.id, run.status, run.providerInstanceId, run.accountWait]),
+        [[first.id, "starting", spareInstanceId, undefined]],
+      );
+      assert.deepEqual(resumed.thread.modelSelection, spareSelection);
+    }).pipe(withPlanner(planner));
+  },
+);
+
 it.effect("a queued run decides its account when it leaves the queue", () => {
   const planner = stubPlanner({
     turnStarts: [{ _tag: "stay" }, { ...moveToSpare, launchInstanceId: mainInstanceId }],
@@ -867,9 +921,11 @@ it.effect("a refused login fails the first queued message and holds the rest", (
 it.effect.each([
   { name: "an immediate send stays on its account", queued: false, canStay: true },
   { name: "a queued run stays on its account", queued: true, canStay: true },
-  { name: "a move the thread cannot skip is refused", queued: false, canStay: false },
+  { name: "a mandatory move waits for background work to finish", queued: false, canStay: false },
 ])("while the session runs background work, $name", ({ queued, canStay }) => {
-  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, { ...moveToSpare, canStay }] });
+  const planner = stubPlanner({
+    turnStarts: [{ _tag: "stay" }, { ...moveToSpare, canStay }, { ...moveToSpare, canStay }],
+  });
   return Effect.gen(function* () {
     nativeSwitch.codex = true;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -905,14 +961,25 @@ it.effect.each([
         commandId: CommandId.make("resume:next"),
         threadId,
       });
-    } else if (canStay) {
-      yield* orchestrator.dispatch(next);
     } else {
-      const refused = yield* Effect.flip(orchestrator.dispatch(next));
-      assert.include(
-        refused._tag === "OrchestratorDispatchError" ? String(refused.cause) : "",
-        "still running background agents or commands",
-      );
+      yield* orchestrator.dispatch(next);
+    }
+    if (!canStay) {
+      const waiting = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
+      assert.strictEqual(waiting.status, "queued");
+      assert.isUndefined(waiting.queueHeld);
+      assert.deepEqual(waiting.accountWait, {
+        reason: "backgroundWork",
+        accountKey: mainKey,
+        until: null,
+        canSpendKept: false,
+      });
+      backgroundRunning = false;
+      yield* orchestrator.resumeQueuedRuns;
+      const resumed = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
+      assert.strictEqual(resumed.status, "starting");
+      assert.strictEqual(resumed.providerInstanceId, spareInstanceId);
+      assert.isUndefined(resumed.accountWait);
       return;
     }
 
@@ -1105,21 +1172,21 @@ const limitContinuation = {
   creationSource: "server",
 } as const;
 
-const failWithUsageLimit = Effect.gen(function* () {
+const failRun = Effect.fn(function* (failureClass: "usage_limit" | "provider_error") {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+  const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
   const now = yield* DateTime.now;
   yield* projections.apply({
-    id: EventId.make("event:limit-cross-account:error"),
+    id: EventId.make(`event:limit-cross-account:error:${run.id}`),
     type: "turn-item.updated",
     threadId,
     occurredAt: now,
     payload: {
-      id: TurnItemId.make("item:limit-cross-account:error"),
+      id: TurnItemId.make(`item:limit-cross-account:error:${run.id}`),
       threadId,
-      runId: run!.id,
-      nodeId: run!.rootNodeId,
+      runId: run.id,
+      nodeId: run.rootNodeId,
       providerThreadId: null,
       providerTurnId: null,
       nativeItemRef: null,
@@ -1132,21 +1199,123 @@ const failWithUsageLimit = Effect.gen(function* () {
       updatedAt: now,
       type: "error",
       failure: {
-        class: "usage_limit",
-        message: "Plan limit reached.",
-        code: "usageLimitExceeded",
+        class: failureClass,
+        message: failureClass === "usage_limit" ? "Plan limit reached." : "Invalid input.",
+        code: failureClass === "usage_limit" ? "usageLimitExceeded" : "invalid_input",
         retryable: null,
       },
     },
   });
   yield* projections.apply({
-    id: EventId.make("event:limit-cross-account:run-failed"),
+    id: EventId.make(`event:limit-cross-account:run-failed:${run.id}`),
     type: "run.updated",
     threadId,
     occurredAt: now,
-    payload: { ...run!, status: "failed", completedAt: now },
+    payload: { ...run, status: "failed", completedAt: now },
   });
-  return run!;
+  return run;
+});
+
+const failWithUsageLimit = failRun("usage_limit");
+
+it.effect("a second limit queues the continuation and a later retry resumes the same run", () => {
+  const wait = {
+    reason: "limit",
+    accountKey: spareKey,
+    until: DateTime.makeUnsafe(60_000),
+    canSpendKept: false,
+  } as const;
+  const planner = stubPlanner({
+    turnStarts: [
+      { _tag: "stay" },
+      { ...moveToSpare, record: { ...switchRecord, reason: "limited", cause: "limitedMidTurn" } },
+      { _tag: "wait", wait },
+      { _tag: "stay" },
+    ],
+  });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const first = yield* failWithUsageLimit;
+    yield* orchestrator.dispatch({ ...limitContinuation, usageLimitContinuationOfRunId: first.id });
+    const second = yield* failWithUsageLimit;
+    assert.strictEqual(second.providerInstanceId, spareInstanceId);
+    const continuation = {
+      ...limitContinuation,
+      commandId: CommandId.make("continue:second"),
+      messageId: MessageId.make("message:second"),
+      usageLimitContinuationOfRunId: second.id,
+    };
+    yield* orchestrator.dispatch(continuation);
+    const waiting = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(
+      waiting.runs.map((run) => [run.status, run.usageLimitContinuationOfRunId, run.accountWait]),
+      [
+        ["failed", undefined, undefined],
+        ["failed", first.id, undefined],
+        ["queued", second.id, wait],
+      ],
+    );
+    assert.isUndefined(waiting.runs[2]!.queueHeld);
+    const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.accountWait, wait);
+    assert.strictEqual(shell?.status, "queued");
+    assert.strictEqual(ProjectionStore.threadShellFromProjection(waiting).status, "queued");
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    assert.deepEqual(
+      yield* projections.getLimitRecoveryCandidates({
+        now: yield* DateTime.now,
+        autoResume: true,
+        snooze: false,
+        crossAccount: true,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(continuation.commandId),
+      [],
+    );
+    yield* orchestrator.dispatch({
+      type: "queue.resume",
+      threadId,
+      commandId: CommandId.make("retry:second"),
+    });
+    const resumed = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(
+      resumed.runs.map((run) => [run.status, run.providerInstanceId, run.accountWait]),
+      [
+        ["failed", mainInstanceId, undefined],
+        ["failed", spareInstanceId, undefined],
+        ["starting", spareInstanceId, undefined],
+      ],
+    );
+    assert.deepEqual(
+      planner.turnStarts.map(({ run }) => run.usageLimitContinuationOfRunId),
+      [undefined, first.id, second.id, second.id],
+    );
+  }).pipe(withPlanner(planner));
+});
+
+it.effect("a provider error cannot trigger an account continuation", () => {
+  const planner = stubPlanner({ turnStarts: [{ _tag: "stay" }, moveToSpare] });
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const failed = yield* failRun("provider_error");
+    yield* orchestrator.dispatch({
+      ...limitContinuation,
+      usageLimitContinuationOfRunId: failed.id,
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(projection.thread.modelSelection, mainSelection);
+    assert.deepEqual(
+      projection.runs.map((run) => [run.id, run.status, run.providerInstanceId, run.accountWait]),
+      [[failed.id, "failed", mainInstanceId, undefined]],
+    );
+    assert.lengthOf(planner.turnStarts, 1);
+  }).pipe(withPlanner(planner));
 });
 
 it.effect("a usage-limit continuation the planner moves runs on the other account unarmed", () => {
