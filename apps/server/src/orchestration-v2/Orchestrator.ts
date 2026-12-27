@@ -281,6 +281,7 @@ import {
   AccountTurnPlannerSlot,
   holdsBufferedOutput,
   isAccountSwitchRefusedError,
+  pinRefusesDelegatedChoice,
   type AccountSwitchRefusedError,
   type AccountTurnPlanner,
   type TurnStartInput,
@@ -13008,9 +13009,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         accountChoice &&
         (command.accountChoice?.spendKept ||
-          (sameProvider &&
-            command.createdBy !== "user" &&
-            threadAccountChoice(parentThread)._tag === "pinned"))
+          (command.createdBy !== "user" && pinRefusesDelegatedChoice(parentThread, sameProvider)))
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

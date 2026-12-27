@@ -29,6 +29,7 @@ import {
   RunAttemptId,
   RunId,
   type ServerProvider,
+  type ThreadAccountChoice,
   ThreadId,
   TurnItemId,
   LaunchFenceHeldError,
@@ -944,6 +945,7 @@ const makeLaptop = (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(
+          Layer.provide(ProviderRegistryMock.layer([{ ...boxClaude, instanceId, driver }])),
           Layer.provide(
             Layer.effect(
               ThreadManagement.ThreadManagementService,
@@ -1040,6 +1042,7 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
+  choice?: ThreadAccountChoice,
 ) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
@@ -1053,6 +1056,7 @@ const seedParent = (
       projectId: ProjectId.make("project:laptop"),
       title: "Laptop parent",
       modelSelection: parentModelSelection,
+      ...(choice && { choice }),
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -1222,6 +1226,7 @@ const captureThreadReads = (
 const setupDelegation = (options?: {
   readonly access?: AuthMcpClientAccess;
   readonly parentModelSelection?: ModelSelection;
+  readonly parentChoice?: ThreadAccountChoice;
   readonly startRemote?: boolean;
   readonly box?: BoxOptions;
 }) =>
@@ -1235,7 +1240,7 @@ const setupDelegation = (options?: {
     const a = yield* makeLaptop(database, offers);
     if (options?.startRemote) yield* a.remote.start();
     yield* linkTo(a.links, b, options?.access ?? "full-access");
-    yield* seedParent(a, options?.parentModelSelection);
+    yield* seedParent(a, options?.parentModelSelection, options?.parentChoice);
     return { thread, b, offers, database, a };
   });
 
@@ -1533,6 +1538,36 @@ it.effect.each([
         const launched = yield* Ref.get(thread.launchedWith);
         expect(launched?.choice).toEqual(choice);
         expect(launched?.poolId).toBe(poolId);
+      }),
+    ).pipe(Effect.provideService(AccountTurnPlannerSlot, slot));
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { name: "a pool", target: { pool: "Focused" }, refused: true },
+  { name: "an account", target: { account: "Spare" }, refused: true },
+  { name: "neither", target: {}, refused: false, starts: true },
+  {
+    name: "an account of another provider",
+    target: { driverKind: "claudeAgent", model: "claude-sonnet-4-6", account: "Spare" },
+    refused: false, // The box has no Claude account, so it refuses the name itself.
+  },
+])("a pinned thread's task on the box that names $name", ({ target, refused, starts = false }) =>
+  Effect.gen(function* () {
+    const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation({
+          box: { takesAccountChoice: true },
+          parentChoice: { _tag: "pinned", accountKey: AccountKey.make("laptop-main") },
+        });
+        slot.current = boxPlanner;
+        const result = yield* a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId, model: "gpt-5.4", ...target },
+        });
+        expect(JSON.stringify(result.content).includes("personRequired")).toBe(refused);
+        expect((yield* Ref.get(thread.launched)) !== null).toBe(starts);
       }),
     ).pipe(Effect.provideService(AccountTurnPlannerSlot, slot));
   }).pipe(Effect.provide(NodeHttpServer.layerTest)),

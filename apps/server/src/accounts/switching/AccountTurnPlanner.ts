@@ -106,6 +106,12 @@ export class AccountSwitchRefusedError extends Schema.TaggedError<AccountSwitchR
 
 export const isAccountSwitchRefusedError = Schema.is(AccountSwitchRefusedError);
 
+/** Whether a parent's pin stops its agent naming the account or pool of a task it delegates. */
+export const pinRefusesDelegatedChoice = (
+  parent: Parameters<typeof threadAccountChoice>[0],
+  sameProvider: boolean,
+) => sameProvider && threadAccountChoice(parent)._tag === "pinned";
+
 export type TurnStartDecision = {
   readonly assignPool?: ThreadPoolChoice;
   readonly clearsMode?: boolean;

@@ -39,6 +39,7 @@ import { withExecutedModelNote } from "@t3tools/provider-core/server/subagentPro
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { pinRefusesDelegatedChoice } from "../accounts/switching/AccountTurnPlanner.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import {
   providerOptionDescriptors,
@@ -356,6 +357,20 @@ const make = Effect.gen(function* () {
               providerInstanceId: target.providerInstanceId,
               inheritedInstanceId: inherited.instanceId,
             });
+      if (namesChoice && !(yield* threads.hasReceipt(commandId))) {
+        const providers = yield* providerRegistry.getProviders;
+        const driverOf = (id: string) => providers.find((row) => row.instanceId === id)?.driver;
+        const parentDriver = driverOf(inherited.instanceId);
+        const driver = target.driverKind ?? driverOf(instanceId);
+        // A driver this machine cannot name may be the pinned one.
+        const sameProvider = !driver || !parentDriver || driver === parentDriver;
+        if (pinRefusesDelegatedChoice(parent.thread, sameProvider)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "personRequired: A person must choose the account or pool.",
+          });
+        }
+      }
       const model =
         target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
       if (model === undefined) {
