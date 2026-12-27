@@ -173,7 +173,13 @@ const succeeds = (...args) => {
 /** The commit of upstream's main that this PR brings in, named by the ledger an upstream sync adds. */
 function upstreamCommit(base, head, isUpstream) {
   const added = run(
-    ...["git", "diff", "--name-only", "--diff-filter=A", `${base}...${head}`, "--", SYNC_LEDGER],
+    "git",
+    "diff",
+    "--name-only",
+    "--diff-filter=A",
+    `${base}...${head}`,
+    "--",
+    SYNC_LEDGER,
   );
   return added
     .split("\n")
@@ -217,8 +223,18 @@ function checkCommits({ body, base, head, isUpstream = isOnUpstreamMain }) {
     changedLines(
       upstream
         ? run(
-            ...["git", "log", "-p", "--format=", "--no-merges", ...patch, tip],
-            ...["--not", base, upstream, "--", ...PATHSPECS],
+            "git",
+            "log",
+            "-p",
+            "--format=",
+            "--no-merges",
+            ...patch,
+            tip,
+            "--not",
+            base,
+            upstream,
+            "--",
+            ...PATHSPECS,
           )
         : run("git", "diff", ...patch, `${base}...${tip}`, "--", ...PATHSPECS),
     );
