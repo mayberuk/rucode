@@ -3345,6 +3345,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "other": [["count"], " 件の Issue にコメントしようとしました"] }]],
   "fe624e918c303c7f": [["count", "plural", { "other": [["count"], " 件の Issue の状態を変更しました"] }]],
   "fe82450b252e9336": [["count", "plural", { "other": [["count"], " 件の Issue の状態を変更しようとしました"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "other": [["count"], " 件のメモを編集しました"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "other": [["count"], " 件のメモを編集しようとしました"] }]],
   "20f346f2c784002c": [["count", "plural", { "other": [["count"], " 件の Issue をリンクしました"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "other": [["count"], " 件の Issue をリンクしようとしました"] }]],
   "7422c8df2867398d": [["count", "plural", { "other": [["count"], " 件の Issue のリンクを解除しました"] }]],

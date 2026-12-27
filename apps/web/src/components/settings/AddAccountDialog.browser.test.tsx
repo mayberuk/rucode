@@ -1070,13 +1070,13 @@ describe("AddAccountDialog", () => {
     await expect.element(dialog().getByText("Signed in to a different account")).toBeVisible();
     expect(harness.calls("confirm")).toHaveLength(2);
 
+    await expectNothingPrivate();
     await userEvent.click(button("Done"));
     await vi.waitFor(() =>
       expect(harness.calls("discard")).toEqual([
         { environmentId: devboxWork, input: { instanceId: "claudeAgent_account_2" } },
       ]),
     );
-    await expectNothingPrivate();
   });
 
   it("offers machines outside a personal account's boundary only after Sign in there anyway", async () => {
@@ -1488,10 +1488,10 @@ describe("AddAccountDialog", () => {
         },
       },
     ]);
+    await expectNothingPrivate();
     await userEvent.click(button("Done"));
     expect(harness.opened).toEqual([false]);
     expect(harness.calls("discard")).toEqual([]);
-    await expectNothingPrivate();
   });
 
   it("cancels the running sign-in once when Sign in again is closed mid-flow", async () => {

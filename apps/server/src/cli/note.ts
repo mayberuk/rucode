@@ -1,4 +1,4 @@
-import { Note, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, Note, ProjectId, ThreadId } from "@t3tools/contracts";
 import { isGeneratedNoteKey } from "@t3tools/issue-tracker-notes/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
@@ -27,7 +27,17 @@ import {
 /** `Date.parse` also reads forms such as `1`, which would silently widen the listing. */
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
+/** A project id holds no separator, so these can only have been meant as a path. */
+const PATH_LIKE = /^(?:\.\.?$|~)|[/\\]/;
+
 const Saved = Schema.Struct({ key: Schema.String });
+const ReadNote = Schema.StructWithRest(Schema.Struct({ body: Schema.String }), [
+  Schema.Record(Schema.String, Schema.Unknown),
+]);
+const Links = Schema.Struct({
+  environmentId: EnvironmentId,
+  links: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
+});
 const AnyProject = Schema.Struct({ projects: Schema.Array(Schema.Struct({ id: ProjectId })) });
 
 const ListedNote = Schema.Struct({
@@ -41,10 +51,31 @@ const ListedNote = Schema.Struct({
   repeatOf: Note.fields.repeatOf,
 });
 const NotesPage = Schema.Struct({
-  issues: Schema.Array(Schema.Struct({ ...ListedNote.fields, url: Schema.String })),
+  issues: Schema.Array(
+    Schema.Struct({
+      ...ListedNote.fields,
+      url: Schema.String,
+      environmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
   nextCursors: Schema.Record(Schema.String, Schema.String),
-  errors: Schema.Array(Schema.Struct({ message: Schema.String })),
+  errors: Schema.Array(
+    Schema.Struct({ environmentId: Schema.optionalKey(EnvironmentId), message: Schema.String }),
+  ),
+  notSearched: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ environmentId: EnvironmentId, reason: Schema.String })),
+  ),
+  linksNotListed: Schema.optionalKey(Schema.String),
 });
+
+const machineFlag = Flag.String("machine").pipe(
+  Flag.withDescription("Linked machine's name or id. Defaults to this machine."),
+  Flag.optional,
+);
+
+const readStdin = Stdio.Stdio.pipe(
+  Effect.flatMap((stdio) => stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)),
+);
 
 const withNoteTools = Effect.fn("cli.note.withNoteTools")(function* <A, E, R>(
   flags: { readonly baseDir: Option.Option<string> },
@@ -78,10 +109,85 @@ const anyProjectId = Effect.fn("cli.note.anyProjectId")(function* (tools: Thread
   return project.id;
 });
 
+interface Machine {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly linked: boolean;
+  /** `list_notes` names a linked machine's cursors and errors, and leaves this one's bare. */
+  readonly ownsCursor: (key: string) => boolean;
+  readonly ownError: (error: (typeof NotesPage.Type)["errors"][number]) => string | undefined;
+}
+
+const resolveMachine = Effect.fn("cli.note.resolveMachine")(function* (
+  tools: ThreadTools,
+  flag: Option.Option<string>,
+) {
+  if (Option.isNone(flag)) return undefined;
+  const named = flag.value;
+  const { environmentId: here, links } = yield* tools.call("t3_environment_links", {}, Links).pipe(
+    Effect.catchTags({
+      ThreadToolMissingError: () =>
+        Effect.fail(
+          new ThreadUsageError({
+            detail:
+              "This RuCode server cannot reach other machines. Update RuCode or turn on linked environments, then retry.",
+          }),
+        ),
+    }),
+  );
+  const fold = (name: string) => name.trim().toLowerCase();
+  const byId = [here, ...links.map((link) => link.environmentId)].find((id) => id === named);
+  const matches =
+    byId === undefined
+      ? links.filter((link) => fold(link.label) === fold(named)).map((link) => link.environmentId)
+      : [byId];
+  const [environmentId] = matches;
+  if (environmentId === undefined) {
+    const linked =
+      links.length === 0
+        ? "This machine has no links."
+        : `Linked: ${links.map((link) => link.label.trim()).join(", ")}.`;
+    return yield* new ThreadUsageError({
+      detail: `No linked machine is called '${named}'. ${linked}`,
+    });
+  }
+  if (matches.length > 1) {
+    return yield* new ThreadUsageError({
+      detail: `Several linked machines are called '${named}'. Pass one's id: ${matches.join(", ")}.`,
+    });
+  }
+  const link = links.find((candidate) => candidate.environmentId === environmentId);
+  const machine: Machine =
+    link === undefined
+      ? {
+          environmentId,
+          name: "This machine",
+          linked: false,
+          ownsCursor: (key) => !links.some((other) => key.startsWith(`${other.environmentId}/`)),
+          ownError: (error) => (error.environmentId === undefined ? error.message : undefined),
+        }
+      : {
+          environmentId,
+          name: link.label.trim(),
+          linked: true,
+          ownsCursor: (key) => key.startsWith(`${environmentId}/`),
+          ownError: (error) =>
+            error.environmentId === environmentId
+              ? error.message.slice(link.label.length + 2)
+              : undefined,
+        };
+  return machine;
+});
+
+/**
+ * A project keeps the listing on this machine. A machine searches every link and keeps that one's
+ * notes, failing when it was not searched.
+ */
 const listAllNotes = Effect.fn("cli.note.listAllNotes")(function* (
   tools: ThreadTools,
-  projectId: ProjectId,
+  from: { readonly projectId: ProjectId } | { readonly machine: Machine },
 ) {
+  const machine = "machine" in from ? from.machine : undefined;
   const notes = new Map<string, (typeof NotesPage.Type)["issues"][number]>();
   const errors: Array<string> = [];
   let cursors: Record<string, string> = {};
@@ -89,20 +195,65 @@ const listAllNotes = Effect.fn("cli.note.listAllNotes")(function* (
     const page: typeof NotesPage.Type = yield* tools.call(
       "list_notes",
       {
-        projectId,
+        ...("projectId" in from ? { projectId: from.projectId } : {}),
         state: "all",
         limit: 100,
         ...(Object.keys(cursors).length === 0 ? {} : { cursors }),
       },
       NotesPage,
     );
+    const missed = page.notSearched?.find(
+      (entry) => entry.environmentId === machine?.environmentId,
+    );
+    const reason = missed?.reason ?? (machine?.linked ? page.linksNotListed : undefined);
+    if (machine !== undefined && reason !== undefined) {
+      return yield* new ThreadToolFailedError({
+        tool: "list_notes",
+        detail: `${machine.name} was not searched: ${reason}`,
+      });
+    }
     // A note saved while paging shifts the pages, which repeats the one at the boundary.
-    for (const note of page.issues) notes.set(note.key, note);
-    errors.push(...page.errors.map((error) => error.message));
+    for (const note of page.issues) {
+      if (machine === undefined || note.environmentId === machine.environmentId) {
+        notes.set(note.key, note);
+      }
+    }
+    const failed = page.errors.flatMap((error) => {
+      if (machine === undefined) return [error.message];
+      const own = machine.ownError(error);
+      return own === undefined ? [] : [`${machine.name} was not searched: ${own}`];
+    });
+    errors.push(...failed);
     // A scope that failed keeps its cursor, so asking again would never end.
-    cursors = page.errors.length === 0 ? page.nextCursors : {};
+    cursors =
+      failed.length > 0
+        ? {}
+        : Object.fromEntries(
+            Object.entries(page.nextCursors).filter(([key]) => machine?.ownsCursor(key) ?? true),
+          );
   } while (Object.keys(cursors).length > 0);
   return { notes: [...notes.values()], errors };
+});
+
+/** What names an existing note to `read_issue` and `set_issue_state`. */
+const noteTarget = Effect.fn("cli.note.noteTarget")(function* (
+  tools: ThreadTools,
+  key: string,
+  machine: Machine | undefined,
+) {
+  const from = machine === undefined ? { projectId: yield* anyProjectId(tools) } : { machine };
+  const place = "projectId" in from ? from : { environmentId: from.machine.environmentId };
+  if (isGeneratedNoteKey(key)) return { ...place, key };
+  // A bare hand-named key resolves to the project's first tracker, which need not be Notes.
+  const { notes, errors } = yield* listAllNotes(tools, from);
+  const note = notes.find((candidate) => candidate.key === key);
+  if (note === undefined) {
+    const [failed] = errors;
+    return yield* failed === undefined
+      ? new ThreadUsageError({ detail: `No note has the key '${key}'.` })
+      : new ThreadToolFailedError({ tool: "list_notes", detail: failed });
+  }
+  return { ...place, url: note.url };
 });
 
 const noteAddCommand = Command.make("add", {
@@ -117,10 +268,11 @@ const noteAddCommand = Command.make("add", {
   ),
   project: Flag.String("project").pipe(
     Flag.withDescription(
-      "Project id or a path inside the project. Defaults to the thread's, or else this directory's.",
+      "Project id or a path inside the project. Defaults to the thread's, or else this directory's. With --machine, a project id on that machine.",
     ),
     Flag.optional,
   ),
+  machine: machineFlag,
   json: jsonFlag,
 }).pipe(
   Command.withDescription("Save the words on standard input as a note and print its key."),
@@ -128,28 +280,39 @@ const noteAddCommand = Command.make("add", {
     Effect.gen(function* () {
       const named = Option.getOrUndefined(flags.thread)?.trim() || undefined;
       const inherited = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim() || undefined;
-      const thread = named ?? inherited;
+      // The inherited thread and this directory exist only on this machine.
+      const elsewhere = Option.isSome(flags.machine);
+      const thread = named ?? (elsewhere ? undefined : inherited);
       const threadId = thread === undefined ? undefined : ThreadId.make(thread);
-      const said = yield* Stdio.Stdio.pipe(
-        Effect.flatMap((stdio) => stdio.stdin.pipe(Stream.decodeText(), Stream.mkString)),
-      );
+      const givenProject = Option.getOrUndefined(flags.project);
+      if (elsewhere && givenProject !== undefined && PATH_LIKE.test(givenProject)) {
+        return yield* new ThreadUsageError({
+          detail: "With --machine, --project takes a project id.",
+        });
+      }
+      const said = yield* readStdin;
       if (said.trim() === "") {
         return yield* new ThreadUsageError({ detail: "The note is empty." });
       }
       yield* withNoteTools(
         flags,
         Effect.fn("cli.note.add")(function* (tools) {
-          const identifier =
-            Option.getOrUndefined(flags.project) ?? (threadId === undefined ? "." : undefined);
-          const project =
-            identifier === undefined ? undefined : yield* resolveProject(tools, identifier);
+          const machine = yield* resolveMachine(tools, flags.machine);
+          const identifier = givenProject ?? (threadId === undefined ? "." : undefined);
+          const projectId =
+            machine !== undefined
+              ? givenProject
+              : identifier === undefined
+                ? undefined
+                : (yield* resolveProject(tools, identifier)).id;
           const { key } = yield* tools.call(
             "create_note",
             {
               said,
               flag: flags.flag,
+              ...(machine === undefined ? {} : { environmentId: machine.environmentId }),
               ...(threadId === undefined ? {} : { threadId }),
-              ...(project === undefined ? {} : { projectId: project.id }),
+              ...(projectId === undefined ? {} : { projectId }),
             },
             Saved,
           );
@@ -160,9 +323,70 @@ const noteAddCommand = Command.make("add", {
   ),
 );
 
-const noteCloseCommand = Command.make("close", {
+const existingNoteFlags = {
   ...projectLocationFlags,
   key: Argument.String("key").pipe(Argument.withDescription("The note's key.")),
+  machine: machineFlag,
+};
+
+const noteReadCommand = Command.make("read", { ...existingNoteFlags, json: jsonFlag }).pipe(
+  Command.withDescription("Print a note's body."),
+  Command.withHandler((flags) =>
+    withNoteTools(
+      flags,
+      Effect.fn("cli.note.read")(function* (tools) {
+        const machine = yield* resolveMachine(tools, flags.machine);
+        const target = yield* noteTarget(tools, flags.key, machine);
+        const note = yield* tools.call("read_issue", target, ReadNote);
+        yield* flags.json ? printJson(note) : Console.log(note.body);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
+const noteEditCommand = Command.make("edit", {
+  ...existingNoteFlags,
+  title: Flag.String("title").pipe(Flag.withDescription("The new title."), Flag.optional),
+  body: Flag.Boolean("body").pipe(
+    Flag.withDescription("Replace the body with the words on standard input."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription("Change a note's title or body."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const title = Option.getOrUndefined(flags.title);
+      if (title === undefined && !flags.body) {
+        return yield* new ThreadUsageError({ detail: "Pass --title or --body." });
+      }
+      // Not read otherwise: an agent's pipe can stay open and would hang the command.
+      const body = flags.body ? yield* readStdin : undefined;
+      if (body?.trim() === "") {
+        return yield* new ThreadUsageError({ detail: "The new body is empty." });
+      }
+      yield* withNoteTools(
+        flags,
+        Effect.fn("cli.note.edit")(function* (tools) {
+          const machine = yield* resolveMachine(tools, flags.machine);
+          yield* tools.call(
+            "edit_note",
+            {
+              ...(machine === undefined ? {} : { environmentId: machine.environmentId }),
+              key: flags.key,
+              ...(title === undefined ? {} : { title }),
+              ...(body === undefined ? {} : { body }),
+            },
+            Saved,
+          );
+          yield* Console.log(flags.key);
+        }),
+      );
+    }).pipe(reportThreadErrors),
+  ),
+);
+
+const noteCloseCommand = Command.make("close", {
+  ...existingNoteFlags,
   fixedBy: Flag.String("fixed-by").pipe(Flag.withDescription("Address or commit that fixed it.")),
 }).pipe(
   Command.withDescription("Close a note and record what fixed it."),
@@ -170,22 +394,28 @@ const noteCloseCommand = Command.make("close", {
     withNoteTools(
       flags,
       Effect.fn("cli.note.close")(function* (tools) {
-        const projectId = yield* anyProjectId(tools);
-        let target: { readonly key: string } | { readonly url: string } = { key: flags.key };
-        // A bare hand-named key resolves to the project's first tracker, which need not be Notes.
-        if (!isGeneratedNoteKey(flags.key)) {
-          const { notes } = yield* listAllNotes(tools, projectId);
-          const note = notes.find((candidate) => candidate.key === flags.key);
-          if (note === undefined) {
-            return yield* new ThreadUsageError({ detail: `No note has the key '${flags.key}'.` });
-          }
-          target = { url: note.url };
-        }
+        const machine = yield* resolveMachine(tools, flags.machine);
+        const target = yield* noteTarget(tools, flags.key, machine);
         yield* tools.call(
           "set_issue_state",
-          { projectId, ...target, state: "Closed", fixedBy: flags.fixedBy },
+          { ...target, state: "Closed", fixedBy: flags.fixedBy },
           Saved,
         );
+        yield* Console.log(flags.key);
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
+const noteReopenCommand = Command.make("reopen", existingNoteFlags).pipe(
+  Command.withDescription("Reopen a closed note."),
+  Command.withHandler((flags) =>
+    withNoteTools(
+      flags,
+      Effect.fn("cli.note.reopen")(function* (tools) {
+        const machine = yield* resolveMachine(tools, flags.machine);
+        const target = yield* noteTarget(tools, flags.key, machine);
+        yield* tools.call("set_issue_state", { ...target, state: "Open" }, Saved);
         yield* Console.log(flags.key);
       }),
     ).pipe(reportThreadErrors),
@@ -197,6 +427,7 @@ const noteListCommand = Command.make("list", {
   since: Flag.String("since").pipe(
     Flag.withDescription("ISO time. Lists notes created or closed at or after it."),
   ),
+  machine: machineFlag,
   json: jsonFlag,
 }).pipe(
   Command.withDescription("Print the notes created or closed since a time, as a JSON array."),
@@ -213,7 +444,11 @@ const noteListCommand = Command.make("list", {
       yield* withNoteTools(
         flags,
         Effect.fn("cli.note.list")(function* (tools) {
-          const { notes, errors } = yield* listAllNotes(tools, yield* anyProjectId(tools));
+          const machine = yield* resolveMachine(tools, flags.machine);
+          const { notes, errors } = yield* listAllNotes(
+            tools,
+            machine === undefined ? { projectId: yield* anyProjectId(tools) } : { machine },
+          );
           // A partial array would be counted as the whole one.
           const [error] = errors;
           if (error !== undefined) {
@@ -222,7 +457,7 @@ const noteListCommand = Command.make("list", {
           yield* printJson(
             notes
               .filter((note) => isSince(note.created) || isSince(note.closedAt))
-              .map(({ url: _url, ...note }) => note),
+              .map(({ url: _url, environmentId: _environmentId, ...note }) => note),
           );
         }),
       );
@@ -231,6 +466,15 @@ const noteListCommand = Command.make("list", {
 );
 
 export const noteCliCommand = Command.make("note").pipe(
-  Command.withDescription("Save, close, and list RuCode Notes on the running server."),
-  Command.withSubcommands([noteAddCommand, noteCloseCommand, noteListCommand]),
+  Command.withDescription(
+    "Save, read, change and close RuCode Notes, here or on a linked machine.",
+  ),
+  Command.withSubcommands([
+    noteAddCommand,
+    noteReadCommand,
+    noteEditCommand,
+    noteCloseCommand,
+    noteReopenCommand,
+    noteListCommand,
+  ]),
 );

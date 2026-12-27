@@ -72,6 +72,8 @@ describe("noteSnapshotRecords", () => {
       host: "notes",
       scope: "notes",
       key: "2026-12-01-abc12345",
+      environmentId: "local",
+      projectId: "project-1",
       title: "Fresh title",
       state: "In progress",
       repository: "owner/repo",
@@ -85,6 +87,41 @@ describe("noteSnapshotRecords", () => {
     expect(payloadOf(record).instruction).not.toContain("\n");
     expect(files).toEqual([]);
     expect(isUnknownContextRecord(record)).toBe(true);
+  });
+
+  it("names another machine and tells the agent to read the note there", () => {
+    const { note: record } = noteSnapshotRecords(ref, snapshot(), "Devbox");
+
+    expect(payloadOf(record)).toMatchObject({ environmentId: "local", machine: "Devbox" });
+    expect(payloadOf(record).instruction).toContain(
+      'read_issue({"environmentId":"local","key":"2026-12-01-abc12345","projectId":"project-1"})',
+    );
+  });
+
+  it.each([
+    {
+      key: "7",
+      url: "file:///notes/7.md",
+      read: '{"url":"file:///notes/7.md","projectId":"project-1"}',
+    },
+    { key: "7", url: undefined, read: '{"key":"7","projectId":"project-1"}' },
+    {
+      key: "2026-12-01-abc12345",
+      url: "file:///notes/2026-12-01-abc12345.md",
+      read: '{"key":"2026-12-01-abc12345","projectId":"project-1"}',
+    },
+  ])("tells the agent to read note $key by what only a note answers to", ({ key, url, read }) => {
+    const { note: record } = noteSnapshotRecords(
+      note(key, "Chip title"),
+      snapshot(url === undefined ? {} : { url }),
+    );
+
+    expect(payloadOf(record).instruction).toContain(`read_issue(${read})`);
+  });
+
+  it("keeps another machine's note unlike any link a client without machines could match", () => {
+    expect(payloadOf(noteSnapshotRecords(ref, snapshot(), "Devbox").note).scope).not.toBe("notes");
+    expect(payloadOf(noteSnapshotRecords(ref, snapshot()).note).scope).toBe("notes");
   });
 
   it("answers the chip's inline reference, so the provider sees it beside the token", () => {
@@ -275,6 +312,8 @@ describe("decodeSentNote", () => {
       host: "notes.example.test",
       scope: "acme/widgets",
       key: "release-checklist",
+      environmentId: "local",
+      projectId: "project-1",
       title: "[Tighten] the release checklist",
       state: "In progress",
       repository: "acme/widgets",
@@ -282,6 +321,25 @@ describe("decodeSentNote", () => {
       truncated: false,
       fileContextIds: [],
     });
+  });
+
+  it.each([
+    ["from before they were recorded", undefined],
+    ["of the wrong type", 7],
+    ["blank", "  "],
+  ])("keeps a sent note whose machine and project are %s", (_case, value) => {
+    const { environmentId: _e, projectId: _p, ...older } = sentPayload;
+    const payload =
+      value === undefined ? older : { ...older, environmentId: value, projectId: value };
+    const decoded = decodeSentNote({ ...sentRecord, payload } as never);
+
+    expect(decoded?.text).toBe(sentSnapshot.body);
+    expect(decoded).not.toHaveProperty("environmentId");
+    expect(decoded).not.toHaveProperty("projectId");
+  });
+
+  it("yields no chip for a sent record, which names its note too", () => {
+    expect(noteChipFromRecord(sentRecord)).toBeNull();
   });
 
   it("reads back the context ids of the note's file records, images and other files", () => {

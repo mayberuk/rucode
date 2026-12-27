@@ -72,9 +72,22 @@ export interface SentNote {
   readonly records: ReturnType<typeof noteSnapshotRecords>;
 }
 
+/** A note read as text alone, without copying its files. */
+export interface NoteText extends Pick<
+  IssueSnapshotResult,
+  "title" | "state" | "repository" | "body" | "url"
+> {
+  /** Null when the note's files could not be listed. */
+  readonly fileNames: ReadonlyArray<string> | null;
+}
+
 export interface SkippedNoteFile {
   readonly note: NoteChipRef;
-  readonly file: IssueSnapshotSkippedFile;
+  readonly file: {
+    readonly name: string;
+    /** "other-machine" and "unlisted" are decided here and never cross the wire. */
+    readonly reason: IssueSnapshotSkippedFile["reason"] | "other-machine" | "unlisted";
+  };
 }
 
 export type NoteSendPreparation =
@@ -86,7 +99,6 @@ export type NoteSendPreparation =
       /** Files the server left out because a message cannot carry them; the send goes on without. */
       readonly skippedFiles: ReadonlyArray<SkippedNoteFile>;
     }
-  | { readonly status: "elsewhere"; readonly note: NoteChipRef }
   | { readonly status: "failed"; readonly note: NoteChipRef; readonly error: unknown }
   | { readonly status: "timed-out"; readonly note: NoteChipRef }
   | { readonly status: "too-many-files"; readonly count: number; readonly max: number };
@@ -101,28 +113,45 @@ export async function prepareNoteSend(input: {
   readonly environmentId: EnvironmentId;
   readonly draftAttachmentCount: number;
   readonly fetchSnapshot: (note: NoteChipRef, signal: AbortSignal) => Promise<IssueSnapshotResult>;
+  /** Reads a note on another machine, whose file copies this turn could not reach. */
+  readonly fetchText: (note: NoteChipRef, signal: AbortSignal) => Promise<NoteText>;
+  readonly machineLabel: (environmentId: EnvironmentId) => string;
   readonly deadline: AbortSignal;
 }): Promise<NoteSendPreparation> {
   const { deadline } = input;
-  // Its files would land in another machine's attachment store, out of this turn's reach.
-  const elsewhere = input.notes.find((note) => note.environmentId !== input.environmentId);
-  if (elsewhere !== undefined) return { status: "elsewhere", note: elsewhere };
   const expired = new Promise<"expired">((resolve) => {
     if (deadline.aborted) resolve("expired");
     else deadline.addEventListener("abort", () => resolve("expired"), { once: true });
   });
+  const read = async (ref: NoteChipRef) => {
+    if (ref.environmentId === input.environmentId) {
+      const snapshot = await input.fetchSnapshot(ref, deadline);
+      const skipped: ReadonlyArray<SkippedNoteFile["file"]> = snapshot.skipped ?? [];
+      return { snapshot, skipped, machine: undefined };
+    }
+    const { fileNames, ...text } = await input.fetchText(ref, deadline);
+    const skipped: ReadonlyArray<SkippedNoteFile["file"]> = fileNames?.map((name) => ({
+      name,
+      reason: "other-machine" as const,
+    })) ?? [{ name: text.title, reason: "unlisted" }];
+    const snapshot: IssueSnapshotResult = { ...text, attachments: [] };
+    return { snapshot, skipped, machine: input.machineLabel(ref.environmentId) };
+  };
   const notes: SentNote[] = [];
+  const skippedFiles: SkippedNoteFile[] = [];
   for (const ref of input.notes) {
-    let answer: "expired" | IssueSnapshotResult;
+    let answer: "expired" | Awaited<ReturnType<typeof read>>;
     try {
-      answer = await Promise.race([input.fetchSnapshot(ref, deadline), expired]);
+      answer = await Promise.race([read(ref), expired]);
     } catch (error) {
       return deadline.aborted
         ? { status: "timed-out", note: ref }
         : { status: "failed", note: ref, error };
     }
     if (answer === "expired") return { status: "timed-out", note: ref };
-    notes.push({ ref, snapshot: answer, records: noteSnapshotRecords(ref, answer) });
+    const { snapshot, skipped, machine } = answer;
+    notes.push({ ref, snapshot, records: noteSnapshotRecords(ref, snapshot, machine) });
+    skippedFiles.push(...skipped.map((file) => ({ note: ref, file })));
   }
   const attachments = notes.flatMap(({ records }) =>
     records.files.map((file): ChatImageAttachment | ChatFileAttachment => ({
@@ -137,9 +166,6 @@ export async function prepareNoteSend(input: {
   if (count > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
     return { status: "too-many-files", count, max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS };
   }
-  const skippedFiles = notes.flatMap(({ ref, snapshot }) =>
-    (snapshot.skipped ?? []).map((file) => ({ note: ref, file })),
-  );
   return { status: "ready", notes, attachments, skippedFiles };
 }
 
@@ -147,7 +173,7 @@ export function skippedNoteFilesCopy(
   skippedFiles: ReadonlyArray<SkippedNoteFile>,
   resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
-  const reasonOf = (file: IssueSnapshotSkippedFile) => {
+  const reasonOf = (file: SkippedNoteFile["file"]) => {
     switch (file.reason) {
       case "empty":
         return resolve(msg("it is empty"));
@@ -157,12 +183,18 @@ export function skippedNoteFilesCopy(
         return resolve(msg("files can be up to 50 MiB"));
       case "images-total-too-large":
         return resolve(msg("images can total up to 80 MiB"));
+      case "other-machine":
+        return resolve(msg("it is on another machine"));
+      case "unlisted":
+        return resolve(msg("its files couldn't be listed"));
     }
   };
   return {
-    title: resolve(
-      msg`${plural({ count: skippedFiles.length }, { one: "A note's file wasn't attached", other: part`${{ count: skippedFiles.length }} note files weren't attached` })}`,
-    ),
+    title: skippedFiles.some(({ file }) => file.reason === "unlisted")
+      ? resolve(msg("Some note files may not be attached"))
+      : resolve(
+          msg`${plural({ count: skippedFiles.length }, { one: "A note's file wasn't attached", other: part`${{ count: skippedFiles.length }} note files weren't attached` })}`,
+        ),
     description: skippedFiles
       .map(({ file }) => resolve(msg`${{ name: file.name }}: ${{ reason: reasonOf(file) }}`))
       .join("; "),
@@ -174,13 +206,6 @@ export function noteSendFailureCopy(
   resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly description: string } {
   switch (preparation.status) {
-    case "elsewhere":
-      return {
-        title: resolve(msg("Message not sent")),
-        description: resolve(
-          msg`The note "${{ title: preparation.note.title }}" is on another machine. Remove it, or switch back to its machine to send.`,
-        ),
-      };
     case "failed":
       return {
         title: resolve(msg`Couldn't read the note "${{ title: preparation.note.title }}"`),
@@ -211,6 +236,8 @@ export function noteSendFailureCopy(
  */
 export async function linkSentNotes(input: {
   readonly notes: ReadonlyArray<SentNote>;
+  /** The thread's machine. A thread's note link holds only a key, read on that machine. */
+  readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly readLinkMetadata: (
@@ -227,6 +254,7 @@ export async function linkSentNotes(input: {
 }): Promise<ReadonlyArray<NoteChipRef>> {
   const outcomes = await Promise.all(
     input.notes.map(async ({ ref, snapshot }) => {
+      if (ref.environmentId !== input.environmentId) return null;
       try {
         const { url, displayKey } = await input.readLinkMetadata(ref);
         await input.link({

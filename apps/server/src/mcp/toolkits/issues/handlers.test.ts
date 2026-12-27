@@ -336,6 +336,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
     name: Name,
     params: Parameters<typeof toolkit.handle<Name>>[1],
     capabilities: ReadonlyArray<McpInvocationContext.McpCapability> = ["issues"],
+    scope: McpInvocationContext.McpInvocationScope = invocation(capabilities),
   ) =>
     toolkit.handle(name, params).pipe(
       Stream.unwrap,
@@ -343,7 +344,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof IssuesToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
       Effect.provideContext(built),
     );
   return { links, call, threadIssues };
@@ -503,6 +504,34 @@ describe("issue toolkit handlers", () => {
           expect(yield* harness.call("read_issue", { url: created.url })).toMatchObject({
             state: { category: "open", name: "Picked up" },
           });
+        }),
+      ),
+    );
+
+    it.effect("finds a note by key with no project or thread, unlike another tracker's issue", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { harness, created } = yield* makeGitHostAndNotes;
+          const outside: McpInvocationContext.McpInvocationScope = {
+            ...invocation(["issues"]),
+            thread: undefined,
+            client: { sessionId: "session-cli", label: "t3 note cli", access: "full-access" },
+          };
+
+          expect(
+            yield* harness.call("read_issue", { key: created.key }, ["issues"], outside),
+          ).toMatchObject({ projectId: PROJECT_ID, tracker: "notes", title: "Cut the invoice" });
+          expect(
+            yield* harness.call(
+              "set_issue_state",
+              { key: created.key, state: "Closed" },
+              ["issues"],
+              outside,
+            ),
+          ).toMatchObject({ tracker: "notes", key: created.key });
+          expect(
+            yield* harness.call("read_issue", { key: "7" }, ["issues"], outside).pipe(Effect.flip),
+          ).toMatchObject({ _tag: "IssueProjectRequiredError" });
         }),
       ),
     );

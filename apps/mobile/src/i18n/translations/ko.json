@@ -3327,6 +3327,8 @@
   "166b6715f3b3c17d": [["count", "plural", { "other": ["이슈 ", ["count"], "개에 댓글 작성 시도함"] }]],
   "fe624e918c303c7f": [["count", "plural", { "other": ["이슈 ", ["count"], "개의 상태 변경함"] }]],
   "fe82450b252e9336": [["count", "plural", { "other": ["이슈 ", ["count"], "개의 상태 변경 시도함"] }]],
+  "52e5f08b8b24d8f1": [["count", "plural", { "other": ["메모 ", ["count"], "개 편집함"] }]],
+  "b5812bbcf60c32ab": [["count", "plural", { "other": ["메모 ", ["count"], "개 편집 시도함"] }]],
   "20f346f2c784002c": [["count", "plural", { "other": ["이슈 ", ["count"], "개 연결함"] }]],
   "24ad1bebc3d6d26c": [["count", "plural", { "other": ["이슈 ", ["count"], "개 연결 시도함"] }]],
   "7422c8df2867398d": [["count", "plural", { "other": ["이슈 ", ["count"], "개 연결 해제함"] }]],

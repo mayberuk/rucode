@@ -1,115 +1,54 @@
-import * as Effect from "effect/Effect";
-import type {
-  ConnectionCatalogEntry,
-  NetworkStatus,
-  SupervisorConnectionState,
-} from "@t3tools/client-runtime/connection";
 import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+  ConnectionBlockedError,
+} from "@t3tools/client-runtime/connection";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  EnvironmentId,
   IssueOperationError,
   IssueTrackerKind,
+  ProjectId,
   WS_METHODS,
-  type EnvironmentId,
+  type IssueDetail,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
+  type ServerConfig,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import type { ContextType } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { NoteCaptureDialogHost } from "~/components/issue/NoteCaptureDialog";
+import { environmentCatalog } from "~/connection/catalog";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { refreshIssueLists } from "~/state/issues";
+import { fetchNoteText } from "~/state/notes";
 import { applyThemePalette } from "~/themePalette";
 import "~/index.css";
 
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
+  addSecondEnvironment,
   answerRpc,
+  fakeDriver,
+  installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
 } from "../../../../test/fakeEnvironment";
 import { act, render } from "../../../../test/render";
 import { NotePicker } from "./NotePicker";
+import { OpenSentNoteAction } from "./OpenNoteAction";
+import { TimelineRowCtx } from "../timelineRowContext";
 
-// Supply an established connection so the list and retry use the real query atoms over fixture RPCs.
-vi.mock("~/connection/runtime", async () => {
-  const [connection, Effect, Layer, Option, Stream, SubscriptionRef, { Atom }, fixture] =
-    await Promise.all([
-      import("@t3tools/client-runtime/connection"),
-      import("effect/Effect"),
-      import("effect/Layer"),
-      import("effect/Option"),
-      import("effect/Stream"),
-      import("effect/SubscriptionRef"),
-      import("effect/reactivity"),
-      import("../../../../test/fakeEnvironment"),
-    ]);
-  const {
-    AVAILABLE_CONNECTION_STATE,
-    EnvironmentRegistry: { EnvironmentRegistry },
-    EnvironmentSupervisor: { EnvironmentSupervisor },
-    PrimaryConnectionRegistration,
-    PrimaryConnectionTarget,
-    connectionRegistrationCatalogEntry,
-  } = connection;
-  const target = new PrimaryConnectionTarget({
-    environmentId: fixture.ENVIRONMENT_ID,
-    label: "Notes environment",
-    httpBaseUrl: window.location.origin,
-    wsBaseUrl: window.location.origin.replace(/^http/, "ws"),
-  });
-  const entry = connectionRegistrationCatalogEntry(new PrimaryConnectionRegistration({ target }));
-  const layer = Layer.effect(
-    EnvironmentRegistry,
-    Effect.gen(function* () {
-      const lease = yield* fixture.fakeDriver.connect(entry);
-      const state: SupervisorConnectionState = {
-        ...AVAILABLE_CONNECTION_STATE,
-        desired: true,
-        network: "online",
-        phase: "connected",
-      };
-      const supervisor: typeof EnvironmentSupervisor.Service = {
-        target,
-        state: yield* SubscriptionRef.make(state),
-        session: yield* SubscriptionRef.make(Option.some(lease.session)),
-        prepared: yield* SubscriptionRef.make(Option.some(lease.prepared)),
-        connect: Effect.void,
-        disconnect: Effect.void,
-        retryNow: Effect.void,
-      };
-      const unused = () => Effect.die("The note picker does not call this registry method");
-      return EnvironmentRegistry.of({
-        entries: yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(
-          new Map([[target.environmentId, entry]]),
-        ),
-        networkStatus: yield* SubscriptionRef.make<NetworkStatus>("online"),
-        start: Effect.void,
-        register: unused,
-        relayGeneration: Effect.succeed(0),
-        assertKnownAddress: unused,
-        reconcilePlatform: unused,
-        remove: unused,
-        removeRoute: unused,
-        reorderRoutes: unused,
-        followServerLabel: unused,
-        removeRelayEnvironments: unused,
-        retryNow: unused,
-        setEnabled: unused,
-        setPinned: unused,
-        setCompatibility: unused,
-        state: unused,
-        stateChanges: () => SubscriptionRef.changes(supervisor.state),
-        run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
-        runStream: (_id, stream) =>
-          Stream.provideService(stream, EnvironmentSupervisor, supervisor),
-        followStream: (_id, stream) =>
-          Stream.provideService(stream, EnvironmentSupervisor, supervisor),
-      });
-    }),
-  );
-  return { connectionAtomRuntime: Atom.runtime(layer) };
-});
+await installFakeDriver();
 
 vi.mock(import("~/hooks/useNowMinute"), () => ({
   useNowMinute: () => "2026-06-12T18:10",
@@ -181,7 +120,7 @@ const rows = [earlier, calendar, yesterday, onboarding, done, checklist, unnamed
 const checklistRef = {
   environmentId: ENVIRONMENT_ID,
   projectId: PROJECT_ID,
-  tracker: "notes",
+  tracker: "notes" as const,
   host: "notes",
   scope: "notes",
   key: "checklist",
@@ -270,7 +209,7 @@ it.each([
   const groups = screen.getByRole("group").elements();
   expect(
     groups.map((group) => group.querySelector("[data-slot=command-group-label]")?.textContent),
-  ).toEqual(["Today · acme/widgets", "Today · mayberuk/rucode", "Today", "Earlier"]);
+  ).toEqual(["Today · acme/widgets", "Today · mayberuk/rucode", "Today · No project", "Earlier"]);
   expect(groups.map((group) => Array.from(group.querySelectorAll("[role=option]")))).toEqual(
     [
       ["Tighten the release checklist", "Review the release calendar"],
@@ -615,4 +554,417 @@ it("keeps the highlighted Untitled note row readable in Ember dark", async () =>
   const meta = option.getByText("Open", { exact: true }).element();
   expect(contrastRatio(getComputedStyle(title).color, surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrastRatio(getComputedStyle(meta).color, surface)).toBeGreaterThanOrEqual(4.5);
+});
+
+const LAPTOP_ID = EnvironmentId.make("laptop");
+const DEVBOX_ID = EnvironmentId.make("devbox");
+
+/** `addSecondEnvironment` has no option for a server that takes notes; Devbox never connects. */
+function otherMachines(options: {
+  readonly laptopTakesNotes: boolean;
+  readonly devboxStillConnecting?: boolean;
+}) {
+  const { connect } = fakeDriver;
+  const takingNotes = (config: ServerConfig): ServerConfig => ({
+    ...config,
+    environment: {
+      ...config.environment,
+      platform: { ...config.environment.platform, machine: "laptop" },
+      capabilities: { ...config.environment.capabilities, issues: true },
+    },
+  });
+  return vi.spyOn(fakeDriver, "connect").mockImplementation((entry) => {
+    if (entry.target.environmentId === DEVBOX_ID) {
+      if (options.devboxStillConnecting) return Effect.never;
+      return Effect.fail(
+        new ConnectionBlockedError({ reason: "configuration", detail: "Devbox is off." }),
+      );
+    }
+    if (entry.target.environmentId !== LAPTOP_ID || !options.laptopTakesNotes) {
+      return connect(entry);
+    }
+    return connect(entry).pipe(
+      Effect.map(({ session, ...lease }) => ({
+        ...lease,
+        session: {
+          ...session,
+          initialConfig: session.initialConfig.pipe(Effect.map(takingNotes)),
+          subscribeServerConfig: () =>
+            session
+              .subscribeServerConfig()
+              .pipe(
+                Stream.map((event) =>
+                  event.type === "snapshot"
+                    ? { ...event, config: takingNotes(event.config) }
+                    : event,
+                ),
+              ),
+        },
+      })),
+    );
+  });
+}
+
+async function addLaptop(
+  list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueOperationError>,
+  label = "Laptop",
+) {
+  return addSecondEnvironment([], {
+    environmentId: LAPTOP_ID,
+    label,
+    answers: { [WS_METHODS.issuesList]: list },
+  });
+}
+
+async function addDevbox() {
+  const connectionId = "fake-devbox";
+  const target = { environmentId: DEVBOX_ID, label: "Devbox", connectionId };
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget(target),
+      profile: new BearerConnectionProfile({
+        ...target,
+        httpBaseUrl: "https://devbox.test",
+        wsBaseUrl: "wss://devbox.test",
+      }),
+      credential: new BearerConnectionCredential({ token: "fake" }),
+    }),
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await runAtomCommand(appAtomRegistry, environmentCatalog.remove, DEVBOX_ID);
+    },
+  };
+}
+
+const laptopChecklist = openNote(
+  "checklist",
+  "Charge the travel battery",
+  "2026-06-12T18:07:00.000Z",
+  { projectId: ProjectId.make("laptop-project"), repository: "acme/widgets" },
+);
+const searching = () => page.getByText("Searching your other machines", { exact: true });
+const notSearched = (names: string) => page.getByText(`Not searched: ${names}`, { exact: true });
+const retry = page.getByRole("button", { name: "Retry" });
+const unreadable = new IssueOperationError({
+  operation: "list",
+  detail: "The notes folder could not be read.",
+});
+
+it("lists another machine's notes beside this project's, marked with its machine", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([checklist])));
+  const laptopList = vi.fn((_input: IssueListInput) =>
+    Effect.succeed(issueAnswer([laptopChecklist])),
+  );
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  const remote = row(laptopChecklist.title);
+  await expect.element(remote).toBeVisible();
+  await expect.element(row(checklist.title)).toBeVisible();
+  expect(laptopList).toHaveBeenCalledExactlyOnceWith({
+    state: "open",
+    host: "notes",
+    limit: 200,
+    sort: "created",
+  });
+  const marked = remote.getByText("Open · Laptop", { exact: true }).element();
+  expect(marked.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  expect(marked.querySelector("svg")?.classList).toContain("lucide-laptop");
+  const unmarked = row(checklist.title).getByText("2 images · Open", { exact: true }).element();
+  expect(unmarked.querySelector("svg")).toBeNull();
+  expect(marked.getBoundingClientRect().height).toBe(unmarked.getBoundingClientRect().height);
+  await expect.element(searching()).not.toBeInTheDocument();
+  expect(page.getByText(/^Not searched/).query()).toBeNull();
+
+  await remote.click();
+  await attach(1).click();
+  expect(picker.onAttach).toHaveBeenCalledExactlyOnceWith([
+    {
+      environmentId: LAPTOP_ID,
+      projectId: "laptop-project",
+      tracker: "notes",
+      host: "notes",
+      scope: "notes",
+      key: "checklist",
+      title: "Charge the travel battery",
+    },
+  ]);
+});
+
+it("keeps this machine's rows while another is silent, and asks it again after it fails", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  const here = vi.fn(() => Effect.succeed(issueAnswer([checklist])));
+  using _rpc = answerRpc(WS_METHODS.issuesList, here);
+  const silence = Promise.withResolvers<void>();
+  const laptopList = vi
+    .fn<(input: IssueListInput) => Effect.Effect<IssueListResult, IssueOperationError>>()
+    .mockReturnValue(Effect.succeed(issueAnswer([laptopChecklist])))
+    .mockReturnValueOnce(
+      Effect.promise(() => silence.promise).pipe(Effect.andThen(Effect.fail(unreadable))),
+    );
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  await expect.element(row(checklist.title)).toBeVisible();
+  await expect.element(searching()).toBeVisible();
+  expect(searching().element()).toHaveAttribute("role", "status");
+  expect(page.getByText(/^Not searched/).query()).toBeNull();
+  await row(checklist.title).click();
+  expect(attach(1).element()).toBeEnabled();
+
+  await act(() => silence.resolve());
+  await expect.element(notSearched("Laptop")).toBeVisible();
+  await expect.element(searching()).not.toBeInTheDocument();
+  await expect.element(row(checklist.title)).toBeVisible();
+
+  await retry.click();
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+  await expect.element(notSearched("Laptop")).not.toBeInTheDocument();
+  expect(retry.query()).toBeNull();
+  expect(laptopList).toHaveBeenCalledTimes(2);
+  expect(here).toHaveBeenCalledOnce();
+  expect(search.element()).toHaveFocus();
+});
+
+it("does not silently drop a machine whose refetch fails while its earlier rows stay", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([checklist])));
+  const laptopList = vi
+    .fn<(input: IssueListInput) => Effect.Effect<IssueListResult, IssueOperationError>>()
+    .mockReturnValue(Effect.succeed(issueAnswer([laptopChecklist])))
+    .mockReturnValueOnce(Effect.succeed(issueAnswer([laptopChecklist])))
+    .mockReturnValueOnce(Effect.fail(unreadable));
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+  await act(() => refreshIssueLists(LAPTOP_ID));
+  await expect.element(notSearched("Laptop")).toBeVisible();
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+
+  await retry.click();
+  await expect.element(notSearched("Laptop")).not.toBeInTheDocument();
+  expect(retry.query()).toBeNull();
+  expect(laptopList).toHaveBeenCalledTimes(3);
+});
+
+it("keeps searching, not empty, while another machine is still connecting", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true, devboxStillConnecting: true });
+  const here = vi.fn(() => Effect.succeed(issueAnswer([])));
+  using _rpc = answerRpc(WS_METHODS.issuesList, here);
+  await using _devbox = await addDevbox();
+  await using _screen = await render(picker.ui);
+
+  await vi.waitFor(() => expect(here).toHaveBeenCalled());
+  await expect.element(page.getByText("Loading notes", { exact: true })).toBeVisible();
+  expect(page.getByText("No open notes", { exact: true }).query()).toBeNull();
+  expect(page.getByText(/^Not searched/).query()).toBeNull();
+});
+
+it("shows this machine's failure with Retry under the other machines' notes", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  const here = vi
+    .fn((): Effect.Effect<IssueListResult, IssueOperationError> =>
+      Effect.succeed(issueAnswer([checklist])),
+    )
+    .mockImplementationOnce(() => Effect.fail(unreadable));
+  using _rpc = answerRpc(WS_METHODS.issuesList, here);
+  await using _laptop = await addLaptop(() => Effect.succeed(issueAnswer([laptopChecklist])));
+  await using _screen = await render(picker.ui);
+
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+  const alert = page.getByRole("alert");
+  await expect
+    .element(alert)
+    .toHaveTextContent("Issue operation list failed: The notes folder could not be read.");
+  expect(alert.element().getBoundingClientRect().top).toBeGreaterThan(
+    row(laptopChecklist.title).element().getBoundingClientRect().bottom,
+  );
+  expect(page.getByText("No open notes", { exact: true }).query()).toBeNull();
+
+  await retry.click();
+  await expect.element(row(checklist.title)).toBeVisible();
+  await expect.element(alert).not.toBeInTheDocument();
+});
+
+it("names every machine it could not search and keeps the rows it has", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([checklist])));
+  await using _laptop = await addLaptop(() =>
+    Effect.succeed(
+      issueAnswer(
+        [laptopChecklist],
+        [
+          {
+            projectId: ProjectId.make("laptop-project"),
+            projectTitle: "Widgets",
+            message: "One folder is unreadable.",
+          },
+        ],
+      ),
+    ),
+  );
+  await using _devbox = await addDevbox();
+  await using _screen = await render(picker.ui);
+
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+  await expect.element(row(checklist.title)).toBeVisible();
+  await expect
+    .element(page.getByText(/^Not searched: (Laptop, Devbox|Devbox, Laptop)$/))
+    .toBeVisible();
+  // Neither failed to answer, so there is nothing to ask again.
+  expect(retry.query()).toBeNull();
+});
+
+it("says No open notes only once every machine has settled, and names one without notes", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: false });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([])));
+  const laptopList = vi.fn(() => Effect.succeed(issueAnswer([laptopChecklist])));
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  await expect.element(notSearched("Laptop")).toBeVisible();
+  await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "New note" })).toBeVisible();
+  expect(laptopList).not.toHaveBeenCalled();
+  expect(retry.query()).toBeNull();
+});
+
+it("waits for a silent machine before saying the list is empty", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([])));
+  const silence = Promise.withResolvers<IssueListResult>();
+  const laptopList = vi.fn(() => Effect.promise(() => silence.promise));
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  await vi.waitFor(() => expect(laptopList).toHaveBeenCalled());
+  await expect.element(page.getByText("Loading notes", { exact: true })).toBeVisible();
+  expect(page.getByText("No open notes", { exact: true }).query()).toBeNull();
+
+  await act(() => silence.resolve(issueAnswer([])));
+  await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
+});
+
+it("fits a long machine name at phone width and lets a tap select the row", async () => {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(390, 760);
+  using _viewport = {
+    [Symbol.dispose]: () => void page.viewport(innerWidth, innerHeight),
+  };
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([checklist])));
+  const label = "Workshop laptop by the far window with the cracked hinge and two stickers";
+  await using _laptop = await addLaptop(
+    () => Effect.succeed(issueAnswer([laptopChecklist])),
+    label,
+  );
+  await using _screen = await render(picker.ui);
+
+  const remote = row(laptopChecklist.title);
+  await expect.element(remote).toBeVisible();
+  // The composer is narrower than the phone, and the key hints pushed Attach off its edge.
+  const hints = document.querySelector('[data-slot="command-footer"] > span');
+  expect(hints?.textContent).toContain("Move");
+  expect(hints).not.toBeVisible();
+  const line = remote.getByText(`Open · ${label}`, { exact: true }).element();
+  expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+  expect(remote.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  await remote.click();
+  expect(remote.element()).toHaveAttribute("aria-selected", "true");
+});
+
+it("offers to open a sent note on the machine it came from", async () => {
+  using _picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  await using _laptop = await addLaptop(() => Effect.succeed(issueAnswer([])));
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, threadWithHistory("note-picker", 0).id);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <TimelineRowCtx value={{ threadRef } as ContextType<typeof TimelineRowCtx>}>
+        <OpenSentNoteAction
+          note={{
+            ...checklistRef,
+            environmentId: LAPTOP_ID,
+            projectId: ProjectId.make("laptop-project"),
+          }}
+        />
+      </TimelineRowCtx>
+    </AppAtomRegistryProvider>,
+    { router: "/" },
+  );
+
+  const link = screen.getByRole("link", { name: "Open note" });
+  await expect.element(link).toBeVisible();
+  const url = new URL(link.element().getAttribute("href")!, window.location.origin);
+  expect(Object.fromEntries(url.searchParams)).toStrictEqual({
+    environmentId: LAPTOP_ID,
+    projectId: "laptop-project",
+    key: checklistRef.key,
+  });
+});
+
+it("reads another machine's note afresh for sending, naming its files", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([])));
+  let body = "before the edit";
+  let attachments: ReadonlyArray<{ name: string }> | undefined = [{ name: "battery.png" }];
+  const detail = vi.fn(() =>
+    Effect.succeed({
+      ...laptopChecklist,
+      body,
+      ...(attachments ? { attachments } : {}),
+    } as unknown as IssueDetail),
+  );
+  await using _laptop = await addSecondEnvironment([], {
+    environmentId: LAPTOP_ID,
+    label: "Laptop",
+    answers: {
+      [WS_METHODS.issuesList]: () => Effect.succeed(issueAnswer([laptopChecklist])),
+      [WS_METHODS.issuesDetail]: detail,
+    },
+  });
+  await using _screen = await render(picker.ui);
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+
+  const ref = {
+    ...checklistRef,
+    environmentId: LAPTOP_ID,
+    projectId: ProjectId.make("laptop-project"),
+  };
+  await fetchNoteText(ref, new AbortController().signal);
+  body = "after the edit";
+
+  expect(await fetchNoteText(ref, new AbortController().signal)).toStrictEqual({
+    title: "Charge the travel battery",
+    state: { category: "open", name: "Open" },
+    repository: "acme/widgets",
+    body: "after the edit",
+    url: laptopChecklist.url,
+    fileNames: ["battery.png"],
+  });
+  attachments = undefined;
+  expect((await fetchNoteText(ref, new AbortController().signal)).fileNames).toBeNull();
+  expect(detail).toHaveBeenLastCalledWith({
+    projectId: "laptop-project",
+    tracker: "notes",
+    host: "notes",
+    scope: "notes",
+    key: "checklist",
+  });
 });

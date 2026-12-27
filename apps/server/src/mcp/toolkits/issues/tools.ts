@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   IssueCapabilities,
   IssueCommentAudience,
   IssueListState,
@@ -9,6 +10,9 @@ import {
   McpCapabilityUnavailableError,
   Note,
   NoteError,
+  NoteKey,
+  NoteTitle,
+  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
   ThreadId,
@@ -173,6 +177,14 @@ export type ListIssuesResult = typeof ListIssuesResult.Type;
 
 const ListNotesResult = Schema.Struct({
   ...ListIssuesResult.fields,
+  errors: Schema.Array(
+    Schema.Struct({
+      projectId: ProjectId,
+      message: Schema.String,
+      /** Set for a linked machine. Two machines can share a label, so the message alone is not enough. */
+      environmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
   issues: Schema.Array(
     Schema.Struct({
       ...IssueEntry.fields,
@@ -185,8 +197,22 @@ const ListNotesResult = Schema.Struct({
       closedAt: Note.fields.closedAt,
       repeatOf: Note.fields.repeatOf,
       startedByItself: Schema.Boolean,
+      // Optional here and below because an older linked machine answers without them.
+      environmentId: Schema.optionalKey(EnvironmentId),
+      machine: Schema.optionalKey(Schema.String),
     }),
   ),
+  notSearched: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        machine: Schema.String,
+        reason: Schema.String,
+      }),
+    ),
+  ),
+  /** Why no linked machine was searched: the links could not be listed, so none can be named. */
+  linksNotListed: Schema.optionalKey(Schema.String),
 });
 
 export const ReadIssueResult = Schema.Struct({
@@ -272,6 +298,9 @@ const ProjectInput = {
   ),
 };
 
+/** Not part of `IssueTargetInput`: a thread's link holds only a key, read on the thread's own machine. */
+const EnvironmentInput = { environmentId: OrchestratorMcpEnvironmentTarget };
+
 const ListInput = {
   ...ProjectInput,
   state: Schema.optional(IssueListState.annotate({ description: "Default: open." })),
@@ -284,9 +313,11 @@ const ListInput = {
   cursors: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 };
 
+const BodyInput = Schema.optional(Schema.String.check(Schema.isMaxLength(65_536)));
+
 const NewEntryInput = {
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
-  body: Schema.optional(Schema.String.check(Schema.isMaxLength(65_536))),
+  body: BodyInput,
 };
 
 const ListIssuesTool = Tool.make("list_issues", {
@@ -305,7 +336,7 @@ const ListIssuesTool = Tool.make("list_issues", {
 
 const ReadIssueTool = Tool.make("read_issue", {
   description: "Read an issue by url or key, with comments and linked PRs.",
-  parameters: IssueTargetInput,
+  parameters: Schema.Struct({ ...EnvironmentInput, ...IssueTargetInput.fields }),
   success: ReadIssueResult,
   failure: IssueToolError,
   dependencies,
@@ -317,7 +348,7 @@ const ReadIssueTool = Tool.make("read_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateIssueTool = Tool.make("create_issue", {
-  description: "File an issue. For RuCode Notes use create_note.",
+  description: "File an issue.",
   parameters: Schema.Struct({
     ...ProjectInput,
     scope: Schema.optional(
@@ -341,8 +372,9 @@ const CreateIssueTool = Tool.make("create_issue", {
 
 const CreateNoteTool = Tool.make("create_note", {
   description:
-    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. Repeats are handled.',
+    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. If the named machine fails, say so; don\'t save it elsewhere.',
   parameters: Schema.Struct({
+    ...EnvironmentInput,
     ...ProjectInput,
     said: Schema.optional(Schema.String),
     title: Schema.optional(NewEntryInput.title),
@@ -362,8 +394,27 @@ const CreateNoteTool = Tool.make("create_note", {
   // Claude Code defers MCP tools behind ToolSearch; told "note that", agents never load this one.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
 
+const EditNoteTool = Tool.make("edit_note", {
+  description: "Change a RuCode Note's title or body. body replaces all of it: read_issue first.",
+  parameters: Schema.Struct({
+    ...EnvironmentInput,
+    key: NoteKey,
+    title: Schema.optional(NoteTitle),
+    body: BodyInput,
+  }),
+  success: IssueWriteResult,
+  failure: IssueToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Edit note")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false);
+
 const ListNotesTool = Tool.make("list_notes", {
-  description: "List all RuCode Notes, newest updated first.",
+  description:
+    "List RuCode Notes here and on linked machines, newest updated first. To act on one, pass its environmentId.",
   parameters: Schema.Struct(ListInput),
   success: ListNotesResult,
   failure: IssueToolError,
@@ -377,8 +428,9 @@ const ListNotesTool = Tool.make("list_notes", {
 
 const CommentOnIssueTool = Tool.make("comment_on_issue", {
   description:
-    "Post a comment. On Jira Service Management it is internal, unseen by the customer, unless audience is public. Never resend a refused internal note as public.",
+    "Post a comment. On Jira Service Management it is internal unless audience is public. Never resend a refused internal note as public.",
   parameters: Schema.Struct({
+    ...EnvironmentInput,
     ...IssueTargetInput.fields,
     body: Schema.String.check(Schema.isNonEmpty()).check(Schema.isMaxLength(65_536)),
     audience: Schema.optional(
@@ -402,6 +454,7 @@ const SetIssueStateTool = Tool.make("set_issue_state", {
   description:
     "Set a state read_issue lists under states. fixedBy: a closed note's fixing address or commit.",
   parameters: Schema.Struct({
+    ...EnvironmentInput,
     ...IssueTargetInput.fields,
     state: TrimmedNonEmptyString.annotate({
       description: "A state name from read_issue's states.",
@@ -419,7 +472,7 @@ const SetIssueStateTool = Tool.make("set_issue_state", {
   .annotate(Tool.OpenWorld, true);
 
 const LinkIssueTool = Tool.make("link_issue", {
-  description: "Link an issue to a thread, shown beside it. Link every issue you work on or file.",
+  description: "Link an issue to a thread. Link every issue you work on or file.",
   parameters: Schema.Struct({ ...IssueTargetInput.fields, ...ThreadTargetInput.fields }),
   success: LinkIssueResult,
   failure: IssueToolError,
@@ -462,6 +515,7 @@ export const IssuesToolkit = Toolkit.make(
   ReadIssueTool,
   CreateIssueTool,
   CreateNoteTool,
+  EditNoteTool,
   ListNotesTool,
   CommentOnIssueTool,
   SetIssueStateTool,
