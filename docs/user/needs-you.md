@@ -19,9 +19,13 @@ number for everything that waits for you. **Ready to try** below it opens a list
 ## What counts
 
 A question that is open, meant for you and can be answered now, and a thread that waits for you in
-its own chat. A thread's line opens its chat, because only the chat can answer it.
+its own chat. A thread with a question on the list is counted once.
 
-Items are grouped by project. The first one is open, and the next opens when you answer. A question
+**Chats waiting for you**, below the questions, lists every thread that waits for you, also when one of
+its questions is on the list above. Choose a line to answer in its chat. A thread you snoozed or settled
+yourself is left out.
+
+Questions are grouped by project. The first one is open, and the next opens when you answer. A question
 that is about to be decided without you comes first and shows the time left. The others are newest
 first. A question the coordinator passed on counts from that moment.
 
@@ -75,11 +79,6 @@ refused while a linked pull request is still open.
 
 Choose **It works** when you have tried it, and **Undo** to bring it back. Choose
 **It doesn't work** to open the thread with a message started for you.
-
-**Chats that finished overnight** lists what finished or stopped during quiet hours. They are not counted,
-because there may be nothing to try: open one to read it, or choose **Clear** when you are done with them.
-A chat that is not done is not listed: Chief, a coordinator, one that waits for your answer or for its
-own background work, and one a coordinator oversees until its work is done.
 
 An entry you took off the list moves to **Older** after one day, and any other after 14 days. Nothing
 is deleted.

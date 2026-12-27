@@ -35,13 +35,10 @@ const QUESTION_NUMBER = /^\d+\.[ \t]+/;
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const SUMMARY_LENGTH = 60;
 const QUESTION_TEXT_LENGTH = 500;
+export const CALL_KEY = "call-";
 const REQUEST_PREFIX = "question:";
 /** Every open thread's shell goes to every client, so it carries no whole paragraphs. */
 export const SHELL_QUESTION_MAX_CHARS = 200;
-const SHELL_QUESTIONS_MAX = 10;
-/** Starts the key of a recorded question that stands for a coordinator's call card. */
-export const CALL_KEY = "call-";
-const isCallKey = (key: string) => key.startsWith(CALL_KEY);
 
 function summarizeQuestion(text: string): string {
   if (text.length <= SUMMARY_LENGTH) return text;
@@ -111,6 +108,8 @@ export function detectRunAsks(turnItems: ReadonlyArray<OrchestrationV2TurnItem>)
   return { ...detectAsks(answer?.text ?? ""), noReply: !answer?.text.trim() };
 }
 
+const isCallKey = (key: string) => key.startsWith(CALL_KEY);
+
 const oldestFirst = (questions: ReadonlyArray<OrchestrationV2OpenQuestion>) =>
   questions.toSorted((a, b) => a.firstAskedAt.epochMilliseconds - b.firstAskedAt.epochMilliseconds);
 
@@ -166,16 +165,14 @@ export function carryQuestions(previous: QuestionState, runId: RunId): QuestionS
   };
 }
 
-export const callQuestionKey = (id: CoordinatorCallId) =>
-  `${CALL_KEY}${NodeCrypto.createHash("sha256").update(id).digest("hex")}`.slice(0, 16);
-
 export function callQuestion(call: {
   readonly id: CoordinatorCallId;
   readonly question: string;
   readonly createdAt: DateTime.Utc;
 }): OrchestrationV2OpenQuestion {
+  const digest = NodeCrypto.createHash("sha256").update(call.id).digest("hex");
   return {
-    key: callQuestionKey(call.id),
+    key: `${CALL_KEY}${digest}`.slice(0, 16),
     text: call.question.slice(0, QUESTION_TEXT_LENGTH),
     summary: summarizeQuestion(call.question),
     kind: "needs-your-call",
@@ -260,7 +257,7 @@ export function dismissQuestion(previous: QuestionState, key: string): QuestionS
 export function shellQuestions(state: QuestionState) {
   return {
     openQuestions: state.openQuestions
-      .slice(0, SHELL_QUESTIONS_MAX)
+      .slice(0, 3)
       .map(({ key, summary, text, kind, firstAskedAt }) => ({
         key,
         summary,

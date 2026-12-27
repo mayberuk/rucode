@@ -440,7 +440,7 @@ describe("shellQuestions", () => {
         firstAskedAt: later,
       },
     ]);
-    expect([shell.openQuestions.length, shell.openQuestionCount]).toEqual([10, 12]);
+    expect([shell.openQuestions.length, shell.openQuestionCount]).toEqual([3, 12]);
     expect(shellQuestions({ ...empty, possibleQuestionAt: earlier })).toStrictEqual({
       openQuestions: [],
       openQuestionCount: 0,

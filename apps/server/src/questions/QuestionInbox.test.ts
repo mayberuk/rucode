@@ -4,12 +4,9 @@ import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   type CoordinatorCall,
   CoordinatorCallId,
-  type CoordinatorStage,
   EventId,
-  MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
-  type OrchestrationV2Run,
   ProjectId,
   ProviderInstanceId,
   QuestionInboxState,
@@ -120,7 +117,6 @@ const ready = (
   agedOutAt: null,
   ...overrides,
 });
-const night = { source: "night", what: null, how: null } as const;
 
 const instanceId = ProviderInstanceId.make("codex");
 const createdAt = DateTime.makeUnsafe("2026-03-01T00:00:00Z");
@@ -197,8 +193,6 @@ interface Options {
   readonly cards?: ReadonlyArray<CoordinatorCall>;
   readonly ready?: ReadonlyArray<StoredReady>;
   readonly overseen?: ReadonlyArray<ThreadId>;
-  readonly coordinator?: ThreadId;
-  readonly stages?: ReadonlyMap<ThreadId, CoordinatorStage>;
   readonly settings?: Partial<ServerSettings>;
   /** Folders under the scratch home that exist before the server starts. */
   readonly folder?: string;
@@ -245,33 +239,6 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
       payload: thread,
     });
   yield* Effect.forEach(options.threads ?? [appThread(KITE)], putThread, { discard: true });
-  const putRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) => {
-    const id = RunId.make(`run:${threadId}`);
-    return projections.apply({
-      id: EventId.make(`${id}:${status}`),
-      type: "run.updated",
-      threadId,
-      runId: id,
-      occurredAt: createdAt,
-      payload: {
-        id,
-        threadId,
-        ordinal: 1,
-        providerInstanceId: instanceId,
-        modelSelection: { instanceId, model: "gpt-5.4" },
-        providerThreadId: null,
-        userMessageId: MessageId.make(`${id}:prompt`),
-        rootNodeId: null,
-        activeAttemptId: null,
-        status,
-        requestedAt: createdAt,
-        startedAt: createdAt,
-        completedAt: status === "running" ? null : createdAt,
-        checkpointId: null,
-        contextHandoffId: null,
-      },
-    });
-  };
 
   const world = {
     cards: options.cards ?? [],
@@ -350,14 +317,10 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
         } as unknown as CoordinatorStore["Service"]),
         Layer.succeed(CoordinatorRegistry, {
           overseenThreadIds: Effect.sync(() => world.overseen),
-          overseenReason: (threadId) =>
-            Effect.sync(() => (world.overseen.includes(threadId) ? "dispatch-driver" : null)),
-          coordinatorThreadId: Effect.succeed(options.coordinator ?? null),
-          lastStage: (threadId) => Effect.succeed(options.stages?.get(threadId) ?? null),
           changes: Stream.fromPubSub(registryChanges),
         } satisfies Pick<
           CoordinatorRegistry["Service"],
-          "overseenThreadIds" | "overseenReason" | "coordinatorThreadId" | "lastStage" | "changes"
+          "overseenThreadIds" | "changes"
         > as unknown as CoordinatorRegistry["Service"]),
         Layer.succeed(QuestionAnswers, {
           progress: Effect.sync(() => new Map(world.progress)),
@@ -400,7 +363,6 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
     script,
     list,
     putThread,
-    putRun,
     dispatched,
     runs,
     runStarted,
@@ -455,7 +417,6 @@ it.effect(
       });
       const bare = {
         source: "question",
-        askKey: expect.any(String),
         initiative: null,
         options: [],
         protected: false,
@@ -500,7 +461,6 @@ it.effect(
               { key: "no", label: "Do not buy" },
             ],
             final: true,
-            decisionCardId: "dispatch.decision:/srv/sample/paper-garden#seed-budget",
             protected: true,
             estimateUsd: 12.5,
             raisedAt: "2026-03-08T12:00:00Z",
@@ -773,14 +733,12 @@ it.effect("shows a card and a question about the same decision once", () =>
       id: "call:call_other_folder",
       source: "call",
       question: "Paint the sample fence?",
-      askKey: expect.stringMatching(/^call-/),
       initiative: null,
       options: [
         { key: "yes", label: "Paint it", effect: "Rain is due on Friday." },
         { key: "no", label: "Leave it" },
       ],
       final: true,
-      decisionCardId: "dispatch.decision:/srv/other#seed-budget",
       protected: false,
       estimateUsd: null,
       raisedAt: "2026-03-09T10:00:00.000Z",
@@ -1102,8 +1060,6 @@ it.effect("shows cards and ready entries when dp was never read, and recovers", 
     const state = yield* h.nextState;
     expect(state).toMatchObject({ status: "dp-missing", asOf: null, questionTotal: 1 });
     expect(idsOf(state)).toEqual(["call:call_1"]);
-    const id = CoordinatorCallId.make("call_1");
-    expect(state.questions[0]?.askKey).toBe(callQuestion({ id, question: TEXT, createdAt }).key);
     expect(state.ready.map(({ threadId }) => threadId)).toEqual([KITE]);
 
     yield* h.install;
@@ -1144,7 +1100,7 @@ it.effect("dismisses exactly the same question in the threads a closed one names
       ],
       refuseDismissIn: BOAT,
     });
-    expect((yield* h.reread).questions.map(({ askKey }) => askKey)).toEqual([keyOf(TEXT)]);
+    yield* h.reread;
     expect(dismissals(h)).toEqual([]);
 
     yield* h.list();
@@ -1254,11 +1210,7 @@ it.effect("holds threads with a question for the person, and overseen ones witho
     ];
     const h = yield* harness({
       questions,
-      ready: [
-        ready(reported, START),
-        ready(aged, START, { agedOutAt: START, doneAt: START }),
-        ready(finished, START, night),
-      ],
+      ready: [ready(reported, START), ready(aged, START, { agedOutAt: START, doneAt: START })],
       overseen: [reported, aged, finished, quiet],
     });
     expect(yield* heldBy(h)).toEqual({
@@ -1340,72 +1292,6 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
       { ...ready(STRING, after(500 * MINUTE), { agedOutAt: START }), ...older },
       { ...ready(KITE, START), threadTitle: "Title of thread-kite", settled: false },
       { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
-    ]);
-  }),
-);
-
-it.effect("leaves out a night's finish of a chat that goes on by itself or asks something", () =>
-  Effect.gen(function* () {
-    const id = (name: string) => ThreadId.make(`thread-${name}`);
-    const own = id("own");
-    const chief = id("chief");
-    const coordinator = id("coordinator");
-    const testing = id("testing");
-    const noStage = id("no-stage");
-    const done = id("done");
-    const settled = id("settled");
-    const asks = id("asks");
-    const listedNow = id("listed-now");
-    const listedLater = id("listed-later");
-    const carded = id("carded");
-    const asked = [listedNow, listedLater, carded];
-    const threads = [own, chief, coordinator, testing, noStage, done, settled, asks].concat(asked);
-    const h = yield* harness({
-      questions: [
-        question(Q1, { places: [listedNow, settled] }),
-        question(Q2, {
-          question: "Judge the paper kite",
-          places: [listedLater],
-          later: true,
-          waitsFor: "The first build",
-        }),
-      ],
-      cards: [card("call_carded", { threadId: carded })],
-      threads: threads.map((thread) =>
-        appThread(thread, {
-          ...(thread === settled ? { settledOverride: "settled" as const } : {}),
-          ...(thread === asks ? { openQuestions: askedInThread(TEXT) } : {}),
-        }),
-      ),
-      ready: [...threads.map((thread) => ready(thread, START, night)), ready(testing, after(1))],
-      settings: { chiefThreadId: chief },
-      coordinator,
-      overseen: [testing, noStage, done, settled],
-      stages: new Map([
-        [testing, "testing"],
-        [done, "done"],
-        [settled, "building"],
-      ]),
-    });
-    const listed = Effect.map(h.reread, (state) =>
-      state.ready.map((item) => [item.threadId, item.source]),
-    );
-    expect(yield* listed).toEqual([
-      [testing, "report"],
-      [own, "night"],
-      [done, "night"],
-      [settled, "night"],
-      [listedLater, "night"],
-    ]);
-
-    yield* h.putRun(own, "running");
-    yield* h.putRun(chief, "failed");
-    expect(yield* listed).toEqual([
-      [testing, "report"],
-      [chief, "night"],
-      [done, "night"],
-      [settled, "night"],
-      [listedLater, "night"],
     ]);
   }),
 );

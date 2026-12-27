@@ -191,10 +191,6 @@ export class CoordinatorRegistry extends Context.Service<
     readonly overseenThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
     /** Why the thread is overseen, or null when it is not. */
     readonly overseenReason: (threadId: ThreadId) => Effect.Effect<OverseenReason | null>;
-    /** The newest stage reported, however old, where a record's stage turns unknown with age. */
-    readonly lastStage: (
-      threadId: ThreadId,
-    ) => Effect.Effect<CoordinatorStage | null, CoordinatorError>;
     readonly hygieneFor: (
       threadId: ThreadId,
     ) => Effect.Effect<{ readonly hold: Hold | null } | null, CoordinatorError>;
@@ -339,7 +335,6 @@ interface StageResolution {
   readonly stage: Fact<StageValue>;
   readonly owner: StageValue["stageSource"] | null;
   readonly stale: boolean;
-  readonly last: CoordinatorStage | null;
   readonly evidence: Parameters<typeof acceptStage>[1];
 }
 
@@ -422,7 +417,6 @@ function resolveStage(
       },
     owner: fresh?.value?.stageSource ?? null,
     stale: fresh === undefined && newest !== undefined,
-    last: newest?.value?.stage ?? null,
     evidence: {
       partMerged: runs.some(({ view }) => view.outcome === "part-merged"),
       gatePassed: runs.some(({ view }) => view.role === "gate" && view.gate?.outcome === "passed"),
@@ -1559,9 +1553,6 @@ const make = Effect.gen(function* () {
     overseenReason: Effect.fn("CoordinatorRegistry.overseenReason")((threadId) =>
       Effect.sync(() => activeLink(threadId)?.reason ?? null),
     ),
-    lastStage: Effect.fn("CoordinatorRegistry.lastStage")(function* (threadId) {
-      return (yield* resolveFor(threadId)).resolution.last;
-    }),
     hygieneFor: Effect.fn("CoordinatorRegistry.hygieneFor")(function* (threadId) {
       if (activeLink(threadId) === undefined) return null;
       const facts = yield* factsOf(threadId);

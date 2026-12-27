@@ -168,7 +168,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import {
-  useDispatchDecisionIds,
+  useDispatchDecisionCounts,
   useDispatchDecisionThreadKeys,
 } from "../pluginCards/live/liveAtoms";
 import {
@@ -619,7 +619,7 @@ function useSidebarThreads(input: {
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   readonly decisionThreadKeys: ReadonlySet<string>;
-  readonly decisionIds: ReadonlyMap<string, ReadonlyArray<string>>;
+  readonly decisionCounts: ReadonlyMap<string, number>;
 }) {
   const {
     projectScopeKey,
@@ -634,7 +634,7 @@ function useSidebarThreads(input: {
     folderGroups,
     keepEmptyFolders,
     decisionThreadKeys,
-    decisionIds,
+    decisionCounts,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   const [expandedCoordinatorIds, toggleCoordinatedThreads] = useExpandedCoordinators();
@@ -728,7 +728,7 @@ function useSidebarThreads(input: {
   });
   const uncarriedDecisionCount = countUncarriedSidebarDecisions({
     threads: decisionThreads,
-    decisionIds,
+    decisionCounts,
     isListed,
   });
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -1413,7 +1413,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ]),
   ];
   const decisionThreadKeys = useDispatchDecisionThreadKeys(dispatchEnvironmentIds);
-  const decisionIds = useDispatchDecisionIds(dispatchEnvironmentIds);
+  const decisionCounts = useDispatchDecisionCounts(dispatchEnvironmentIds);
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
@@ -1777,7 +1777,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     decisionThreadKeys,
-    decisionIds: workspace.withoutElsewhere(decisionIds),
+    decisionCounts: workspace.withoutElsewhere(decisionCounts),
   });
   const {
     pinnedThreads,

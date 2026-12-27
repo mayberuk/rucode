@@ -24,14 +24,12 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
 import { ChatRow, LaterWorkRow } from "./ChatRow";
-import { Overnight, OvernightRow } from "./Overnight";
 import { AnsweredEarlier, QuestionRow } from "./QuestionRow";
 import { READY_HASH } from "./readyHash";
 import { ReadyRow } from "./ReadyRow";
 import type { AnswerListener } from "./useQuestionAnswer";
 import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
 import { useNeedsYouCount } from "./useNeedsYouCount";
-import type { WaitingChat } from "./useWaitingChats";
 
 type Inbox = ReturnType<typeof useQuestionInbox>;
 
@@ -110,21 +108,16 @@ function Older({
       <ul>
         {older.items.map((item) => {
           const key = readyKey(item);
-          const projectTitle = projectOf(item.environmentId, item.threadId)?.title ?? null;
           return (
             <li key={key}>
-              {item.source === "night" ? (
-                <OvernightRow item={item} projectTitle={projectTitle} />
-              ) : (
-                <ReadyRow
-                  item={item}
-                  projectTitle={projectTitle}
-                  environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
-                  open={opener.isOpen(key)}
-                  onOpenChange={(open) => opener.set(key, open)}
-                  older
-                />
-              )}
+              <ReadyRow
+                item={item}
+                projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
+                environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
+                open={opener.isOpen(key)}
+                onOpenChange={(open) => opener.set(key, open)}
+                older
+              />
             </li>
           );
         })}
@@ -239,28 +232,19 @@ interface Group {
   readonly title: string | null;
   readonly project: ReturnType<ProjectOf>;
   readonly questions: Array<InboxQuestion>;
-  readonly chats: Array<WaitingChat>;
 }
 
 function groupByProject(
   questions: ReadonlyArray<InboxQuestion>,
-  chats: ReadonlyArray<WaitingChat>,
   projectOf: ProjectOf,
 ): ReadonlyArray<Group> {
   const groups = new Map<string, Group>();
-  const groupOf = (project: ReturnType<ProjectOf>, fallback: string | null) => {
-    const title = project?.title ?? fallback;
-    const key = title ?? "";
-    const group = groups.get(key) ?? { title, project, questions: [], chats: [] };
-    groups.set(key, group);
-    return group;
-  };
   for (const question of questions) {
-    groupOf(projectOfQuestion(question, projectOf), question.initiative).questions.push(question);
-  }
-  for (const chat of chats) {
-    const { environmentId, id } = chat.thread;
-    groupOf(projectOf(environmentId, id), null).chats.push(chat);
+    const project = projectOfQuestion(question, projectOf);
+    const title = project?.title ?? question.initiative;
+    const group = groups.get(title ?? "") ?? { title, project, questions: [] };
+    groups.set(title ?? "", group);
+    group.questions.push(question);
   }
   return [...groups.values()];
 }
@@ -385,10 +369,8 @@ function ReadyView() {
 
   const [marked, setMarked] = useState<string | null>(null);
 
-  const reports = view.ready.filter((item) => item.source !== "night");
-  const overnight = view.ready.filter((item) => item.source === "night");
-  const ready = reports.filter((item) => item.doneAt === null);
-  const shown = reports.filter((item) => item.doneAt === null || readyKey(item) === marked);
+  const ready = view.ready.filter((item) => item.doneAt === null);
+  const shown = view.ready.filter((item) => item.doneAt === null || readyKey(item) === marked);
   const [lastOpen, setLastOpen] = useLastOpen("ready");
   const first = ready.find((item) => readyKey(item) === lastOpen) ?? ready[0];
   const openKey = chosen === undefined ? first && readyKey(first) : chosen;
@@ -428,16 +410,7 @@ function ReadyView() {
           })}
         </ul>
       ) : null}
-      {[...new Set(overnight.map((item) => item.environmentId))].map((environmentId) => (
-        <Overnight
-          key={environmentId}
-          environmentId={environmentId}
-          environmentName={inbox.multiple ? inbox.name(environmentId) : null}
-          items={overnight.filter((item) => item.environmentId === environmentId)}
-          projectTitle={(item) => projectOf(item.environmentId, item.threadId)?.title ?? null}
-        />
-      ))}
-      {view.readyCount + view.overnightCount === 0 && readEverything(inbox) ? (
+      {view.readyCount === 0 && readEverything(inbox) ? (
         <PageEmptyState
           className="py-16"
           icon={<CircleCheckIcon />}
@@ -456,7 +429,7 @@ function ReadyView() {
 
 function QuestionsView() {
   const gt = useGT();
-  const { chats, count, inbox, waiting } = useNeedsYouCount();
+  const { chats, count, inbox } = useNeedsYouCount();
   const { view } = inbox;
   const projectOf = useProjectOf();
   const now = Date.parse(`${useNowMinute()}:00Z`);
@@ -495,7 +468,7 @@ function QuestionsView() {
     gone === null || gone.later !== inLater
       ? list
       : list.toSpliced(Math.max(0, gone.index), 0, gone.question);
-  const groups = groupByProject(withGone(questions, false), chats, projectOf);
+  const groups = groupByProject(withGone(questions, false), projectOf);
 
   const answered = (
     question: InboxQuestion,
@@ -526,7 +499,7 @@ function QuestionsView() {
   };
 
   const later = withGone(view.later, true);
-  const nothingWaiting = waiting === 0 && view.questions.length === 0 && readEverything(inbox);
+  const nothingWaiting = chats.length === 0 && view.questions.length === 0 && readEverything(inbox);
 
   return (
     <InboxPage inbox={inbox} view="needs-you" title={gt`Needs you`} count={count}>
@@ -556,14 +529,26 @@ function QuestionsView() {
               given={gone}
               items={group.questions}
             />
-            {group.chats.map((chat) => (
-              <li key={`${chat.thread.environmentId}:${chat.thread.id}`}>
-                <ChatRow chat={chat} />
-              </li>
-            ))}
           </ul>
         </section>
       ))}
+      {chats.length > 0 ? (
+        <section className="pt-6 first-of-type:pt-2">
+          <h2 className="flex h-8 items-center text-muted-foreground text-xs">
+            {gt`Chats waiting for you`}
+          </h2>
+          <ul>
+            {chats.map((chat) => {
+              const { environmentId, id } = chat.thread;
+              return (
+                <li key={`${environmentId}:${id}`}>
+                  <ChatRow chat={chat} projectTitle={projectOf(environmentId, id)?.title ?? null} />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       {nothingWaiting ? (
         <PageEmptyState
           className="py-16"

@@ -27,8 +27,6 @@ import {
   liveRequest,
   needsYouLabel,
   needsYouSpoken,
-  nightWord,
-  readyLabel,
   notCountedLine,
   openReady,
   pageSections,
@@ -339,7 +337,6 @@ describe("the two labels", () => {
     ["one waiting and one expired", { questions: [question()], parked: [question()] }, 1],
     ["one waiting and one held", { questions: [question(), question({ pending: held })] }, 1],
     ["something ready and nothing else", { ready: [ready()] }, null],
-    ["only an overnight chat", { ready: [ready({ source: "night" })] }, null],
     ["an empty page", {}, null],
   ])("with %s, Needs you shows %o", (_name, list, label) => {
     const view = read(listed(inbox({ chiefThreadId: chief, ...list })));
@@ -347,8 +344,6 @@ describe("the two labels", () => {
     const anyLabel = label !== null || "ready" in list;
     expect(chiefRowShowsLabels(view, "local:chief")).toBe(anyLabel);
     expect(listShowsLabels(view, [])).toBe(anyLabel);
-    const [entry] = view.inbox.ready;
-    expect(readyLabel(view)).toBe(entry ? Number(entry.source === "report") : null);
   });
 
   it("keeps Chief's own Needs you status beside a label without a number", () => {
@@ -614,17 +609,6 @@ describe("a ready entry", () => {
     ).toBe("dp: locked");
     expect(failureDetail(new QuestionInboxError({ reason: "failed" }), words)).toBeUndefined();
     expect(failureDetail(new Error("socket closed"), words)).toBe("socket closed");
-  });
-
-  it.each([
-    [false, "Finished overnight"],
-    [true, "Failed overnight"],
-  ])("says how a night entry with failed=%s ended", (failed, word) => {
-    expect(words(nightWord(ready({ source: "night", failed }))!)).toBe(word);
-  });
-
-  it("says nothing about the night for a report", () => {
-    expect(nightWord(ready({ failed: true }))).toBeNull();
   });
 
   it.each([

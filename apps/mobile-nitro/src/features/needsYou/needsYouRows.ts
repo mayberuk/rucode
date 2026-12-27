@@ -157,7 +157,7 @@ export function pageSections(
     ["questions", inbox.questions.length > 0],
     ["nothing", notices.nothingWaiting],
     ["parked", inbox.parked.length > 0],
-    ["ready", inbox.readyCount + inbox.overnightCount + inbox.olderTotal > 0],
+    ["ready", inbox.readyCount > 0 || inbox.olderTotal > 0],
     ["not-counted", inbox.notCounted.coordinator + inbox.notCounted.agents > 0],
   ];
   return shown.flatMap(([section, visible]) => (visible ? [section] : []));
@@ -217,12 +217,8 @@ export function needsYouLabel({ inbox }: QuestionInboxesView): number | null {
   return inbox.questions.length + inbox.parked.length + inbox.olderTotal > 0 ? 0 : null;
 }
 
-/** The number on the Ready to try label; 0 for its words alone, or null for no label. */
-export const readyLabel = ({ inbox }: QuestionInboxesView): number | null =>
-  inbox.readyCount + inbox.overnightCount > 0 ? inbox.readyCount : null;
-
 const anyLabel = (view: QuestionInboxesView) =>
-  needsYouLabel(view) !== null || readyLabel(view) !== null;
+  needsYouLabel(view) !== null || view.inbox.readyCount > 0;
 
 export const chiefRowShowsLabels = (view: QuestionInboxesView, key: string) =>
   view.chiefKeys.has(key) && anyLabel(view);
@@ -371,13 +367,6 @@ export const showsSettled = (
   item: ReadyToTryItem,
   thread: { readonly settledOverride?: string | null } | null,
 ) => item.settled && thread?.settledOverride !== "active";
-
-export const nightWord = (item: ReadyToTryItem) =>
-  item.source !== "night"
-    ? null
-    : item.failed
-      ? msg("Failed overnight")
-      : msg("Finished overnight");
 
 /** The link to offer: agents wrote it, so only a web address opens. */
 export const webLink = (link: string | null) =>

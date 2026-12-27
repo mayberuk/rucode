@@ -3,8 +3,10 @@ import {
   EnvironmentId,
   MessageId,
   QuestionInboxError,
+  RuntimeRequestId,
   ThreadId,
   WS_METHODS,
+  type OrchestrationV2ThreadShell,
   type QuestionAnswerInput,
   type QuestionIdInput,
   type QuestionInboxItem,
@@ -13,6 +15,7 @@ import {
   type ReadyToTryItem,
 } from "@t3tools/contracts";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -124,6 +127,7 @@ async function openPage(
     readonly olderFailsOnce?: boolean;
     readonly subscribe?: () => Stream.Stream<QuestionInboxState>;
     readonly settledThread?: string;
+    readonly shells?: Readonly<Record<string, Partial<OrchestrationV2ThreadShell>>>;
     readonly beforeOpen?: () => Promise<AsyncDisposable>;
   } = {},
 ) {
@@ -156,7 +160,10 @@ async function openPage(
   const thread = (id: string, title: string) => ({
     ...threadWithHistory(id, 1),
     title,
-    ...(options.settledThread === id ? { shell: { settledOverride: "settled" as const } } : {}),
+    shell:
+      options.settledThread === id
+        ? { settledOverride: "settled" as const }
+        : (options.shells?.[id] ?? {}),
   });
   stack.use(
     installFakeEnvironment([thread(WORK, "Fix retries"), thread(OTHER, "Review retries")], {
@@ -763,6 +770,64 @@ describe("a question row", () => {
   });
 });
 
+describe("chats waiting for you", () => {
+  const asks = (id: string): Partial<OrchestrationV2ThreadShell> => {
+    const askedAt = DateTime.makeUnsafe(fromNow(-HOUR));
+    return {
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make(`question:${id}`),
+        kind: "user_input",
+        createdAt: askedAt,
+        blocking: false,
+      },
+      openQuestions: [
+        { key: id, summary: `What about ${id}?`, kind: "needs-your-call", firstAskedAt: askedAt },
+      ],
+      openQuestionCount: 1,
+    };
+  };
+  const main = () => page.elementLocator(pageRoot());
+
+  it("lists every one below the questions, and counts and quotes those without a listed one", async () => {
+    await using app = await openPage(
+      inbox({ questions: [question("q1", { threads: [{ threadId: WORK, title: "Fix" }] })] }),
+      { shells: { [WORK]: asks("work"), [OTHER]: asks("other") } },
+    );
+    await expect
+      .element(main().getByRole("heading", { name: "Chats waiting for you" }))
+      .toBeVisible();
+    await expect.element(main().getByRole("link", { name: /^Fix retries/ })).toBeVisible();
+    await expect.element(main().getByText("What about other?")).toBeVisible();
+    await expect.element(main().getByText("What about work?")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
+      .toBeVisible();
+
+    await app.push(inbox());
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Needs you 2", exact: true }))
+      .toBeVisible();
+    await userEvent.click(main().getByRole("link", { name: /^Review retries/ }));
+    await vi.waitFor(() => expect(app.router.state.location.pathname).toContain(OTHER));
+  });
+
+  it("keeps one a coordinator oversees, and leaves out one the person snoozed", async () => {
+    await using _app = await openPage(inbox(), {
+      shells: {
+        [WORK]: { ...asks("work"), overseenByThreadId: OTHER },
+        [OTHER]: {
+          ...asks("other"),
+          snoozedAt: DateTime.makeUnsafe(fromNow(-MINUTE)),
+          snoozedUntil: DateTime.makeUnsafe(fromNow(HOUR)),
+        },
+      },
+    });
+    await expect.element(main().getByText("What about work?")).toBeVisible();
+    await expect.element(main().getByText("What about other?")).not.toBeInTheDocument();
+  });
+});
+
 describe("ready to try", () => {
   it("says in its place that an item works, and Undo brings it back", async () => {
     await using app = await openReady(inbox({ ready: [ready("thread-work")] }));
@@ -859,45 +924,6 @@ describe("ready to try", () => {
       inbox({ ready: [ready("thread-work", { unreadPullRequests: [url] })] }),
     );
     await expect.element(text(`Couldn't check whether ${url} is merged`)).toBeVisible();
-  });
-
-  it("lists chats that finished overnight apart, uncounted, and clears them together", async () => {
-    const night = (thread: string, fields: Partial<ReadyToTryItem> = {}) =>
-      ready(thread, { source: "night", what: null, how: null, ...fields });
-    await using app = await openReady(
-      inbox({
-        ready: [night("thread-other", { failed: true }), ready("thread-work"), night("thread-b")],
-      }),
-    );
-    await expect.element(page.getByRole("link", { name: "Ready to try 1" })).toBeVisible();
-    await expect.element(button("It works")).toBeVisible();
-    await expect
-      .element(page.getByRole("heading", { name: "Chats that finished overnight" }))
-      .toBeVisible();
-    await expect.element(text("Stopped with an error")).toBeVisible();
-    await expect
-      .element(page.getByRole("link", { name: /Title of thread-b/ }))
-      .toHaveAttribute("href", expect.stringContaining("thread-b"));
-
-    await userEvent.click(button("Clear"));
-    await expect.element(text("2 chats")).toBeVisible();
-    const doneAt = fromNow(0);
-    await app.push(
-      inbox({
-        ready: [
-          night("thread-other", { failed: true, doneAt }),
-          ready("thread-work"),
-          night("thread-b", { doneAt }),
-        ],
-      }),
-    );
-    await expect
-      .element(page.getByRole("link", { name: /Title of thread-b/ }))
-      .not.toBeInTheDocument();
-    await expect.element(button("It works")).toBeVisible();
-
-    await userEvent.click(button("Undo"));
-    await expect.element(text("2 chats")).not.toBeInTheDocument();
   });
 
   it("stands apart from the questions, and the empty question list leads to it", async () => {

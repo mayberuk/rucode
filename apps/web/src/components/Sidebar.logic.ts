@@ -1278,13 +1278,13 @@ export function resolveSidebarDecisionRowKeys(
 /** Waiting decisions no listed row can carry, such as those on an archived thread. */
 export function countUncarriedSidebarDecisions(
   input: Omit<SidebarDecisionRowsInput, "decisionThreadKeys"> & {
-    readonly decisionIds: ReadonlyMap<string, ReadonlyArray<string>>;
+    readonly decisionCounts: ReadonlyMap<string, number>;
   },
 ): number {
   const parentByKey = new Map(input.threads.map((thread) => [thread.key, thread.parentKey]));
   let total = 0;
-  for (const [decisionKey, ids] of input.decisionIds) {
-    if (decisionRowKey(parentByKey, decisionKey, input.isListed) === null) total += ids.length;
+  for (const [decisionKey, count] of input.decisionCounts) {
+    if (decisionRowKey(parentByKey, decisionKey, input.isListed) === null) total += count;
   }
   return total;
 }

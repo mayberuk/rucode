@@ -153,18 +153,22 @@ const dispatchDecisionThreadKeysAtom = Atom.family((key: string) => {
   });
 });
 
-const dispatchDecisionIdsAtom = Atom.family((key: string) => {
+const dispatchDecisionCountsAtom = Atom.family((key: string) => {
   const environmentIds: ReadonlyArray<EnvironmentId> = JSON.parse(key);
-  return Atom.make((get): ReadonlyMap<string, ReadonlyArray<string>> => {
-    const next = new Map<string, ReadonlyArray<string>>();
+  return Atom.make((get): ReadonlyMap<string, number> => {
+    const next = new Map<string, number>();
     for (const environmentId of environmentIds) {
       for (const [threadId, decision] of get(dispatchAttentionAtom(environmentId))
         .decisionByThreadId) {
-        next.set(scopedThreadKey(scopeThreadRef(environmentId, threadId)), decision.cardIds);
+        next.set(scopedThreadKey(scopeThreadRef(environmentId, threadId)), decision.moreCount + 1);
       }
     }
-    const previous = get.self<ReadonlyMap<string, ReadonlyArray<string>>>();
-    return Option.isSome(previous) && Equal.equals(previous.value, next) ? previous.value : next;
+    const previous = get.self<ReadonlyMap<string, number>>();
+    return Option.isSome(previous) &&
+      previous.value.size === next.size &&
+      [...next].every(([member, count]) => previous.value.get(member) === count)
+      ? previous.value
+      : next;
   });
 });
 
@@ -282,11 +286,11 @@ export function useDispatchDecisionThreadKeys(
   return useAtomValue(dispatchDecisionThreadKeysAtom(environmentIdsKey(environmentIds)));
 }
 
-/** The card ids of the waiting decisions per thread key, for the threads that have any. */
-export function useDispatchDecisionIds(
+/** Waiting decisions per thread key, for the threads that have any. */
+export function useDispatchDecisionCounts(
   environmentIds: ReadonlyArray<EnvironmentId>,
-): ReadonlyMap<string, ReadonlyArray<string>> {
-  return useAtomValue(dispatchDecisionIdsAtom(environmentIdsKey(environmentIds)));
+): ReadonlyMap<string, number> {
+  return useAtomValue(dispatchDecisionCountsAtom(environmentIdsKey(environmentIds)));
 }
 
 export function useThreadInitiative(

@@ -3,10 +3,9 @@ import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
 import type { EnvironmentThreadShell } from "../models.ts";
-import { isLeftToCoordinator, isRecordedQuestion, waitsOnUser } from "../threadShell.ts";
+import { isLeftToCoordinator, isRecordedQuestion } from "../threadShell.ts";
 import { toSortableTimestamp } from "../threadSort.ts";
-import { resolveThreadListRowStatus, waitsOnlyOnUserAction } from "../threadStatus.ts";
-import { type SidebarThreadStatus, sidebarStatusCountsAsWaiting } from "./status.ts";
+import type { SidebarThreadStatus } from "./status.ts";
 
 export interface ThreadAsk {
   readonly kind:
@@ -25,12 +24,6 @@ export interface ThreadAsk {
   readonly askedAt: string | null;
 }
 
-/** One thing a thread waits on the person for. */
-export interface WaitingAsk extends ThreadAsk {
-  /** What a question list knows it by. Without one, no list can hold it. */
-  readonly key?: string;
-}
-
 export interface ThreadAskInput {
   readonly thread: EnvironmentThreadShell;
   /** The row status, already resolved with `resolveSidebarRowStatus`. */
@@ -42,8 +35,15 @@ export interface ThreadAskInput {
 /** What the thread waits on the person for, or null when nothing does. */
 export function resolveThreadAsk(input: ThreadAskInput): ThreadAsk | null {
   const { thread, status, record } = input;
-  if (staysWithCoordinator(thread, record)) return null;
-  if (!sidebarStatusCountsAsWaiting(status)) return possibleQuestionAsk(thread.source);
+  if (isLeftToCoordinator(thread) && record?.waitingOn.value?.kind !== "person") return null;
+  return resolveWaitingAsk(thread, status) ?? possibleQuestionAsk(thread.source);
+}
+
+/** What a waiting row status waits for, also on a thread left to its coordinator. */
+export function resolveWaitingAsk(
+  thread: EnvironmentThreadShell,
+  status: SidebarThreadStatus,
+): ThreadAsk | null {
   switch (status) {
     case "approval":
       return approvalAsk(thread.source);
@@ -55,73 +55,23 @@ export function resolveThreadAsk(input: ThreadAskInput): ThreadAsk | null {
       return failureAsk(thread.source);
     case "request":
     case "decision":
-      return wordless(status);
+      return { kind: status, text: null, more: 0, askedAt: null };
     default:
       return null;
   }
 }
 
-/** Everything the thread waits on the person for, the most urgent first. */
-export function resolveThreadAsks(input: {
-  readonly thread: EnvironmentThreadShell;
-  /** The card ids of the dispatch decisions it can answer. */
-  readonly decisionIds: ReadonlyArray<string>;
-  readonly record?: ThreadAskInput["record"];
-}): ReadonlyArray<WaitingAsk> {
-  const { thread, decisionIds, record } = input;
-  if (staysWithCoordinator(thread, record)) return [];
-  const { source, pendingSubagentRequest } = thread;
-  const statusOfRuns = resolveThreadListRowStatus({
-    ...thread,
-    hasPendingApprovals: false,
-    hasPendingUserInput: false,
-    pendingSubagentRequest: null,
-    pendingGuestMessageCount: 0,
-  });
-  const asksInput =
-    (thread.hasPendingUserInput || pendingSubagentRequest === "user_input") &&
-    !waitsOnlyOnUserAction(thread);
-  return [
-    ...(thread.hasPendingApprovals || pendingSubagentRequest === "approval"
-      ? [approvalAsk(source)]
-      : []),
-    ...(asksInput ? questionAsks(thread) : []),
-    ...(waitsOnUser(source) ? [actionAsk(source)] : []),
-    ...decisionIds.map((key) => ({ ...wordless("decision"), key })),
-    ...((thread.pendingGuestMessageCount ?? 0) > 0 ? [wordless("request")] : []),
-    ...(statusOfRuns === "failed" ? [failureAsk(source)] : []),
-  ];
-}
-
-const staysWithCoordinator = (thread: EnvironmentThreadShell, record: ThreadAskInput["record"]) =>
-  isLeftToCoordinator(thread) && record?.waitingOn.value?.kind !== "person";
-
-const wordless = (kind: ThreadAsk["kind"]): ThreadAsk => ({
-  kind,
-  text: null,
-  more: 0,
-  askedAt: null,
-});
-
 type ThreadSource = EnvironmentThreadShell["source"];
 
-// Recorded questions stay listed while a run answers them, so when something else asks for the
-// input their words would name the wrong question.
-function recordedQuestions({ source, pendingSubagentRequest }: EnvironmentThreadShell) {
+function questionAsk({ source, pendingSubagentRequest }: EnvironmentThreadShell): ThreadAsk {
   const request = source.pendingRuntimeRequest;
+  // Recorded questions stay listed while a run answers them, so when something else asks for the
+  // input their words would name the wrong question.
   const asksElsewhere =
     request === null ? pendingSubagentRequest != null : !isRecordedQuestion(request.id);
-  return [...(asksElsewhere ? [] : (source.openQuestions ?? []))].sort(
-    (left, right) =>
-      DateTime.toEpochMillis(left.firstAskedAt) - DateTime.toEpochMillis(right.firstAskedAt),
-  );
-}
-
-function questionAsk(thread: EnvironmentThreadShell): ThreadAsk {
-  const request = thread.source.pendingRuntimeRequest;
-  const questions = recordedQuestions(thread);
-  const [oldest] = questions;
-  if (oldest === undefined) {
+  const questions = asksElsewhere ? [] : (source.openQuestions ?? []);
+  const [first, ...others] = questions;
+  if (first === undefined) {
     return {
       kind: "question",
       text: request?.question ?? null,
@@ -129,30 +79,19 @@ function questionAsk(thread: EnvironmentThreadShell): ThreadAsk {
       askedAt: request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null,
     };
   }
+  const oldest = others.reduce(
+    (held, question) =>
+      DateTime.toEpochMillis(question.firstAskedAt) < DateTime.toEpochMillis(held.firstAskedAt)
+        ? question
+        : held,
+    first,
+  );
   return {
     kind: "question",
     text: oldest.text ?? oldest.summary,
-    more: Math.max(questions.length, thread.source.openQuestionCount ?? 0) - 1,
+    more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
     askedAt: DateTime.formatIso(oldest.firstAskedAt),
   };
-}
-
-function questionAsks(thread: EnvironmentThreadShell): ReadonlyArray<WaitingAsk> {
-  const questions = recordedQuestions(thread);
-  if (questions.length === 0) return [questionAsk(thread)];
-  const withoutWords =
-    thread.pendingSubagentRequest === "user_input" ||
-    (thread.source.openQuestionCount ?? 0) > questions.length;
-  return [
-    ...questions.map(({ key, summary, text, firstAskedAt }) => ({
-      kind: "question" as const,
-      text: text ?? summary,
-      more: 0,
-      askedAt: DateTime.formatIso(firstAskedAt),
-      key,
-    })),
-    ...(withoutWords ? [wordless("question")] : []),
-  ];
 }
 
 function approvalAsk({ pendingRuntimeRequest: request }: ThreadSource): ThreadAsk {

@@ -8,8 +8,6 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
-import type { WaitingAsk } from "./sidebarProfiles/attention.ts";
-
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 
 /** Steps for later that have no wording for a person, counted by the work they belong to. */
@@ -31,18 +29,17 @@ export interface CombinedQuestionInbox {
   readonly olderTotal: number;
   readonly lastRefusal: InEnvironment<NonNullable<QuestionInboxState["lastRefusal"]>> | null;
   readonly needsYou: number;
-  /** What the person can try. A chat that only finished overnight is listed but not counted. */
   readonly readyCount: number;
-  readonly overnightCount: number;
   readonly problems: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly status: Exclude<QuestionInboxStatus, "ok">;
     readonly asOf: string | null;
   }>;
   readonly loading: ReadonlyArray<EnvironmentId>;
-  /** Every question and step for later, also a step that only `laterWork` counts. */
-  readonly listed: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
 }
+
+/** An older server also lists chats that finished overnight. */
+const isReport = ({ source }: ReadyToTryItem) => source === "report";
 
 const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string): Array<A> =>
   [...items].sort((left, right) => Date.parse(at(right)) - Date.parse(at(left)));
@@ -94,10 +91,9 @@ export function combineQuestionInboxes(
   const parked = byReached(join((state) => state.parked));
   const later = byReached(join((state) => state.later ?? []));
   const ready = newestFirst(
-    join((state) => state.ready),
+    join((state) => state.ready.filter(isReport)),
     (item) => item.reportedAt,
   );
-  const open = ready.filter((item) => item.doneAt === null);
   const refusals = sent.flatMap(({ environmentId, state }) =>
     state.lastRefusal === null ? [] : [{ ...state.lastRefusal, environmentId }],
   );
@@ -117,8 +113,7 @@ export function combineQuestionInboxes(
     needsYou:
       sum((state) => state.questionTotal) -
       questions.filter((item) => item.pending !== null).length,
-    readyCount: open.filter((item) => item.source !== "night").length,
-    overnightCount: open.filter((item) => item.source === "night").length,
+    readyCount: ready.filter((item) => item.doneAt === null).length,
     problems: environments.flatMap(({ environmentId, state, failed = false }) => {
       const status = state?.status ?? "ok";
       if (status === "ok" && !failed) return [];
@@ -129,7 +124,6 @@ export function combineQuestionInboxes(
     loading: environments.flatMap(({ environmentId, state, failed = false }) =>
       state === null && !failed ? [environmentId] : [],
     ),
-    listed: [...questions, ...parked, ...later],
   };
 }
 
@@ -166,29 +160,16 @@ export function splitQuestion(text: string): { readonly headline: string; readon
   return { headline: withoutFullStop(headline), rest: parts.filter(Boolean).join("\n\n") };
 }
 
-/** What each chat waits for that is not on the list: the most urgent, and whether there is more. */
-export function chatsNotListed<
-  Chat extends {
-    readonly thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId };
-    /** Everything it waits for, the most urgent first. */
-    readonly asks: ReadonlyArray<WaitingAsk>;
-  },
->(chats: ReadonlyArray<Chat>, { listed }: Pick<CombinedQuestionInbox, "listed">) {
-  return chats.flatMap((chat) => {
-    const { environmentId, id } = chat.thread;
-    const isListed = (key: string) =>
-      listed.some(
-        (item) =>
-          item.environmentId === environmentId &&
-          (item.decisionCardId === key ||
-            // A coordinator's card asks in its own chat, whichever chat it is about.
-            (item.askKey === key &&
-              (item.source === "call" || item.threads.some(({ threadId }) => threadId === id)))),
-      );
-    const [ask, ...others] = chat.asks.filter(({ key }) => key === undefined || !isListed(key));
-    return ask === undefined ? [] : [{ ...chat, ask, more: others.length > 0 || ask.more > 0 }];
-  });
-}
+/** Whether a question on the list was asked in this thread. */
+export const hasListedQuestion = (
+  { questions }: Pick<CombinedQuestionInbox, "questions">,
+  thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId },
+): boolean =>
+  questions.some(
+    ({ environmentId, threads }) =>
+      environmentId === thread.environmentId &&
+      threads.some(({ threadId }) => threadId === thread.id),
+  );
 
 /** The older entries after a read; an environment whose read failed (null) keeps what it showed. */
 export function olderAfterRead(
@@ -198,7 +179,7 @@ export function olderAfterRead(
   return reads.flatMap(({ environmentId, items }) =>
     items === null
       ? shown.filter((item) => item.environmentId === environmentId)
-      : items.map((item) => ({ ...item, environmentId })),
+      : items.filter(isReport).map((item) => ({ ...item, environmentId })),
   );
 }
 

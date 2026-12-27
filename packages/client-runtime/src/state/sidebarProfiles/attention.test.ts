@@ -14,7 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { presentThreadShell, type PendingSubagentRequest } from "../models.ts";
 import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
 import { resolveThreadListRowStatus } from "../threadStatus.ts";
-import { resolveThreadAsk, resolveThreadAsks, type ThreadAsk } from "./attention.ts";
+import { resolveThreadAsk, resolveWaitingAsk, type ThreadAsk } from "./attention.ts";
 import type { SidebarThreadStatus } from "./status.ts";
 
 const environmentId = EnvironmentId.make("environment-a");
@@ -310,6 +310,13 @@ describe("resolveThreadAsk", () => {
       expect(askOf({ ...possible, overseenByThreadId: coordinatorId })).toBeNull();
     });
 
+    it("still gives what its own status waits for, but no guess at a question", () => {
+      const thread = (source: Partial<OrchestrationV2ThreadShell>) =>
+        presentThreadShell(environmentId, { ...v2ThreadShell, ...source }, null);
+      expect(resolveWaitingAsk(thread(overseen), "input")).toEqual(oldestOf(1));
+      expect(resolveWaitingAsk(thread(possible), "ready")).toBeNull();
+    });
+
     it("asks when the coordinator's record waits on the person", () => {
       expect(askOf(overseen, { record: waitingOn("person") })).toEqual(oldestOf(1));
     });
@@ -319,62 +326,5 @@ describe("resolveThreadAsk", () => {
         askOf({ ...overseen, pendingRuntimeRequest: request("request-1", "command", "10:00") }),
       ).toEqual({ kind: "approval", text: null, more: 0, askedAt: "2026-06-20T10:00:00.000Z" });
     });
-  });
-});
-
-describe("resolveThreadAsks", () => {
-  const asksOf = (
-    source: Partial<OrchestrationV2ThreadShell>,
-    subagent: PendingSubagentRequest | null = null,
-    decisionIds: ReadonlyArray<string> = [],
-  ) =>
-    resolveThreadAsks({
-      thread: presentThreadShell(environmentId, { ...v2ThreadShell, ...source }, subagent),
-      decisionIds,
-    }).map(({ kind, key, text }) => [kind, key ?? text]);
-
-  it("gives every recorded question its key, and one without a key for those it cannot name", () => {
-    const named = [
-      ["question", "a"],
-      ["question", "b"],
-    ];
-    expect(asksOf(recorded)).toEqual(named);
-    expect(asksOf({ ...recorded, openQuestionCount: 3 })).toEqual([...named, ["question", null]]);
-    expect(asksOf(recorded, "user_input")).toEqual([...named, ["question", null]]);
-  });
-
-  it("gives everything else it waits for at the same time, the most urgent first", () => {
-    const signIn = {
-      kind: "command" as const,
-      taskId: "sign-in",
-      awaited: true as const,
-      needsUserAction: true as const,
-      description: "Sign in",
-    };
-    const everything = {
-      ...recorded,
-      openQuestions: recorded.openQuestions.slice(0, 1),
-      openQuestionCount: 1,
-      pendingBackgroundTasks: [signIn],
-      pendingGuestMessageCount: 1,
-      latestRunId: RunId.make("run-1"),
-      status: "failed" as const,
-      lastError: "The provider exited.",
-      latestRunCompletedAt: at("07:00"),
-    };
-    expect(asksOf(everything, "approval", ["card-1", "card-2"])).toEqual([
-      ["approval", null],
-      ["question", "a"],
-      ["action", "Sign in"],
-      ["decision", "card-1"],
-      ["decision", "card-2"],
-      ["request", null],
-      ["failed", "The provider exited."],
-    ]);
-  });
-
-  it("gives nothing for a guess at a question, or for what a coordinator can answer", () => {
-    expect(asksOf(possible)).toEqual([]);
-    expect(asksOf({ ...recorded, overseenByThreadId: coordinatorId })).toEqual([]);
   });
 });

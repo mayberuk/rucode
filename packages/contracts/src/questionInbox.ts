@@ -19,10 +19,6 @@ export const QuestionInboxItem = Schema.Struct({
   /** `question` is a recorded one; `call` is a coordinator card that waits for the user. */
   source: Schema.Literals(["question", "call"]),
   question: QuestionText,
-  /** The key of the same question among a thread's `openQuestions`. */
-  askKey: Schema.optionalKey(Schema.String),
-  /** The plugin card of the dispatch decision it stands for. */
-  decisionCardId: Schema.optionalKey(Schema.String),
   initiative: Schema.NullOr(Schema.String),
   options: Schema.Array(
     Schema.Struct({
@@ -108,7 +104,7 @@ export type InstalledCopy = typeof InstalledCopy.Type;
 export const ReadyToTryItem = Schema.Struct({
   threadId: ThreadId,
   threadTitle: Schema.String,
-  /** `night` is added by the server for a thread that finished in quiet hours. */
+  /** Only an older server sends `night`, for a chat that finished in quiet hours. Never shown. */
   source: Schema.Literals(["report", "night"]),
   failed: Schema.Boolean,
   what: Schema.NullOr(Schema.String.check(Schema.isMaxLength(120))),

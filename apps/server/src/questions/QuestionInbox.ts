@@ -11,10 +11,6 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import {
-  backgroundWorkHoldsCompletion,
-  isPullRequestWatchTask,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -41,11 +37,9 @@ import { CoordinatorCalls } from "../coordinator/CoordinatorCalls.ts";
 import { truncate } from "../coordinator/CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "../coordinator/CoordinatorRegistry.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { callQuestionKey } from "../orchestration-v2/needsYouQuestions.ts";
 import type { SettlementHolds } from "../orchestration-v2/SettlementHolds.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
-import { decisionCardId } from "../pluginCards/dispatch/decisionSource.ts";
 import { readLedgerActivity } from "../pluginCards/dispatch/ledgerActivity.ts";
 import { dispatchInitiativesRoot } from "../pluginCards/dispatch/liveRegistry.ts";
 import { isInitiativeSlug } from "../pluginCards/live/dispatchLiveSummary.ts";
@@ -236,7 +230,6 @@ const callItem = (call: CoordinatorCall, titles: Titles, progress: Progress): Qu
     id,
     source: "call",
     question: call.question,
-    askKey: callQuestionKey(call.id),
     initiative: null,
     // Its other reasons say why not, which would read as what the answer does.
     options: call.options.map((option) =>
@@ -346,31 +339,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** A chat looks finished between two wake-ups of its agent, and while it waits for an answer. */
-  const goesOn = Effect.fnUntraced(function* (
-    { threadId, settled }: ReadyToTryItem,
-    chiefThreadId: ThreadId | null,
-    asking: ReadonlySet<ThreadId>,
-  ) {
-    const shell = yield* projections.getThreadShell(threadId);
-    const tasks = shell?.pendingBackgroundTasks ?? [];
-    if (
-      (shell?.activeRunId ?? null) !== null ||
-      backgroundWorkHoldsCompletion(tasks) ||
-      tasks.some(isPullRequestWatchTask)
-    ) {
-      return true;
-    }
-    if (settled || shell?.status === "failed") return false;
-    if ((shell?.pendingRuntimeRequest ?? null) !== null || asking.has(threadId)) return true;
-    if (threadId === chiefThreadId || threadId === (yield* registry.coordinatorThreadId)) {
-      return true;
-    }
-    if ((yield* registry.overseenReason(threadId)) === null) return false;
-    const stage = yield* registry.lastStage(threadId).pipe(Effect.orElseSucceed(() => null));
-    return stage !== "done";
-  });
-
   // `calls.list` stops at 100, which would make the total too low.
   const waitingCards = coordinatorStore
     .listRecords({ kind: "call", status: "waits-for-you", limit: -1 })
@@ -410,43 +378,26 @@ const make = Effect.gen(function* () {
 
   let refusalRead: Effect.Effect<QuestionInboxState["lastRefusal"]> = Effect.succeed(null);
 
-  // The key `detectAsks` gives the same text. The text kept beside it is cut at 500 characters.
-  const threadKeyOf = (text: string) =>
-    digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
-      Effect.map((hash) => Hex.encode(hash).slice(0, 16)),
-      Effect.orDie,
-    );
-
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
     const isLater = (question: DpQuestion) => plainQuestion(question).later;
     const all = listed.filter((question) => question.for === "person");
     const later = all.filter(isLater);
     const forPerson = all.filter((question) => !isLater(question));
-    const cardIdOf = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
-      decisionCardId(path.resolve(dir), id);
-    const ofDecision = (item: QuestionInboxItem, decision: Parameters<typeof cardIdOf>[0] | null) =>
-      decision === null ? item : { ...item, decisionCardId: cardIdOf(decision) };
+    const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
+      `${path.resolve(dir)}\n${id}`;
     const listedDecisions = new Set(
-      forPerson.flatMap(({ decision }) => (decision === null ? [] : [cardIdOf(decision)])),
+      forPerson.flatMap(({ decision }) => (decision === null ? [] : [decisionKey(decision)])),
     );
     const cards = (yield* waitingCards).filter(
       ({ dispatchDecision }) =>
-        dispatchDecision === null || !listedDecisions.has(cardIdOf(dispatchDecision)),
+        dispatchDecision === null || !listedDecisions.has(decisionKey(dispatchDecision)),
     );
     const { chiefThreadId } = yield* settings.getSettings;
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
-    const asking = new Set([
-      ...forPerson.flatMap(placesOf),
-      ...cards.flatMap(({ threadId }) => threadId ?? []),
-    ]);
-    const ready = yield* Effect.filter(yield* readyItems(shown), (item) =>
-      item.source === "night"
-        ? Effect.map(goesOn(item, chiefThreadId, asking), (goes) => !goes)
-        : Effect.succeed(true),
-    );
+    const ready = yield* readyItems(shown);
 
     // Time running out does not close a question, but a typed "yes" passes over it, so it is last.
     const open = [
@@ -473,12 +424,6 @@ const make = Effect.gen(function* () {
       ...shownOpen.flatMap((row) => ("call" in row ? [] : [row])),
       ...shownLater,
     ]);
-    const listItem = (question: DpQuestion) =>
-      ofDecision(questionItem(question, titles, progress, workNames), question.decision);
-    const withAskKey = Effect.fnUntraced(function* (question: DpQuestion) {
-      const askKey = yield* threadKeyOf(normalizeText(question.question));
-      return { ...listItem(question), askKey };
-    });
     const countFor = (whom: DpQuestion["for"]) =>
       listed.filter((question) => question.for === whom).length;
 
@@ -486,16 +431,14 @@ const make = Effect.gen(function* () {
       status,
       asOf: lastGood === null ? null : DateTime.formatIso(DateTime.makeUnsafe(lastGood.readAt)),
       chiefThreadId,
-      questions: yield* Effect.forEach(shownOpen, (row) =>
+      questions: shownOpen.map((row) =>
         "call" in row
-          ? Effect.succeed(
-              ofDecision(callItem(row.call, titles, progress), row.call.dispatchDecision),
-            )
-          : withAskKey(row),
+          ? callItem(row.call, titles, progress)
+          : questionItem(row, titles, progress, workNames),
       ),
       questionTotal: open.length,
       parked: [],
-      later: shownLater.map(listItem),
+      later: shownLater.map((question) => questionItem(question, titles, progress, workNames)),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,
@@ -547,6 +490,13 @@ const make = Effect.gen(function* () {
       ),
     ),
   );
+
+  // The key `detectAsks` gives the same text. The text kept beside it is cut at 500 characters.
+  const threadKeyOf = (text: string) =>
+    digest.digest(Digest.sha256, new TextEncoder().encode(text)).pipe(
+      Effect.map((hash) => Hex.encode(hash).slice(0, 16)),
+      Effect.orDie,
+    );
 
   const dismissCopy = Effect.fn("QuestionInbox.dismissCopy")(function* (
     questionId: string,

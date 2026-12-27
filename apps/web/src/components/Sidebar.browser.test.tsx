@@ -70,7 +70,7 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import {
-  useDispatchDecisionIds,
+  useDispatchDecisionCounts,
   useDispatchDecisionThreadKeys,
   useThreadCliSession,
 } from "../pluginCards/live/liveAtoms";
@@ -141,12 +141,10 @@ const inbox = vi.hoisted(() => {
   const empty = {
     needsYou: 0,
     readyCount: 0,
-    overnightCount: 0,
     olderTotal: 0,
     questions: [],
     loading: [],
     problems: [],
-    listed: [],
   };
   return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
 });
@@ -240,7 +238,7 @@ vi.mock("../state/use-atom-command", async (importOriginal) => {
 });
 // The live plugin state comes over a connection these tests never open.
 vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(new Set());
-vi.mocked(useDispatchDecisionIds).mockReturnValue(new Map());
+vi.mocked(useDispatchDecisionCounts).mockReturnValue(new Map());
 vi.mocked(useThreadCliSession).mockReturnValue(null);
 
 function project(id: string): Project {
@@ -1887,9 +1885,7 @@ describe("sidebar decisions", () => {
   function setup(
     threads: EnvironmentThreadShell[],
     decisionKeys: ReadonlySet<string>,
-    decisionIds: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
-      [...decisionKeys].map((key) => [key, [key]]),
-    ),
+    decisionCounts: ReadonlyMap<string, number> = new Map([...decisionKeys].map((key) => [key, 1])),
   ) {
     const stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1897,8 +1893,8 @@ describe("sidebar decisions", () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: false });
     vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(decisionKeys);
     stack.defer(() => vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(new Set()));
-    vi.mocked(useDispatchDecisionIds).mockReturnValue(decisionIds);
-    stack.defer(() => vi.mocked(useDispatchDecisionIds).mockReturnValue(new Map()));
+    vi.mocked(useDispatchDecisionCounts).mockReturnValue(decisionCounts);
+    stack.defer(() => vi.mocked(useDispatchDecisionCounts).mockReturnValue(new Map()));
     vi.mocked(useProjects).mockReturnValue([listProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
@@ -1936,8 +1932,8 @@ describe("sidebar decisions", () => {
   it("hands the footer the decisions only an archived thread holds, once, and none a row carries", async () => {
     const archived = shell("archived", { archivedAt: "2026-01-02T00:00:00.000Z" });
     const decisions = new Map([
-      [keyOf(archived), ["a1", "a2"]],
-      [keyOf(decided), ["d1"]],
+      [keyOf(archived), 2],
+      [keyOf(decided), 1],
     ]);
     using _stack = setup([archived, decided, ready], new Set(decisions.keys()), decisions);
     await using screen = await render(ui());
@@ -3040,7 +3036,6 @@ describe("sidebar needs you", () => {
     { name: "with something ready to try", readyCount: 2, label: "Needs you 4" },
     { name: "with nothing ready to try", readyCount: 0, label: "Needs you 4" },
     { name: "with only older work", readyCount: 0, olderTotal: 1, label: "Needs you 4" },
-    { name: "with only overnight chats", readyCount: 0, overnightCount: 1, label: "Needs you 4" },
     {
       name: "with a list it could not read",
       readyCount: 0,
@@ -3057,7 +3052,6 @@ describe("sidebar needs you", () => {
       ...inbox.empty,
       needsYou: 3,
       readyCount: view.readyCount,
-      overnightCount: view.overnightCount ?? 0,
       olderTotal: view.olderTotal ?? 0,
     };
     inbox.failed = inbox.incomplete = view.failed === true;
@@ -3083,11 +3077,7 @@ describe("sidebar needs you", () => {
     );
     const readyRow = screen.getByRole("link", { name: /^Ready to try/ }).elements();
     expect(readyRow.map((link) => link.ariaLabel)).toEqual(
-      view.readyCount > 0
-        ? ["Ready to try 2"]
-        : view.olderTotal || view.overnightCount
-          ? ["Ready to try"]
-          : [],
+      view.readyCount > 0 ? ["Ready to try 2"] : view.olderTotal ? ["Ready to try"] : [],
     );
   });
 });

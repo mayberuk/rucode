@@ -8,9 +8,8 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { WaitingAsk } from "./sidebarProfiles/attention.ts";
 import {
-  chatsNotListed,
+  hasListedQuestion,
   combineQuestionInboxes,
   olderAfterRead,
   soonestFirst,
@@ -164,10 +163,8 @@ describe("combineQuestionInboxes", () => {
       lastRefusal: { detail: "newer", at: "2026-12-26T11:00:00.000Z", environmentId: home },
       needsYou: 3,
       readyCount: 2,
-      overnightCount: 0,
       problems: [],
       loading: [],
-      listed: expect.any(Array),
     });
   });
 
@@ -238,7 +235,7 @@ describe("combineQuestionInboxes", () => {
     expect(combined.questions).toHaveLength(2);
   });
 
-  it("counts neither done entries nor chats that finished overnight as ready to try", () => {
+  it("counts no done entry, and leaves out what an older server lists as finished overnight", () => {
     const combined = combineQuestionInboxes([
       {
         environmentId: home,
@@ -252,8 +249,8 @@ describe("combineQuestionInboxes", () => {
       },
     ]);
 
-    expect(combined).toMatchObject({ readyCount: 1, overnightCount: 1 });
-    expect(combined.ready).toHaveLength(3);
+    expect(combined).toMatchObject({ readyCount: 1 });
+    expect(combined.ready.map(({ threadId }) => threadId)).toEqual(["done", "open"]);
   });
 });
 
@@ -313,55 +310,24 @@ describe("splitQuestion", () => {
   });
 });
 
-describe("chatsNotListed", () => {
+it("finds a chat's listed question by its machine and thread, but not among steps for later", () => {
   const at = "2026-12-26T10:00:00.000Z";
-  const ask = (kind: WaitingAsk["kind"], key?: string, more = 0): WaitingAsk => ({
-    kind,
-    text: key ?? null,
-    more,
-    askedAt: null,
-    ...(key === undefined ? {} : { key }),
+  const thread = (environmentId: EnvironmentId, id: string) => ({
+    environmentId,
+    id: ThreadId.make(id),
   });
-  const asking = (keys: string) => [...keys].map((key) => ask("question", key));
-  const shown = (
-    asks: ReadonlyArray<WaitingAsk>,
-    list: Partial<QuestionInboxState>,
-    { environmentId = home, id = "thread-1" } = {},
-  ) =>
-    chatsNotListed(
-      [{ thread: { environmentId, id: ThreadId.make(id) }, asks }],
-      combineQuestionInboxes([{ environmentId: home, state: state(list) }]),
-    ).map((chat) => [chat.ask.kind, chat.ask.text, chat.more]);
-  const listed = (askKey: string, extra: Partial<QuestionInboxItem> = {}) =>
-    question(`id-${askKey}`, at, { askKey, ...extra });
-
-  it("never hides an unlisted question, whatever else of the chat is listed", () => {
-    const ab = { questions: [listed("a"), listed("b")] };
-    expect(shown(asking("abc"), ab)).toEqual([["question", "c", false]]);
-    expect(shown([...asking("ab"), ask("question")], ab)).toEqual([["question", null, false]]);
-    for (const kind of ["approval", "action", "request", "failed"] as const) {
-      expect(shown([...asking("ab"), ask(kind)], ab)).toEqual([[kind, null, false]]);
-    }
-    expect(shown(asking("a"), ab, { id: "thread-2" })).toEqual([["question", "a", false]]);
-    expect(shown(asking("a"), ab, { environmentId: work })).toEqual([["question", "a", false]]);
-    expect(shown(asking("ab"), ab)).toEqual([]);
-  });
-
-  it("names the most urgent unlisted one and says when more is unlisted", () => {
-    expect(shown(asking("abc"), {})).toEqual([["question", "a", true]]);
-    expect(shown(asking("abc"), { questions: [listed("a")] })).toEqual([["question", "b", true]]);
-    expect(shown([ask("action", undefined, 1)], {})).toEqual([["action", null, true]]);
-  });
-
-  it("knows a coordinator's card in any chat, and a decision by its own card", () => {
-    const card = { questions: [listed("a", { source: "call", threads: [] })] };
-    expect(shown(asking("a"), card)).toEqual([]);
-    const decisions = [ask("decision", "card-1"), ask("decision", "card-2")];
-    const first = question("id-1", at, { decisionCardId: "card-1", threads: [] });
-    const second = question("id-2", at, { decisionCardId: "card-2", agentNotes: true });
-    expect(shown(decisions, { questions: [first] })).toEqual([["decision", "card-2", false]]);
-    expect(shown(decisions, { questions: [first], later: [second] })).toEqual([]);
-  });
+  const view = combineQuestionInboxes([
+    {
+      environmentId: home,
+      state: state({
+        questions: [question("now", at)],
+        later: [question("later", at, { threads: [{ threadId: ThreadId.make("b"), title: "B" }] })],
+      }),
+    },
+  ]);
+  expect(hasListedQuestion(view, thread(home, "thread-1"))).toBe(true);
+  expect(hasListedQuestion(view, thread(work, "thread-1"))).toBe(false);
+  expect(hasListedQuestion(view, thread(home, "b"))).toBe(false);
 });
 
 it("keeps the older entries of an environment whose read failed, and replaces the others", () => {

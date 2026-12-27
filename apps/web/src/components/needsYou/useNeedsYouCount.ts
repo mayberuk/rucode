@@ -5,11 +5,10 @@ import { useWaitingChats } from "./useWaitingChats";
 export function useNeedsYouCount() {
   const inbox = useQuestionInbox();
   const chats = useWaitingChats(inbox.view);
-  const waiting = inbox.view.needsYou + chats.length;
+  const waiting = inbox.view.needsYou + chats.filter(({ listed }) => !listed).length;
   return {
     inbox,
     chats,
-    waiting,
     /** Null when nothing waits or the first lists are still loading. */
     count: waiting === 0 || inbox.skeleton ? null : inbox.incomplete ? `${waiting}+` : `${waiting}`,
   };

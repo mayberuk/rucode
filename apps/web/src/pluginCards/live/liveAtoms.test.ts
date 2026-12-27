@@ -19,7 +19,7 @@ import {
   readThreadHasOpenDecision,
   useBoardEnvironments,
   useDispatchAttention,
-  useDispatchDecisionIds,
+  useDispatchDecisionCounts,
   useDispatchDecisionThreadKeys,
   useInitiativeBoard,
   useThreadDispatchDecision,
@@ -463,7 +463,7 @@ describe("dispatch attention hooks", () => {
     );
   });
 
-  it("gives each thread's waiting decisions under its scoped key", () => {
+  it("counts each thread's waiting decisions under its scoped key", () => {
     const first = newEnvironment();
     const second = newEnvironment();
     const ids = [first.environmentId, second.environmentId];
@@ -476,14 +476,11 @@ describe("dispatch attention hooks", () => {
       ]),
     );
     second.deliver(withDecisions([decision("b1", { threadId: threadB })]));
-    const before = useDispatchDecisionIds(ids);
+    const before = useDispatchDecisionCounts(ids);
     expect(before).toStrictEqual(
       new Map([
-        [
-          key(first.environmentId, threadA),
-          ["dispatch.decision:/repo#a1", "dispatch.decision:/repo#a2"],
-        ],
-        [key(second.environmentId, threadB), ["dispatch.decision:/repo#b1"]],
+        [key(first.environmentId, threadA), 2],
+        [key(second.environmentId, threadB), 1],
       ]),
     );
 
@@ -492,7 +489,7 @@ describe("dispatch attention hooks", () => {
         asOf: "2026-11-21T09:30:00Z",
       }),
     );
-    expect(useDispatchDecisionIds(ids)).toBe(before);
+    expect(useDispatchDecisionCounts(ids)).toBe(before);
   });
 
   it("adds no key for an unthreaded or non-waiting decision", () => {
@@ -544,7 +541,7 @@ describe("dispatch attention hooks", () => {
       initiative: "alpha",
       question: "Question a-old?",
       raisedAt: "2026-11-21T09:00:00Z",
-      cardIds: ["dispatch.decision:/repo#a-new", "dispatch.decision:/repo#a-old"],
+      moreCount: 1,
     });
 
     env.deliver(

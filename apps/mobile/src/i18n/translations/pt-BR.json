@@ -6213,8 +6213,6 @@
   "ed9297004f75496f": ["Não foi possível ler o estado de ", ["url"]],
   "51cdedee920b7620": ["Não contadas: ", ["coordinator"], " com o coordenador, ", ["agents"], " entre agentes."],
   "511dafcc2fd4b29f": "Não é necessário",
-  "583e876dadac0e4c": "Falhou durante a noite",
-  "8e5783b5442b31e0": "Concluído durante a noite",
   "f5e7433b460e2114": "Projeto não adicionado",
   "3b89afbe41e33667": "Caminho da pasta",
   "d9d9a3d7a0cf8739": ["Solicitação de pull #", ["number"]],

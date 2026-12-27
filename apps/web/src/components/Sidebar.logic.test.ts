@@ -1213,9 +1213,7 @@ describe("countUncarriedSidebarDecisions", () => {
   const count = (decisions: ReadonlyArray<[string, number]>, listed: ReadonlyArray<string>) =>
     countUncarriedSidebarDecisions({
       threads,
-      decisionIds: new Map(
-        decisions.map(([key, many]) => [key, Array.from({ length: many }, (_, id) => `${id}`)]),
-      ),
+      decisionCounts: new Map(decisions),
       isListed: (key) => listed.includes(key),
     });
 

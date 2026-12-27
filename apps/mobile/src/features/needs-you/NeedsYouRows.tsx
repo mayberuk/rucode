@@ -43,9 +43,7 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
-  readyLabel,
   needsYouSpoken,
-  nightWord,
   rowRefusal,
   type RowRequest,
   showsSettled,
@@ -89,8 +87,8 @@ export function NeedsYouLabels() {
   const gt = useGT();
   const m = useMessages();
   const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
-  const ready = useAtomValue(questionInboxAtom, readyLabel);
-  if (needsYou === null && ready === null) return null;
+  const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
+  if (needsYou === null && ready === 0) return null;
   return (
     <View className="flex-row flex-wrap items-center gap-4">
       {needsYou !== null ? (
@@ -103,11 +101,11 @@ export function NeedsYouLabels() {
           iconClassName="accent-warning-foreground"
         />
       ) : null}
-      {ready !== null ? (
+      {ready > 0 ? (
         <Label
           icon="checkmark.circle"
           word={gt`Ready to try`}
-          spoken={ready > 0 ? `${gt`Ready to try`}, ${ready}` : gt`Ready to try`}
+          spoken={`${gt`Ready to try`}, ${ready}`}
           count={ready}
           textClassName="text-foreground-muted"
           iconClassName="accent-foreground-muted"
@@ -389,22 +387,11 @@ export function ReadyRow(
     report(result, gt`Couldn't unsettle the thread`);
   };
   const link = webLink(item.link);
-  const night = nightWord(item);
   return (
     <View className="gap-1.5 border-b border-border-subtle px-5 py-4">
       <Text className="font-t3-medium text-base text-foreground">
         {item.what ?? item.threadTitle}
       </Text>
-      {night === null ? null : (
-        <Text
-          className={cn(
-            "text-xs",
-            item.failed ? "text-danger-foreground" : "text-foreground-muted",
-          )}
-        >
-          {m(night)}
-        </Text>
-      )}
       {item.how ? <Text className="text-sm text-foreground">{item.how}</Text> : null}
       {link === null ? null : (
         <TextLink

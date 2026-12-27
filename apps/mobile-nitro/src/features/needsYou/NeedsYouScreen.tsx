@@ -56,8 +56,6 @@ import {
   listShowsLabels,
   liveRequest,
   needsYouLabel,
-  readyLabel,
-  nightWord,
   notCountedLine,
   openReady,
   pageSections,
@@ -143,8 +141,8 @@ export function NeedsYouLabels() {
   const theme = useTheme();
   const m = useMessages();
   const needsYou = useAtomValue(questionInboxAtom, needsYouLabel);
-  const ready = useAtomValue(questionInboxAtom, readyLabel);
-  if (needsYou === null && ready === null) return null;
+  const ready = useAtomValue(questionInboxAtom, (view) => view.inbox.readyCount);
+  if (needsYou === null && ready === 0) return null;
   return (
     <View layout={{ ...WRAP, gap: 16 }}>
       {needsYou !== null ? (
@@ -155,7 +153,7 @@ export function NeedsYouLabels() {
           color={theme.warningForeground}
         />
       ) : null}
-      {ready !== null ? (
+      {ready > 0 ? (
         <Label
           icon="checkmark.circle"
           word={m(msg("Ready to try"))}
@@ -434,16 +432,12 @@ function ReadyRow(props: RowPlace & { readonly item: ReadyToTryItem; readonly ol
     report(result, m(msg("Couldn't unsettle the thread")));
   };
   const link = webLink(item.link);
-  const night = nightWord(item);
   return (
     <View>
       <View layout={{ ...ROW, gap: 6 }}>
         <Body size={15} medium color={theme.foreground}>
           {item.what ?? item.threadTitle}
         </Body>
-        {night === null ? null : (
-          <Body color={item.failed ? theme.danger : theme.muted}>{m(night)}</Body>
-        )}
         {item.how ? (
           <Body size={14} color={theme.foreground}>
             {item.how}

@@ -161,7 +161,6 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as PluginCards from "./pluginCards/core/PluginCards.ts";
 import * as InitiativeBoard from "./pluginCards/live/InitiativeBoard.ts";
-import * as NightFinished from "./questions/nightFinished.ts";
 import * as QuestionAnswers from "./questions/questionAnswers.ts";
 import * as QuestionInbox from "./questions/QuestionInbox.ts";
 import { makeTypedYes } from "./questions/typedYes.ts";
@@ -841,14 +840,9 @@ const layerNoteRepeatsWorker = Layer.effectDiscard(
 ).pipe(Layer.provide(Layer.merge(IssueTrackerRegistry.layer, NoteRepeatTry.layer)));
 
 // ReadyToTry is a reference, so no type shows that a server lacks it and refuses every report.
-// NightFinished stays in the output because a test looks for it there instead.
-const layerReadyToTry = Layer.effectDiscard(
-  Effect.flatMap(NightFinished.NightFinished, (service) => service.start()),
-).pipe(
-  Layer.provideMerge(NightFinished.layer),
-  Layer.provideMerge(ReadyToTry.layer),
+const layerReadyToTry = ReadyToTry.layer.pipe(
   Layer.provide(ProcessRunner.layer),
-  Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+  Layer.provide(ProjectionStoreV2.layer),
 );
 
 // The settling sweeps are built before the question list, so they read its holds through this.

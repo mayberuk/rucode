@@ -12,8 +12,8 @@ export interface ThreadDispatchDecision {
   readonly initiative: string | null;
   readonly question: string;
   readonly raisedAt: string;
-  /** Every waiting decision answerable in the same thread. */
-  readonly cardIds: ReadonlyArray<PluginCardId>;
+  /** Further waiting decisions answerable in the same thread. */
+  readonly moreCount: number;
 }
 
 export interface DispatchAttention {
@@ -45,10 +45,7 @@ export function deriveDispatchAttention(
   state: PluginLiveState | null | undefined,
 ): DispatchAttention {
   if (state === null || state === undefined) return EMPTY_DISPATCH_ATTENTION;
-  const byThread = new Map<
-    ThreadId,
-    { oldest: PluginLiveDecision; cardIds: Array<PluginCardId> }
-  >();
+  const byThread = new Map<ThreadId, { oldest: PluginLiveDecision; count: number }>();
   let unthreaded = 0;
   for (const decision of state.decisions) {
     if (!decisionWaits(decision)) continue;
@@ -58,22 +55,22 @@ export function deriveDispatchAttention(
     }
     const entry = byThread.get(decision.threadId);
     if (entry === undefined) {
-      byThread.set(decision.threadId, { oldest: decision, cardIds: [decision.cardId] });
+      byThread.set(decision.threadId, { oldest: decision, count: 1 });
     } else {
-      entry.cardIds.push(decision.cardId);
+      entry.count++;
       if (isOlder(decision, entry.oldest)) entry.oldest = decision;
     }
   }
   if (byThread.size === 0 && unthreaded === 0) return EMPTY_DISPATCH_ATTENTION;
   const decisionByThreadId = new Map<ThreadId, ThreadDispatchDecision>();
-  for (const [threadId, { oldest, cardIds }] of byThread) {
+  for (const [threadId, { oldest, count }] of byThread) {
     decisionByThreadId.set(threadId, {
       cardId: oldest.cardId,
       decisionId: oldest.decisionId,
       initiative: oldest.initiative,
       question: oldest.question,
       raisedAt: oldest.raisedAt,
-      cardIds,
+      moreCount: count - 1,
     });
   }
   return { decisionByThreadId, unthreadedDecisionCount: unthreaded };

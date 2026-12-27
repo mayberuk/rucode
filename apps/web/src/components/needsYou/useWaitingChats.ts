@@ -1,53 +1,63 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { chatsNotListed } from "@t3tools/client-runtime/state/question-inbox-view";
-import { resolveThreadAsks } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { hasListedQuestion } from "@t3tools/client-runtime/state/question-inbox-view";
+import { resolveWaitingAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
 
-import { useCoordinatorHomes } from "~/components/coordinator/useCoordinator";
-import { resolveThreadLastVisitedAt } from "~/components/Sidebar.logic";
-import { coordinatedRecord } from "~/components/sidebar/coordinatorSidebar.logic";
+import {
+  resolveSidebarDecisionRowKeys,
+  resolveSidebarRowStatus,
+  resolveThreadLastVisitedAt,
+} from "~/components/Sidebar.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { useDispatchDecisionIds } from "~/pluginCards/live/liveAtoms";
+import { useDispatchDecisionThreadKeys } from "~/pluginCards/live/liveAtoms";
 import { useDelegatedUnderParent, useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 
 import type { InboxView } from "./useQuestionInbox";
 
-/** The threads that wait for the user in their own chat, oldest first. */
+/**
+ * Every chat whose row status waits for the person, oldest first. A question on the list never
+ * takes its chat out; it only leaves out the chat's own words.
+ */
 export function useWaitingChats(view: InboxView) {
   const now = `${useNowMinute()}:00Z`;
-  const homes = useCoordinatorHomes();
   const delegatedUnderParent = useDelegatedUnderParent();
   const lastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
-  const shells = useQuietThreadShells().filter(
-    (thread) =>
+  const threads = useQuietThreadShells().map((thread) => ({
+    thread,
+    key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    parentKey:
+      thread.lineage.parentThreadId === null
+        ? null
+        : scopedThreadKey(scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)),
+  }));
+  const rows = threads.filter(
+    ({ thread, key }) =>
       thread.archivedAt === null &&
-      thread.settledOverride !== "settled" &&
       isListedThreadLineage(thread.lineage) &&
-      !delegatedUnderParent.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))) &&
-      !effectiveSnoozed(thread, { now }),
+      !delegatedUnderParent.has(key),
   );
-  const decisionIds = useDispatchDecisionIds([
-    ...new Set(shells.map(({ environmentId }) => environmentId)),
-  ]);
-  const chats = shells.map((thread) => {
-    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-    const record = homes.flatMap(({ environmentId, threadId, feed }) => {
-      const home = { environmentId, coordinatorThreadId: threadId, feed };
-      return coordinatedRecord(home, thread.environmentId, thread.id)?.record ?? [];
-    })[0];
-    const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]);
-    const asks = resolveThreadAsks({
-      thread: { ...thread, lastVisitedAt: lastVisitedAt ?? null },
-      decisionIds: decisionIds.get(key) ?? [],
-      record,
-    });
-    return { thread, asks };
+  const rowKeys = new Set(rows.map(({ key }) => key));
+  const decisionRowKeys = resolveSidebarDecisionRowKeys({
+    threads,
+    decisionThreadKeys: useDispatchDecisionThreadKeys([
+      ...new Set(threads.map(({ thread }) => thread.environmentId)),
+    ]),
+    isListed: (key) => rowKeys.has(key),
   });
-  return chatsNotListed(chats, view).toSorted((left, right) =>
-    (left.ask.askedAt ?? "").localeCompare(right.ask.askedAt ?? ""),
-  );
+  return rows
+    .flatMap(({ thread, key }) => {
+      if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) return [];
+      const status = resolveSidebarRowStatus({
+        ...thread,
+        lastVisitedAt: resolveThreadLastVisitedAt(thread.lastVisitedAt, lastVisitedAtById[key]),
+        hasDispatchDecision: decisionRowKeys.has(key),
+      });
+      const ask = resolveWaitingAsk(thread, status);
+      return ask === null ? [] : [{ thread, ask, listed: hasListedQuestion(view, thread) }];
+    })
+    .toSorted((left, right) => (left.ask.askedAt ?? "").localeCompare(right.ask.askedAt ?? ""));
 }
 
 export type WaitingChat = ReturnType<typeof useWaitingChats>[number];

@@ -5877,7 +5877,6 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
     } as unknown as CoordinatorRegistry["Service"]),
     Layer.succeed(ReadyToTry.ReadyToTry, {
       report: () => Effect.die("no report is made here"),
-      noteFinished: () => Effect.die("no finish is noted here"),
       markDone: (threadId) => Effect.sync(() => void readyCalls.push(["done", threadId])),
       undoDone: (threadId) => Effect.sync(() => void readyCalls.push(["undoDone", threadId])),
       list: Effect.succeed([OLD_READY]),
