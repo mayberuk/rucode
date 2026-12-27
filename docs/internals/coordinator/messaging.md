@@ -92,13 +92,21 @@ and treated as no entries so it can never stop a turn from starting.
 - RuCode swaps the coordinator onto a fresh session in the same thread. Leaving it to the
   provider's auto-compaction was rejected: on the first day the coordinator ran at a median of 246k
   context tokens and was compacted at about 367k, five times.
-- At 150k used tokens, or 60% of the model's limit, the swap is armed for the cache lapse. At
-  250k, or 85%, it is sent at once
+- At 150k used tokens, or 60% of the model's limit, the swap is armed, and it is sent as soon as
+  the running turn ends
   ([handover.ts](../../../apps/server/src/mcp/toolkits/coordinator/handover.ts)).
-- Waiting for the lapse matters because a swap sent on the next wake would first pay for a cold
-  turn on the full old context, which is the cost the swap exists to avoid. A model call after
-  arming moves the lapse later, so the send time is re-read before it fires. With the window
-  unknown it waits the longest window there is.
+- It does not wait for the prompt cache to lapse. A coordinator that is woken often keeps its
+  cache warm, so the lapse never came and every step carried 200k tokens or more. A fresh session
+  sent right after a turn never pays for a cold turn on the old context, so there is nothing to
+  wait for.
+- Sending at the turn's end, not when the threshold is crossed, means the last exchange with
+  Biruk that the message carries includes the reply.
+- A swap never leads straight to another. The turn it starts does not end in one, and a session
+  that already starts over the threshold is not swapped until a reading falls below it, because
+  every successor would start there too.
+- A handover the coordinator arms itself keeps its own timing: at once, or at the cache lapse,
+  which is re-read before it fires because a later model call moves it. It still goes at once at
+  250k, or 85%.
 - An automatic swap carries no file the coordinator kept for itself. A duty that lived only in such a
   file was lost on nearly every swap, so anything lasting belongs in a standing order.
 - The automatic note is built from the coordinator's store. A handover the coordinator arms

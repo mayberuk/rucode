@@ -195,6 +195,8 @@ interface Armed {
   readonly carriedOverItems: number | null;
   readonly retry: boolean;
   readonly sendAt: number;
+  /** An automatic handover goes out when this run ends. */
+  readonly afterRunId?: RunId | undefined;
 }
 
 export class CoordinatorHandover extends Context.Service<
@@ -241,6 +243,9 @@ export const layer = Layer.effect(
     let owner: ThreadId | null = null;
     let usedTokens: number | null = null;
     let handoverRun: RunId | null = null;
+    let freshRun: RunId | null = null;
+    // Set by a swap until a reading below the arm size: a session that starts large would loop.
+    let heldSinceSwap = false;
     let lastTurn: number | null = null;
     let carriedOverItems: number | null = null;
     let boundaryMessageId: MessageId | null = null;
@@ -380,6 +385,8 @@ export const layer = Layer.effect(
       owner = threadId;
       armed = null;
       handoverRun = null;
+      freshRun = null;
+      heldSinceSwap = false;
       lastTurn = null;
       usedTokens = null;
       carriedOverItems = null;
@@ -410,6 +417,8 @@ export const layer = Layer.effect(
       if (result._tag === "Success") {
         if (result.success !== null) {
           handoverRun = result.success.runId ?? null;
+          freshRun = handoverRun;
+          heldSinceSwap = true;
           carriedOverItems = state.carriedOverItems;
           boundaryMessageId = result.success.messageId;
         }
@@ -534,56 +543,57 @@ export const layer = Layer.effect(
       const armFor = Effect.fn("CoordinatorHandover.armFor")(function* (
         threadId: ThreadId,
         note: string,
-        when: ArmInput["when"],
-        expires: number | null,
+        afterRunId: RunId | undefined,
       ) {
         const shell = yield* threads.getThreadShell(threadId);
         if (shell === null) return;
         const now = yield* Clock.currentTimeMillis;
         const namespace = `coordinator-handover:${threadId}`;
-        const sendAt =
-          when === "now"
-            ? now
-            : (expires ?? (yield* windowSendAt(service, threadId)) ?? now + LONGEST_WINDOW_MS);
-        yield* schedule(
-          {
-            token: `${now}-${++sequence}`,
-            threadId,
-            scope: {
-              environmentId: yield* environment.value.getEnvironmentId,
-              requestNamespace: namespace,
-              thread: {
-                threadId,
-                providerSessionId: namespace,
-                providerInstanceId: shell.providerInstanceId,
-              },
-              client: undefined,
-              capabilities: new Set(["orchestration"]),
-              coordinatorRole: "coordinator",
-              issuedAt: now,
+        const state: Armed = {
+          token: `${now}-${++sequence}`,
+          threadId,
+          scope: {
+            environmentId: yield* environment.value.getEnvironmentId,
+            requestNamespace: namespace,
+            thread: {
+              threadId,
+              providerSessionId: namespace,
+              providerInstanceId: shell.providerInstanceId,
             },
-            service,
-            note,
-            compass: null,
-            sendAt,
-            retry: false,
-            carriedOverItems: listedItems(note),
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            coordinatorRole: "coordinator",
+            issuedAt: now,
           },
-          when,
-        );
+          service,
+          note,
+          compass: null,
+          sendAt: now,
+          retry: false,
+          carriedOverItems: listedItems(note),
+          afterRunId,
+        };
+        // With no run to wait for, the queued send still lands behind the running turn.
+        if (afterRunId === undefined) yield* schedule(state, "now");
+        else armed = state;
       });
 
       const observe = Effect.fn("CoordinatorHandover.observe")(function* (
         change: Extract<
           Registry.RegistryChange,
-          { kind: "coordinator-context" | "coordinator-run-stopped" }
+          { kind: "coordinator-context" | "coordinator-run-ended" }
         >,
       ) {
-        if (change.kind === "coordinator-run-stopped") {
-          if (owner === change.threadId && handoverRun === change.runId) {
+        if (change.kind === "coordinator-run-ended") {
+          if (owner !== change.threadId) return;
+          if (handoverRun === change.runId) {
+            // It ended without reporting a turn, so no fresh session is known to exist.
             handoverRun = null;
+            heldSinceSwap = false;
             carriedOverItems = null;
             boundaryMessageId = null;
+          } else if (armed !== null && !armed.retry && armed.afterRunId === change.runId) {
+            yield* schedule({ ...armed, sendAt: yield* Clock.currentTimeMillis }, "now");
           }
           return;
         }
@@ -603,35 +613,31 @@ export const layer = Layer.effect(
         usedTokens = change.usedTokens;
         const limit = change.autoCompactThreshold ?? change.maxTokens;
         const capacity = limit != null && limit > 0 ? limit : Infinity;
-        const immediate = usedTokens >= 250000 || usedTokens * 100 >= capacity * 85;
         const belowArm = usedTokens < 150000 && usedTokens * 100 < capacity * 60;
-        const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
-        const expires = Number.isFinite(expiresAt) ? expiresAt : null;
+        if (belowArm) heldSinceSwap = false;
         if (armed !== null) {
           if (armed.retry) return;
-          // Start fresh or a provider compaction already shrank the session; sending would wipe it again.
-          if (armed.carriedOverItems !== null && belowArm) {
-            yield* FiberHandle.clear(timer);
+          if (armed.carriedOverItems === null) {
+            // A hand-armed handover waits for its lapse unless the session is about to overflow.
+            if (usedTokens >= 250000 || usedTokens * 100 >= capacity * 85) {
+              yield* schedule({ ...armed, sendAt: yield* Clock.currentTimeMillis }, "now");
+            }
+          } else if (belowArm) {
+            // Start fresh or a provider compaction already shrank the session; sending would wipe it again.
             armed = null;
-            return;
-          }
-          if (immediate) {
-            yield* schedule({ ...armed, sendAt: yield* Clock.currentTimeMillis }, "now");
-          } else if (
-            armed.carriedOverItems !== null &&
-            expires !== null &&
-            expires > armed.sendAt
-          ) {
-            armed = { ...armed, sendAt: expires };
+          } else {
+            armed = { ...armed, afterRunId: change.runId };
           }
           return;
         }
-        if (belowArm) return;
+        // The turn a handover starts never ends in another one, or the two could chase each other.
+        if (belowArm || heldSinceSwap) return;
+        if (change.runId !== undefined && change.runId === freshRun) return;
         const { text } = yield* service.handoverContext({ kind: "thread", threadId });
-        yield* armFor(threadId, text, immediate ? "now" : "at-cache-lapse", expires);
+        yield* armFor(threadId, text, change.runId);
       }, lock.withPermit);
       yield* Stream.runForEach(registry.value.changes, (change) =>
-        change.kind === "coordinator-context" || change.kind === "coordinator-run-stopped"
+        change.kind === "coordinator-context" || change.kind === "coordinator-run-ended"
           ? observe(change).pipe(
               Effect.catch((error) => Effect.logWarning("Coordinator rotation failed", { error })),
             )

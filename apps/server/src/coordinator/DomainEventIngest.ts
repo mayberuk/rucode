@@ -280,8 +280,11 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     Effect.sleep(delay).pipe(Effect.andThen(effect), Effect.forkIn(scope), Effect.asVoid);
 
   const onRun = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
-    if (run.threadId === host.coordinatorThreadId() && CUT_STATUSES.has(run.status)) {
-      yield* host.emit({ kind: "coordinator-run-stopped", threadId: run.threadId, runId: run.id });
+    if (
+      run.threadId === host.coordinatorThreadId() &&
+      (run.status === "completed" || CUT_STATUSES.has(run.status))
+    ) {
+      yield* host.emit({ kind: "coordinator-run-ended", threadId: run.threadId, runId: run.id });
     }
     const continued = run.restartContinuationOfRunId;
     if (continued !== undefined && pendingFailures.delete(continued)) {
@@ -514,7 +517,6 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
             ...(event.runId === undefined ? {} : { runId: event.runId }),
             turnStartedAt: turn.startedAt === null ? null : DateTime.formatIso(turn.startedAt),
             usedTokens: usage?.usedTokens ?? null,
-            promptCacheExpiresAt: usage?.promptCacheExpiresAt ?? null,
             ...(usage?.autoCompactThreshold === undefined
               ? {}
               : { autoCompactThreshold: usage.autoCompactThreshold }),

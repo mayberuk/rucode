@@ -1919,7 +1919,6 @@ it.effect("reports live coordinator usage independently of final spend", () =>
       usedTokens: 150000,
       autoCompactThreshold: 270000,
       maxTokens: 300000,
-      promptCacheExpiresAt: expires,
       turnStartedAt: START,
     });
   }).pipe(Effect.provide(testLayer)),
@@ -1938,7 +1937,6 @@ it.effect("reports zero usage with missing limits and no cache expiry", () =>
       kind: "coordinator-context",
       threadId: coordinator,
       usedTokens: 0,
-      promptCacheExpiresAt: null,
       turnStartedAt: START,
     });
   }).pipe(Effect.provide(testLayer)),
@@ -1966,14 +1964,16 @@ it.effect("reports failed and cancelled coordinator runs without a provider turn
     const { changes } = yield* started;
     const failed = run(coordinator, "run:failed", 1, "failed");
     const cancelled = { ...run(coordinator, "run:cancelled", 2, "cancelled"), startedAt: null };
+    const completed = run(coordinator, "run:completed", 3, "completed");
     yield* write(
       runEvent("run.updated", failed),
       runEvent("run.updated", cancelled),
+      runEvent("run.updated", completed),
       userMessage(worker, "done", START),
     );
-    for (const { id } of [failed, cancelled]) {
+    for (const { id } of [failed, cancelled, completed]) {
       assert.deepStrictEqual(yield* Queue.take(changes), {
-        kind: "coordinator-run-stopped",
+        kind: "coordinator-run-ended",
         threadId: coordinator,
         runId: id,
       });
@@ -1998,7 +1998,6 @@ it.effect("reports the start of a new running coordinator turn before usage arri
       threadId: coordinator,
       runId: RunId.make("run:fresh"),
       usedTokens: null,
-      promptCacheExpiresAt: null,
       turnStartedAt: START,
     });
   }).pipe(Effect.provide(testLayer)),
