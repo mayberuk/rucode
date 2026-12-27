@@ -57,8 +57,7 @@ export function shouldPrepareBackgroundCompaction(
   return (
     usage !== undefined &&
     threshold !== undefined &&
-    usage.usedTokens - retainedTokens >=
-      timing.startRatio * (threshold - retainedTokens)
+    usage.usedTokens - retainedTokens >= timing.startRatio * (threshold - retainedTokens)
   );
 }
 

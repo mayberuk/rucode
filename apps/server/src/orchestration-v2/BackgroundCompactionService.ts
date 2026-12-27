@@ -505,9 +505,7 @@ export const make = Effect.gen(function* () {
         event.payload.providerThreadId,
         usage.autoCompactThreshold === undefined,
       ).pipe(Effect.orElseSucceed(() => undefined));
-      if (
-        !shouldPrepareBackgroundCompaction(usage, session?.threshold, undefined, session?.timing)
-      )
+      if (!shouldPrepareBackgroundCompaction(usage, session?.threshold, undefined, session?.timing))
         return;
       const start = {
         appThreadId: event.threadId,
