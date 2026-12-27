@@ -57,7 +57,7 @@ export function switchesInWindow(
 
 export function switchMoveText(
   record: AccountSwitchRecord,
-  nameOf: (accountKey: AccountKey) => string,
+  nameOf: (accountKey: AccountKey | undefined) => string,
   resolve: MessageResolver = mSource,
 ): string {
   return resolve(

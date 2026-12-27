@@ -1496,7 +1496,7 @@ const boxPlanner = {
         },
       ],
     },
-    providers: [],
+    providers: [{ ...boxClaude, instanceId, driver }],
     readings: [],
     settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
     readAt: DateTime.makeUnsafe(0),

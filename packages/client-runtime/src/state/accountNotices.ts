@@ -158,7 +158,7 @@ export function threadAccountNotice(
   } as const;
 }
 
-function accountName(book: AccountPoolBook, key: AccountKey | null) {
+function accountName(book: AccountPoolBook, key: AccountKey | null | undefined) {
   return book.accounts.find((account) => account.key === key)?.settings.name ?? null;
 }
 

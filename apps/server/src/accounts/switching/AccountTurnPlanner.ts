@@ -866,13 +866,26 @@ const make = Effect.gen(function* () {
         projectPoolId: projectPools.accountPools?.[provider] ?? null,
         thread: {},
       });
-    const pool = live ?? (fallback && resolve(fallback.poolId));
+    let choice = threadAccountChoice(thread.thread);
+    let unpinned = false;
+    if (choice._tag === "pinned" && choice.inheritedFrom) {
+      const parent = yield* projections.findThread(choice.inheritedFrom).pipe(Effect.orDie);
+      const pin = parent && threadAccountChoice(parent);
+      if (pin?._tag === "pinned") choice = { ...choice, accountKey: pin.accountKey };
+      else {
+        choice = { _tag: "automatic" };
+        unpinned = true;
+      }
+    }
+    const pinnedKey = choice._tag === "pinned" ? choice.accountKey : null;
+    // A pin holds the thread in its pool; only a person choosing Automatic lets it go on in another.
+    const pool = live ?? (pinnedKey ? undefined : fallback && resolve(fallback.poolId));
     if (!account || !accountPool || !pool || (!login && driver && driver !== provider))
       return {
         _tag: "wait",
         wait: {
           reason: login ? "removedFromPool" : "signedOut",
-          accountKey: login?.key ?? null,
+          accountKey: pinnedKey ?? login?.key ?? null,
           until: null,
           canSpendKept: false,
         },
@@ -891,17 +904,6 @@ const make = Effect.gen(function* () {
       thread.thread.providerInstanceId === current ? thread.thread.launchInstanceId : undefined,
     );
     const available = facts(snapshot, run.modelSelection, isInstanceDisabled, launch, now);
-    let choice = threadAccountChoice(thread.thread);
-    let unpinned = false;
-    if (choice._tag === "pinned" && choice.inheritedFrom) {
-      const parent = yield* projections.findThread(choice.inheritedFrom).pipe(Effect.orDie);
-      const pin = parent && threadAccountChoice(parent);
-      if (pin?._tag === "pinned") choice = { ...choice, accountKey: pin.accountKey };
-      else {
-        choice = { _tag: "automatic" };
-        unpinned = true;
-      }
-    }
     const switchOff = snapshot.machineSwitchDecides && !launch.settings.accountSwitching.automatic;
     // Without this the first turn would end the wait a new thread's used-up pick began.
     const firstPick = switchOff && choice._tag === "picked" && !lastEnded ? choice : null;
@@ -1001,12 +1003,17 @@ const make = Effect.gen(function* () {
       return {
         ...fields,
         _tag: "wait",
-        wait: { reason: "signedOut", accountKey: account.key, until: null, canSpendKept: false },
+        wait: {
+          reason: "signedOut",
+          accountKey: login?.key ?? null,
+          until: null,
+          canSpendKept: false,
+        },
       };
     const to = plan._tag === "move" ? plan.to.accountKey : account.key;
     const moveCause = plan._tag === "move" ? (plan.cause ?? "signInLost") : "signInLost";
     const cause = firstPick && moveCause === "pinned" ? "picked" : moveCause;
-    const crossedOwner = book.accounts.find((a) => a.key === to)?.owner !== account.owner;
+    const crossedOwner = login && book.accounts.find((a) => a.key === to)?.owner !== login.owner;
     const reading = readings.find((r) => r.accountKey === account.key);
     const window = blockingWindows(reading?.windows ?? [])
       .filter((w) => !w.resetsAt || DateTime.isGreaterThan(w.resetsAt, now))
@@ -1045,17 +1052,18 @@ const make = Effect.gen(function* () {
       threadTitle: thread.thread.title,
       provider: account.provider,
       poolKey: pool.id,
-      fromAccountKey: account.key,
+      ...(login && { fromAccountKey: login.key }),
       toAccountKey: to,
       fromInstanceId: run.modelSelection.instanceId,
       toInstanceId: instanceId,
       at: now,
       reason: switchReason(cause, window?.kind === "session"),
       cause,
-      crossedOwner,
+      ...(login && { crossedOwner }),
       trigger,
       // The orchestrator replaces this with the transition it plans.
       method:
+        login &&
         !crossedOwner &&
         (account.provider === "codex" ? CODEX_ACCOUNT_SWITCH_NATIVE : CLAUDE_ACCOUNT_SWITCH_NATIVE)
           ? "nativeResume"

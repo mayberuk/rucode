@@ -1970,6 +1970,8 @@ it.effect.each([
           cause: "signInLost",
           method: "summaryHandoff",
         });
+        assert.notProperty(decision.record, "fromAccountKey");
+        assert.notProperty(decision.record, "crossedOwner");
       }),
     ),
 );
@@ -1989,7 +1991,21 @@ it.effect.each([
       },
     },
   },
-])("a thread whose pool was removed $name", ({ own, expected }) => {
+  {
+    name: "waits on its pinned account, though that has another pool",
+    own: true,
+    pinned: true,
+    expected: {
+      _tag: "wait" as const,
+      wait: {
+        reason: "removedFromPool" as const,
+        accountKey: mainKey,
+        until: null,
+        canSpendKept: false,
+      },
+    },
+  },
+])("a thread whose pool was removed $name", ({ own, pinned, expected }) => {
   const base = bookOf();
   const next = AccountPoolKey.make("next");
   const removed = removedPoolBook();
@@ -2006,7 +2022,11 @@ it.effect.each([
   return withPlanner(layerFor({ book, readings: [] }), (planner) =>
     Effect.gen(function* () {
       assert.deepEqual(
-        yield* planner.planTurnStart(turnWith({ accountChoice: { _tag: "automatic" } })),
+        yield* planner.planTurnStart(
+          turnWith({
+            accountChoice: pinned ? { _tag: "pinned", accountKey: mainKey } : { _tag: "automatic" },
+          }),
+        ),
         expected,
       );
     }),

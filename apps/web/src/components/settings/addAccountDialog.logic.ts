@@ -354,7 +354,10 @@ export function planDisplayName(provider: AccountProvider, plan: string | null):
   return provider === "codex" ? `ChatGPT ${words.join(" ")}` : words.join(" ");
 }
 
-export function fleetAccount(fleet: AccountFleet, key: AccountKey): AccountFleetAccount | null {
+export function fleetAccount(
+  fleet: AccountFleet,
+  key: AccountKey | undefined,
+): AccountFleetAccount | null {
   return fleet.accounts.find((account) => account.key === key) ?? null;
 }
 

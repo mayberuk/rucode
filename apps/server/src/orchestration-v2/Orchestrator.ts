@@ -9658,7 +9658,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           _tag: "wait",
           wait: {
             reason: "backgroundWork",
-            accountKey: decision.record.fromAccountKey,
+            accountKey: decision.record.fromAccountKey ?? null,
             until: null,
             canSpendKept: false,
           },

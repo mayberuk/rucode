@@ -15,7 +15,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { accountLabel } from "../usage/accountGlanceCopy";
 
 export type FormatSwitchTime = (at: DateTime.Utc) => string;
-export type AccountNameOf = (accountKey: AccountKey) => string;
+export type AccountNameOf = (accountKey: AccountKey | undefined) => string;
 
 export function accountSwitchNames(
   record: AccountSwitchRecord,

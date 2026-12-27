@@ -358,7 +358,7 @@ export function accountGlance(input: {
 }
 
 interface SwitchParty {
-  readonly accountKey: AccountKey;
+  readonly accountKey: AccountKey | undefined;
   readonly label: AccountLabel | null;
   /** Null once the account is no longer registered. */
   readonly defaultLabel: DefaultLabel | null;
@@ -390,10 +390,10 @@ export function accountSwitchView(input: {
 }): AccountSwitchView {
   const { record, fleet, mode } = input;
   const labels = defaultLabels(fleet);
-  const party = (accountKey: AccountKey): SwitchParty => ({
+  const party = (accountKey: AccountKey | undefined): SwitchParty => ({
     accountKey,
     label: fleet.accounts.find((account) => account.key === accountKey)?.label ?? null,
-    defaultLabel: labels.get(accountKey) ?? null,
+    defaultLabel: (accountKey && labels.get(accountKey)) ?? null,
   });
   const resetsAt = record.trigger?.resetsAt ?? null;
   const canReturn =
@@ -415,7 +415,10 @@ export function accountSwitchView(input: {
     savedMinutes: record.savedMinutes,
     firstTurnCacheWriteTokens: record.firstTurnCacheWriteTokens,
     settled: record.settledAt !== null,
-    returnAction: canReturn ? { accountKey: record.fromAccountKey, at: resetsAt } : null,
+    returnAction:
+      canReturn && record.fromAccountKey
+        ? { accountKey: record.fromAccountKey, at: resetsAt }
+        : null,
     pinAction: pinned ? null : { accountKey: record.toAccountKey },
   };
 }

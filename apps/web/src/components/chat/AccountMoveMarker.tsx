@@ -134,7 +134,8 @@ function MoveDetails({ record, from, to, account, summary }: Props & { from: str
                 size="xs-multiline"
                 onClick={() =>
                   account.onChange({
-                    choice: index === 0 ? row.choice : { _tag: "pinned", accountKey: key },
+                    choice:
+                      index === 0 ? row.choice : { _tag: "pinned", accountKey: row.accountKey },
                   })
                 }
               >

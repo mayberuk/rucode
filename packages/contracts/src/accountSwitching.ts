@@ -165,7 +165,8 @@ export const AccountSwitchRecord = Schema.Struct({
   threadTitle: Schema.NullOr(Schema.String),
   provider: AccountProvider,
   poolKey: AccountPoolKey,
-  fromAccountKey: AccountKey,
+  /** Absent when the login moved from was signed out, which leaves no account to name. */
+  fromAccountKey: Schema.optional(AccountKey),
   toAccountKey: AccountKey,
   fromInstanceId: ProviderInstanceId,
   toInstanceId: ProviderInstanceId,
