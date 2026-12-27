@@ -1,9 +1,4 @@
-import {
-  CommandId,
-  type OrchestrationV2AppThread,
-  type OverseenReason,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type OrchestrationV2AppThread, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,15 +11,10 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Calls from "./CoordinatorCalls.ts";
 import * as Registry from "./CoordinatorRegistry.ts";
+import { RUN_BY_COORDINATOR } from "./CoordinatorRunThreads.ts";
 
 const RETRY_DELAY = "1 minute";
 const WAITING_CALLS_MAX = 100;
-
-const RUN_BY_COORDINATOR: ReadonlySet<OverseenReason> = new Set([
-  "launched-by-coordinator",
-  "dispatch-driver",
-  "dispatch-planner",
-]);
 
 /**
  * Keeps thread shells in line with the coordinator's records: which threads it runs, and which of

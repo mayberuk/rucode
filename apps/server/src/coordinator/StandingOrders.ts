@@ -31,13 +31,16 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { nowIso, storeFailed, type GrantCaller } from "./CoordinatorGrant.ts";
 import { STANDING_ORDER_SEED } from "./grantSeed.ts";
 
-interface StandingOrderInput {
+type StandingOrderInput = {
   readonly id?: StandingOrderId;
   readonly text: string;
-  readonly scope: StandingOrder["scope"];
   readonly codexShare?: number;
   readonly forPerson?: boolean;
-}
+} & (
+  | { readonly scope: StandingOrder["scope"]; readonly retire?: StandingOrderId }
+  /** A replacement keeps the replaced order's scope unless it names one. */
+  | { readonly scope?: StandingOrder["scope"]; readonly retire: StandingOrderId }
+);
 
 interface WatchInput {
   readonly label: string;
@@ -248,7 +251,10 @@ export class StandingOrders extends Context.Service<
       threadId: ThreadId,
       overseer: { readonly name: string; readonly environmentLabel: string },
     ) => Effect.Effect<ReadonlyArray<StandingOrder>, CoordinatorError>;
-    /** Editing keeps the order's creator and date; an unknown id fails `not_found`. */
+    /**
+     * Editing keeps the order's creator and date; an unknown id fails `not_found`. `retire` ends
+     * another active order in the same transaction, and nothing is saved when it names none.
+     */
     readonly upsert: (
       caller: GrantCaller,
       input: StandingOrderInput,
@@ -306,11 +312,23 @@ const make = Effect.gen(function* () {
   // What fits is decided over all of them: a cap would drop an old order before its scope is read.
   const allActive = active(Number.MAX_SAFE_INTEGER);
 
-  const upsert = Effect.fn("StandingOrders.upsert")(function* (
-    caller: GrantCaller,
-    input: StandingOrderInput,
-  ) {
+  const write = Effect.fnUntraced(function* (caller: GrantCaller, input: StandingOrderInput) {
     const now = yield* nowIso;
+    const replaced =
+      input.retire === undefined
+        ? Option.none()
+        : yield* store.getRecord("standing-order", input.retire).pipe(Effect.mapError(storeFailed));
+    if (
+      input.retire !== undefined &&
+      (Option.isNone(replaced) || replaced.value.status !== "active")
+    ) {
+      return yield* new CoordinatorError({
+        reason: "not_found",
+        detail: `no active standing order ${input.retire}`,
+      });
+    }
+    // The input type requires a scope whenever nothing is replaced.
+    const scope = input.scope ?? Option.getOrThrow(replaced).body.scope;
     const id = input.id ?? StandingOrderId.make(`order_${NodeCrypto.randomUUID()}`);
     const existing = yield* store
       .getRecord("standing-order", id)
@@ -325,7 +343,7 @@ const make = Effect.gen(function* () {
       onNone: () => ({
         id,
         text: input.text,
-        scope: input.scope,
+        scope,
         ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
         createdAt: now,
         createdBy: caller.kind === "person" ? ("person" as const) : ("coordinator" as const),
@@ -335,7 +353,7 @@ const make = Effect.gen(function* () {
       onSome: ({ body: current }) => ({
         ...current,
         text: input.text,
-        scope: input.scope,
+        scope,
         ...(input.codexShare === undefined ? {} : { codexShare: input.codexShare }),
         retiredAt: null,
       }),
@@ -351,8 +369,20 @@ const make = Effect.gen(function* () {
         body,
       })
       .pipe(Effect.mapError(storeFailed));
+    if (input.retire !== undefined) yield* retire(input.retire);
     return body;
   });
+
+  const upsert = Effect.fn("StandingOrders.upsert")(
+    (caller: GrantCaller, input: StandingOrderInput) =>
+      store
+        .inTransaction(write(caller, input))
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "CoordinatorError" ? error : storeFailed(error),
+          ),
+        ),
+  );
 
   const retire = Effect.fn("StandingOrders.retire")(function* (id: StandingOrderId) {
     const existing = yield* store

@@ -603,7 +603,7 @@ export const layer = Layer.effect(
         usedTokens = change.usedTokens;
         const limit = change.autoCompactThreshold ?? change.maxTokens;
         const capacity = limit != null && limit > 0 ? limit : Infinity;
-        const immediate = usedTokens >= 250000 || usedTokens * 100 >= capacity * 85;
+        const immediate = usedTokens >= 180000 || usedTokens * 100 >= capacity * 85;
         const belowArm = usedTokens < 150000 && usedTokens * 100 < capacity * 60;
         const expiresAt = Date.parse(change.promptCacheExpiresAt ?? "");
         const expires = Number.isFinite(expiresAt) ? expiresAt : null;

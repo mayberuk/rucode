@@ -208,16 +208,26 @@ export const WatchResult = Schema.Struct({ watch: CoordinatorWatch });
 export const UnwatchParameters = Schema.Struct({ id: WatchId });
 export const UnwatchResult = NoResult;
 
+const newOrderFields = {
+  text: Text(500),
+  codexShare: StandingOrder.fields.codexShare,
+  forPerson: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True when the person gave this rule and you are recording it for them.",
+  }),
+};
+
+const notTaken = Schema.optionalKey(Schema.Never);
+
+// A union drops the keys its matched branch does not name, so without `notTaken` an add with a bad
+// text or scope would pass as a later branch: a bare retirement, or a replacement with the old scope.
 export const StandingOrderParameters = Schema.Union([
   Schema.Struct({
-    text: Text(500),
+    ...newOrderFields,
     scope: StandingOrder.fields.scope,
-    codexShare: StandingOrder.fields.codexShare,
-    forPerson: Schema.optionalKey(Schema.Boolean).annotate({
-      description: "True when the person gave this rule and you are recording it for them.",
-    }),
+    retire: Schema.optionalKey(StandingOrderId),
   }),
-  Schema.Struct({ retire: StandingOrderId }),
+  Schema.Struct({ ...newOrderFields, retire: StandingOrderId, scope: notTaken }),
+  Schema.Struct({ retire: StandingOrderId, text: notTaken, scope: notTaken }),
 ]);
 export type StandingOrderParameters = typeof StandingOrderParameters.Type;
 export const StandingOrderResult = Schema.Struct({
