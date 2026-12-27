@@ -2,6 +2,8 @@ import { assert, it } from "@effect/vitest";
 import {
   AccountKey,
   CommandId,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  EnvironmentId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -9,6 +11,7 @@ import {
   ThreadId,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -287,6 +290,54 @@ it.effect(
           [later.messageId, "starting"],
         ],
       );
+    }).pipe(provide),
+);
+
+it.effect.each(["a new reading", "the recorded reset"])(
+  "an unchanged account wait skips idle ticks and wakes on %s",
+  (trigger) =>
+    Effect.gen(function* () {
+      const { orchestrator, plans, decide, projection } = yield* setup;
+      const slot = yield* AccountTurnPlannerSlot;
+      let limited = true;
+      slot.current = {
+        ...slot.current!,
+        waitSnapshot: DateTime.now.pipe(
+          Effect.map((readAt) => ({
+            readAt,
+            registry: {
+              environmentId: EnvironmentId.make("local"),
+              machineScope: "any" as const,
+              accounts: [],
+              pools: [],
+              signIns: [],
+            },
+            book: emptyPoolBook(),
+            providers: [],
+            settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+            readings: [
+              {
+                accountKey: wait.accountKey,
+                providerInstanceIds: [instanceId],
+                windows: [],
+                limitedUntil: limited ? DateTime.makeUnsafe(60_000) : null,
+                activeSessions: 0,
+                lastReadingAt: null,
+              },
+            ],
+          })),
+        ),
+      };
+      decide({ _tag: "wait", wait: { ...wait, until: DateTime.makeUnsafe(60_000) } });
+      yield* orchestrator.dispatch(send);
+      yield* Layer.build(recoveryWorker);
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(plans, 2);
+      limited = trigger === "the recorded reset";
+      decide({ _tag: "stay" });
+      yield* TestClock.adjust(limited ? "40 seconds" : "5 seconds");
+      assert.strictEqual((yield* projection).runs[0]?.status, "starting");
+      assert.lengthOf(plans, 3);
     }).pipe(provide),
 );
 

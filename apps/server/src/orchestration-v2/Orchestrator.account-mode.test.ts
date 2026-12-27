@@ -44,6 +44,8 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const decodeUnknownCommand = Schema.decodeUnknownExit(OrchestrationV2Command);
 const projectId = ProjectId.make("project:account-mode");
+const companyProject = ProjectId.make("project:company");
+const poolId = AccountPoolKey.make("pool:work");
 const instanceId = ProviderInstanceId.make("codex");
 const spareInstanceId = ProviderInstanceId.make("codex-spare");
 const otherInstanceId = ProviderInstanceId.make("claudeAgent");
@@ -65,7 +67,13 @@ const layerTest = Layer.mergeAll(
       { ...adapter, instanceId: spareInstanceId },
       { ...adapter, instanceId: otherInstanceId, driver: ProviderDriverKind.make("claudeAgent") },
     ]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      settings: {
+        projectSettingsOverrides: { [companyProject]: { accountPools: { codex: poolId } } },
+      },
+    },
   ),
 );
 
@@ -301,7 +309,6 @@ it.effect("ignores a settle for an unknown switch", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-const poolId = AccountPoolKey.make("pool:work");
 const picked = { _tag: "picked", accountKey: spareKey } as const;
 const automatic = { _tag: "automatic" } as const;
 const crossing = {
@@ -491,7 +498,45 @@ const unusedPlanner = {
   validateAccountMode: unexpectedPlannerCall,
 } satisfies AccountTurnPlanner["Service"];
 
-it.effect.each(["create", "update"] as const)(
+it.effect("a new thread accepts a personal account from the project's company pool", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const slot = yield* AccountTurnPlannerSlot;
+    const answer = { ...crossing, fromOwner: "org:work", toOwner: "personal" };
+    slot.current = {
+      ...unusedPlanner,
+      checkCrossing: () =>
+        Effect.fail(
+          new AccountPoolError({ reason: "crossingNotAccepted", message: "Copy is personal" }),
+        ),
+      planThreadCreate: (input) => {
+        assert.equal(input.projectPoolId, poolId);
+        assert.deepEqual(input.accountChoice, picked);
+        assert.deepEqual(input.crossing, answer);
+        return Effect.succeed({
+          modelSelection: { ...input.modelSelection, instanceId: spareInstanceId },
+          accountMode: automatic,
+          accountPool: { poolId, from: "project" },
+        });
+      },
+    };
+    yield* orchestrator.dispatch({
+      ...create(),
+      projectId: companyProject,
+      choice: picked,
+      crossing: answer,
+    });
+    const { thread } = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(thread.providerInstanceId, spareInstanceId);
+    assert.deepEqual(thread.accountPool, { poolId, from: "project" });
+    assert.deepEqual(thread.acceptedCrossings, [{ ...answer, at: thread.createdAt }]);
+  }).pipe(
+    Effect.provide(layerTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+  ),
+);
+
+it.effect.each(["native import", "update"] as const)(
   "checks owners before a crossing on %s",
   (operation) =>
     Effect.gen(function* () {
@@ -515,7 +560,14 @@ it.effect.each(["create", "update"] as const)(
       };
       const error = yield* Effect.flip(
         orchestrator.dispatch({
-          ...(operation === "create" ? create() : setChoice),
+          ...(operation === "native import"
+            ? {
+                ...create(),
+                importedNativeThread: {
+                  ref: { driver: adapter.driver, nativeId: "native", strength: "strong" as const },
+                },
+              }
+            : setChoice),
           choice: picked,
           poolId,
           crossing,

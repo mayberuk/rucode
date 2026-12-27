@@ -25,6 +25,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -643,6 +644,9 @@ const make = Effect.gen(function* () {
           const account = input.account;
           yield* Effect.gen(function* () {
             const { thread } = yield* threads.getThreadRecords(threadId, []);
+            const payload = { ...thread, ...accountFields(account) };
+            // A retry can see this event committed before the return marker was written.
+            if (Equal.equals(thread, payload)) return;
             yield* sink.write({
               events: [
                 {
@@ -651,7 +655,7 @@ const make = Effect.gen(function* () {
                   threadId,
                   providerInstanceId: thread.providerInstanceId,
                   occurredAt: yield* DateTime.now,
-                  payload: { ...thread, ...accountFields(account) },
+                  payload,
                 },
               ],
             });

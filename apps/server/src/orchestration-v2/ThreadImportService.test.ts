@@ -161,6 +161,7 @@ const layerFor = (
   options: {
     /** While positive, a `message.dispatch` is rejected, and it counts down. */
     readonly rejectMessages?: Ref.Ref<number>;
+    readonly rejectClear?: Ref.Ref<number>;
     readonly beforeMessage?: (thread: OrchestrationV2AppThread) => void;
     readonly departure?: Effect.Success<
       ReturnType<HandoffImport.HandoffImport["Service"]["departure"]>
@@ -192,10 +193,12 @@ const layerFor = (
                 Effect.andThen(
                   command.type === "message.dispatch" && options.rejectMessages !== undefined
                     ? Ref.getAndUpdate(options.rejectMessages, (left) => Math.max(0, left - 1))
-                    : Effect.succeed(0),
+                    : command.type === "thread.handoff.update" && options.rejectClear !== undefined
+                      ? Ref.getAndUpdate(options.rejectClear, (left) => Math.max(0, left - 1))
+                      : Effect.succeed(0),
                 ),
-                Effect.andThen((rejectingMessage) =>
-                  rejectingMessage > 0 ||
+                Effect.andThen((rejecting) =>
+                  rejecting > 0 ||
                   (command.type === "message.dispatch" &&
                     options.configuredInstances !== undefined &&
                     command.modelSelection !== undefined &&
@@ -744,6 +747,35 @@ it.effect.each([
         ),
       );
     }),
+);
+
+it.effect("a return retries after the account was stored but clearing departure failed", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    const rejectClear = yield* Ref.make(1);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* writeDepartedThread();
+      const input = { ...returnRequest, account };
+      const failure = yield* imports.importThread(input).pipe(Effect.flip);
+      assert.equal(failure._tag, "ThreadImportWriteError");
+      const stored = yield* projections.getThread(originalId);
+      assert.deepEqual(stored.accountChoice, account.choice);
+      assert.equal(stored.handoff?.state, "departed");
+      const retried = yield* imports.importThread(input);
+      assert.equal(retried.threadId, originalId);
+      assert.equal(retried.runId, "run:returned");
+      assert.lengthOf(returnMessages(yield* Ref.get(dispatched), originalId), 1);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerFor(dispatched, { rejectClear }),
+          Layer.mock(AccountPoolStore.AccountPoolStore)({ read: Effect.succeed(snapshot()) }),
+        ),
+      ),
+    );
+  }),
 );
 
 it.effect("an unreadable return receipt cannot prove nothing was imported", () =>

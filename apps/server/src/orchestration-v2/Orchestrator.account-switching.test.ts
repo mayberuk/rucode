@@ -1232,6 +1232,61 @@ const failRun = Effect.fn(function* (failureClass: "usage_limit" | "provider_err
 
 const failWithUsageLimit = failRun("usage_limit");
 
+it.effect("a failure too old to continue does not reserve the next available account", () => {
+  let decision: TurnStartDecision = { _tag: "stay" };
+  const planner: AccountTurnPlanner["Service"] = {
+    ...stubPlanner({}).service,
+    planTurnStart: () => Effect.succeed(decision),
+  };
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const failed = yield* failWithUsageLimit;
+    yield* TestClock.adjust("25 hours");
+    decision = {
+      _tag: "wait",
+      wait: {
+        reason: "limit",
+        accountKey: mainKey,
+        until: DateTime.add(yield* DateTime.now, { seconds: 10 }),
+        canSpendKept: false,
+      },
+    };
+    const messageId = MessageId.make("message:after-limit");
+    yield* orchestrator.dispatch({
+      ...send,
+      commandId: CommandId.make("send:after-limit"),
+      messageId,
+    });
+    const projection = orchestrator.getThreadProjection(threadId);
+    assert.deepEqual((yield* projection).runs[1]?.accountWait, decision.wait);
+    yield* Layer.build(
+      UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(Scheduler.layer),
+        Layer.provide(ServerSettings.layerTest({ autoResumeLimitedThreads: false })),
+      ),
+    );
+    yield* TestClock.adjust("5 seconds");
+    decision = moveToSpare;
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual(
+      (yield* projection).runs.map((run) => [
+        run.userMessageId,
+        run.status,
+        run.providerInstanceId,
+      ]),
+      [
+        [failed.userMessageId, "failed", mainInstanceId],
+        [messageId, "starting", spareInstanceId],
+      ],
+    );
+  }).pipe(
+    Effect.provide(layerTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+  );
+});
+
 it.effect("a limited turn waits and continues ahead of an already queued message", () => {
   const wait = {
     reason: "limit",

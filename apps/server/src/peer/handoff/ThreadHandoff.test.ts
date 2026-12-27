@@ -437,7 +437,7 @@ const book: AccountPoolBook = {
   })),
 };
 
-const usageRoute = (keys: readonly AccountKey[]) =>
+const usageRoute = (environmentId: EnvironmentId, keys: readonly AccountKey[]) =>
   LinkUsageHttp.layer.pipe(
     Layer.provide(
       Layer.succeed(UsageFederation.UsageFederation, {
@@ -450,7 +450,7 @@ const usageRoute = (keys: readonly AccountKey[]) =>
             partial: false,
             answers: [
               {
-                environmentId: box.environmentId,
+                environmentId,
                 asOf,
                 status: { state: "ready", reason: null, lastIngestAt: null, otelReceiver: "off" },
                 body: {
@@ -618,7 +618,7 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
       tools,
       routes: Layer.merge(
         ServerHttp.layerAttachmentUploadRoute,
-        options.usage ? usageRoute(options.usage) : Layer.empty,
+        options.usage ? usageRoute(descriptor.environmentId, options.usage) : Layer.empty,
       ),
       config: layerConfig,
       databaseFile: databaseFile("auth"),
@@ -1600,6 +1600,109 @@ it.live.each([
         expect(thread.acceptedCrossings).toEqual(before.acceptedCrossings);
       }),
     ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("a move follows the replacement of the thread's recorded pool", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const replaced = {
+        ...book,
+        pools: book.pools.map((pool) =>
+          pool.id === custom
+            ? { ...pool, existence: { stamp, removed: true, replacedBy: personal } }
+            : pool,
+        ),
+      };
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured,
+        book: replaced,
+      });
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book: replaced });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      const move = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      if (move.state !== "departed") throw new Error("Move did not land");
+      const { thread } = yield* idle(b.orchestrator, move.threadId);
+      expect(thread.accountPool).toEqual({ poolId: personal, from: "thread" });
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("an older peer can confirm a lost import reply after its login changes", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const boxKeys = [login];
+      const laptopKeys = [login];
+      const a = yield* makeEnvironment(
+        descriptorOf("environment-laptop", "Laptop", { linkUsageRead: true }),
+        {
+          usage: laptopKeys,
+          root,
+          repo: laptopRepo,
+          captured,
+          book,
+          lostImportReplies: yield* Ref.make(2),
+        },
+      );
+      const b = yield* makeEnvironment(
+        descriptorOf("environment-box", "Box", { linkUsageRead: true }),
+        {
+          root,
+          repo: boxRepo,
+          captured,
+          usage: boxKeys,
+          book,
+          lostImportReplies: yield* Ref.make(2),
+        },
+      );
+      yield* link(a, b, "full-access");
+      yield* link(b, a, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      yield* a.handoff.start({ threadId, environmentId: box.environmentId }).pipe(Effect.flip);
+      const [landed] = yield* flakyThreadsOn(b);
+      expect(landed).toBeDefined();
+      yield* idle(b.orchestrator, landed!);
+      boxKeys[0] = work;
+      yield* a.handoff.settle(threadId);
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toMatchObject({
+        state: "departed",
+        threadId: landed,
+      });
+      expect(yield* flakyThreadsOn(b)).toEqual([landed]);
+
+      yield* b.threads.dispatch({
+        type: "thread.account-choice.set",
+        commandId: CommandId.make("choose-return-account"),
+        threadId: landed!,
+        poolId: personal,
+        choice: { _tag: "automatic" },
+      });
+      const lost = yield* b.handoff
+        .start({
+          threadId: landed!,
+          environmentId: laptop.environmentId,
+          projectId: ProjectId.make("project:laptop"),
+        })
+        .pipe(Effect.flip);
+      expect(lost.message).toContain("stopped answering");
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+      laptopKeys[0] = work;
+      yield* b.handoff.settle(landed!);
+      expect((yield* b.orchestrator.getThreadProjection(landed!)).thread.handoff).toMatchObject({
+        state: "departed",
+        threadId,
+      });
+      expect((yield* idle(a.orchestrator, threadId)).runs).toHaveLength(2);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live.each([

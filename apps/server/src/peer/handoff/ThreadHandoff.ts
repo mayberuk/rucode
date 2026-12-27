@@ -9,6 +9,7 @@ import {
   type OrchestratorMcpThreadImportInput,
   PEER_LINK_USAGE_READ_ROUTE,
   threadAccountChoice,
+  threadMoveMessageId,
   UsageMachineAnswer,
   ThreadHandoffError,
   type OrchestrationV2AppThread,
@@ -22,6 +23,8 @@ import {
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
@@ -312,20 +315,14 @@ const make = Effect.gen(function* () {
       (row) => row.environmentId === hereId && row.instanceId === instanceId,
     );
     const poolId = thread.accountPool?.poolId ?? binding?.poolId;
-    const pool = book?.pools.find((row) => row.id === poolId);
+    const resolve = book && poolResolver(book);
+    const pool = poolId == null ? undefined : resolve?.(poolId);
     if (peer.capabilities.threadAccountChoice !== true) {
       const update = new ThreadHandoffError({
         reason: "refused",
         message: `Update RuCode on ${peer.link.label} before moving this thread so it keeps its account choice.`,
       });
-      if (
-        sentAccount ||
-        choice._tag !== "automatic" ||
-        !book ||
-        !pool ||
-        pool.existence.removed ||
-        !pool.settings.owner
-      )
+      if (sentAccount || choice._tag !== "automatic" || !book || !pool || !pool.settings.owner)
         return yield* update;
       const key = yield* linkedLogin(peer, instanceId);
       const login = book.accounts.find((row) => row.key === key && !row.existence.removed);
@@ -336,12 +333,12 @@ const make = Effect.gen(function* () {
         planKind: login.owner === "personal" ? "individual" : "organization",
         organizationId: login.owner === "personal" ? null : login.owner.slice("org:".length),
       });
-      const legacy = book.pools.find((row) => row.id === oldKey && !row.existence.removed);
+      const legacy = resolve?.(oldKey);
       if (legacy?.provider !== pool.provider || legacy.settings.owner !== pool.settings.owner)
         return yield* update;
       return undefined;
     }
-    if (!pool || pool.existence.removed) {
+    if (!pool) {
       if (
         poolId == null &&
         !binding?.accountKey &&
@@ -787,6 +784,49 @@ const make = Effect.gen(function* () {
   });
 
   type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
+  const landedProject = Effect.fn("ThreadHandoff.landedProject")(
+    function* (
+      scope: McpInvocationContext.McpThreadInvocationScope,
+      environmentId: EnvironmentId,
+      source: OrchestratorMcpThreadImportInput["source"],
+    ) {
+      const id = yield* importedThreadId(crypto, source);
+      const read = yield* forwarding
+        .readThread(scope, environmentId, {
+          threadId: id,
+          limit: 1,
+          runLimit: 1,
+          maxCharsPerItem: 1,
+        })
+        .pipe(Effect.option);
+      if (Option.isSome(read) && read.value.thread.threadId === id)
+        return read.value.thread.projectId;
+      if (!isMovedThreadId(source.threadId)) return;
+      // An in-place return keeps the original thread id. Only its return message names this move.
+      const opening = threadMoveMessageId(source.threadId);
+      const sender = (yield* projections.getMessagesById(source.threadId, [opening])).get(
+        opening,
+      )?.linkedSender;
+      if (sender?.environmentId !== environmentId) return;
+      const messageId = MessageId.make(`${sender.threadId}:return:${source.handoffId}`);
+      const returned = yield* forwarding
+        .readThread(scope, environmentId, {
+          threadId: sender.threadId,
+          itemId: IdAllocator.derive.userTurnItem({ messageId }),
+          limit: 1,
+          runLimit: 1,
+          maxCharsPerItem: 1,
+        })
+        .pipe(Effect.option);
+      if (
+        Option.isSome(returned) &&
+        returned.value.items.some((item) => item.messageId === messageId)
+      )
+        return returned.value.thread.projectId;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
+
   // Subagent snapshot commits belong to a particular upload. Repacking can change their ids.
   interface Recovery {
     readonly handoffId: string;
@@ -813,7 +853,36 @@ const make = Effect.gen(function* () {
     if (uncertain) recovering.set(threadId, recovery);
     const scope = scopeFor(thread);
     let replaceBundle = false;
+    const source = { environmentId: hereId, threadId, handoffId: handoff.handoffId };
     const attempt = Effect.gen(function* () {
+      if (handoff.confirmingImport && !handoff.sentAccount && !replaceBundle) {
+        const project = yield* landedProject(scope, handoff.environmentId, source);
+        if (project !== undefined) {
+          // Let the importer verify the original link and project. A non-pending upload
+          // cannot create a thread if the one we just read has disappeared.
+          return yield* forwarding
+            .call(scope, ProjectToolkit.tools.t3_thread_import, handoff.environmentId, {
+              source,
+              ...(handoff.sentScratch === undefined
+                ? {
+                    projectId: handoff.projectId ?? project,
+                    bundle: {
+                      branch: null,
+                      tip: "confirm-only",
+                      snapshot: "confirm-only",
+                      attachmentId: "confirm-only",
+                    },
+                  }
+                : { scratch: "confirm-only" }),
+              title: thread.title,
+              modelSelection: thread.modelSelection,
+              runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
+              interactionMode: thread.interactionMode,
+              messages: [],
+            })
+            .pipe(Effect.mapError(fromRemote));
+        }
+      }
       const account = yield* accountForMove(thread, handoff);
       const projectId =
         handoff.sentScratch !== undefined
@@ -1001,11 +1070,7 @@ const make = Effect.gen(function* () {
             : "";
       const importArgs = {
         ...(account && { account }),
-        source: {
-          environmentId: hereId,
-          threadId,
-          handoffId: handoff.handoffId,
-        },
+        source,
         ...(scratch === undefined ? { projectId } : {}),
         title: thread.title,
         modelSelection: thread.modelSelection,

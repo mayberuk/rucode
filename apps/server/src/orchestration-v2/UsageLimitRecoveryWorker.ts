@@ -11,9 +11,11 @@ import {
 import { isSwitchingProvider } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type { AccountSwitchingSnapshot } from "../accounts/switching/AccountSwitchingState.ts";
 import { AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -70,6 +72,8 @@ const makeSweep = Effect.gen(function* () {
   // A continuation another account already took, or that the orchestrator declined, is not resent.
   const continued = new Set<string>();
   let waiting: ReadonlyArray<ThreadId> = [];
+  const waitUntil = new Map<ThreadId, number>();
+  let lastSnapshot: Omit<AccountSwitchingSnapshot, "readAt"> | undefined;
 
   const shouldContinue = Effect.fn("UsageLimitRecoveryWorker.shouldContinue")(function* (
     thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
@@ -129,11 +133,24 @@ const makeSweep = Effect.gen(function* () {
   });
 
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) =>
-      affectsLimitRecovery(event) ? due.invalidate : Effect.void,
-    ),
+    Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) => {
+      if (event.type === "provider-thread.updated") {
+        waitUntil.delete(event.threadId);
+        return Effect.void;
+      }
+      if (!affectsLimitRecovery(event)) return Effect.void;
+      // A child can inherit the pin of a thread that isn't itself waiting.
+      if (event.type === "thread.account-mode-updated") waitUntil.clear();
+      else if (event.threadId) waitUntil.delete(event.threadId);
+      return due.invalidate;
+    }),
   );
-  yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
+  yield* forkParked(
+    Stream.runForEach(settings.streamChanges, () => {
+      waitUntil.clear();
+      return due.invalidate;
+    }),
+  );
   const recoverLimits = Effect.fn("UsageLimitRecoveryWorker.recoverLimits")(function* (
     now: DateTime.Utc,
     nowMs: number,
@@ -226,10 +243,22 @@ const makeSweep = Effect.gen(function* () {
       // A limited run's continuation takes precedence over an ordinary message waiting behind it.
       yield* recoverLimits(now, nowMs, readVersion);
     }
-    // Sign-ins, pool readings and live session work can change before a stored reset
-    // without writing a thread event. Only the planner sees all three.
+    if (waiting.length === 0 || !planner.current) {
+      waitUntil.clear();
+      lastSnapshot = undefined;
+      return;
+    }
+    const snapshot = planner.current.waitSnapshot;
+    if (snapshot) {
+      const { readAt: _, ...current } = yield* snapshot;
+      if (!Equal.equals(lastSnapshot, current)) waitUntil.clear();
+      lastSnapshot = current;
+    }
     for (const threadId of waiting) {
-      yield* orchestrator.resumeAccountWait(threadId).pipe(
+      if ((waitUntil.get(threadId) ?? 0) > nowMs) continue;
+      // A concurrent thread or settings event deletes the entry while planning.
+      waitUntil.set(threadId, nowMs);
+      const wait = yield* orchestrator.resumeAccountWait(threadId).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestration-v2.limit-recovery.resume-wait-failed", {
             threadId,
@@ -237,6 +266,10 @@ const makeSweep = Effect.gen(function* () {
           }),
         ),
       );
+      if (!snapshot || !wait || !waitUntil.has(threadId)) continue;
+      // A live session or a repaired memory directory can change without an account event.
+      if (wait.reason === "backgroundWork" || wait.reason === "memoryUnavailable") continue;
+      waitUntil.set(threadId, wait.until ? DateTime.toEpochMillis(wait.until) : Infinity);
     }
   });
 });

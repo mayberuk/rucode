@@ -600,7 +600,9 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
-  readonly resumeAccountWait: (threadId: ThreadId) => Effect.Effect<void, OrchestratorV2Error>;
+  readonly resumeAccountWait: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2Run["accountWait"], OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -3284,6 +3286,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
         readonly accountWaitOnly?: boolean;
+        readonly afterLimitRecovery?: boolean;
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
@@ -3393,7 +3396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queueHeld === undefined &&
           Equal.equals(unheld.accountWait, accountDecision.wait)
         )
-          return;
+          return accountDecision.wait;
         yield* writeSystemEvents([
           ...(update ? [update] : []),
           {
@@ -3405,7 +3408,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...unheld, accountWait: accountDecision.wait },
           },
         ]);
-        return;
+        return accountDecision.wait;
       }
       const failedRun = latestExecutedRun(projection.runs);
       const endedRunId = options?.latestRunEnded === true ? failedRun?.id : options?.endedRunId;
@@ -3441,7 +3444,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun?.status === "failed" &&
         failedRun.providerInstanceId === projection.thread.providerInstanceId &&
         resolvedSelection.instanceId === failedRun.providerInstanceId &&
-        (accountSwitch || (recovery?.autoResume && recovery.runId === failedRun.id)) &&
+        ((accountSwitch && !options?.afterLimitRecovery) ||
+          (recovery?.autoResume && recovery.runId === failedRun.id)) &&
         latestRootProviderFailure(failedRun, projection.turnItems)?.class === "usage_limit" &&
         !projection.runs.some((run) => run.usageLimitContinuationOfRunId === failedRun.id) &&
         !projection.messages.some(
@@ -4390,8 +4394,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // A second pass starts the first run exempt from the provider failure hold.
   const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
     startNextQueuedRunOnce(...args).pipe(
-      Effect.flatMap((runLeftUnheld) =>
-        runLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
+      Effect.filterOrElse(
+        (result) => result !== true,
+        () => startNextQueuedRunOnce(args[0]),
       ),
     );
 
@@ -4855,14 +4860,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const resumeAccountWait = Effect.fn("Orchestrator.resumeAccountWait")(function* (
     threadId: ThreadId,
   ) {
-    yield* threadDispatch
-      .withLock(threadId, startNextQueuedRun(threadId, { accountWaitOnly: true }))
+    const result = yield* threadDispatch
+      .withLock(
+        threadId,
+        startNextQueuedRun(threadId, { accountWaitOnly: true, afterLimitRecovery: true }),
+      )
       .pipe(
         mapDispatchError({
           type: "queue.resume",
           commandId: CommandId.make(`command:system:resume-account-wait:${threadId}`),
         }),
       );
+    return typeof result === "object" ? result : undefined;
   });
 
   const resumeQueuedRuns = Effect.gen(function* () {
@@ -5402,6 +5411,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const planner = accountPlanner.current;
     if (
       planner?.checkCrossing &&
+      // Only planThreadCreate knows the new thread's default pool. Native imports skip it.
+      (command.type !== "thread.create" || command.importedNativeThread) &&
       (crossing ||
         (thread &&
           (poolId !== undefined || choice?._tag === "picked" || choice?._tag === "pinned")))
