@@ -104,10 +104,11 @@ export type RegistryChange =
       readonly runId?: RunId;
       readonly usedTokens: number | null;
       readonly turnStartedAt: IsoDateTime | null;
+      readonly promptCacheExpiresAt: string | null;
       readonly autoCompactThreshold?: number;
       readonly maxTokens?: number | null;
     }
-  | { readonly kind: "coordinator-run-ended"; readonly threadId: ThreadId; readonly runId: RunId }
+  | { readonly kind: "coordinator-run-stopped"; readonly threadId: ThreadId; readonly runId: RunId }
   | { readonly kind: "hold-ended"; readonly threadId: ThreadId }
   | { readonly kind: "record-changed"; readonly threadId: ThreadId };
 

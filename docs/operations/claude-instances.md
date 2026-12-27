@@ -40,7 +40,7 @@ On the default 400,000-token window, the Dec 9–19 baseline recorded median com
 
 - Launch driver threads with the `driver` instance selected. For a delegated task, set `target.providerInstanceId` to `driver` or `lean-worker` to select its instance explicitly. [Delegation target](../../apps/server/src/mcp/OrchestratorMcpService.ts#L1857)
 - Select `coordinator` as `providerInstanceId` when creating the coordinator profile. `CoordinatorService.create` uses that field as the thread's model selection instance and stores the profile as `coordinatorProfile`. [Coordinator creation](../../apps/server/src/coordinator/CoordinatorService.ts#L1300)
-- Rotation arms at 150,000 used tokens or 60% of the reported compaction threshold. It sends as soon as the running turn ends. At a 300,000 threshold, the percentage trigger is 180,000, so the fixed 150,000 is reached first. A handover the coordinator arms itself keeps its own timing, and goes at once at 250,000 used tokens or 85%. [Coordinator handover](../../apps/server/src/mcp/toolkits/coordinator/handover.ts#L616)
+- Rotation arms at 150,000 used tokens or 60% of the reported compaction threshold. It sends at cache lapse, with immediate sending at 180,000 used tokens or 85%. At a 300,000 threshold, the percentage triggers are 180,000 and 255,000, both before compaction. The fixed triggers are reached first if usage climbs through each threshold. [Coordinator handover](../../apps/server/src/mcp/toolkits/coordinator/handover.ts#L603)
 
 ## Verify after applying
 
