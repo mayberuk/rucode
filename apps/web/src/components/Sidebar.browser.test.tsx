@@ -81,6 +81,7 @@ import { overseeThread, releaseThread } from "../rpc/coordinator";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { toastManager } from "./ui/toast";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
@@ -143,7 +144,7 @@ const inbox = vi.hoisted(() => {
     readyCount: 0,
     overnightCount: 0,
     olderTotal: 0,
-    questions: [],
+    questions: [] as Array<unknown>,
     loading: [],
     problems: [],
     current: [],
@@ -3045,9 +3046,23 @@ describe("sidebar needs you", () => {
       failed: true,
       label: "Needs you 4+ Couldn't read every question",
     },
+    {
+      name: "with a decision behind a listed question in a list it could not refresh",
+      readyCount: 0,
+      failed: true,
+      decision: true,
+      label: "Needs you 4+ Couldn't read every question",
+    },
   ])("counts questions and waiting chats in one row above the list, $name", async (view) => {
     const web = project("web");
-    const asking = { ...threadShell(web.id, 0), hasPendingApprovals: true };
+    const shell = threadShell(web.id, 0);
+    const firstAskedAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
+    const openQuestions = [
+      { key: "listed", summary: "Which one?", kind: "needs-your-call" as const, firstAskedAt },
+    ];
+    const asking = view.decision
+      ? { ...shell, hasPendingUserInput: true, source: { ...shell.source, openQuestions } }
+      : { ...shell, hasPendingApprovals: true };
     using stack = new DisposableStack();
     vi.mocked(useProjects).mockReturnValue([web]);
     vi.mocked(useQuietThreadShells).mockReturnValue([asking, threadShell(web.id, 1)]);
@@ -3057,11 +3072,25 @@ describe("sidebar needs you", () => {
       readyCount: view.readyCount,
       overnightCount: view.overnightCount ?? 0,
       olderTotal: view.olderTotal ?? 0,
+      questions: view.decision
+        ? [
+            {
+              askKey: "listed",
+              environmentId: web.environmentId,
+              threads: [{ threadId: shell.id }],
+            },
+          ]
+        : [],
     };
+    if (view.decision) {
+      const key = scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id));
+      vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(new Set([key]));
+    }
     inbox.failed = inbox.incomplete = view.failed === true;
     stack.defer(() => {
       inbox.view = inbox.empty;
       inbox.failed = inbox.incomplete = false;
+      vi.mocked(useDispatchDecisionThreadKeys).mockReturnValue(new Set());
       vi.mocked(useProjects).mockRestore();
       vi.mocked(useQuietThreadShells).mockRestore();
     });
