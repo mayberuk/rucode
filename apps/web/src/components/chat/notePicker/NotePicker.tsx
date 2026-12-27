@@ -100,6 +100,8 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
   const pending = list.isPending || searching;
   const loading = pending && rows.length === 0 && error === null;
   const sections = notePickerSections(rows, { query, now });
+  // A bare "Today" under a named one reads as the same heading twice.
+  const namedToday = sections.some((section) => section.repository !== null);
   const visibleIds = sections.flatMap((section) => section.rows.map((row) => row.id));
   const available = new Map(rows.map((row) => [row.id, row.note]));
   const activeId =
@@ -172,9 +174,9 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
               <CommandGroupLabel>
                 {kind === "earlier"
                   ? gt({ context: "day header in the note picker" })`Earlier`
-                  : repository === null
+                  : repository === null && !namedToday
                     ? gt({ context: "day header in the notes list" })`Today`
-                    : gt`Today · ${{ repository }}`}
+                    : gt`Today · ${{ repository: repository ?? gt`No project` }}`}
               </CommandGroupLabel>
               {rows.map((row) => {
                 const checked = selection.has(row.id);

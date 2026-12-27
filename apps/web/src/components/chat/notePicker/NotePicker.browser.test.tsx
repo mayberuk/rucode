@@ -209,7 +209,7 @@ it.each([
   const groups = screen.getByRole("group").elements();
   expect(
     groups.map((group) => group.querySelector("[data-slot=command-group-label]")?.textContent),
-  ).toEqual(["Today · acme/widgets", "Today · mayberuk/rucode", "Today", "Earlier"]);
+  ).toEqual(["Today · acme/widgets", "Today · mayberuk/rucode", "Today · No project", "Earlier"]);
   expect(groups.map((group) => Array.from(group.querySelectorAll("[role=option]")))).toEqual(
     [
       ["Tighten the release checklist", "Review the release calendar"],

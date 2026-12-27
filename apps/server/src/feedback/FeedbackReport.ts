@@ -179,7 +179,6 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 note close",
   "t3 note read",
   "t3 note edit",
-  "t3 note comment",
   "t3 note reopen",
   "t3 note list",
   "t3 usage",
