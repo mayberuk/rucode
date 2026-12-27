@@ -296,9 +296,8 @@ it("--static runs no tests, and only the same files reuse its pass", () => {
   };
 
   expect(project.run("exec", ["--static"]).status).toBe(1);
-  const lint = stepsOf("--static");
-  expect(lint).toContain("check");
-  expect(lint).not.toContain("test");
+  const lint = ["check", "format", "knip"];
+  expect(stepsOf("--static").toSorted()).toEqual(lint);
   expect(stepsOf("--static")).toEqual([]);
   expect(stepsOf()).toEqual(["test"]);
 

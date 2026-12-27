@@ -449,6 +449,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     return { key: keyHash.digest("hex"), categories };
   });
   let snapshot = yield* inputSnapshot;
+  // Listed after the snapshot: a file added in between then changes the closing
+  // snapshot, so a pass that never checked it is not cached.
+  files = yield* listChangedFiles;
   const cachePath = inRoot("node_modules/.cache/check-changed.json");
   // A missing or unreadable cache is a miss, never a failure.
   const readCache = (file: string) =>
