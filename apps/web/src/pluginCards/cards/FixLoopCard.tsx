@@ -402,7 +402,7 @@ function FixLoopContent({
           </p>
         ) : null}
         {faults.map((fault, index) => (
-          <div key={fault.taskId} className="min-w-0 space-y-2">
+          <div key={fault.taskId} className={cn("min-w-0 space-y-2", index > 0 && "pt-2")}>
             {fault.task && (index > 0 || (moment === "fixed" && faults.length > 1)) ? (
               <Heading>{fault.task}</Heading>
             ) : null}
