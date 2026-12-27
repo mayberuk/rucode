@@ -87,7 +87,7 @@ it has taken. A row with neither shows nothing extra.
 
 A step with faults shows one card in the chat, with each fault and its tries. A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the fault; **fixed** means it did. The card also shows the step's progress and how long tries took.
 
-If the fixer cannot go on, it asks the coordinator first. **Asked the coordinator** means it is waiting for the coordinator. The coordinator may decide, have the driver take over, or pass the question to you; **The coordinator needs your pick** means it is your turn to answer on the card. **The driver is fixing it** means the driver has taken over, so you do not need to do anything. **The fixer stopped** means the driver must restart it before it can continue. **Fixed, but the step’s checks failed** means the fix was made but the step's checks did not pass; the driver acts next.
+If the fixer cannot go on, it asks the coordinator first. **Asked the coordinator** means it is waiting for the coordinator. The coordinator may decide, have the driver take over, or pass the question to you. When the card says **The coordinator needs your pick**, it shows the question below. Answer it alongside your other questions. **The driver is fixing it** means the driver has taken over, so you do not need to do anything. **The fixer stopped** means the driver must restart it before it can continue. **Fixed, but the step’s checks failed** means the fix was made but the step's checks did not pass; the driver acts next.
 
 Once a step is fixed and its checks have not failed, the card folds into one line, such as **Step 3 fixed on the second try · 12 min**. Open the line to see the tries.
 
@@ -106,4 +106,4 @@ instructions and whether the driver accepted them.
 
 ## On the phone
 
-The web app on a phone shows the same fault card. Tap to answer, open the coordinator chip, or expand the folded line. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.
+The web app on a phone shows the same fault card. You can read the question on the card and answer it alongside your other questions. Tap to open the coordinator chip or expand the folded line. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.

@@ -2,17 +2,12 @@ import "~/index.css";
 
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import {
-  AuthOrchestrationReadScope,
-  EnvironmentId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
-  QuestionInboxError,
   ThreadId,
   WS_METHODS,
   type DispatchFixLoop,
   type DispatchFixTry,
-  type QuestionAnswerInput,
-  type QuestionIdInput,
   type QuestionInboxItem,
   type QuestionInboxState,
 } from "@t3tools/contracts";
@@ -24,7 +19,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 
 import {
-  addSecondEnvironment,
   answerRpc,
   ENVIRONMENT_ID,
   installFakeDriver,
@@ -51,11 +45,6 @@ const askedAt = "2026-12-05T09:58:00Z";
 const now = "2026-12-05T10:00";
 const faultText = "x".repeat(200);
 const longTitle = "The page that opens when you choose a ticket from the list";
-const labels = [
-  "Try rewriting the smallest part that leaves the ticket on the wrong page",
-  "Have the driver update both the ticket and the page it returns to",
-  "Let the fixer update the other file that handles closing the ticket",
-] as const;
 const decision = { dir: "/repo", id: "fix-decision" };
 const path = (thread: ThreadId) => `/${environmentId}/${thread}`;
 await loadRoutes(path(threadId), path(planningId));
@@ -109,12 +98,12 @@ const question: QuestionInboxItem = {
   id: "question",
   source: "question",
   decision,
-  question: "What should happen when a ticket is closed?",
+  question: "What should happen to the page that opened the ticket when the ticket is closed?",
   initiative: null,
   options: [
-    { key: "try-again", label: labels[0] },
-    { key: "take-over", label: labels[1] },
-    { key: "widen", label: labels[2] },
+    { key: "try-again", label: "Try again" },
+    { key: "take-over", label: "Have the driver take over" },
+    { key: "widen", label: "Update the other file too" },
   ],
   protected: true,
   estimateUsd: null,
@@ -178,15 +167,6 @@ function setup(
     if (initial === "failed") return Stream.die("Could not read the question list");
     return states;
   });
-  const unexpected = (input: unknown): never => {
-    throw new Error(`Unexpected question action: ${JSON.stringify(input)}`);
-  };
-  const answer =
-    vi.fn<(input: QuestionAnswerInput) => Effect.Effect<void, QuestionInboxError>>(unexpected);
-  const undo =
-    vi.fn<(input: QuestionIdInput) => Effect.Effect<void, QuestionInboxError>>(unexpected);
-  const notNeeded =
-    vi.fn<(input: QuestionIdInput) => Effect.Effect<void, QuestionInboxError>>(unexpected);
   stack.use(
     installFakeEnvironment([
       {
@@ -206,9 +186,6 @@ function setup(
     ]),
   );
   stack.use(answerRpc(WS_METHODS.questionInboxSubscribe, subscribe));
-  stack.use(answerRpc(WS_METHODS.questionInboxAnswer, answer));
-  stack.use(answerRpc(WS_METHODS.questionInboxUndo, undo));
-  stack.use(answerRpc(WS_METHODS.questionInboxNotNeeded, notNeeded));
   stack.use(
     answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata, (input) => {
       expect(input).toEqual({ threadIds: [coordinatorId] });
@@ -217,9 +194,6 @@ function setup(
   );
 
   return {
-    answer,
-    undo,
-    notNeeded,
     subscribe,
     push: (state: QuestionInboxState) =>
       act(() => {
@@ -257,13 +231,7 @@ function runCard(fixLoop: DispatchFixLoop) {
   } as const;
 }
 
-function Timeline({
-  value,
-  environmentId,
-}: {
-  value: DispatchFixLoop;
-  environmentId: EnvironmentId;
-}) {
+function Timeline({ value }: { value: DispatchFixLoop }) {
   const [expanded, setExpanded] = useState(false);
   const card = runCard(value);
   return (
@@ -290,12 +258,12 @@ function Timeline({
   );
 }
 
-function card(value: DispatchFixLoop, timeline = false, environmentId = ENVIRONMENT_ID) {
+function card(value: DispatchFixLoop, timeline = false) {
   return (
     <AppAtomRegistryProvider>
       <div className="chat-content-lane px-3 pt-3">
         {timeline ? (
-          <Timeline value={value} environmentId={environmentId} />
+          <Timeline value={value} />
         ) : (
           <DispatchRunProgressCard
             card={runCard(value)}
@@ -476,127 +444,21 @@ it("opens the coordinator by touch with no question to answer", async () => {
   );
 });
 
-const commandInput = { id: question.id };
-const pending = { ...question, pending: { label: labels[0], until: "2026-12-05T10:00:30Z" } };
-
-it("offers the real answer buttons and Undo on a phone as the inbox changes", async () => {
+it("shows the coordinator’s question without answer buttons at phone width", async () => {
   await using _phone = await phone();
   using view = setup();
-  view.answer.mockImplementation((input) => {
-    expect(input).toEqual({ id: question.id, optionKey: "try-again" });
-    return Effect.void;
-  });
-  view.undo.mockImplementation((input) => {
-    expect(input).toEqual(commandInput);
-    return Effect.void;
-  });
-  view.notNeeded.mockImplementation((input) => {
-    expect(input).toEqual(commandInput);
-    return Effect.void;
-  });
   await using screen = await render(card(asked, true));
+  await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
   await view.push(inbox());
   await expect
-    .element(screen.getByText("The coordinator needs your pick", { exact: true }).first())
+    .element(screen.getByRole("heading", { name: "The coordinator needs your pick" }))
     .toBeVisible();
-  expect(
-    screen
-      .getByRole("button")
-      .elements()
-      .map((button) => button.textContent),
-  ).toEqual([...labels, "Not needed"]);
-  expect(screen.container.textContent).not.toMatch(/asked in 1 thread|Start with the ticket page/);
+  await expect.element(screen.getByText(question.question, { exact: true })).toBeVisible();
+  expect(screen.getByRole("button").elements()).toEqual([]);
+  expect(screen.getByRole("link").elements()).toEqual([]);
   checkFits(screen);
-  for (const label of labels) {
-    touchPoint(screen.getByRole("button", { name: label, exact: true }).element());
-  }
-  await tap(screen.getByRole("button", { name: labels[0] }).element());
-  await vi.waitFor(() => expect(view.answer).toHaveBeenCalledTimes(1));
-  await view.push(inbox([pending]));
-  const undo = screen.getByRole("button", { name: /^Undo/ });
-  await expect.element(undo).toHaveTextContent("Undo (30 s)");
-  await tap(undo.element());
-  await vi.waitFor(() => expect(view.undo).toHaveBeenCalledTimes(1));
-  await view.push(inbox());
-  const notNeeded = screen.getByRole("button", { name: "Not needed" });
-  await expect.element(notNeeded).toBeEnabled();
-  await tap(notNeeded.element());
-  await vi.waitFor(() => expect(view.notNeeded).toHaveBeenCalledTimes(1));
   await view.push(inbox([]));
   await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-  expect(screen.getByRole("button").elements()).toEqual([]);
-});
-
-it.each([
-  [
-    new QuestionInboxError({ reason: "refused", detail: "The decision changed." }),
-    "The decision changed.",
-  ],
-  [new QuestionInboxError({ reason: "closed" }), "This question is already closed"],
-  [new QuestionInboxError({ reason: "dp-missing" }), "dispatch is not installed"],
-  [new QuestionInboxError({ reason: "nowhere-to-answer" }), "Open the thread to answer"],
-  [new QuestionInboxError({ reason: "failed" }), "The answer wasn't recorded. Try again."],
-] as const)("keeps the question answerable after %s", async (error, label) => {
-  using view = setup(inbox());
-  view.answer.mockImplementation((input) => {
-    expect(input).toEqual({ id: question.id, optionKey: "try-again" });
-    return Effect.fail(error);
-  });
-  await using screen = await render(card(asked));
-  const button = screen.getByRole("button", { name: labels[0] });
-  await button.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(label);
-  await button.click();
-  await vi.waitFor(() => expect(view.answer).toHaveBeenCalledTimes(2));
-});
-
-it("keeps a protected question read-only when the environment refuses operation", async () => {
-  using _view = setup();
-  const readOnly = EnvironmentId.make("read-only-environment");
-  await using _connection = await addSecondEnvironment([], {
-    environmentId: readOnly,
-    label: "Read-only environment",
-    scopes: [AuthOrchestrationReadScope],
-    answers: {
-      [WS_METHODS.questionInboxSubscribe]: () =>
-        Stream.concat(Stream.succeed(inbox()), Stream.never),
-    },
-  });
-  await using screen = await render(card(asked, false, readOnly));
-  await expect.element(screen.getByText(question.question)).toBeVisible();
-  expect(screen.getByRole("button").elements()).toEqual([]);
-});
-
-it("shows a refusal if dispatch closes the Undo window before the tap arrives", async () => {
-  using view = setup(inbox([pending]));
-  view.undo.mockImplementation((input) => {
-    expect(input).toEqual(commandInput);
-    return Effect.fail(new QuestionInboxError({ reason: "too-late" }));
-  });
-  await using screen = await render(card(asked));
-  await screen.getByRole("button", { name: "Undo (30 s)" }).click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Too late to undo");
-  await view.push({ ...inbox([pending]), asOf: pending.pending.until });
-  await expect.element(screen.getByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
-});
-
-it("leaves the choices available when Not needed is refused", async () => {
-  using view = setup(inbox());
-  view.notNeeded.mockImplementation((input) => {
-    expect(input).toEqual(commandInput);
-    return Effect.fail(
-      new QuestionInboxError({ reason: "refused", detail: "This question is protected." }),
-    );
-  });
-  await using screen = await render(card(asked));
-  await screen.getByRole("button", { name: "Not needed" }).click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("This question is protected.");
-  expect(
-    screen
-      .getByRole("button")
-      .elements()
-      .map((button) => button.textContent),
-  ).toEqual([...labels, "Not needed"]);
 });
 
 it.each([

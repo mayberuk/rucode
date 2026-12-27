@@ -20,7 +20,6 @@ import {
 import { Fragment } from "react";
 
 import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
-import { QuestionRow } from "~/components/needsYou/QuestionRow";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
@@ -295,13 +294,7 @@ function FixLoopContent({
         ) : view.question !== null ? (
           <div className="min-w-0 border-t border-foreground/10 pt-2.5">
             <h3 className="font-medium text-foreground">{status}</h3>
-            <ul>
-              <QuestionRow
-                question={{ ...view.question, environmentId: threadRef.environmentId }}
-                environmentName={null}
-                inCard
-              />
-            </ul>
+            <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{view.question.question}</p>
           </div>
         ) : view.moment === "gate-failed" ||
           view.moment === "stopped" ||
