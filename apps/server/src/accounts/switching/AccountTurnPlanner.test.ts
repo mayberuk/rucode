@@ -1419,6 +1419,7 @@ it.effect.each([
     mode: { _tag: "pinned", accountKey: spareKey },
   },
   { name: "automatic", instance: mainInstance, mode: { _tag: "automatic" } },
+  { name: "automatic after a sign-out", instance: unboundInstance, mode: { _tag: "automatic" } },
   {
     name: "a return to Main",
     instance: spareInstance,
@@ -1452,9 +1453,9 @@ it.effect.each([
     reason: "outsidePool",
   },
   {
-    name: "any mode on an unbound thread",
+    name: "a pin on an unbound thread",
     instance: unboundInstance,
-    mode: { _tag: "automatic" },
+    mode: { _tag: "pinned", accountKey: spareKey },
     reason: "unboundThread",
   },
 ] satisfies ReadonlyArray<{
@@ -1895,20 +1896,143 @@ it.effect("an agent cannot supply a yes or spendKept", () =>
   ),
 );
 
-it.effect("a signed-out copy of a saved pool cannot fall through to the unbound provider", () =>
-  withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
-    Effect.gen(function* () {
-      const decision = yield* planner.planTurnStart({
-        ...turnWith({}),
-        run: turnRun({ modelSelection: selection(unboundInstance) }),
-      });
-      assert.deepEqual(decision, {
-        _tag: "wait",
-        wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
-      });
-    }),
-  ),
+const removedPoolBook = (changes: Partial<AccountPoolBook> = {}): AccountPoolBook => {
+  const base = bookOf();
+  return {
+    ...base,
+    pools: base.pools.map((pool) =>
+      pool.id === poolKey ? { ...pool, existence: { ...pool.existence, removed: true } } : pool,
+    ),
+    ...changes,
+  };
+};
+const spareSignedOut = {
+  ...registry(),
+  signIns: registry().signIns.filter((row) => row.accountKey === workKey),
+};
+
+it.effect.each([
+  { name: "moves to a pool account", input: {}, to: spareInstance },
+  {
+    name: "moves with pool switching off",
+    input: { book: bookOf(registry(), false) },
+    to: spareInstance,
+  },
+  {
+    name: "moves with machine switching off",
+    input: { machineSwitchOff: true },
+    to: spareInstance,
+  },
+  { name: "waits with no account signed in", input: { registry: spareSignedOut }, to: null },
+  { name: "waits with its pool removed too", input: { book: removedPoolBook() }, to: null },
+  {
+    name: "asks before a replacement pool of another owner",
+    input: {
+      book: removedPoolBook({
+        machineDefaults: [{ environmentId, provider: "codex", poolId: otherPoolKey, stamp }],
+      }),
+    },
+    to: null,
+    reason: "crossingNeedsYes" as const,
+  },
+  {
+    name: "waits on a provider the pool is not for",
+    input: {
+      providers: [{ instanceId: unboundInstance, driver: "opencode", enabled: true } as never],
+    },
+    to: null,
+  },
+])(
+  "a signed-out copy of a saved pool cannot fall through to the unbound provider: $name",
+  ({ input, to, reason }) =>
+    withPlanner(layerFor({ readings: mainLowWeek, ...input }), (planner) =>
+      Effect.gen(function* () {
+        const decision = yield* planner.planTurnStart({
+          ...turnWith({ accountChoice: { _tag: "automatic" } }),
+          run: turnRun({ modelSelection: selection(unboundInstance) }),
+        });
+        if (to === null) {
+          assert.deepEqual(decision, {
+            _tag: "wait",
+            wait: {
+              reason: reason ?? "signedOut",
+              accountKey: null,
+              until: null,
+              canSpendKept: false,
+            },
+          });
+          return;
+        }
+        if (decision._tag !== "move") return assert.fail(decision._tag);
+        assert.equal(decision.modelSelection.instanceId, spareInstance);
+        assert.include(decision.record, {
+          toAccountKey: spareKey,
+          cause: "signInLost",
+          method: "summaryHandoff",
+        });
+      }),
+    ),
 );
+
+it.effect.each([
+  { name: "runs in its account's other pool", own: true, expected: { _tag: "stay" as const } },
+  {
+    name: "waits when its account is in no pool",
+    own: false,
+    expected: {
+      _tag: "wait" as const,
+      wait: {
+        reason: "removedFromPool" as const,
+        accountKey: mainKey,
+        until: null,
+        canSpendKept: false,
+      },
+    },
+  },
+])("a thread whose pool was removed $name", ({ own, expected }) => {
+  const base = bookOf();
+  const next = AccountPoolKey.make("next");
+  const removed = removedPoolBook();
+  const book = own
+    ? {
+        ...removed,
+        pools: [...removed.pools, { ...base.pools.find((row) => row.id === poolKey)!, id: next }],
+        memberships: [
+          ...base.memberships,
+          { ...base.memberships.find((row) => row.accountKey === mainKey)!, poolId: next },
+        ],
+      }
+    : removed;
+  return withPlanner(layerFor({ book, readings: [] }), (planner) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* planner.planTurnStart(turnWith({ accountChoice: { _tag: "automatic" } })),
+        expected,
+      );
+    }),
+  );
+});
+
+it.effect("a removed account moves to its pool with machine switching off", () => {
+  const base = bookOf();
+  const gone = { ...existence, removed: true };
+  const book: AccountPoolBook = {
+    ...base,
+    accounts: base.accounts.map((row) => (row.key === mainKey ? { ...row, existence: gone } : row)),
+    memberships: base.memberships.map((row) =>
+      row.accountKey === mainKey ? { ...row, existence: { ...row.existence, ...gone } } : row,
+    ),
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek, machineSwitchOff: true }), (planner) =>
+    Effect.gen(function* () {
+      const decision = yield* planner.planTurnStart(
+        turnWith({ accountChoice: { _tag: "automatic" } }),
+      );
+      if (decision._tag !== "move") return assert.fail(decision._tag);
+      assert.equal(decision.modelSelection.instanceId, spareInstance);
+    }),
+  );
+});
 
 it.effect("the planner compares login owners across provider copies", () =>
   withPlanner(layerFor({ readings: [] }), (planner) =>

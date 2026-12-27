@@ -3,7 +3,7 @@ import {
   isCompactionCommandMessage,
   AccountPoolError,
   threadAccountChoice,
-  type AccountKey,
+  AccountKey,
   type AccountSignIn,
   type AccountSwitchCause,
   type PoolBookAccount,
@@ -783,8 +783,8 @@ const make = Effect.gen(function* () {
   )(function* (thread, mode, disabled) {
     const snapshot = yield* state.snapshot;
     const { account } = binding(snapshot, thread.modelSelection.instanceId);
-    if (!account) return yield* refusal("unboundThread", null);
     if (mode._tag === "automatic") return;
+    if (!account) return yield* refusal("unboundThread", null);
     const error = checkTarget(snapshot, account.provider, mode.accountKey, disabled);
     if (error) return yield* error;
     const pool = startedThreadPool(snapshot.book, thread, account.key);
@@ -833,27 +833,45 @@ const make = Effect.gen(function* () {
         : false;
     const snapshot = yield* state.snapshot;
     const { registry, book, readings } = snapshot;
-    const { account } = binding(snapshot, current);
-    if (!account)
-      return thread.thread.accountPool
-        ? {
-            _tag: "wait",
-            wait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
-          }
-        : { _tag: "stay" };
-    const accountPool = startedThreadPool(book, thread.thread, account.key);
-    if (!accountPool)
+    const { account: login } = binding(snapshot, current);
+    const accountPool = startedThreadPool(book, thread.thread, login?.key ?? null);
+    if (!login && !accountPool) return { _tag: "stay" };
+    const provider =
+      login?.provider ?? book.pools.find((p) => p.id === accountPool?.poolId)?.provider;
+    const driver = snapshot.providers.find((p) => p.instanceId === current)?.driver;
+    // No account has this key: a signed-out copy forgets whose it was.
+    const key = AccountKey.make(`signed-out:${current}`);
+    const stamp = { at: 0, by: registry.environmentId };
+    const existence = { removed: true, stamp };
+    const settings = { name: null, icon: "cloud", color: "#000000", stamp } as const;
+    const account: PoolBookAccount | undefined =
+      login ?? (provider && { key, provider, kind: "plan", owner: "unknown", existence, settings });
+    const resolve = poolResolver(book);
+    const live = accountPool && resolve(accountPool.poolId);
+    const saved = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const projectPools = resolveProjectSettings(saved, thread.thread.projectId).settings;
+    const fallback =
+      provider &&
+      resolveThreadPool({
+        book,
+        provider,
+        environmentId: registry.environmentId,
+        parentPoolId: login ? (primaryPools(book).get(login.key)?.id ?? null) : null,
+        projectPoolId: projectPools.accountPools?.[provider] ?? null,
+        thread: {},
+      });
+    const pool = live ?? (fallback && resolve(fallback.poolId));
+    if (!account || !accountPool || !pool || (!login && driver && driver !== provider))
       return {
         _tag: "wait",
         wait: {
-          reason: "removedFromPool",
-          accountKey: account.key,
+          reason: login ? "removedFromPool" : "signedOut",
+          accountKey: login?.key ?? null,
           until: null,
           canSpendKept: false,
         },
       };
-    const pool = poolResolver(book)(accountPool.poolId);
-    if (!pool || pool.provider !== account.provider)
+    if (pool.provider !== account.provider)
       return { _tag: "refuse", error: refusal("outsidePool", account) };
     const acceptedPool = thread.thread.acceptedCrossings?.findLast(
       (a) => a.target._tag === "pool" && a.target.poolId === pool.id,
@@ -911,9 +929,9 @@ const make = Effect.gen(function* () {
       ...available,
       provider: account.provider,
       parentPoolId: null,
-      projectPoolId: null,
+      projectPoolId: pool.id,
       thread: projected,
-      currentAccountKey: account.key,
+      currentAccountKey: login?.key ?? null,
       lastRunEndedAt: lastEnded?.completedAt ?? null,
       backgroundWork:
         input.backgroundWork ??
@@ -943,6 +961,7 @@ const make = Effect.gen(function* () {
     // As before pools, switching off moves a thread only to an account someone named.
     if (
       switchOff &&
+      !account.existence.removed &&
       choice._tag !== "pinned" &&
       !(plan._tag === "move" && (plan.cause === "picked" || plan.cause === "returnedAfterReset"))
     ) {
@@ -954,6 +973,8 @@ const make = Effect.gen(function* () {
     if (plan._tag === "wait") {
       if (
         plan.wait.reason === "crossingNeedsYes" &&
+        live &&
+        login &&
         !(choice._tag === "pinned" && choice.inheritedFrom)
       )
         return { ...assign, _tag: "refuse", error: refusal("crossingNotAccepted", account) };
@@ -977,7 +998,7 @@ const make = Effect.gen(function* () {
         wait: { reason: "signedOut", accountKey: account.key, until: null, canSpendKept: false },
       };
     const to = plan._tag === "move" ? plan.to.accountKey : account.key;
-    const moveCause = plan._tag === "move" ? (plan.cause ?? "poolChanged") : "signInLost";
+    const moveCause = plan._tag === "move" ? (plan.cause ?? "signInLost") : "signInLost";
     const cause = firstPick && moveCause === "pinned" ? "picked" : moveCause;
     const crossedOwner = book.accounts.find((a) => a.key === to)?.owner !== account.owner;
     const reading = readings.find((r) => r.accountKey === account.key);
