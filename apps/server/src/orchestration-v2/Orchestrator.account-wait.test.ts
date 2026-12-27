@@ -247,6 +247,49 @@ const recoveryWorker = UsageLimitRecoveryWorker.layer.pipe(
   Layer.provide(ServerSettings.layerTest()),
 );
 
+it.effect(
+  "moving a message ahead of an account wait lets it start first when an account returns",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, projection, decide, starts } = yield* setup;
+      yield* orchestrator.dispatch(send);
+      yield* orchestrator.dispatch(later);
+      const [first, second] = (yield* projection).runs;
+      yield* orchestrator.dispatch({
+        type: "queued-run.reorder",
+        commandId: CommandId.make("move:later"),
+        threadId,
+        runId: second!.id,
+        beforeRunId: first!.id,
+      });
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [
+          run.userMessageId,
+          run.queuePosition,
+          run.accountWait,
+        ]),
+        [
+          [send.messageId, 2, wait],
+          [later.messageId, 1, undefined],
+        ],
+      );
+      decide({ _tag: "stay" });
+      yield* Layer.build(recoveryWorker);
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(yield* starts(second!), [
+        { type: "provider-turn.start", runId: second!.id },
+      ]);
+      assert.deepEqual(yield* starts(first!), []);
+      assert.deepEqual(
+        (yield* projection).runs.map((run) => [run.userMessageId, run.status]),
+        [
+          [send.messageId, "queued"],
+          [later.messageId, "starting"],
+        ],
+      );
+    }).pipe(provide),
+);
+
 it.effect("a new runtime rediscovers the wait from storage and starts exactly at reset", () =>
   Effect.gen(function* () {
     const database = Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient);

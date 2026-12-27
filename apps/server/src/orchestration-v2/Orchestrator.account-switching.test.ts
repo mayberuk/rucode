@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   AccountSwitchRefusedError,
@@ -31,6 +32,8 @@ import {
   type TurnStartInput,
 } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -38,6 +41,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const nativeSwitch = vi.hoisted(() => ({ codex: false }));
@@ -194,10 +198,9 @@ interface StubPlanner {
 const stubPlanner = (options: {
   readonly turnStarts?: ReadonlyArray<TurnStartDecision>;
   readonly create?: Effect.Effect<ModelSelection, AccountSwitchRefusedError>;
-  readonly pick?: (input: {
-    readonly modelSelection: ModelSelection;
-    readonly accountMode: ThreadAccountMode | undefined;
-  }) => ModelSelection;
+  readonly pick?: (
+    input: Parameters<AccountTurnPlanner["Service"]["planThreadCreate"]>[0],
+  ) => ModelSelection;
   readonly validate?: Effect.Effect<void, AccountSwitchRefusedError>;
 }): StubPlanner => {
   const turnStarts: Array<TurnStartInput> = [];
@@ -549,28 +552,35 @@ it.effect(
   },
 );
 
-it.effect("a new thread starts on the instance the planner picks", () => {
-  const planner = stubPlanner({ create: Effect.succeed(spareSelection) });
+it.effect("a new thread starts on the instance picked from its selected pool", () => {
+  const poolId = AccountPoolKey.make("pool:work");
+  const planner = stubPlanner({
+    pick: (input) => (input.poolId === poolId ? spareSelection : mainSelection),
+  });
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch(create({ _tag: "automatic" }));
+    yield* orchestrator.dispatch({ ...create({ _tag: "automatic" }), poolId });
     const shell = yield* orchestrator.getThreadShell(threadId);
+    assert.deepEqual(shell?.accountPool, { poolId, from: "thread" });
     assert.deepEqual(shell?.modelSelection, spareSelection);
     assert.deepEqual(shell?.accountMode, { _tag: "automatic" });
   }).pipe(withPlanner(planner));
 });
 
-it.effect("a delegated child starts on the instance the planner picks", () => {
+it.effect("a delegated child starts on the instance picked from its parent's pool", () => {
+  const poolId = AccountPoolKey.make("pool:work");
   const planner = stubPlanner({
     pick: (input) =>
-      input.accountMode === undefined && input.modelSelection.instanceId === mainInstanceId
+      input.parentPoolId === poolId &&
+      input.accountMode === undefined &&
+      input.modelSelection.instanceId === mainInstanceId
         ? spareSelection
         : input.modelSelection,
   });
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    yield* orchestrator.dispatch(create({ _tag: "pinned", accountKey: mainKey }));
+    yield* orchestrator.dispatch({ ...create({ _tag: "pinned", accountKey: mainKey }), poolId });
     yield* orchestrator.dispatch(send);
     const parentRun = (yield* projections.getThreadProjection(threadId)).runs[0]!;
     yield* orchestrator.dispatch({
@@ -589,6 +599,8 @@ it.effect("a delegated child starts on the instance the planner picks", () => {
     const parent = yield* projections.getThreadProjection(threadId);
     const task = parent.subagents[0]!;
     const child = yield* projections.getThreadProjection(task.childThreadId!);
+    assert.deepEqual(parent.thread.accountPool, { poolId, from: "thread" });
+    assert.deepEqual(child.thread.accountPool, { poolId, from: "parent" });
     assert.deepEqual(parent.thread.modelSelection, mainSelection);
     assert.deepEqual(child.thread.modelSelection, spareSelection);
     assert.strictEqual(child.thread.providerInstanceId, spareInstanceId);
@@ -1000,7 +1012,7 @@ it.effect(
     const planner = stubPlanner({
       turnStarts: [
         { _tag: "stay" },
-        { ...moveToSpare, record: { ...switchRecord, provider: "claudeAgent" } },
+        { ...moveToSpare, record: { ...switchRecord, provider: "claudeAgent" } as const },
       ],
     });
     return Effect.gen(function* () {
@@ -1175,7 +1187,9 @@ const limitContinuation = {
 const failRun = Effect.fn(function* (failureClass: "usage_limit" | "provider_error") {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+  const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+    (candidate) => candidate.status === "starting",
+  )!;
   const now = yield* DateTime.now;
   yield* projections.apply({
     id: EventId.make(`event:limit-cross-account:error:${run.id}`),
@@ -1218,6 +1232,78 @@ const failRun = Effect.fn(function* (failureClass: "usage_limit" | "provider_err
 
 const failWithUsageLimit = failRun("usage_limit");
 
+it.effect("a limited turn waits and continues ahead of an already queued message", () => {
+  const wait = {
+    reason: "limit",
+    accountKey: mainKey,
+    until: DateTime.makeUnsafe(10_000),
+    canSpendKept: false,
+  } as const;
+  let decision: TurnStartDecision = { _tag: "stay" };
+  const planner: AccountTurnPlanner["Service"] = {
+    ...stubPlanner({}).service,
+    planTurnStart: () => Effect.succeed(decision),
+  };
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projection = orchestrator.getThreadProjection(threadId);
+    yield* orchestrator.dispatch(create());
+    yield* orchestrator.dispatch(send);
+    const later = MessageId.make("message:later");
+    yield* orchestrator.dispatch({
+      ...send,
+      commandId: CommandId.make("send:later"),
+      messageId: later,
+      text: "Do this next",
+      dispatchMode: { type: "queue_after_active" },
+    });
+    const failed = yield* failWithUsageLimit;
+    const queued = (yield* projection).runs.find((run) => run.userMessageId === later);
+    assert.isDefined(queued);
+    assert.strictEqual(queued.status, "queued");
+    decision = {
+      _tag: "wait",
+      wait,
+      assignPool: { poolId: switchRecord.poolKey, from: "account" },
+    };
+    yield* Layer.build(
+      UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(Scheduler.layer),
+        Layer.provide(ServerSettings.layerTest({ accountSwitching: { automatic: false } })),
+      ),
+    );
+    yield* TestClock.adjust("5 seconds");
+    const waiting = yield* projection;
+    const continuation = waiting.runs.find(
+      (run) => run.usageLimitContinuationOfRunId === failed.id,
+    );
+    assert.isDefined(continuation);
+    assert.deepEqual(continuation.accountWait, wait);
+    assert.isUndefined(continuation.queueHeld);
+    assert.deepEqual(
+      waiting.runs.map((run) => [run.id, run.status, run.queuePosition]),
+      [
+        [failed.id, "failed", null],
+        [queued.id, "queued", 2],
+        [continuation.id, "queued", 1],
+      ],
+    );
+    decision = { _tag: "stay" };
+    yield* TestClock.adjust("5 seconds");
+    assert.deepEqual(
+      (yield* projection).runs.map((run) => [run.id, run.status, run.accountWait]),
+      [
+        [failed.id, "failed", undefined],
+        [queued.id, "queued", undefined],
+        [continuation.id, "starting", undefined],
+      ],
+    );
+  }).pipe(
+    Effect.provide(layerTest),
+    Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
+  );
+});
+
 it.effect("a second limit queues the continuation and a later retry resumes the same run", () => {
   const wait = {
     reason: "limit",
@@ -1228,7 +1314,10 @@ it.effect("a second limit queues the continuation and a later retry resumes the 
   const planner = stubPlanner({
     turnStarts: [
       { _tag: "stay" },
-      { ...moveToSpare, record: { ...switchRecord, reason: "limited", cause: "limitedMidTurn" } },
+      {
+        ...moveToSpare,
+        record: { ...switchRecord, reason: "limited", cause: "limitedMidTurn" } as const,
+      },
       { _tag: "wait", wait },
       { _tag: "stay" },
     ],
