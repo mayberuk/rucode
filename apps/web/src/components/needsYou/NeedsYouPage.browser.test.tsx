@@ -870,6 +870,8 @@ describe("ready to try", () => {
     await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
     await expect.element(sidebarRow("Ready to try 1")).toHaveAttribute("data-active", "true");
     await expect.element(sidebarRow("Needs you 1")).not.toHaveAttribute("data-active", "true");
+    await expect.element(sidebarRow("Ready to try 1")).toHaveAttribute("aria-current", "page");
+    await expect.element(sidebarRow("Needs you 1")).not.toHaveAttribute("aria-current");
 
     await userEvent.click(sidebarRow("Needs you 1"));
     await expect.element(heading("Needs you")).toBeVisible();

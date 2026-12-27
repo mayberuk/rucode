@@ -28,7 +28,7 @@ export function SidebarNeedsYou() {
         <SidebarMenuButton
           isActive={place === "needs-you"}
           aria-label={label.filter((part) => part !== null).join(" ")}
-          render={<Link to="/needs-you" />}
+          render={<Link to="/needs-you" activeOptions={{ includeHash: true }} />}
           onClick={uncoverPage}
         >
           <CircleHelpIcon aria-hidden />
@@ -48,7 +48,9 @@ export function SidebarNeedsYou() {
           <SidebarMenuButton
             isActive={place === "ready"}
             aria-label={[gt`Ready to try`, view.readyCount || null].filter(Boolean).join(" ")}
-            render={<Link to="/needs-you" hash={READY_HASH} />}
+            render={
+              <Link to="/needs-you" hash={READY_HASH} activeOptions={{ includeHash: true }} />
+            }
             onClick={uncoverPage}
           >
             <CircleCheckIcon aria-hidden />
