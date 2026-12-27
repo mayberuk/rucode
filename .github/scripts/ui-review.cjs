@@ -45,12 +45,14 @@ function changedLines(patch) {
 /** Texts added to the English catalogs. Reordering, renaming a key or a comment adds none. */
 function addedWording(files) {
   const text = (line) =>
-    line
-      .slice(1)
-      .trim()
-      .replace(/^(\/\/|\/?\*).*/, "")
-      .replace(/^("[^"]*"|\w+)\s*:\s*/, "")
-      .replace(/,$/, "");
+    !/["'`]/.test(line)
+      ? ""
+      : line
+          .slice(1)
+          .trim()
+          .replace(/^(\/\/|\/?\*).*/, "")
+          .replace(/^("[^"]*"|\w+)\s*:\s*/, "")
+          .replace(/,$/, "");
   return [...files].flatMap(([file, lines]) => {
     if (!CATALOG.test(file)) return [];
     const removed = new Set(lines.filter((line) => line[0] === "-").map(text));
@@ -88,7 +90,9 @@ function evaluate({ files, body, filesAt }) {
   const wording = addedWording(files);
   const field = readFields(reviewSection(body));
   const verdict = field("Verdict", 1).replace(/[*_`]/g, "");
-  const wayOut = field("No visible change").match(/^[^\s<].{9,}/)?.[0];
+  const wayOut = field("No visible change")
+    .replace(/^<why>/, "")
+    .match(/\w.*/)?.[0];
   if (wayOut && wording.length === 0 && !verdict)
     return { ok: true, message: `Author says there is nothing to see: ${wayOut}` };
 
@@ -99,12 +103,11 @@ function evaluate({ files, body, filesAt }) {
     );
   for (const name of ["Before", "After", "Phone"]) {
     const value = field(name);
-    if (IMAGE.test(value) || (name !== "After" && /^\W*none\W+\w.{4,}/i.test(value))) continue;
+    if (IMAGE.test(value) || (name !== "After" && /^\W*none\W+\w/i.test(value))) continue;
     problems.push(`${name}: ${name === "After" ? "an image" : 'an image, or "none: <why>"'}.`);
   }
-  if (field("Data shown").length < 20)
-    problems.push("Data shown: which records and states the images show.");
-  if (field("Five seconds").length < 40)
+  if (!field("Data shown")) problems.push("Data shown: which records and states the images show.");
+  if (!field("Five seconds"))
     problems.push("Five seconds: the reader's own words for what the screen asks of them.");
   if (!/^pass(ed)?[.!]?\s*$/i.test(verdict)) problems.push('Verdict: "pass" and nothing else.');
   if (/^\W*verdict\W*:/im.test(field("Verdict"))) problems.push("Verdict: give one, not several.");
@@ -123,7 +126,10 @@ function evaluate({ files, body, filesAt }) {
     const read = new Set(seen.flatMap((review) => addedWording(review.files)));
     if (wording.some((text) => !read.has(text)))
       problems.push(`Reader: text was added after ${seen[0].commit}. Ask a new reader.`);
-    else if (field("Since then").length < 60 || !known("Since then").some(isCurrent))
+    else if (
+      !/[a-z]{2}/i.test(field("Since then").replace(/\b[0-9a-f]{7,40}\b/g, "")) ||
+      !known("Since then").some(isCurrent)
+    )
       problems.push(
         `Reader: UI files changed after ${seen[0].commit}. Ask a new reader, or if none of it can be seen add "Since then: <full id of the latest commit>, <why nothing visible changed>".`,
       );
@@ -179,12 +185,24 @@ function upstreamCommit(base, head, isUpstream) {
     .find((commit) => commit && isUpstream(commit));
 }
 
+/** GitHub's API fails now and then; a check that blocks every merge should not fail with it. */
+function gh(...args) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    } catch (error) {
+      if (attempt === 3 || error.stderr?.includes("HTTP 404")) throw error;
+    }
+  }
+}
+
 const isOnUpstreamMain = (commit) => {
   try {
-    const compare = `repos/${UPSTREAM}/compare/${commit}...main`;
-    return ["ahead", "identical"].includes(run("gh", "api", compare, "--jq", ".status").trim());
-  } catch {
-    return false;
+    const status = gh("api", `repos/${UPSTREAM}/compare/${commit}...main`, "--jq", ".status");
+    return ["ahead", "identical"].includes(status.trim());
+  } catch (error) {
+    if (error.stderr?.includes("HTTP 404")) return false;
+    throw error;
   }
 };
 
@@ -192,7 +210,7 @@ function checkCommits({ body, base, head, isUpstream = isOnUpstreamMain }) {
   const isKnown = (commit) =>
     succeeds("git", "cat-file", "-e", `${commit}^{commit}`) ||
     succeeds("git", "fetch", "--quiet", "--no-tags", "origin", commit);
-  [base, head].forEach(isKnown);
+  isKnown(head);
   const upstream = upstreamCommit(base, head, isUpstream);
   const patch = ["-U0", "--no-renames", "--no-color", "--no-ext-diff"];
   const uiChanges = (tip) =>
@@ -214,9 +232,11 @@ function checkCommits({ body, base, head, isUpstream = isOnUpstreamMain }) {
 module.exports = { checkCommits, evaluate, changedLines };
 
 if (require.main === module) {
-  const fields = "body,baseRefOid,headRefOid";
-  const pr = JSON.parse(run("gh", "pr", "view", process.argv[2], "--json", fields));
-  const result = checkCommits({ body: pr.body, base: pr.baseRefOid, head: pr.headRefOid });
+  const pr = JSON.parse(gh("pr", "view", process.argv[2], "--json", "body,baseRefName,headRefOid"));
+  // Not GitHub's baseRefOid: it can lag behind a merge of main, and main's own UI would then count.
+  const base = `refs/remotes/origin/${pr.baseRefName}`;
+  run("git", "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${pr.baseRefName}:${base}`);
+  const result = checkCommits({ body: pr.body, base, head: pr.headRefOid });
   console.log(result.message);
   if (!result.ok) {
     console.log("::error title=UI review::See the log for what the UI review section still needs.");

@@ -29,12 +29,16 @@ jobs:
         run: |
           # The current head: rerunning an older commit's CI would cancel the newer run.
           head=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
-          latest=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
-            --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"')
-          read -r run status <<< "$latest"
+          run=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
+            --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || exit 0
+          state=$(gh run view "$run" --json status,jobs \
+            --jq '"\(.status) \(.jobs[] | select(.name == "Check") | "\(.databaseId) \(.status)")"')
+          read -r status job check <<< "$state"
           if [ "$status" != completed ]; then
-            echo "CI has not finished, so Check will read the new text itself."
-            exit 0
+            case "$check" in
+              in_progress | completed) gh run watch "$run" > /dev/null ;;
+              *) echo "Check has not started, so it will read the new text itself." && exit 0 ;;
+            esac
           fi
-          job=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "Check") | .databaseId')
           gh run rerun --job "$job"

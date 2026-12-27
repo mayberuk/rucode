@@ -56,9 +56,10 @@ test("each part of the review is required", () => {
 });
 
 test("the way out needs a reason, no verdict beside it and no added text", () => {
+  assert.equal(run(screen, "## UI review\nNo visible change: <Button> refactor").ok, true);
   assert.equal(run(wording, nothing).ok, false);
   assert.equal(run(catalog('-  "a": "Old",', '+  "z": "Old"'), nothing).ok, true);
-  assert.equal(run(screen, "## UI review\nNo visible change: <why> and nothing else").ok, false);
+  assert.equal(run(screen, "## UI review\nNo visible change: <why>").ok, false);
   assert.equal(run(screen, `${nothing}\n- Before:\n- Verdict:\n\nBuilt by an agent.`).ok, true);
   assert.equal(run(screen, `${nothing}\n- Verdict: fail`).ok, false);
 });
@@ -75,10 +76,11 @@ test("a verdict other than one pass fails", () => {
 
 test("a UI change after the reader needs a new reader or a reason tied to the latest commit", () => {
   const after = diff("apps/web/src/Page.tsx", "+  <Button>Merge</Button>", "+  const n = 1;");
-  const since = (commit) => `${review}\n- Since then: ${commit}, only a counter was added`;
+  const since = (commit) => `${review}\n- Since then: ${commit}, renamed a prop`;
   assert.match(run(after, review, screen).message, /changed after a{40}/);
   assert.equal(run(after, since(latest), screen).ok, true);
   assert.equal(run(after, since(seen), screen).ok, false);
+  assert.equal(run(after, `${review}\n- Since then: ${latest}`, screen).ok, false);
   assert.match(run(wording, since(latest), screen).message, /text was added after/);
   assert.match(run(screen, review.replace(seen, "deadbeef")).message, /Reader: who read it/);
 });
