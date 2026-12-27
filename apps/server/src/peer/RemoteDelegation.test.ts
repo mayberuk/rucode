@@ -98,11 +98,11 @@ import * as RemoteDelegation from "./RemoteDelegation.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
-/** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const boxWithPools = descriptorOf("environment-box", "Box", {
   runScopedThreadWait: true,
   threadAccountChoice: true,
 });
+/** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const olderBox = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
 const instanceId = ProviderInstanceId.make("codex");
