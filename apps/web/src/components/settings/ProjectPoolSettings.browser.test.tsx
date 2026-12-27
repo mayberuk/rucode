@@ -30,6 +30,7 @@ import {
   installFakeEnvironment,
   PROJECT_ID,
 } from "../../../test/fakeEnvironment";
+import { coarsePointer } from "./accountPools/testkit/phone";
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
@@ -97,12 +98,7 @@ it("saves just this project's provider override and removes it through Same as m
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
   };
   const devTools = cdp();
-  await devTools.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-  await using _touch = {
-    [Symbol.asyncDispose]: async () => {
-      await devTools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    },
-  };
+  using _touch = coarsePointer();
   const tap = async (element: Element) => {
     element.scrollIntoView({ block: "center", behavior: "instant" });
     const rect = element.getBoundingClientRect();
@@ -139,7 +135,7 @@ it("saves just this project's provider override and removes it through Same as m
   await using app = await openApp(projectPath);
   const claudePool = app.getByRole("combobox", { name: "Claude pool" });
   await expect.element(claudePool).toBeEnabled();
-  expect([window.innerWidth, window.innerHeight, navigator.maxTouchPoints]).toEqual([390, 844, 1]);
+  expect([window.innerWidth, window.innerHeight]).toEqual([390, 844]);
   await tap(claudePool.element());
   const option = page.getByRole("option", { name: longName, exact: true });
   await expect.element(option).toBeVisible();

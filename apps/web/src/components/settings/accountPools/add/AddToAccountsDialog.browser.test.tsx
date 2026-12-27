@@ -32,6 +32,7 @@ import {
   installFakeEnvironment,
 } from "../../../../../test/fakeEnvironment";
 import { act, render } from "../../../../../test/render";
+import { coarsePointer } from "../testkit/phone";
 
 await installFakeDriver();
 const { AddToAccountsDialog } = await import("./AddToAccountsDialog");
@@ -367,13 +368,13 @@ async function start(machines: string[]) {
 
 async function emulateTouch() {
   const session = cdp();
-  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  const pointer = coarsePointer();
   await session.send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
   return {
     async [Symbol.asyncDispose]() {
-      await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      pointer[Symbol.dispose]();
       await session.send("Emulation.setEmulatedMedia", { features: [] });
     },
   };

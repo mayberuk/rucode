@@ -1,13 +1,42 @@
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { cdp, page, type Locator } from "vite-plus/test/browser";
 
+// Not CDP touch emulation: turning that off leaves the shared page with no pointer at all, and
+// hover then fails in every test file that runs after it.
+export function coarsePointer(): Disposable {
+  const coarse = /\((?:any-)?pointer: coarse\)/g;
+  const forced = (query: string) => query.replace(coarse, "(min-width: 0px)");
+  const restore: Array<() => void> = [];
+  const visit = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule) {
+        const query = rule.media.mediaText;
+        if (forced(query) !== query) {
+          rule.media.mediaText = forced(query);
+          restore.push(() => (rule.media.mediaText = query));
+        }
+      }
+      if ("cssRules" in rule) visit(rule.cssRules as CSSRuleList);
+    }
+  };
+  for (const sheet of document.styleSheets) visit(sheet.cssRules);
+  const matchMedia = window.matchMedia.bind(window);
+  const spy = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementation((query) => matchMedia(forced(query)));
+  return {
+    [Symbol.dispose]() {
+      spy.mockRestore();
+      restore.forEach((undo) => undo());
+    },
+  };
+}
 export async function phone(): Promise<AsyncDisposable> {
   await page.viewport(390, 844);
-  const session = cdp();
-  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const pointer = coarsePointer();
   return {
     async [Symbol.asyncDispose]() {
-      await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      pointer[Symbol.dispose]();
       await page.viewport(1280, 800);
     },
   };

@@ -33,11 +33,12 @@ import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { coarsePointer } from "../settings/accountPools/testkit/phone";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { accountPools } from "../../state/accountPools";
 import { accountEnvironment } from "../../state/accounts";
@@ -1892,8 +1893,7 @@ it("disables Add account where the session cannot manage accounts", async () => 
 it("shows the Add dialog on a touch phone without sideways scrolling", async () => {
   const size = { width: globalThis.innerWidth, height: globalThis.innerHeight };
   await page.viewport(390, 844);
-  const session = cdp();
-  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  using _touch = coarsePointer();
   try {
     setupNoPools();
     await using screen = await renderView();
@@ -1906,7 +1906,6 @@ it("shows the Add dialog on a touch phone without sideways scrolling", async () 
     await expect.poll(() => popup.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     await expect.poll(() => popup.getBoundingClientRect().right).toBeLessThanOrEqual(390);
   } finally {
-    await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await page.viewport(size.width, size.height);
   }
 });
