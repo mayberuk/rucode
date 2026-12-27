@@ -27,7 +27,7 @@ Someone who didn't build it answers these from the pictures. One "no" and it isn
 6. **Does the eye land on the right thing?** The most important fact is seen first. Weight and colour go to it and little else.
 7. **Was it made by the same hand?** Beside a picture of the nearest existing screen at the same size, spacing, type, density and icons match. It sits where a person would look for it, next to what it's about.
 8. **Does it hold with real data?** Take the longest and worst records the program really writes, not tidy samples. Include the first state, before anything is set up, plus none, one, many, loading and failed.
-9. **Is it finished everywhere?** T3 Chat dark and light and one other theme, at desktop width and at 390 px. Keyboard, focus and contrast meet the accessibility section of PRODUCT.md.
+9. **Is it finished everywhere?** Look at T3 Chat dark and light and one other theme, at desktop width and at 390 px; colours come out right in every built-in theme. Keyboard, focus and contrast meet the accessibility section of PRODUCT.md.
 10. **Is it worth showing?** The idea was thought about, and nothing looks generic or AI-made (see the anti-references in [PRODUCT.md](../../PRODUCT.md)).
 
 ```text
@@ -47,9 +47,11 @@ Someone who didn't build it answers these from the pictures. One "no" and it isn
 
 ## What a pull request shows
 
-The `UI Review` job, part of the required `Check`, reads the **UI review** section of the PR text. It needs before, after and phone images, the data they show, the reader's five-second answer and the commit the reader saw. Changing what the UI draws after that commit makes the review stale; a merge of main or an edit that touches only logic does not. A change with nothing to see says `No visible change: <why>` there instead; new wording always needs the review. The job reads the text when it runs, so after editing the text run it again with `gh run rerun <run id> --failed`.
+The required `Check` reads the **UI review** section of the PR text. It needs before, after and phone images, the data they show, the reader's five-second answer and the commit the reader saw. Changing what the UI draws after that commit makes the review stale. A change with nothing to see says `No visible change: <why>` there instead; new wording always needs the review. Editing the text makes `Check` read it again.
 
-The job checks that the review happened, not that the screen is good, and it never sees a mock. Those rest on the steps above. The images are public: keep the shape and length of the real records and change every name.
+The images are public. Keep the shape and length of the real records, and replace every name, prompt, path, address, credential and other private value.
+
+`Check` proves that a review was recorded, not that the screen is good, and it never sees a mock. It reads files and changed lines by their shape, so it can miss a screen changed from a plain `.ts` file, a condition computed elsewhere, or words that come from the server or another program, and it can ask for a new look after an edit nobody can see. Those rest on the steps above: when what a person sees changed, ask a new reader even if `Check` is green.
 
 ## Who wins
 

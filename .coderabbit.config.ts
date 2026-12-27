@@ -126,7 +126,7 @@ const DOC_RULES = [
   },
   {
     files: "docs/internals/19_ui-bar.md",
-    applyTo: "apps/*/src/**/*.{tsx,css}",
+    applyTo: "{apps,packages}/**/*.{tsx,css,astro,html}",
     instructions:
       "Hold visible wording, item choice, hierarchy and placement to the questions in docs/internals/19_ui-bar.md that code can answer.",
   },

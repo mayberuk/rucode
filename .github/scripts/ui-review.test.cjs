@@ -59,6 +59,8 @@ test("a logic fix keeps a review current, a restyle does not", () => {
   ])
     assert.equal(drawn(line), drawn(), line);
   assert.notEqual(drawn("+      {count > 3 && ("), drawn());
+  assert.notEqual(drawn("+  if (!visible) return null;"), drawn());
+  assert.notEqual(drawn('+import mark from "./mark.svg";'), drawn());
   assert.notEqual(drawn('+    "hidden text-9xl",'), drawn());
   assert.notEqual(drawn("+      Nothing is waiting"), drawn());
 });
@@ -115,6 +117,15 @@ test("edits that hold no markup of their own still count as visible", () => {
   for (const line of ['+    active ? "bg-red-500" : "hidden",', "+      Nothing waits", "+{null}"])
     assert.equal(run(diff("apps/web/src/Page.tsx", line), "").ok, false, line);
   assert.equal(run(diff("apps/marketing/src/i18n/en.ts", '+  hero: "New",'), "").ok, false);
+});
+
+test("a replaced picture counts, although git shows no lines for it", () => {
+  const picture = (hash) =>
+    changedLines(
+      `diff --git a/apps/web/public/a.png b/apps/web/public/a.png\nindex 111..${hash} 100644\nBinary files a/a.png and b/a.png differ\n`,
+    );
+  assert.equal(evaluate({ files: picture("222"), body: "" }).ok, false);
+  assert.notEqual(drawnLines(picture("222")), drawnLines(picture("333")));
 });
 
 test("imports, comments, catalog reordering and upstream syncs need no review", () => {

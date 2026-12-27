@@ -2,7 +2,13 @@
 // By hand: node .github/scripts/ui-review.cjs <pr number>
 const { execFileSync } = require("node:child_process");
 
+const PICTURES = ["svg", "png", "webp", "jpg", "jpeg", "gif", "avif", "ico", "icns"];
 const PATHSPECS = [
+  ...PICTURES.flatMap((type) => [
+    `:(glob)apps/**/*.${type}`,
+    `:(glob)packages/**/*.${type}`,
+    `:(glob)assets/**/*.${type}`,
+  ]),
   ":(glob)apps/**/*.tsx",
   ":(glob)apps/**/*.css",
   ":(glob)apps/**/*.astro",
@@ -12,6 +18,7 @@ const PATHSPECS = [
   ":(glob)apps/*/src/i18n/translations/en.json",
   "apps/marketing/src/i18n/en.ts",
   "packages/shared/src/themePalettes.ts",
+  "apps/desktop/gnome-extension/captureFeedback.js",
   ":(glob,exclude)**/*.test.*",
   ":(glob,exclude)**/*.spec.*",
   ":(glob,exclude)**/*.story.*",
@@ -19,12 +26,16 @@ const PATHSPECS = [
 ];
 const SYNC_LEDGER = ".agents/skills/upstream-sync/ledger/";
 const CATALOG = /\/i18n\/(translations\/en\.json|en\.ts)$/;
-const NOT_CODE = /^\s*($|\/\/|\/?\*|import\b|\} from ")/;
-// What a picture could show: markup, a prop on its own line, a conditional block, plain text, or a
+const PICTURE = new RegExp(`\\.(${PICTURES.join("|")})$`);
+const NOT_CODE = new RegExp(
+  `^\\s*($|//|/?\\*|(import\\b|\\} from ")(?!.*\\.(css|${PICTURES.join("|")})["?]))`,
+);
+// What a picture could show: markup, a prop on its own line, a block or component shown on a condition, plain text, or a
 // string that is not just being compared.
 const DRAWN = [
   /(^|[^\w.)\]])<\/?[A-Za-z>]|(^|\s)[A-Za-z-]+=[{"]/,
   /^\s*\{.*(&&|\?)\s*\(?\s*$/,
+  /\breturn null\b/,
   /^\s*[A-Z][\w '’.!?()-]*$/,
   /["'`]/,
 ];
@@ -32,17 +43,20 @@ const COMPARED = /[!=]==?\s*(["'])[^"']*\1|\bcase\s+(["'])[^"']*\2/g;
 const IMAGE =
   /!\[[^\]]*\]\(https:\/\/[^)\s]+\)|<(?:img|video)\b[^>]*src="https:\/\/[^"]+"|https:\/\/github\.com\/user-attachments\/assets\/\S+/;
 
-/** Changed lines per file from `git diff -U0`. */
+/** Changed lines per file from `git diff -U0`, or the changed hashes for a picture. */
 function changedLines(diff) {
   const files = new Map();
   let current = [];
+  let file = "";
   let inHunk = false;
   for (const line of diff.split("\n")) {
     if (line.startsWith("diff --git ")) {
       current = [];
       inHunk = false;
       files.set(line.slice(line.lastIndexOf(" b/") + 3), current);
-    } else if (line.startsWith("@@")) inHunk = true;
+      file = line;
+    } else if (line.startsWith("index ") && PICTURE.test(file)) current.push(line);
+    else if (line.startsWith("@@")) inHunk = true;
     else if (inHunk && /^[+-]/.test(line)) current.push(line);
   }
   return files;
@@ -168,7 +182,7 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
               : [
                   'If a person can see no difference, write "No visible change: <why>" there instead.',
                 ]),
-            "Edit the PR text, then run: gh run rerun <run id> --failed",
+            "Edit the PR text; Check then reads it again by itself.",
           ].join("\n"),
   };
 }

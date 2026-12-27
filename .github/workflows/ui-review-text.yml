@@ -1,0 +1,34 @@
+name: UI review text
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+concurrency:
+  group: ui-review-text-${{ github.event.pull_request.number }}
+
+jobs:
+  recheck:
+    name: Read the edited text
+    if: github.event.changes.body && github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          read -r run status < <(gh run list --workflow ci.yml --event pull_request --commit "$HEAD_SHA" \
+            --limit 1 --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"') || true
+          if [ "${status:-}" != completed ]; then
+            echo "CI has not finished, so Check will read the new text itself."
+            exit 0
+          fi
+          job=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "Check") | .databaseId')
+          gh run rerun --job "$job"
