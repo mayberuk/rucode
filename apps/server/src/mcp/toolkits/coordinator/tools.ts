@@ -227,7 +227,12 @@ const CheckGrantTool = visibleTo(
   Tool.make("coordinator_check_grant", {
     ...shared,
     description:
-      "Ask whether an act is inside the grant the person gave you before you take it, such as a merge, a deletion or a process stop. Pass record: true when you then go ahead, so the act is on the record.",
+      "Check the person's grant before taking an action. Pass record: false to check, then true when you go ahead. " +
+      "In request, give action and its keys: merge (repository, pullRequest), open-pull-request (repository, draft), " +
+      "publish or make-public (target), answer-dispatch-decision (dir, decisionId, personOnly), " +
+      "restart-rucode (optional environmentId), start-driver (briefPath, briefApproved), stop-process (pid, kind), " +
+      "raise-spend-ceiling (currentUsd, newUsd), delete (target with kind and path), edit-files (path). " +
+      "Set personOnly to null unless Dispatch marks the decision person-only. Use the marked value when it does.",
     parameters: CheckGrantParameters,
     success: CheckGrantResult,
   }),

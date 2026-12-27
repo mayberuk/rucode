@@ -464,6 +464,7 @@ describe("CoordinatorGrant verdicts", () => {
         reason: "outside-grant",
         entryId: null,
         needsCallCard: true,
+        repositories: ["github.com/mayberuk/cc-plugins", "github.com/mayberuk/rucode"],
       });
     }).pipe(Effect.provide(testLayer)),
   );
@@ -492,6 +493,7 @@ describe("CoordinatorGrant verdicts", () => {
             reason: "outside-grant",
             entryId: null,
             needsCallCard: true,
+            repositories: ["github.com/mayberuk/*"],
           },
         );
         const ready = yield* grant.check(person, open("github.com/mayberuk/rucode", false), false);
