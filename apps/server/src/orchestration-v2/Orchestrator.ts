@@ -1,5 +1,4 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
-import { choiceAfterPoolChange } from "@t3tools/shared/accountPools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type {
@@ -5526,12 +5525,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const choice =
       command.choice ??
       (command.type === "thread.create" ? command.accountMode : undefined) ??
-      (poolId &&
-        choiceAfterPoolChange({
-          choice: previous,
-          from: thread?.accountPool?.poolId,
-          to: poolId,
-        }).choice);
+      (poolId && (previous?._tag === "pinned" ? previous : { _tag: "automatic" as const }));
     const personChose = thread !== undefined && personChoseThreadAccount(thread);
     const refuse = (cause: string) =>
       new OrchestratorDispatchError({
@@ -5561,7 +5555,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           choice: choice ?? previous,
           poolId: poolId ?? thread?.accountPool?.poolId,
           crossings,
-          ...(command.choice === undefined && { keepsPin: true }),
+          ...(thread && command.choice === undefined && { keepsPin: true }),
           ...((thread?.accountPool || thread?.acceptedCrossings) && { thread }),
           ...(thread &&
             command.createdBy !== undefined && { person: command.createdBy === "user" }),

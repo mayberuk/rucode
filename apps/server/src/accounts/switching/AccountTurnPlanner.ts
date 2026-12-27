@@ -33,7 +33,6 @@ import {
   CODEX_ACCOUNT_SWITCH_NATIVE,
 } from "@t3tools/shared/accountSwitching";
 import {
-  choiceAfterPoolChange,
   crossingAccepted,
   crossesOwner,
   planPoolTurn,
@@ -489,16 +488,12 @@ const make = Effect.gen(function* () {
       return yield* new AccountPoolError({ reason: "poolNotFound", message: "poolNotFound" });
     const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
     const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
-    if (
-      keepsPin &&
-      poolId &&
-      pool &&
-      choiceAfterPoolChange({ book, choice, from: recorded, to: poolId }).refused
-    ) {
+    const current = source && resolve(source.id);
+    if (keepsPin && choice?._tag === "pinned" && pool?.id !== current?.id) {
       const name = book.accounts.find((row) => row.key === key)?.settings.name;
       return yield* new AccountPoolError({
         reason: "accountNotFound",
-        message: `${name ?? "The pinned account"} is not in ${pool.settings.name ?? "that pool"}. Unpin it first.`,
+        message: `${name ?? "Account"} is pinned to this thread. Unpin it first.`,
       });
     }
     for (const { target, fromOwner, toOwner } of crossings) {

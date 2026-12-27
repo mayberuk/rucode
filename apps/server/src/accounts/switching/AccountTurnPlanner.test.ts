@@ -2142,37 +2142,41 @@ it.effect.each([
   },
 );
 
-it.effect("the yes for a deleted pool's replacement is taken from the deleted pool's owner", () => {
-  const base = bookOf();
-  const book = {
-    ...base,
-    pools: base.pools.map((pool) =>
-      pool.id === poolKey
-        ? { ...pool, existence: { ...pool.existence, removed: true, replacedBy: otherPoolKey } }
-        : pool,
-    ),
-  };
-  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
-    planner.checkCrossing!({
-      modelSelection: createInput.modelSelection,
-      choice: { _tag: "automatic" },
-      poolId: otherPoolKey,
-      crossings: [
-        {
-          target: { _tag: "pool", poolId: otherPoolKey },
-          fromOwner: "personal",
-          toOwner: "org:work",
-        },
-      ],
-      thread: { accountPool: personal },
-      person: true,
-    }),
-  );
-});
+it.effect.each([{ _tag: "automatic" }, { _tag: "pinned", accountKey: workKey }] as const)(
+  "a deleted pool's replacement takes a yes from the old owner: $_tag",
+  (choice) => {
+    const base = bookOf();
+    const book = {
+      ...base,
+      pools: base.pools.map((pool) =>
+        pool.id === poolKey
+          ? { ...pool, existence: { ...pool.existence, removed: true, replacedBy: otherPoolKey } }
+          : pool,
+      ),
+    };
+    return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+      planner.checkCrossing!({
+        modelSelection: createInput.modelSelection,
+        choice,
+        keepsPin: true,
+        poolId: otherPoolKey,
+        crossings: [
+          {
+            target: { _tag: "pool", poolId: otherPoolKey },
+            fromOwner: "personal",
+            toOwner: "org:work",
+          },
+        ],
+        thread: { accountPool: personal },
+        person: true,
+      }),
+    );
+  },
+);
 
 it.effect.each([
   ["since removed from RuCode", spareKey, "Spare"],
-  ["nobody remembers", AccountKey.make("gone"), "The pinned account"],
+  ["nobody remembers", AccountKey.make("gone"), "Account"],
 ] as const)("refuses to move a thread pinned to an account %s", ([_, accountKey, name]) => {
   const base = bookOf();
   const book: AccountPoolBook = {
@@ -2198,7 +2202,7 @@ it.effect.each([
           thread: { accountPool: personal },
         }),
       );
-      assert.equal(error.message, `${name} is not in Work. Unpin it first.`);
+      assert.equal(error.message, `${name} is pinned to this thread. Unpin it first.`);
     }),
   );
 });
@@ -2325,31 +2329,35 @@ it.effect("with the switch off, work created on a personal login is refused unti
 );
 
 const teamPool = AccountPoolKey.make("codex:team");
-const unpinFirst = "Spare is not in Team. Unpin it first.";
+const unpinFirst = "Spare is pinned to this thread. Unpin it first.";
+const pinnedToSpare = { _tag: "pinned", accountKey: spareKey } as const;
+const toTeam = {
+  poolId: teamPool,
+  pool: teamPool,
+  choice: pinnedToSpare,
+  refused: null,
+  yes: false,
+  sent: undefined,
+};
 
 it.effect.each([
-  { name: "a pool that holds it", owner: "personal", members: [mainKey, spareKey], refused: null },
-  { name: "a pool without it", owner: "personal", members: [mainKey], refused: unpinFirst },
+  { ...toTeam, name: "a pool that holds it", owner: "personal", refused: unpinFirst },
   {
-    name: "another owner's pool without it",
-    owner: "org:work",
-    members: [workKey],
-    refused: unpinFirst,
-  },
-  {
-    name: "another owner's pool that holds it, without a yes",
-    owner: "org:work",
-    members: [workKey, spareKey],
-    refused: "crossingNotAccepted",
-  },
-  {
+    ...toTeam,
     name: "another owner's pool that holds it, with a yes",
     owner: "org:work",
-    members: [workKey, spareKey],
-    refused: null,
+    refused: unpinFirst,
     yes: true,
   },
-])("moving a pinned thread to $name keeps the pin", ({ owner, members, refused, yes }) => {
+  { ...toTeam, name: "the pool it is on", owner: "personal", poolId: poolKey, pool: poolKey },
+  {
+    ...toTeam,
+    name: "another pool together with Automatic",
+    owner: "personal",
+    sent: { _tag: "automatic" as const },
+    choice: { _tag: "automatic" as const },
+  },
+])("naming $name on a pinned thread", ({ poolId, pool, choice, owner, refused, yes, sent }) => {
   const base = bookOf();
   const book: AccountPoolBook = {
     ...base,
@@ -2364,7 +2372,7 @@ it.effect.each([
     ],
     memberships: [
       ...base.memberships,
-      ...members.map((accountKey) => ({
+      ...[mainKey, spareKey].map((accountKey) => ({
         accountKey,
         poolId: teamPool,
         existence: { ...existence, crossingAcceptedAt: 0 },
@@ -2404,13 +2412,13 @@ it.effect.each([
         attachments: [],
         dispatchMode: { type: "start_immediately" },
       });
-      const before = yield* orchestrator.getThreadProjection(threadId);
       const result = yield* orchestrator
         .dispatch({
           ...by,
           type: "thread.account-choice.set",
           commandId: CommandId.make("move"),
-          poolId: teamPool,
+          poolId,
+          ...(sent && { choice: sent }),
           ...(yes && {
             crossings: [
               {
@@ -2427,15 +2435,14 @@ it.effect.each([
       if (result._tag === "Failure") {
         assert.include(String((result.failure as { cause?: unknown }).cause), refused!);
       }
-      assert.deepEqual(thread.accountChoice, { _tag: "pinned", accountKey: spareKey });
-      assert.equal(
-        thread.accountPool?.poolId,
-        refused ? before.thread.accountPool?.poolId : teamPool,
-      );
-      assert.deepEqual(
-        runs.map((run) => [run.status, run.accountWait?.reason]),
-        [["queued", "pinnedLimit"]],
-      );
+      assert.deepEqual(thread.accountChoice, choice);
+      assert.equal(thread.accountPool?.poolId, refused ? poolKey : pool);
+      if (!sent) {
+        assert.deepEqual(
+          runs.map((run) => [run.status, run.accountWait?.reason]),
+          [["queued", "pinnedLimit"]],
+        );
+      }
     }).pipe(
       Effect.provide(
         ProviderReplayHarness.layerWithRegistry(

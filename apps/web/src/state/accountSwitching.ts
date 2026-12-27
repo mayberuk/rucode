@@ -8,7 +8,7 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import {
-  choiceAfterPoolChange,
+  resolveThreadPool,
   signInsOutsideScope,
   type PoolTurnInput,
 } from "@t3tools/shared/accountPools";
@@ -55,7 +55,6 @@ import {
   typicalTurnMinutes,
   type AccountChip,
 } from "../components/chat/composerAccountChip.logic";
-import { poolDisplayName } from "../components/settings/accountPools/add/addToAccountsDialog.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
 import { useUpdateEveryEnvironmentSettings } from "../components/settings/useScopedSettings";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -352,18 +351,15 @@ export function missingModelInstances(
 
 /** The server words this refusal in English only. */
 export function pinRefusal(
-  { book, thread }: Pick<PoolTurnInput, "book" | "thread">,
+  facts: PoolTurnInput,
   { choice, poolId }: DraftAccount,
   m: MessageResolver = mSource,
 ) {
-  const pin = thread.accountChoice;
-  const pool = book.pools.find((row) => row.id === poolId);
-  if (choice || !pool || pin?._tag !== "pinned") return null;
-  const from = thread.accountPool?.poolId;
-  if (!choiceAfterPoolChange({ book, choice: pin, from, to: pool.id }).refused) return null;
-  const account = book.accounts.find((row) => row.key === pin.accountKey)?.settings.name;
-  const name = poolDisplayName(pool, m);
-  return m(account ? copy.errors.unpinFirst(account, name) : copy.errors.unpinUnknownFirst(name));
+  const pin = facts.thread.accountChoice;
+  if (choice || !poolId || pin?._tag !== "pinned") return null;
+  if (poolId === resolveThreadPool(facts)?.poolId) return null;
+  const account = facts.book.accounts.find((row) => row.key === pin.accountKey);
+  return m(copy.errors.unpinFirst(account?.settings.name ?? m(copy.page.account)));
 }
 
 export async function saveThreadAccountChoice(
@@ -543,14 +539,8 @@ export function useComposerAccounts(options: {
     if (!shell) {
       setSave(refusal ? { threadKey, pending: false, error: refusal } : null);
       if (refusal) return;
-      const { poolId: to, choice } = update;
-      const from = draft.poolId;
-      changeDraft(
-        options.draftId ?? options.ref,
-        to && !choice && draft.choice
-          ? { ...update, choice: choiceAfterPoolChange({ choice: draft.choice, from, to }).choice }
-          : update,
-      );
+      const pin = draft.choice?._tag === "pinned" ? { choice: draft.choice } : {};
+      changeDraft(options.draftId ?? options.ref, update.poolId ? { ...pin, ...update } : update);
       return;
     }
     setSave({ threadKey, pending: true, error: null });

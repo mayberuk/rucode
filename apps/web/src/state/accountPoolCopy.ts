@@ -143,8 +143,10 @@ export const accountPoolCopy = {
     outsidePool: (pool: string) => msg`Outside ${{ pool }}`,
     runsNow: (account: string) => msg`Runs on ${{ account }} now.`,
     pinTo: (account: string) => msg`Pin to ${{ account }}`,
-    spendKept: (pool: string, percent: number) =>
-      msg`This uses the ${{ percent }}% left that ${{ pool }} keeps.`,
+    spendKept: (pool: string | null, percent: number) =>
+      pool === null
+        ? msg`This uses the ${{ percent }}% left that is kept back.`
+        : msg`This uses the ${{ percent }}% left that ${{ pool }} keeps.`,
     pinned: (account: string) => msg`Uses all of ${{ account }}, then waits for it.`,
     backTo: (account: string, time: string) => msg`Back to ${{ account }}, ${{ time }}.`,
     onlySignedIn: (account: string) => msg`Only ${{ account }} is signed in here.`,
@@ -263,10 +265,7 @@ export const accountPoolCopy = {
     editFailed: msg("Could not save the account pool change."),
     editOutcomeUnknown: msg("The change may not have been saved."),
     signInFailed: msg("Could not sign in. Try again."),
-    unpinFirst: (account: string, pool: string) =>
-      msg`${{ account }} is not in ${{ pool }}. Unpin it first.`,
-    unpinUnknownFirst: (pool: string) =>
-      msg`The pinned account is not in ${{ pool }}. Unpin it first.`,
+    unpinFirst: (account: string) => msg`${{ account }} is pinned to this thread. Unpin it first.`,
     updateMachine: (machine: string) => msg`Update ${{ machine }} before moving this thread there.`,
     reasons: {
       crossingNotAccepted: msg("Review the warning and confirm again."),

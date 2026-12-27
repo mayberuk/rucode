@@ -279,12 +279,12 @@ it("fits the confirmation for a long company name inside the sheet", async () =>
   expect(confirm.element().scrollWidth).toBeLessThanOrEqual(confirm.element().clientWidth);
 });
 
-it("confirms a different owner's pool and sends only its target, without the old pin", async () => {
+it("confirms a different owner's pool and sends only its target, without the old pick", async () => {
   const { view, onChange } = setup();
   const personal = book.pools[0]!;
   await using _screen = await render(
     view({
-      thread: { accountChoice: pinned, accountPool: { poolId, from: "thread" } },
+      thread: { accountChoice: picked, accountPool: { poolId, from: "thread" } },
       book: {
         ...book,
         pools: [
@@ -421,6 +421,15 @@ it.each([390, 1280])("gives long names room and one type size at %i px", async (
   });
   expect(new Set(styles).size).toBe(1);
 });
+it("names no pool for the kept amount of an account outside it", async () => {
+  const { view } = setup();
+  const readings = [reading(home, 40), reading(spare, 20), reading(work, 98)];
+  await using _screen = await render(view({ readings }));
+  await button(/Home/).click();
+  const kept = page.getByText("This uses the 2% left that is kept back.", { exact: true });
+  await expect.element(kept).toBeVisible();
+  await expect.element(page.getByText(/that Personal keeps/)).not.toBeInTheDocument();
+});
 it("says that picking an account at its kept amount uses the rest, and sends that on a tap", async () => {
   await using _phone = await phone();
   const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
@@ -527,25 +536,25 @@ it.each([
 );
 
 it("words the refusal to move a pinned thread itself, and leaves every other failure alone", async () => {
-  const facts = { book, thread: { accountChoice: pinned } };
-  const other = { ...book.pools[0]!, id: office };
-  const withOffice = {
-    ...book,
-    pools: [...book.pools, { ...other, settings: { ...other.settings, name: "Office" } }],
+  const facts = {
+    ...input,
+    book: {
+      ...book,
+      pools: [book.pools[0]!, namedPool(office, "Office")],
+      memberships: [...book.memberships, { ...member(spare), poolId: office }],
+    },
+    thread: { accountChoice: pinned },
   };
   const move = { poolId: office };
-  expect(pinRefusal({ ...facts, book: withOffice }, move)).toBe(
-    "Spare is not in Office. Unpin it first.",
+  expect(pinRefusal(facts, move)).toBe("Spare is pinned to this thread. Unpin it first.");
+  const forgotten = { accountChoice: { ...pinned, accountKey: gone } };
+  expect(pinRefusal({ ...facts, thread: forgotten }, move)).toBe(
+    "Account is pinned to this thread. Unpin it first.",
   );
-  expect(
-    pinRefusal(
-      { thread: { accountChoice: { ...pinned, accountKey: gone } }, book: withOffice },
-      move,
-    ),
-  ).toBe("The pinned account is not in Office. Unpin it first.");
+  // The pool this machine starts a thread in is the one it is already on.
   expect(pinRefusal(facts, { poolId })).toBeNull();
-  expect(pinRefusal({ ...facts, book: withOffice }, { ...move, choice: picked })).toBeNull();
-  expect(pinRefusal({ thread: { accountChoice: picked }, book: withOffice }, move)).toBeNull();
+  expect(pinRefusal(facts, { ...move, choice: picked })).toBeNull();
+  expect(pinRefusal({ ...facts, thread: { accountChoice: picked } }, move)).toBeNull();
   const save = (result: unknown, refusal: string | null) =>
     saveThreadAccountChoice(
       { environmentId, threadId },
@@ -1076,15 +1085,20 @@ it("previews another pool as Automatic for a picked thread and a picked draft", 
   await screen.rerender(view({ ...facts, draft: true, currentAccountKey: null }));
   await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Home");
   await screen.rerender(view({ ...facts, thread: { ...facts.thread, accountChoice: pinned } }));
+  await expect
+    .element(page.getByText("Spare is pinned to this thread. Unpin it first.", { exact: true }))
+    .toBeVisible();
   await expect.element(button("Office")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Personal", exact: true }))
+    .not.toBeInTheDocument();
 });
 
-it("keeps a draft's pin in a pool that holds its account, and refuses one that does not", async () => {
+it("keeps a draft's pin when its own pool is named, and refuses every other pool", async () => {
   await page.viewport(1080, 844);
-  const team = AccountPoolKey.make("team");
   const full: AccountPoolBook = {
     ...book,
-    pools: [book.pools[0]!, namedPool(office, "Office"), namedPool(team, "Team")],
+    pools: [book.pools[0]!, namedPool(office, "Office")],
     memberships: [...book.memberships, { ...member(spare), poolId: office }],
   };
   mockMachine(
@@ -1108,16 +1122,13 @@ it("keeps a draft's pin in a pool that holds its account, and refuses one that d
   );
   const launched = () => launch.mock.lastCall?.[0];
   await button(/Choose account/).click();
-  await button(/Pool.*Personal/).click();
-  await button("Office").click();
-  await expect.poll(launched).toEqual({ poolId: office, choice: pinned });
-
-  // The menu leaves Team out, but the pool can lose the account while the menu is open.
-  change?.({ poolId: team });
+  change?.({ poolId: office });
   await expect
-    .element(page.getByText("Spare is not in Team. Unpin it first.", { exact: true }))
+    .element(page.getByText("Spare is pinned to this thread. Unpin it first.", { exact: true }))
     .toBeVisible();
-  expect(launched()).toEqual({ poolId: office, choice: pinned });
+  expect(launched()).toEqual({ poolId, choice: pinned });
+  change?.({ poolId });
+  expect(store.getDraftSession(draftId)?.account).toEqual({ poolId, choice: pinned });
 });
 
 it.each([

@@ -549,22 +549,6 @@ describe("accountMenuModel", () => {
   });
 });
 
-it("offers a pinned thread only the pools that hold its account", () => {
-  const pools = [book.pools[0]!, { ...book.pools[0]!, id: office }];
-  const offered = (accountKey: AccountKey, accountChoice?: ThreadAccountChoice) => {
-    const memberships = [...book.memberships, { ...member(accountKey), poolId: office }];
-    const model = accountMenuModel({
-      ...input,
-      book: { ...book, pools, memberships },
-      thread: { ...input.thread, accountChoice },
-    });
-    return model._tag === "ready" ? model.pools.map((pool) => pool.poolId) : null;
-  };
-  expect(offered(home, pinned)).toEqual([poolId]);
-  expect(offered(spare, pinned)).toEqual([poolId, office]);
-  expect(offered(home)).toEqual([poolId, office]);
-});
-
 describe("modelAccountLine", () => {
   it("names no move for a started thread with no recorded pool", () => {
     const signedOut = {

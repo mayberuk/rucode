@@ -11,10 +11,9 @@ import {
   type AccountKey,
   type AccountPoolKey,
   type AccountRunWait,
-  threadAccountChoice,
   type ThreadAccountChoice,
 } from "@t3tools/contracts";
-import { choiceAfterPoolChange, planPoolTurn } from "@t3tools/shared/accountPools";
+import { planPoolTurn } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -102,16 +101,15 @@ function bottomText(
       return line.percent === null
         ? m(copy.menu.runsNow(account))
         : m(copy.menu.pickedUntil(account, line.percent));
-    case "spendKept":
+    case "spendKept": {
+      const own = menu.sections
+        .flatMap(({ _tag, rows }) => rows.map((row) => ({ ...row, outside: _tag === "outside" })))
+        .find((row) => row.accountKey === line.accountKey);
       // A row at its kept amount already carries the sentence.
-      return line.percent === null ||
-        menu.sections.some((section) =>
-          section.rows.some(
-            (row) => row.accountKey === line.accountKey && row.reason === "keepReached",
-          ),
-        )
+      return line.percent === null || own?.reason === "keepReached"
         ? m(copy.menu.runsNow(account))
-        : m(copy.menu.spendKept(pool, Math.round(line.percent)));
+        : m(copy.menu.spendKept(own?.outside ? null : pool, Math.round(line.percent)));
+    }
     case "pinned":
       return m(copy.menu.pinned(account));
     case "backTo":
@@ -220,11 +218,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       ...input,
       thread: {
         ...thread,
-        accountChoice: choiceAfterPoolChange({
-          choice: threadAccountChoice(thread),
-          from: thread.accountPool?.poolId,
-          to: poolId,
-        }).choice,
+        accountChoice: { _tag: "automatic" },
         accountPool: { poolId, from: "thread" },
         acceptedCrossings: [
           ...(thread.acceptedCrossings ?? []),
@@ -382,7 +376,12 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                       dir="auto"
                       className="basis-full text-xs font-normal text-foreground/85 wrap-break-word"
                     >
-                      {m(copy.menu.spendKept(pool, Math.round(row.percent)))}
+                      {m(
+                        copy.menu.spendKept(
+                          section._tag === "outside" ? null : pool,
+                          Math.round(row.percent),
+                        ),
+                      )}
                     </span>
                   ) : null}
                 </span>
@@ -458,9 +457,13 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
           </Button>
         ) : null}
         {expanded ? (
-          <p className="px-2.5 py-1 text-xs text-foreground/85">{m(copy.menu.choosePool)}</p>
+          <p className="px-2.5 py-1 text-xs text-foreground/85">
+            {pin?.checked
+              ? m(copy.errors.unpinFirst(name(pin.accountKey)))
+              : m(copy.menu.choosePool)}
+          </p>
         ) : null}
-        {expanded
+        {expanded && !pin?.checked
           ? menu.pools.map((entry) => (
               <Button
                 key={entry.poolId}
