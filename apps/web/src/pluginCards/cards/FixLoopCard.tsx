@@ -6,7 +6,12 @@ import {
   type FixLoopView,
 } from "@t3tools/client-runtime/state/fix-loop";
 import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { DispatchFixLoop, DispatchFixTry, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  DispatchFixFaultKind,
+  DispatchFixLoop,
+  DispatchFixTry,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useLocale, useMessages, Var } from "gt-react";
 import {
@@ -120,6 +125,82 @@ function failedCheckSummary(names: string, locale: string, resolve: MessageResol
   if (labels.has(undefined))
     checks.push(resolve(checks.length === 0 ? msg("a check") : msg("another check")));
   return new Intl.ListFormat(locale).format(checks);
+}
+
+type DispatchFixFault = DispatchFixLoop["faults"][number];
+
+const NO_FINDING = {
+  "work-timed-out": msg("The agent doing this step ran out of time."),
+  "work-cut-off": msg("The agent doing this step stopped before it finished."),
+  "work-not-started": msg("The agent doing this step could not start."),
+  "work-spend-limit": msg("The agent doing this step reached its spending limit."),
+  "work-no-changes": msg("The agent doing this step finished without changing anything."),
+  "review-timed-out": msg("The review ran out of time, so nothing was checked."),
+  "review-cut-off": msg("The review stopped before it finished, so nothing was checked."),
+  "review-spend-limit": msg("The review reached its spending limit, so nothing was checked."),
+  "review-round-limit": msg("The review has already run as many times as allowed."),
+  "review-no-answer": msg("The review gave no answer, so nothing was checked."),
+  "review-failed": msg("The review did not pass, and it named no problem."),
+  "test-review-timed-out": msg("The test review ran out of time, so the tests were not checked."),
+  "test-review-cut-off": msg(
+    "The test review stopped before it finished, so the tests were not checked.",
+  ),
+  "test-review-spend-limit": msg(
+    "The test review reached its spending limit, so the tests were not checked.",
+  ),
+  "test-review-round-limit": msg("The test review has already run as many times as allowed."),
+  "test-review-no-answer": msg("The test review gave no answer, so the tests were not checked."),
+  "test-review-failed": msg("The test review did not pass, and it named no problem."),
+  "contract-failed": msg("The public interface check did not pass."),
+  unknown: msg("Something went wrong in this step, and its details could not be read."),
+} as const satisfies Record<Exclude<DispatchFixFaultKind, "finding">, unknown>;
+
+const isFinding = ({ kind, text }: DispatchFixFault) => kind === "finding" && text !== "";
+
+/** Whether fixers had something to work on, which a step whose review never answered lacks. */
+const couldBeFixed = (fault: DispatchFixFault) =>
+  isFinding(fault) || fault.kind?.endsWith("-failed") === true;
+
+/** dispatch writes for agents, so only a reviewer's finding is shown in its own words. */
+const faultLine = (fault: DispatchFixFault, resolve: MessageResolver): string =>
+  isFinding(fault)
+    ? plainText(fault.text)
+    : resolve(
+        Object.hasOwn(NO_FINDING, fault.kind ?? "")
+          ? NO_FINDING[fault.kind as keyof typeof NO_FINDING]
+          : NO_FINDING.unknown,
+      );
+
+/** Why the loop stopped, or null where the faults and tries above the question already say it. */
+function stopReason({ asked, faults }: DispatchFixLoop, resolve: MessageResolver): string | null {
+  const count = asked?.widenFiles?.length ?? 0;
+  switch (asked?.reason) {
+    case "outside":
+      return count === 0
+        ? resolve(msg("The fix needs permission to change more files."))
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: "The fix needs permission to change one more file.",
+                other: part`The fix needs permission to change ${{ count }} more files.`,
+              },
+            )}`,
+          );
+    case "disagree":
+      return resolve(msg("The fixer and the reviewer do not agree on whether this is fixed."));
+    case "time":
+      return resolve(msg("The automatic fix ran out of time."));
+    case "no-start":
+      if (faults.length === 0)
+        return resolve(msg("The review’s results could not be read, so the fix could not start."));
+      if (!faults.some(couldBeFixed)) return null;
+      return faults.some(({ tries }) => tries.length > 0)
+        ? resolve(msg("The automatic fix stopped before its last change was checked."))
+        : resolve(msg("The automatic fix could not start."));
+    default:
+      return null;
+  }
 }
 
 /** "Step 1 of 1" says nothing, so a one-step plan with one fault is headed by its task. */
@@ -245,17 +326,23 @@ function CoordinatorChip({ threadRef }: { threadRef: ScopedThreadRef }) {
   );
 }
 
+const notFixed = (n: number) => msg`Try ${{ n }}, not fixed`;
+const notChecked = (n: number) => msg`Try ${{ n }}, not checked`;
+
 const TRY_CONNECTOR =
   "after:absolute after:-bottom-2 after:start-2.75 after:w-px after:bg-foreground/14";
 
 function TryRow({
   attempt,
+  failedLabel,
   hasNextTry,
   moment,
   now,
   resolve,
 }: {
   attempt: DispatchFixTry;
+  /** Said of a failed try in place of "still there", which only a problem that was named can be. */
+  failedLabel: ((n: number) => ReturnType<typeof TRY_PRESENTATION.failed.label>) | null;
   hasNextTry: boolean;
   moment: FixLoopView["moment"];
   now: number;
@@ -269,7 +356,11 @@ function TryRow({
     (state === "fixing" || state === "checking" || state === "reviewing");
   const presentation = TRY_PRESENTATION[state];
   const Icon = stopped ? CircleStopIcon : presentation.icon;
-  const label = resolve(stopped ? msg`Try ${{ number }}, stopped` : presentation.label(number));
+  const label = resolve(
+    stopped
+      ? msg`Try ${{ number }}, stopped`
+      : ((state === "failed" ? failedLabel : null) ?? presentation.label)(number),
+  );
   const minutes = fixTryMinutes(attempt, now);
   const elapsed =
     minutes === 0
@@ -353,29 +444,40 @@ function FixLoopTrail({
         const task = fault.task || (loop.faults.length === 1 ? loop.title : "");
         // Where the card's heading is this task, the name is not written twice.
         const heading = headedByTask(loop) && task === loop.title;
+        const pickedHere = picked !== null && nextFault === -1 && index === loop.faults.length - 1;
+        const lastUnchecked = loop.asked?.reason === "no-start" && loop.faults.length === 1;
         return (
           <div key={fault.taskId} className="min-w-0 space-y-2">
             <div>
               {task && !heading ? (
                 <p className="text-xs text-muted-foreground wrap-anywhere">{plainText(task)}</p>
               ) : null}
-              <p className="font-medium wrap-anywhere">{plainText(fault.text)}</p>
+              <p className="font-medium wrap-anywhere">{faultLine(fault, resolve)}</p>
             </div>
-            <ol aria-label={task || undefined} className="space-y-2">
-              {fault.tries.map((attempt, tryIndex) => (
-                <Fragment key={attempt.number}>
-                  {attempt === nextTry ? pickedRow(tryIndex > 0) : null}
-                  <TryRow
-                    attempt={attempt}
-                    hasNextTry={tryIndex + 1 < fault.tries.length}
-                    moment={view.moment}
-                    now={now}
-                    resolve={resolve}
-                  />
-                </Fragment>
-              ))}
-              {nextFault === -1 && index === loop.faults.length - 1 ? pickedRow(false) : null}
-            </ol>
+            {fault.tries.length > 0 || pickedHere ? (
+              <ol aria-label={task || undefined} className="space-y-2">
+                {fault.tries.map((attempt, tryIndex) => (
+                  <Fragment key={attempt.number}>
+                    {attempt === nextTry ? pickedRow(tryIndex > 0) : null}
+                    <TryRow
+                      attempt={attempt}
+                      failedLabel={
+                        lastUnchecked && tryIndex + 1 === fault.tries.length
+                          ? notChecked
+                          : isFinding(fault)
+                            ? null
+                            : notFixed
+                      }
+                      hasNextTry={tryIndex + 1 < fault.tries.length}
+                      moment={view.moment}
+                      now={now}
+                      resolve={resolve}
+                    />
+                  </Fragment>
+                ))}
+                {pickedHere ? pickedRow(false) : null}
+              </ol>
+            ) : null}
           </div>
         );
       })}
@@ -383,19 +485,33 @@ function FixLoopTrail({
   );
 }
 
-function NeedsYou({ question, resolve }: { question: InboxQuestion; resolve: MessageResolver }) {
-  // The card already shows the fault and its tries, so only what stands in the way is added.
-  const { why: _why, reason, ...asked } = question;
+// No button variant's edge or fill reaches 3:1 on the page in every built-in theme (outline: 1.11
+// in T3 Chat dark, primary: 2.16), so the card strengthens the outline; 80% is 3.21 at worst.
+const ANSWER_PANEL =
+  "-mx-1 rounded-lg bg-background pt-3 [&_ul:first-child]:pt-1.5 [&_ul_button]:border-muted-foreground/80 pointer-fine:[&_span>[data-slot=inline-button]]:min-h-7";
+
+function NeedsYou({
+  loop,
+  question,
+  resolve,
+}: {
+  loop: DispatchFixLoop;
+  question: InboxQuestion;
+  resolve: MessageResolver;
+}) {
+  // The question's own `why` is dispatch's text, and it repeats the fault and tries above.
+  const { why: _why, ...asked } = question;
+  const reason = stopReason(loop, resolve);
 
   return (
-    <div className="min-w-0 space-y-1.5 border-t border-foreground/10 pt-2.5">
-      <div className="-mx-3">
+    <div className="min-w-0 space-y-1.5">
+      <div className={ANSWER_PANEL}>
         <QuestionInCard
           key={asked.id}
           question={{
             ...asked,
             question: resolve(msg("What should happen next?")),
-            ...(reason === undefined ? {} : { why: reason }),
+            ...(reason === null ? {} : { why: reason }),
           }}
         />
       </div>
@@ -474,7 +590,7 @@ function FixLoopContent({
         {view.moment === "asked" && view.personPicked === null ? (
           <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
         ) : question !== null ? (
-          <NeedsYou question={question} resolve={resolve} />
+          <NeedsYou loop={view.loop} question={question} resolve={resolve} />
         ) : view.moment === "asked" ||
           view.moment === "gate-failed" ||
           view.moment === "stopped" ||

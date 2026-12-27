@@ -1802,10 +1802,35 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         if (card?.kind !== "dispatch.runProgress") throw new Error("no run card");
         return card.data;
       });
+      const fs = yield* FileSystem.FileSystem;
+      const recordRun = (run: string, phases: Record<string, unknown>) =>
+        fs.writeFileString(
+          `${harness.work}/wave-run-2.json`,
+          JSON.stringify({
+            runId: run,
+            summary: {
+              parts: [
+                { id: "api", phases: [{ id: "3", attempts: [{ checks: [] }] }] },
+                {
+                  id: "ui",
+                  phases: Object.entries(phases).map(([id, attempt]) => ({
+                    id,
+                    attempts: [{ checks: [{ name: "executor", state: "PASS" }] }, attempt],
+                  })),
+                },
+              ],
+            },
+          }),
+        );
+      const found = (title: string) => ({
+        checks: [{ name: "review", state: "FAIL", reason: title, findings: [{ title }] }],
+      });
       return {
         ...harness,
         live,
         runData,
+        recordRun,
+        found,
         /** Lets the next read ask dp again. */
         later: TestClock.adjust("1 second"),
         loopRuns: (startedSeconds = OPENED_SECONDS + 1_100) =>
@@ -1820,6 +1845,7 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         yield* h.appendFeed(openedRow(h.root, { wave: 3 }));
         yield* h.appendFeed(openedRow(h.root, { part: "api" }));
         yield* h.appendFeed(loopOpened(h.root));
+        yield* h.recordRun("r-1", { "3": h.found("The watcher misses a rename") });
 
         const cards = yield* h.cardsFor(THREAD);
         expect(cards.map((card) => [card.id, card.placement, "fixLoop" in card.data])).toEqual([
@@ -1844,6 +1870,7 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
             {
               taskId: "3",
               task: "Watcher",
+              kind: "finding",
               text: "The watcher misses a rename",
               tries: [{ number: 1, state: "fixing", startedAt: LOOP_OPENED, endedAt: null }],
             },
@@ -1855,6 +1882,51 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         };
         expect(cards[0]?.data).toMatchObject({ runId: "r-1", fixLoop: loop });
         expect((yield* h.runData()).fixLoop).toEqual(loop);
+      }),
+    );
+
+    it.effect("shows a fault's words only when the run's own record has them as a finding", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const fault = "The watcher misses a rename";
+        const shown = Effect.gen(function* () {
+          const [first] = (yield* h.runData()).fixLoop!.faults;
+          return [first?.kind, first?.text];
+        });
+        yield* h.appendFeed(loopOpened(h.root));
+        expect(yield* shown).toEqual(["unknown", ""]);
+        yield* h.recordRun("r-0", { "3": h.found(fault) });
+        expect(yield* shown).toEqual(["unknown", ""]);
+        yield* h.recordRun("r-1", { "2": h.found(fault) });
+        expect(yield* shown).toEqual(["unknown", ""]);
+        yield* h.recordRun("r-1", {
+          "3": { checks: [{ name: "review", state: "FAIL", reason: fault, findings: null }] },
+        });
+        expect(yield* shown).toEqual(["review-failed", ""]);
+        yield* h.recordRun("r-1", {
+          "3": { checks: [{ name: "test-adversary", state: "FAIL" }], openGaps: [fault] },
+        });
+        expect(yield* shown).toEqual(["finding", fault]);
+      }),
+    );
+
+    it.effect("says a review ran out of time in place of dispatch's words", () =>
+      Effect.gen(function* () {
+        const h = yield* loopSetup();
+        const reason = "the reviewer settled as deadline: no result within 30m0s";
+        yield* h.recordRun("r-1", {
+          "3": { checks: [{ name: "review", state: "BLOCKED", reason }] },
+        });
+        yield* h.appendFeed(
+          loopOpened(h.root, { state: "waiting", fault: `its review has no answer: ${reason}` }) +
+            loopRow(h.root, "fixloop-moved", LOOP_OPENED, { phase: "3", state: "stuck", try: 1 }) +
+            loopRow(h.root, "fixloop-settled", LOOP_OPENED, { state: "stuck", reason: "no-start" }),
+        );
+        expect((yield* h.runData()).fixLoop).toMatchObject({
+          state: "asked",
+          asked: { reason: "no-start" },
+          faults: [{ kind: "review-timed-out", text: "", tries: [] }],
+        });
       }),
     );
 
@@ -2256,6 +2328,7 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
 
         const second = { run: "r-2", ts: "2026-11-21T11:05:00Z", fault: "It leaks" };
         yield* h.appendFeed(loopOpened(h.root, second));
+        yield* h.recordRun("r-2", { "3": h.found("It leaks") });
         const { fixLoop } = yield* h.runData();
         expect(fixLoop?.startedAt).toBe("2026-11-21T11:05:00Z");
         expect(fixLoop?.faults.map(({ text, tries }) => [text, tries.length])).toEqual([
@@ -2347,6 +2420,10 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
         yield* h.appendFeed(
           Array.from({ length: 300 }, (_, index) => move({ phase: "3", try: index + 2 })).join(""),
         );
+        yield* h.recordRun("r-1", {
+          "2": h.found("The parser drops a line"),
+          "3": h.found("The watcher misses a rename"),
+        });
         const { fixLoop } = yield* h.runData();
         expect(fixLoop?.startedAt).toBe(LOOP_OPENED);
         expect(fixLoop?.faults.map(({ text, tries }) => [text, tries.at(-1)?.number])).toEqual([

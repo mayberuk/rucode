@@ -38,8 +38,6 @@ export const QuestionInboxItem = Schema.Struct({
   ),
   /** `initiative` is its name for the user; the board finds it by this. */
   initiativeSlug: Schema.optionalKey(Schema.String),
-  /** What stands in the way, for a card that already shows the fault and the tries. */
-  reason: Schema.optionalKey(Fact),
   /** The answer that is picked at `at`. Without one, only the user's answer closes the question. */
   fallback: Schema.optionalKey(Schema.Struct({ label: AnswerLabel, at: IsoDateTime })),
   /** What has to happen before a step for later can be done. */

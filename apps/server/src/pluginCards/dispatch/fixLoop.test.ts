@@ -68,7 +68,15 @@ const loopAt = (
   minute: number,
   rows: ReadonlyArray<FixLoopTrailRow>,
   liveness: LoopLiveness = "running",
-) => fixLoopOf({ rows, phases: PHASES, step: 3, liveness, nowMs: Date.parse(at(minute)) });
+) =>
+  fixLoopOf({
+    rows,
+    phases: PHASES,
+    step: 3,
+    liveness,
+    nowMs: Date.parse(at(minute)),
+    faultKind: () => "finding",
+  });
 
 const triesOf = (loop: ReturnType<typeof loopAt>) =>
   loop?.faults.map(({ taskId, tries }) => [
@@ -109,6 +117,7 @@ describe("tries", () => {
         {
           taskId: "search",
           task: "Search box",
+          kind: "finding",
           text: "The search finds nothing",
           tries: [{ number: 1, state: "fixing", startedAt: at(5), endedAt: null }],
         },
@@ -155,6 +164,22 @@ describe("tries", () => {
     expect(triesOf(loopAt(13, rows))).toEqual([
       ["list", [1, "failed", at(5), at(8)], [2, "fixing", at(12), null]],
     ]);
+  });
+
+  it("shows no try where dispatch stopped before a fixer ran", () => {
+    const rows = [
+      opened(5, "list", "its review has no answer: it did not run", "waiting"),
+      moved(5, "list", "stuck"),
+      stuck(6, "d-1"),
+    ];
+    expect(triesOf(loopAt(7, rows))).toEqual([["list"]]);
+  });
+
+  it("keeps the words of a fault that is no finding to itself", () => {
+    const input = { phases: PHASES, step: 3, liveness: "running", nowMs: 0 } as const;
+    const rows = [opened(5, "list", "its executor has no result")];
+    const loop = fixLoopOf({ ...input, rows, faultKind: () => "unknown" });
+    expect(loop?.faults).toMatchObject([{ kind: "unknown", text: "" }]);
   });
 
   it("follows three tasks at once, one of them stuck, and says it was asked", () => {
@@ -241,6 +266,7 @@ describe("tries", () => {
       step: 3,
       liveness: "running",
       nowMs: Date.parse(at(6)),
+      faultKind: () => "finding" as const,
     } as const;
     expect(fixLoopOf({ ...input, rows: [opened(5, "list", FAULT)] })).toMatchObject({
       title: displayName,
@@ -316,6 +342,7 @@ describe("the question", () => {
     expect(loop).toMatchObject({ state, endedAt });
     expect(loop?.asked).toEqual({
       at: at(20),
+      reason: "two-failed",
       decision: { dir: "/repo", id: "d-1" },
       answer: { choice, byPerson, at: at(25) },
     });

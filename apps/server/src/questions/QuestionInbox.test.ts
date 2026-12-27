@@ -630,7 +630,6 @@ it.effect.each([
     now: {
       question: "Gift cards is stuck on “Gift card balances”. What should happen next?",
       why: 'Balance ignores "store credit". The fixer tried 2 times. The problem is still open after those attempts.',
-      reason: "The problem is still open after those attempts.",
       options: [
         { key: "try-again", label: "Try once more", effect: "The fixer gets one more go at it." },
       ],

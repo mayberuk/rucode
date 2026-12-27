@@ -20,6 +20,7 @@ import type {
 import { procStatStartTime } from "../../cliSessions/registryEntry.ts";
 import { PluginThreadIndex } from "../core/PluginThreadIndex.ts";
 import { readFixLoopWidenFiles } from "../dispatch/decisionRecord.ts";
+import { fixFaultKind, readTaskReviews } from "../dispatch/fixFault.ts";
 import {
   endedClean,
   type FixLoopTrailRow,
@@ -34,6 +35,7 @@ import {
   DispatchLiveSnapshot,
   DispatchVerifyEvidence,
   GateAttemptRow,
+  executorFor,
   findPart,
   toRunProgressData,
   toVerifyChecks,
@@ -387,6 +389,8 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
   const loopOf = Effect.fnUntraced(function* (trail: StepTrail, entry: DispatchLivePart | null) {
     const { rows } = trail;
     const last = rows.findLast(isFixLoopRow);
+    const reviews =
+      last === undefined ? null : yield* readTaskReviews({ ...trail.step, run: trail.run });
     const loop =
       last === undefined
         ? null
@@ -396,6 +400,12 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
             step: trail.step.wave,
             liveness: yield* livenessOf(entry, last),
             nowMs: yield* Clock.currentTimeMillis,
+            faultKind: (taskId, fault) =>
+              fixFaultKind(
+                fault,
+                reviews?.get(taskId),
+                entry === null ? undefined : executorFor(entry, taskId)?.disposition,
+              ),
           });
     trail.working = loop?.state === "working";
     return loop;

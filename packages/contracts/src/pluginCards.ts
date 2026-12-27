@@ -317,9 +317,37 @@ export const DispatchFixTry = Schema.Struct({
 });
 export type DispatchFixTry = typeof DispatchFixTry.Type;
 
+/** What a fault is about: a problem a reviewer wrote down, or why the loop had nothing to fix. */
+export const DISPATCH_FIX_FAULT_KINDS = [
+  "finding",
+  "work-timed-out",
+  "work-cut-off",
+  "work-not-started",
+  "work-spend-limit",
+  "work-no-changes",
+  "review-timed-out",
+  "review-cut-off",
+  "review-spend-limit",
+  "review-round-limit",
+  "review-no-answer",
+  "review-failed",
+  "test-review-timed-out",
+  "test-review-cut-off",
+  "test-review-spend-limit",
+  "test-review-round-limit",
+  "test-review-no-answer",
+  "test-review-failed",
+  "contract-failed",
+  "unknown",
+] as const;
+export type DispatchFixFaultKind = (typeof DISPATCH_FIX_FAULT_KINDS)[number];
+
 export const DispatchFixFault = Schema.Struct({
   taskId: Schema.String,
   task: Schema.String,
+  /** A `DispatchFixFaultKind`, or one that a newer server knows. Absent from an older server. */
+  kind: Schema.optionalKey(Schema.String),
+  /** The reviewer's words; empty unless `kind` is `finding`. */
   text: Schema.String.check(Schema.isMaxLength(200)),
   /** The newest tries, oldest first. */
   tries: Schema.Array(DispatchFixTry).check(Schema.isMaxLength(DISPATCH_FIX_LOOP_TRIES_MAX)),
@@ -340,6 +368,8 @@ export const DispatchFixLoop = Schema.Struct({
   asked: Schema.NullOr(
     Schema.Struct({
       at: IsoDateTime,
+      /** dispatch's name for why the loop stopped, such as `two-failed`. */
+      reason: Schema.optionalKey(Schema.String),
       decision: Schema.NullOr(Schema.Struct({ dir: Schema.String, id: Schema.String })),
       widenFiles: Schema.optionalKey(Schema.Array(Schema.String)),
       answer: Schema.NullOr(

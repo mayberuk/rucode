@@ -1,4 +1,4 @@
-import type { DispatchFixLoop, DispatchFixTry } from "@t3tools/contracts";
+import type { DispatchFixFaultKind, DispatchFixLoop, DispatchFixTry } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The rules are synchronous, and a decision's folder must match the question list's.
 import * as NodePath from "node:path";
 
@@ -71,8 +71,11 @@ const moveTask = (tasks: Map<string, FaultyTask>, row: TaskRow) => {
   } else if (row.try < newest.number) return;
 
   if (row.state === "fixed") endTry(newest, "fixed", row.ts);
-  else if (row.state === "stuck") endTry(newest, "failed", row.ts);
-  else {
+  else if (row.state === "stuck") {
+    // dispatch reports a task it stopped for before any fixer ran as a try that only waited.
+    if (newest.state === "waiting") task.tries.pop();
+    else endTry(newest, "failed", row.ts);
+  } else {
     newest.state = row.state;
     newest.endedAt = null;
   }
@@ -113,6 +116,7 @@ export function fixLoopOf(input: {
   readonly step: number;
   readonly liveness: LoopLiveness;
   readonly nowMs: number;
+  readonly faultKind: (taskId: string, fault: string) => DispatchFixFaultKind;
 }): DispatchFixLoop | null {
   const rows = input.rows.slice(input.rows.findLastIndex(endedClean) + 1);
   const first = rows.find(isFixLoopRow);
@@ -141,7 +145,7 @@ export function fixLoopOf(input: {
           endOpenTries(tasks, "failed", row.ts);
           loop.state = "asked";
           loop.endedAt = null;
-          loop.asked = { at: row.ts, decision, answer: null };
+          loop.asked = { at: row.ts, reason: row.reason, decision, answer: null };
           if (decision !== null) takeAnswer(loop, resolved.get(decision.id));
         } else {
           endOpenTries(tasks, "fixed", row.ts);
@@ -189,13 +193,17 @@ export function fixLoopOf(input: {
     step: input.step,
     stepsTotal: Math.max(input.step, ...input.phases.map((phase) => phase.wave)),
     title: [...tasks.keys()].map(nameOf).find((name) => name !== undefined) ?? firstOfStep ?? "",
-    faults: [...tasks].slice(-FAULTS_MAX).map(([taskId, { text, tries }]) => ({
-      taskId,
-      // The apps show this name, and an id must never be on screen.
-      task: nameOf(taskId) ?? "",
-      text: cutText(text),
-      tries: tries.slice(-TRIES_MAX),
-    })),
+    faults: [...tasks].slice(-FAULTS_MAX).map(([taskId, { text, tries }]) => {
+      const kind = input.faultKind(taskId, text);
+      return {
+        taskId,
+        // The apps show this name, and an id must never be on screen.
+        task: nameOf(taskId) ?? "",
+        kind,
+        text: kind === "finding" ? cutText(text) : "",
+        tries: tries.slice(-TRIES_MAX),
+      };
+    }),
     startedAt: first.ts,
     gateFailedAt,
   };

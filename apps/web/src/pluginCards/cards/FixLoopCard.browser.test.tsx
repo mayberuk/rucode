@@ -69,6 +69,7 @@ const loop = (overrides: Partial<DispatchFixLoop> = {}): DispatchFixLoop => ({
     {
       taskId: "ticket",
       task: "Ticket page",
+      kind: "finding",
       text: faultText,
       tries: [
         attempt({ number: 1, state: "failed", startedAt: start, endedAt: "2026-12-05T09:53:00Z" }),
@@ -113,7 +114,6 @@ const question: QuestionInboxItem = {
   decision,
   question: "Step 3, task 1: the fix loop stopped. Run `dp wave fixloop 3` to continue.",
   initiative: null,
-  reason: "The repair agent thinks the review is mistaken.",
   options: [
     { key: "try-again", label: "Try once more" },
     { key: "take-over", label: "Let the main agent fix it" },
@@ -467,6 +467,32 @@ it.each([
   checkFits(screen);
 });
 
+const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+const luminance = (...layers: string[]) => {
+  canvas.clearRect(0, 0, 1, 1);
+  for (const color of layers) {
+    canvas.fillStyle = color;
+    canvas.fillRect(0, 0, 1, 1);
+  }
+  const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((channel) => {
+    const unit = channel / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+
+const keepTheme = () => {
+  const root = document.documentElement;
+  const theme = root.dataset.themeId ?? "system";
+  const wasDark = root.classList.contains("dark");
+  return {
+    [Symbol.dispose]: () => {
+      root.classList.toggle("dark", wasDark);
+      applyThemePalette(theme, wasDark ? "dark" : "light");
+    },
+  };
+};
+
 it("keeps live status text readable in every built-in appearance", async () => {
   using _view = setup();
   const container = document.createElement("div");
@@ -474,28 +500,8 @@ it("keeps live status text readable in every built-in appearance", async () => {
   await using screen = await render(card(working), { container });
   const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
   const current = region.querySelector("strong")!;
-  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-  const luminance = (...layers: string[]) => {
-    canvas.clearRect(0, 0, 1, 1);
-    for (const color of layers) {
-      canvas.fillStyle = color;
-      canvas.fillRect(0, 0, 1, 1);
-    }
-    const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((channel) => {
-      const unit = channel / 255;
-      return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-  };
+  using _theme = keepTheme();
   const root = document.documentElement;
-  const previousTheme = root.dataset.themeId ?? "system";
-  const wasDark = root.classList.contains("dark");
-  using _theme = {
-    [Symbol.dispose]: () => {
-      root.classList.toggle("dark", wasDark);
-      applyThemePalette(previousTheme, wasDark ? "dark" : "light");
-    },
-  };
   for (const theme of ["system", ...BUILT_IN_THEME_IDS] as const) {
     for (const mode of ["light", "dark"] as const) {
       root.classList.toggle("dark", mode === "dark");
@@ -520,6 +526,34 @@ it("keeps live status text readable in every built-in appearance", async () => {
           (luminance(background, style.outlineColor) + 0.05) / (cardLight + 0.05),
         ).toBeGreaterThanOrEqual(1.4);
       }
+    }
+  }
+});
+
+it("gives the answers an edge of 3:1 on the page's colour in every built-in appearance", async () => {
+  using _view = setup(inbox());
+  await using screen = await render(card(asked));
+  const button = screen.getByRole("button", { name: "Try once more" });
+  await expect.element(button).toBeVisible();
+  const close = screen.getByRole("button", { name: "Close without answering" }).element();
+  expect(close.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+  const answer = button.element();
+  const panel = answer.closest(".bg-background")!;
+  answer.style.transition = "none";
+  using _theme = keepTheme();
+  for (const theme of ["system", ...BUILT_IN_THEME_IDS] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      document.documentElement.classList.toggle("dark", mode === "dark");
+      applyThemePalette(theme, mode);
+      const pageColor = getComputedStyle(panel).backgroundColor;
+      const { backgroundColor, borderTopColor } = getComputedStyle(answer);
+      const lights = [
+        luminance(pageColor),
+        luminance(pageColor, backgroundColor, borderTopColor),
+      ].toSorted((left, right) => left - right);
+      expect((lights[1]! + 0.05) / (lights[0]! + 0.05), theme + " " + mode).toBeGreaterThanOrEqual(
+        3,
+      );
     }
   }
 });
@@ -617,12 +651,17 @@ it.each(["light", "dark"])(
     container.classList.toggle("dark", theme === "dark");
     const value = {
       ...asked,
-      asked: { ...asked.asked!, widenFiles: ["watcher.ts", "owner's notes.ts", "rename.ts"] },
+      asked: {
+        ...asked.asked!,
+        reason: "outside",
+        widenFiles: ["watcher.ts", "owner's notes.ts", "rename.ts"],
+      },
       faults: [
         { ...asked.faults[0]!, text: "Closing a ticket leaves the list hidden" },
         {
           taskId: "search",
           task: "Search",
+          kind: "finding",
           text: "Filters reset",
           tries: [attempt({ state: "fixed", endedAt: askedAt })],
         },
@@ -634,7 +673,11 @@ it.each(["light", "dark"])(
     expect(getComputedStyle(region).borderTopWidth).toBe("0px");
     await view.push(inbox());
     await expect.element(screen.getByRole("heading", { name: "Needs your answer" })).toBeVisible();
-    await expect.element(screen.getByText(question.reason!, { exact: true })).toBeVisible();
+    await expect
+      .element(
+        screen.getByText("The fix needs permission to change 3 more files.", { exact: true }),
+      )
+      .toBeVisible();
     await expect
       .element(screen.getByText("What should happen next?", { exact: true }))
       .toBeVisible();
@@ -674,11 +717,93 @@ it.each(["light", "dark"])(
   },
 );
 
-it("gives the reason it is stuck when there is no recorded try", async () => {
-  using _view = setup(inbox());
-  const value = { ...asked, faults: [{ ...asked.faults[0]!, text: "", tries: [] }] };
+const DISPATCH_WORDS = "its review has no answer: the reviewer settled as deadline";
+
+it.each([
+  ["review-timed-out", "The review ran out of time, so nothing was checked."],
+  ["work-cut-off", "The agent doing this step stopped before it finished."],
+  ["unknown", "Something went wrong in this step, and its details could not be read."],
+  [
+    "a-kind-of-a-newer-server",
+    "Something went wrong in this step, and its details could not be read.",
+  ],
+  [undefined, "Something went wrong in this step, and its details could not be read."],
+])("says what stopped it in plain words for %s", async (kind, sentence) => {
+  using _view = setup(inbox([{ ...question, why: DISPATCH_WORDS }]));
+  const { kind: _kind, ...fault } = asked.faults[0]!;
+  const value = {
+    ...asked,
+    asked: { ...asked.asked!, reason: "no-start" },
+    faults: [{ ...fault, ...(kind && { kind }), text: DISPATCH_WORDS, tries: [] }],
+  };
   await using screen = await render(card(value));
-  await expect.element(screen.getByText(question.reason!, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try once more" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("its review");
+  expect(screen.container.textContent).not.toMatch(/Try \d|still there/);
+  expect(screen.container.querySelector("ol")).toBeNull();
+});
+
+it.each([
+  ["two-failed", {}, null, "Try 2, still there"],
+  [
+    "outside",
+    { widenFiles: ["watcher.ts"] },
+    "The fix needs permission to change one more file.",
+    "Try 2, still there",
+  ],
+  ["outside", {}, "The fix needs permission to change more files.", "Try 2, still there"],
+  [
+    "disagree",
+    {},
+    "The fixer and the reviewer do not agree on whether this is fixed.",
+    "Try 2, still there",
+  ],
+  ["time", {}, "The automatic fix ran out of time.", "Try 2, still there"],
+  [
+    "no-start",
+    {},
+    "The automatic fix stopped before its last change was checked.",
+    "Try 2, not checked",
+  ],
+  ["a-reason-of-a-newer-dispatch", {}, null, "Try 2, still there"],
+])("gives its own reason for %s %j", async (reason, files, sentence, lastTry) => {
+  using _view = setup(inbox([{ ...question, earlier: null, why: DISPATCH_WORDS }]));
+  await using screen = await render(
+    card({ ...asked, asked: { ...asked.asked!, ...files, reason } }),
+  );
+  const heading = screen.getByText("What should happen next?", { exact: true });
+  await expect.element(heading).toBeVisible();
+  expect(screen.container.textContent).toContain(lastTry);
+  expect(screen.container.textContent).not.toContain("its review");
+  const answers = heading.element().nextElementSibling!.querySelector("ul")!;
+  expect(answers.previousElementSibling?.textContent ?? null).toBe(sentence);
+});
+
+it("says why it stopped when the review could not be read at all", async () => {
+  using _view = setup(inbox());
+  await using screen = await render(
+    card({ ...asked, faults: [], asked: { ...asked.asked!, reason: "no-start" } }),
+  );
+  await expect
+    .element(
+      screen.getByText("The review’s results could not be read, so the fix could not start.", {
+        exact: true,
+      }),
+    )
+    .toBeVisible();
+});
+
+it("does not say a problem is still there when none was named", async () => {
+  using _view = setup(inbox());
+  const value = {
+    ...asked,
+    asked: { ...asked.asked!, reason: "two-failed" },
+    faults: [{ ...asked.faults[0]!, kind: "review-failed", text: "" }],
+  };
+  await using screen = await render(card(value));
+  await expect.element(screen.getByText("Try 2, not fixed · 2 min")).toBeVisible();
+  expect(screen.container.textContent).not.toContain("still there");
 });
 
 it("uses the unsuccessful task’s try count and keeps dispatch’s choices as written in Spanish", async () => {
@@ -923,6 +1048,7 @@ it("renders each fault with its own task name and ordered trail", async () => {
     {
       taskId: "search",
       task: "Search",
+      kind: "finding",
       text: "Filters reset",
       tries: [attempt({ number: 1, state: "fixing" })],
     },

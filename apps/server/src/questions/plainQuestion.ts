@@ -12,7 +12,6 @@ export interface PlainQuestion {
   readonly agentNotes?: true;
   /** Set to null where dp's note on what is new says nothing to a person. */
   readonly changed?: null;
-  readonly reason?: string;
 }
 
 const firstUpper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -157,7 +156,6 @@ function reword(question: DpQuestion): PlainQuestion {
         ]
           .filter(Boolean)
           .join(" "),
-      reason: plain(reason!.trim()),
       // dp offers to widen only where trying again as before would stop at the same place.
       options: options
         .toSorted((a, b) => Number(b.key === "widen") - Number(a.key === "widen"))
