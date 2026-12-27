@@ -13,6 +13,13 @@ import {
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("T3 orchestration instructions", () => {
+  it("allows a top-level thread for an approved plan with an expected time", () => {
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "User approves a timed plan: call `t3_thread_launch` with that ETA as `driverDoneBy`. Other top-level threads (`create_threads` too) only on user request.",
+    );
+  });
+
   it("name the move and the fresh-thread handoff, each for its own case", () => {
     const line = T3_CODE_ORCHESTRATION_INSTRUCTIONS.split("\n").find((candidate) =>
       candidate.includes("`t3_thread_handoff`"),
