@@ -95,73 +95,66 @@ and permission claims match what the protocol can enforce.
   account key already set is never relabelled. The hashed account id read from a
   transcript only matches a request to an account already registered; it never registers one.
   Prompts, tool output and raw provider account ids are never stored.
-- **Account switching.** A Claude move resumes the whole conversation when the two homes share their
-  transcripts; any other move, and every Codex move, hands it over as text: whole when it fits,
-  otherwise a written summary or an extract. That holds whatever started the move: the turn planner, a
-  pin, a model-picker pick or a queued message. Only Claude and Codex instances write summaries. The
-  prompt holds the whole conversation, which only the login the thread moves to may receive, and an
-  instance of another driver can hold logins of several vendors.
-  `ProviderSwitchService.plan` enforces it, planning `create_with_handoff` whenever two instances of
-  one driver differ and that driver's switch in `@t3tools/shared/accountSwitching` is false.
-  `CODEX_ACCOUNT_SWITCH_NATIVE` stays false until a live probe shows Codex resuming across homes.
-  `ClaudeTranscriptOverlay` makes each pool's homes share one `projects` folder, so the continuation
-  key (the real path of `projects`) matches across the pool while the credential key (the real path of
-  the config folder) still differs. Claude Code refuses to resume a session another account wrote
-  unless it is started with `--allow-account-switch`, which the adapter passes.
-  A home the user configured is only linked while its `projects` is missing or empty; otherwise it
-  falls back to handing over text. A home RuCode created for an added account also shares the anchor home's
-  instructions, settings, skills and plugins, from an allow-list, because an entry nobody listed may
-  hold a login. A settings file whose keys pick a login is not shared, and a session refuses to open
-  while a shared one has gained such a key. What such a home already held is merged or set aside in the
-  same home, never deleted, and a used home changes only at startup, before a session can have those
-  files open. A home that leaves its pool is unlinked at the next start; its earlier conversations stay
-  where they were written. The overlay never reads a credential file.
-- **Launch settings on a move.** An instance is both a login and launch settings, so an automatic move
-  would otherwise drop the settings a thread was started with, including limits such as disallowed
-  tools. The thread keeps its own record of the instance those settings come from, and the session opens
-  with that instance's settings on the account's login. Whatever in those settings picks a login is left
-  out and the rest still applies, also when the instance is turned off, because dropping it could lift a
-  limit. Only deleting the instance, or picking another one by hand, ends it.
-- **Older Claude Code.** Versions before `--allow-account-switch` exit when they are given it, so the
-  adapter passes it only when the probed version is known to take it.
-- **Moves and background work.** Background work holds a move back only when the move would end a native session, so while native
-  resume is off it holds none back; a turn started by a provider notification always stays on its
-  account. Only the server's turn planner acts on `planTurnAccount`. The chip and banner reuse its
-  planning through `announceSwitch`; Usage forecasts and Canvas use the module's helpers and their own
-  simulation, so a changed rule needs those checked too. `AUTOMATIC_SWITCHING_PROVIDERS` names
-  the providers that move automatically. Pins work for every provider, and Return at a time only follows an
-  automatic move. Account modes and switch items ride thread events, so the feature adds no migration.
-- **Switching defaults.** Every default in `AccountSwitchingSettings` stays as settled until the
-  switch log has covered two weekly resets, except the idle time, which follows the cache-expiry probe.
-  Then a person reads the log and applies the rule below. The rules themselves are in
-  [`accountSwitching.ts`](../../packages/shared/src/accountSwitching.ts); this section gives the reasons
-  and the direction of each change.
-  - **Forecast moves** happen between turns, because a thread's remaining work cannot be known and the
-    next turn is the unit switching already moves between. The pace is the account's, because every
-    consumer on the account burns the same window. A stale reading, or a thread with no finished turn,
-    makes no forecast. `moveOnForecast` is optional on the wire so older peers and stored settings stay valid.
-  - **Idle** follows the prompt-cache lifetime. For each provider, take the first sampled idle time
-    (5, 61 or 120 minutes) at which a resumed turn reads none of the earlier prefix from cache; the
-    default is the larger of the two, written as 5, 60 or 120. A move while the cache is warm rewrites
-    the whole context on the new account; a move after it expires costs nothing extra and only delays a
-    free move. For Claude, the ledger's split of cache writes between the 5-minute and 1-hour lifetimes
-    shows which one a thread used, so check it before trusting one probe. Measured 2026-12-22: Claude's
-    cache was gone by 61 minutes, but Codex's was still warm at 2 hours, so the default stays 60 until a
-    longer Codex sample exists. Raise the value if either provider's cache is still warm at it. Lower it
-    only if both caches are measured gone earlier, because a shorter value moves threads whose cache is warm.
-  - **Move points** (5-hour 5%, weekly 2%). A `limited` switch in the switch log means a thread ran out
-    mid-turn despite forecast moves, so the point is too late: raise it. With no `limited` switch across
-    two weekly resets, the points are only a backstop; leave them.
-  - **Idle line** (10% left, after the idle time). A `limited` switch on a thread that had already been idle
-    past the idle time means the line is too low: raise it. Lower it when idle moves are common and the
-    threads they moved had room to finish their next turn without moving.
-  - **Wait and extra room.** A thread moved back to the account it left within one 5-hour window, not by
-    a pin or a return at reset, means the room rule is too small: raise extra room. Moves whose
-    `savedMinutes` are mostly under the wait time gained little: raise the wait.
-  - **Compact over.** For moves whose context sat just under the line, compare
-    `firstTurnCacheWriteTokens` with `contextTokens`. A first turn that rewrites nearly the whole context
-    on the new account argues for lowering the line. Compactions skipped because the old account had no
-    room argue against lowering it, since a lower line only adds compactions that cannot run.
+
+## Account pools and moves
+
+- **The pool book.** Each environment keeps accounts, pools, memberships and machine defaults in
+  its own file under `accounts/`, and no machine is the owner. Clients merge the books of connected
+  machines and write the result back ([`accountPoolBook.ts`](../../packages/shared/src/accountPoolBook.ts)).
+  A record's existence and its settings are stamped separately and the newer stamp wins, so a rename
+  cannot undo a removal. Removed records stay as tombstones, or an offline machine would bring them
+  back. Rows made by a conversion carry time zero, so anything a person did beats them; between two
+  conversions the larger kept amount and "switching off" win. A pool's owner is set once. Unknown
+  fields are preserved, so an older server does not strip a newer one's. A file that is unreadable or
+  changes underneath the server makes the pools read only.
+- **One choosing rule.** `planPoolTurn` in [`accountPools.ts`](../../packages/shared/src/accountPools.ts)
+  decides for the server, and clients use the same module for menus and forecasts. It runs at the start
+  of a turn only, and background work from the last turn holds the thread. A member whose owner differs from the pool's and that nobody accepted is treated as
+  not allowed: two machines can each add the first account of an empty pool, and the merge keeps one
+  owner. `planTurnAccount` in `accountSwitching.ts` is the earlier rule. Only the chip and banner for
+  older and unconverted machines read it, through `announceSwitch`.
+- **Confirmed limits.** A turn that fails with a usage limit and a reset time is recorded per account
+  in the usage ledger (with the model for Claude, the window for Codex). The account is skipped until
+  then, across restarts, even if a later reading shows room. Only a reset that refilled the window
+  ends it early.
+- **Waiting.** When no account can take a turn, the run stays queued with `accountWait` and the
+  usage-limit recovery sweep resumes it. Clients and servers that predate the field do not read it.
+- **How a move carries the conversation.** A Claude move resumes natively when both homes share their
+  saved conversations; other moves, every Codex move and every move between owners hand it over as
+  text: whole when it fits, otherwise a written summary or an extract. That holds whatever started the
+  move. Only Claude and Codex instances write summaries: the prompt holds the whole conversation, which
+  only the login the thread moves to may receive, and an instance of another driver can hold logins of
+  several vendors. `CODEX_ACCOUNT_SWITCH_NATIVE` stays false until a live probe shows Codex resuming
+  across homes. Claude Code refuses to resume a session another account wrote without
+  `--allow-account-switch`; older versions exit when given it, so the adapter passes it only when the
+  probed version is known to take it.
+- **Claude setup and history.** `ClaudeTranscriptOverlay` makes the homes of a pool share one
+  `projects` folder, so the continuation key (the real path of `projects`) matches while the credential
+  key (the real path of the config folder) differs. An account in several pools keeps its own. A home
+  the user configured is linked only while its `projects` is missing or empty. A home RuCode created
+  also shares the main home's setup from an allow-list, because an entry nobody listed may hold a
+  login; a settings file that picks a login is not shared, and a session refuses to open if a shared
+  one gains such a key. What a home already held is merged or set aside, never deleted, and a used home
+  changes only at startup, before a session can have those files open. The overlay never reads a
+  credential file.
+- **Pool memory.** Claude's project and agent memory follow the pool: the server passes a per-pool
+  folder at launch, and records which folder belongs to which pool. This relies on settings Claude
+  Code does not promise to keep, so before merging a Claude Agent SDK upgrade run
+  `node apps/server/scripts/verify-claude-memory-live.ts`, which needs a Claude sign-in in the
+  environment.
+- **Launch settings on a move.** An instance is both a login and launch settings, so a move would
+  otherwise drop the settings a thread was started with, including limits such as disallowed tools.
+  The thread records the instance those settings come from, and the session opens with them on the
+  account's login. Whatever in them picks a login is left out, also when the instance is turned off,
+  because dropping the rest could lift a limit. Only deleting the instance, or picking another by hand,
+  ends it.
+- **Hand-off to an older machine.** A thread handed to another machine keeps its choice, pool and
+  answered owner questions. A receiver that cannot read them is refused, except for an automatic thread
+  whose plan-based pool there is the same pool.
+- **Agent marker.** Every process RuCode starts for an agent has `RUCODE_AGENT_SESSION=1`, so a
+  script or hook can tell it from a terminal a person opened. `CLAUDE_CODE_ENTRYPOINT` cannot: it
+  describes the client, and stays `t3-code`.
+- Account choices and move records ride thread events, so the feature adds no database migration.
 
 ## Model manifest
 

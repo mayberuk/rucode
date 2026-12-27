@@ -13,7 +13,7 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 ## Multiple accounts and presets
 
-To add a second Claude account, use **Add account** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It signs in to its own folder for you.
+To add a second Claude account, choose **Add** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It signs in to its own folder for you.
 
 To do it by hand, or to isolate router presets, use a distinct `CLAUDE_CONFIG_DIR` directory:
 
@@ -24,7 +24,7 @@ CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
 
 Add a second Claude instance in **Settings → Providers** (or **Add Claude account** on mobile) pointing **CLAUDE_CONFIG_DIR path** to `~/.claude_personal` (leave empty for the default directory). Always use `CLAUDE_CONFIG_DIR` rather than `HOME` so system keychain paths stay intact.
 
-- RuCode moves a thread to another Claude account in the same pool when its own runs low, and the thread keeps its conversation and its launch settings. You can pin a thread to an account to stop that. See [Accounts](./accounts.md#switching-between-accounts).
+- A thread runs on one of the accounts in its pool and keeps its launch settings when that account changes. You can pin it to one. See [Accounts](./accounts.md#which-account-runs).
 - Put API keys and endpoint overrides in **Environment variables** (not **Launch arguments**).
 - Paths in `--settings` and `--append-system-prompt-file` expand `~` to the server's home directory; other relative paths resolve from the thread's workspace.
 
@@ -42,7 +42,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 ## Steering, usage limits, and tasks
 
 - **Steering**: When you steer, RuCode immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, RuCode queues it for the next turn.
-- **Usage limits**: Mid-turn limit hits display the window and reset time; the thread then continues on another account in the pool that has room. With no such account, it waits: resume it yourself, or turn on **Resume after usage limits** to continue at the reset. See [Accounts](./accounts.md#when-a-thread-hits-a-usage-limit).
+- **Usage limits**: Mid-turn limit hits display the window and reset time; the thread then continues once on another account in the pool. With no such account, it waits: resume it yourself, or turn on **Resume after usage limits** to continue at the reset. See [Accounts](./accounts.md#waiting).
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
 - **Threads an agent runs**: The coordinator, the threads it runs and delegated tasks start without your `claude.ai` connectors, so they use less context. Your own chats keep them. To keep connectors in those threads for one instance, add `ENABLE_CLAUDEAI_MCP_SERVERS=true` in its **Environment → Variables**.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).

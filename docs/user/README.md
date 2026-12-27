@@ -93,7 +93,7 @@ RuCode is an open-source control plane for coding agents. It gives the coding ag
 
 ### Providers
 
-- [Accounts](./accounts.md) — Adding Claude and Codex accounts from any machine, signing in again, different-account logins, and where each machine accepts accounts.
+- [Accounts](./accounts.md) — Adding Claude and Codex accounts, pools and which account a thread runs on, waiting, and work and personal accounts.
 - [Codex](./providers-codex.md) — ChatGPT sign-in, CLI/shadow-home multi-account, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, Claude in Chrome, OpenRouter.
 - [Grok Build](./providers-grok.md) — SDK sign-in, existing threads, MCP/plugins, and permissions.
