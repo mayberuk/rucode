@@ -584,7 +584,12 @@ it.effect("list --machine keeps that machine's notes and follows only its cursor
                 "env-laptop/notes": "a",
                 "env-devbox/notes": "b",
               },
-              errors: [{ message: " Devbox : broken: Could not read the note." }],
+              errors: [
+                {
+                  environmentId: "env-devbox",
+                  message: " Devbox : broken: Could not read the note.",
+                },
+              ],
               notSearched: [devboxMissed],
             }
           : {
@@ -617,6 +622,31 @@ it.effect("list --machine keeps that machine's notes and follows only its cursor
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
+it.effect("an unreadable note counts only against the machine it is on, not one of its name", () =>
+  Effect.gen(function* () {
+    const { run } = yield* setup();
+    const links = [
+      { environmentId: "env-box", label: "Box" },
+      { environmentId: "env-other-box", label: "Box" },
+    ];
+    const tools: McpToolSession["call"] = () =>
+      ok({
+        issues: [noteOn("env-box", "same")],
+        nextCursors: {},
+        errors: [
+          { environmentId: "env-other-box", message: "Box: stale: Could not read the note." },
+        ],
+      });
+    const list = ["list", "--since", since, "--machine"];
+
+    yield* run([...list, "env-box"], { links, tools });
+    assert.deepStrictEqual(JSON.parse(yield* lastLine), [row("same", after)]);
+
+    const error = yield* run([...list, "env-other-box"], { links, tools }).pipe(Effect.flip);
+    assert.strictEqual(error.message, "Box was not searched: stale: Could not read the note.");
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
 it.effect("a named machine that was not searched prints no array and changes nothing", () =>
   Effect.gen(function* () {
     const { calls, run } = yield* setup();
@@ -637,12 +667,18 @@ it.effect("a named machine that was not searched prints no array and changes not
       },
       {
         args: list,
-        tools: answer({ errors: [{ message: "Laptop: stale: Could not read the note." }] }),
+        tools: answer({
+          errors: [
+            { environmentId: "env-laptop", message: "Laptop: stale: Could not read the note." },
+          ],
+        }),
         line: "Laptop was not searched: stale: Could not read the note.",
       },
       {
         args: ["read", "my-idea"],
-        tools: answer({ errors: [{ message: "Laptop: Could not list the notes." }] }),
+        tools: answer({
+          errors: [{ environmentId: "env-laptop", message: "Laptop: Could not list the notes." }],
+        }),
         line: "Laptop was not searched: Could not list the notes.",
       },
       {

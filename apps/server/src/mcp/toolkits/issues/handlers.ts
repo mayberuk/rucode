@@ -527,6 +527,7 @@ const make = Effect.gen(function* () {
           nextCursors: cursorsFrom(environmentId, answer.nextCursors),
           errors: answer.errors.map((error) => ({
             ...error,
+            environmentId,
             message: `${label}: ${error.message}`,
           })),
           notSearched: [],

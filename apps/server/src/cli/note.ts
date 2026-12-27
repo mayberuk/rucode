@@ -59,7 +59,9 @@ const NotesPage = Schema.Struct({
     }),
   ),
   nextCursors: Schema.Record(Schema.String, Schema.String),
-  errors: Schema.Array(Schema.Struct({ message: Schema.String })),
+  errors: Schema.Array(
+    Schema.Struct({ environmentId: Schema.optionalKey(EnvironmentId), message: Schema.String }),
+  ),
   notSearched: Schema.optionalKey(
     Schema.Array(Schema.Struct({ environmentId: EnvironmentId, reason: Schema.String })),
   ),
@@ -111,7 +113,7 @@ interface Machine {
   readonly name: string;
   /** `list_notes` names a linked machine's cursors and errors, and leaves this one's bare. */
   readonly ownsCursor: (key: string) => boolean;
-  readonly ownError: (message: string) => string | undefined;
+  readonly ownError: (error: (typeof NotesPage.Type)["errors"][number]) => string | undefined;
 }
 
 const resolveMachine = Effect.fn("cli.note.resolveMachine")(function* (
@@ -159,16 +161,15 @@ const resolveMachine = Effect.fn("cli.note.resolveMachine")(function* (
           environmentId,
           name: "This machine",
           ownsCursor: (key) => !links.some((other) => key.startsWith(`${other.environmentId}/`)),
-          ownError: (message) =>
-            links.some((other) => message.startsWith(`${other.label}: `)) ? undefined : message,
+          ownError: (error) => (error.environmentId === undefined ? error.message : undefined),
         }
       : {
           environmentId,
           name: link.label.trim(),
           ownsCursor: (key) => key.startsWith(`${environmentId}/`),
-          ownError: (message) =>
-            message.startsWith(`${link.label}: `)
-              ? message.slice(link.label.length + 2)
+          ownError: (error) =>
+            error.environmentId === environmentId
+              ? error.message.slice(link.label.length + 2)
               : undefined,
         };
   return machine;
@@ -212,9 +213,9 @@ const listAllNotes = Effect.fn("cli.note.listAllNotes")(function* (
         notes.set(note.key, note);
       }
     }
-    const failed = page.errors.flatMap(({ message }) => {
-      if (machine === undefined) return [message];
-      const own = machine.ownError(message);
+    const failed = page.errors.flatMap((error) => {
+      if (machine === undefined) return [error.message];
+      const own = machine.ownError(error);
       return own === undefined ? [] : [`${machine.name} was not searched: ${own}`];
     });
     errors.push(...failed);

@@ -177,6 +177,14 @@ export type ListIssuesResult = typeof ListIssuesResult.Type;
 
 const ListNotesResult = Schema.Struct({
   ...ListIssuesResult.fields,
+  errors: Schema.Array(
+    Schema.Struct({
+      projectId: ProjectId,
+      message: Schema.String,
+      /** Set for a linked machine. Two machines can share a label, so the message alone is not enough. */
+      environmentId: Schema.optionalKey(EnvironmentId),
+    }),
+  ),
   issues: Schema.Array(
     Schema.Struct({
       ...IssueEntry.fields,

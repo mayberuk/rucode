@@ -1159,7 +1159,11 @@ describe("note tools", () => {
           ]);
           expect(listed.nextCursors).toEqual({});
           expect(listed.errors).toEqual([
-            { projectId: "project-there", message: "Laptop: damaged: Could not be read." },
+            {
+              projectId: "project-there",
+              environmentId: LAPTOP,
+              message: "Laptop: damaged: Could not be read.",
+            },
           ]);
           expect(listed.notSearched).toEqual([]);
           expect(calls).toEqual([
