@@ -1,0 +1,46 @@
+name: UI review text
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+concurrency:
+  group: ui-review-text-${{ github.event.pull_request.number }}
+
+jobs:
+  recheck:
+    name: Read the edited text
+    if: >-
+      github.event.changes.body && github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Rerun Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # The current head: rerunning an older commit's CI would cancel the newer run.
+          current_head() { gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid; }
+          head=$(current_head)
+          run=$(gh run list --workflow ci.yml --event pull_request --commit "$head" --limit 1 \
+            --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || exit 0
+          state=$(gh run view "$run" --json status,jobs \
+            --jq '"\(.status) \(.jobs[] | select(.name == "Check") | "\(.databaseId) \(.status)")"')
+          read -r status job check <<< "$state"
+          if [ "$status" != completed ]; then
+            case "$check" in
+              in_progress | completed) gh run watch "$run" > /dev/null ;;
+              *) echo "Check has not started, so it will read the new text itself." && exit 0 ;;
+            esac
+          fi
+          [ "$(current_head)" = "$head" ] || exit 0
+          gh run rerun --job "$job"

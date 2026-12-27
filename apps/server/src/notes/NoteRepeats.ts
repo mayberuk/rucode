@@ -195,8 +195,6 @@ export const make = Effect.gen(function* () {
     const { verdict, tryIt } = compared;
     if (verdict !== "same") return { verdict, tried: null, clear: false };
     const tried: NoteRepeatFinding =
-      tryIt !== null &&
-      projectId !== null &&
       // He may have started or closed it during the comparison, which leaves nothing to find out.
       waitsAs(yield* notes.get(report.key), "checking")
         ? yield* repeatTry.run({ key: report.key, projectId, tryIt, report: report.said })

@@ -283,6 +283,28 @@ it("invalidates cached checks for same-size tracked binary edits", () => {
   expect(run()).toContain("cache: updated");
 });
 
+it("--static runs no tests, and only the same files reuse its pass", () => {
+  using project = launcherFixture();
+  project.write("packages/example/value.test.ts", "export const value = 1;\n");
+  const stepsOf = (...args: Array<string>) => {
+    const before = project.calls().length;
+    const result = project.run("", args);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const steps = [...result.stdout.matchAll(/^> (?:vp )?(\w+)/gm)].map(([, name]) => name);
+    expect(project.calls().length - before).toBe(steps.length);
+    return steps;
+  };
+
+  expect(project.run("exec", ["--static"]).status).toBe(1);
+  const lint = ["check", "format", "knip"];
+  expect(stepsOf("--static").toSorted()).toEqual(lint);
+  expect(stepsOf("--static")).toEqual([]);
+  expect(stepsOf()).toEqual(["test"]);
+
+  project.write("packages/example/value.test.ts", "export const value = 2;\n");
+  expect(stepsOf().toSorted()).toEqual([...lint, "test"].toSorted());
+});
+
 it("checks changed source paths through the Windows launcher", () => {
   using project = launcherFixture();
   project.write(project.source, "export const value = 2;\n");

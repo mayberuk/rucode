@@ -702,7 +702,10 @@ const make = Effect.gen(function* () {
       if (lead.key === report.key) return yield* invalid("A note cannot repeat itself.");
       const claim = yield* claimRepeat(report, lead.key);
       if (claim.outcome === "join") {
-        return { note: yield* notes.join(report.key, lead.key), started: false };
+        return {
+          note: yield* notes.join(report.key, lead.key, { requireOpen: true }),
+          started: false,
+        };
       }
       if (claim.outcome !== "start") return yield* keepApart(claim.outcome);
       const worked = (yield* linkedThreads(lead.key).pipe(Effect.orElseSucceed(() => []))).find(
@@ -711,7 +714,7 @@ const make = Effect.gen(function* () {
       return yield* launch({
         key: lead.key,
         threadId: claim.threadId,
-        note: notes.join(report.key, lead.key),
+        note: notes.join(report.key, lead.key, { requireOpen: true }),
         createdBy: "system",
         earlier: { built: claim.built, thread: worked ?? null },
       }).pipe(
