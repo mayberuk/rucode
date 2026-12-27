@@ -1396,6 +1396,23 @@ it.layer(NodeServices.layer)("dispatch wave source", (it) => {
       }),
     );
 
+    it.effect("says that a run's record cannot be read only while its file is broken", () =>
+      Effect.gen(function* () {
+        const { cardsFor, reply, root, work, pidThreads, appendFeed } = yield* setup();
+        const fs = yield* FileSystem.FileSystem;
+        pidThreads.set(RUN_PID, THREAD);
+        yield* appendFeed(openedRow(root));
+        reply({ live: liveJson([]) });
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+        yield* fs.writeFileString(`${work}/wave-run-2.json`, '{"runId": "r-');
+        expect(yield* cardsFor(THREAD)).toMatchObject([
+          { data: { part: "ui", wave: 2, phases: [], unreadable: true } },
+        ]);
+        yield* fs.writeFileString(`${work}/wave-run-2.json`, "{}");
+        expect(yield* cardsFor(THREAD)).toEqual([]);
+      }),
+    );
+
     it.effect("shows no card, and no failure, when the run feed file does not exist", () =>
       Effect.gen(function* () {
         const { source, cardsFor, reply, root } = yield* setup();

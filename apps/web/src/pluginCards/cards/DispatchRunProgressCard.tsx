@@ -198,10 +198,15 @@ function PhaseChildren({
 export function DispatchRunProgressCard(
   props: PluginCardRendererProps<"dispatch.runProgress"> & { readonly collapsed?: boolean },
 ) {
-  const loop = props.card.data.fixLoop;
+  const gt = useGT();
+  const { fixLoop: loop, unreadable } = props.card.data;
   // Older servers can report an unknown run outcome in the reason even when checks failed.
   const failedChecks =
     props.card.data.reason === "dp reported no outcome" ? null : props.card.data.reason;
+  if (unreadable === true)
+    return (
+      <p className="text-muted-foreground text-sm">{gt`This run's progress can't be read.`}</p>
+    );
   return loop === undefined ? (
     <RunProgressCard {...props} />
   ) : (

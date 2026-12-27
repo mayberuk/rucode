@@ -1,4 +1,9 @@
-import type { DispatchVerifyCardData, PluginCard, ThreadId } from "@t3tools/contracts";
+import type {
+  DispatchRunProgressCardData,
+  DispatchVerifyCardData,
+  PluginCard,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -114,6 +119,8 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
 ]);
 
 const decodeAttempt = Schema.decodeUnknownOption(Schema.fromJsonString(GateAttemptRow));
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const unresolvable = (word: string) => word.startsWith("~") || /[$`]/.test(word);
 
@@ -411,6 +418,15 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     return loop;
   });
 
+  /** A record that is missing, or holds another part's run, is not broken. */
+  const recordIsBroken = Effect.fnUntraced(function* (dir: string, wave: number) {
+    const fs = yield* FileSystem.FileSystem;
+    const text = yield* fs
+      .readFileString(path.join(dir, ".claude", "work", `wave-run-${wave}.json`))
+      .pipe(Effect.option);
+    return Option.isSome(text) && Option.isNone(decodeJson(text.value));
+  });
+
   /** Expects the run feed to have been read. */
   const resolveRun = Effect.fn("PluginCards.dispatchWave.resolveRun")(function* (key: string) {
     const target = parseKey(key, true);
@@ -422,7 +438,28 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
     const ownEntry = entry?.runId === trail?.run ? entry : null;
     let fixLoop = trail === undefined ? null : yield* loopOf(trail, ownEntry);
     const run = snapshot === null ? null : toRunProgressData(snapshot, part, wave, dir);
-    if (run === null) return null;
+    if (run === null) {
+      const opened = openedRuns.get(trailKey({ dir, part, wave }));
+      if (opened === undefined || !(yield* recordIsBroken(dir, wave))) return null;
+      const data: DispatchRunProgressCardData = {
+        runId: opened.run,
+        dir,
+        part,
+        wave,
+        initiative: opened.initiative ?? null,
+        spec: opened.spec,
+        outcome: "aborted",
+        reason: null,
+        phases: [],
+        phasesTotal: 0,
+        startedAt: opened.ts,
+        settledAt: null,
+        costUsd: null,
+        unreadable: true,
+      };
+      const updatedAt = yield* stamp(`${RUN_KIND}:${key}`, data);
+      return { kind: RUN_KIND, updatedAt, actions: [], data } as const;
+    }
     const asked = fixLoop?.asked;
     if (
       fixLoop !== null &&
@@ -450,7 +487,7 @@ export const dispatchWaveSource: PluginCardSourceFactory = Effect.gen(function* 
             .map(verifyCheckName)
             .join(", ")
         : undefined;
-    const data =
+    const data: DispatchRunProgressCardData =
       fixLoop === null || ownEntry === null
         ? run
         : { ...run, fixLoop, reason: gateFailedAt == null ? run.reason : checks || null };

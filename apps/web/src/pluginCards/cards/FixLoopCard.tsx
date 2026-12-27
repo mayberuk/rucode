@@ -1,11 +1,11 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
-  fixLoopView,
+  faultSentence,
   fixLoopMinutes,
+  fixLoopView,
   fixTryMinutes,
   type FixLoopView,
 } from "@t3tools/client-runtime/state/fix-loop";
-import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
 import type {
   DispatchFixFaultKind,
   DispatchFixLoop,
@@ -21,25 +21,20 @@ import {
   ClockIcon,
   EyeIcon,
   MessageSquareIcon,
+  type LucideIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { Fragment } from "react";
 
-import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
-import { QuestionInCard } from "~/components/needsYou/QuestionRow";
-import { type InboxQuestion, questionKey } from "~/components/needsYou/useQuestionInbox";
+import { questionKey } from "~/components/needsYou/useQuestionInbox";
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
-import { useQuietThreadShellSelector } from "~/state/entities";
-import { useEnvironmentConnected } from "~/state/environments";
-import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { questionInboxEnvironment } from "~/state/questionInbox";
-import { buildThreadRouteParams } from "~/threadRoutes";
-import { fixMinutesLabel, fixedStepLabel } from "../core/cardPresence.logic";
+import { fixedOnTryLabel, fixMinutesLabel } from "../core/cardPresence.logic";
 import { PluginCardShell } from "../core/PluginCardShell";
 
 const TRY_PRESENTATION = {
@@ -51,10 +46,9 @@ const TRY_PRESENTATION = {
   fixed: { icon: CheckIcon, label: (n: number) => msg`Try ${{ n }}, fixed` },
 } satisfies Record<DispatchFixTry["state"], unknown>;
 
-// The answer buttons show dispatch’s labels, so a pick reads the same afterwards.
 const PICK_LABELS = new Map<string, string>([
-  ["try-again", "Try once more"],
-  ["take-over", "Let the main agent fix it"],
+  ["try-again", msg("Try once more")],
+  ["take-over", msg("Let the agent fix it")],
 ]);
 
 function pickLabel(
@@ -63,11 +57,13 @@ function pickLabel(
   locale: string,
   resolve: MessageResolver,
 ): string | undefined {
-  if (key !== "widen") return PICK_LABELS.get(key);
+  if (key !== "widen") {
+    const label = PICK_LABELS.get(key);
+    return label === undefined ? undefined : resolve(label);
+  }
   const files = loop.asked?.widenFiles ?? [];
   if (files.length === 0) return undefined;
   const names = files.join(", ");
-  // As the answer button does, which counts a list too long to fit on it.
   if (files.length <= 2 && names.length <= 65)
     return resolve(
       msg`Also let it change ${{ files: new Intl.ListFormat(locale).format(files) }}, then try again`,
@@ -83,14 +79,6 @@ function pickLabel(
     )}`,
   );
 }
-
-const MOMENT_LABELS = {
-  asked: msg("Asked the coordinator"),
-  "taken-over": msg("The main agent is fixing it"),
-  stopped: msg("The automatic fix stopped. The agent running this step has to restart it."),
-  "needs-you": msg("Needs your answer"),
-  "gate-failed": msg("Fixed, but the step’s checks failed. The main agent needs to look into it."),
-} as const;
 
 // The run reason can contain Verify’s display names alongside dispatch’s original names.
 const FAILED_CHECK_LABELS = new Map<string, string>(
@@ -130,15 +118,15 @@ function failedCheckSummary(names: string, locale: string, resolve: MessageResol
 type DispatchFixFault = DispatchFixLoop["faults"][number];
 
 const NO_FINDING = {
-  "work-timed-out": msg("The agent doing this step ran out of time."),
-  "work-cut-off": msg("The agent doing this step stopped before it finished."),
-  "work-not-started": msg("The agent doing this step could not start."),
-  "work-spend-limit": msg("The agent doing this step reached its spending limit."),
-  "work-no-changes": msg("The agent doing this step finished without changing anything."),
+  "work-timed-out": msg("The agent ran out of time."),
+  "work-cut-off": msg("The agent stopped before it finished."),
+  "work-not-started": msg("The agent could not start."),
+  "work-spend-limit": msg("The agent reached its spending limit."),
+  "work-no-changes": msg("The agent finished without changing anything."),
   "review-timed-out": msg("The review ran out of time, so nothing was checked."),
   "review-cut-off": msg("The review stopped before it finished, so nothing was checked."),
   "review-spend-limit": msg("The review reached its spending limit, so nothing was checked."),
-  "review-round-limit": msg("The review has already run as many times as allowed."),
+  "review-round-limit": msg("The review has already been done as many times as allowed."),
   "review-no-answer": msg("The review gave no answer, so nothing was checked."),
   "review-failed": msg("The review did not pass, and it named no problem."),
   "test-review-timed-out": msg("The test review ran out of time, so the tests were not checked."),
@@ -148,7 +136,7 @@ const NO_FINDING = {
   "test-review-spend-limit": msg(
     "The test review reached its spending limit, so the tests were not checked.",
   ),
-  "test-review-round-limit": msg("The test review has already run as many times as allowed."),
+  "test-review-round-limit": msg("The test review has already been done as many times as allowed."),
   "test-review-no-answer": msg("The test review gave no answer, so the tests were not checked."),
   "test-review-failed": msg("The test review did not pass, and it named no problem."),
   "contract-failed": msg("What this step built for other code to use does not match the plan."),
@@ -157,172 +145,124 @@ const NO_FINDING = {
 
 const isFinding = ({ kind, text }: DispatchFixFault) => kind === "finding" && text !== "";
 
-/** Whether fixers had something to work on, which a step whose review never answered lacks. */
-const couldBeFixed = (fault: DispatchFixFault) =>
-  isFinding(fault) || fault.kind?.endsWith("-failed") === true;
-
 /** dispatch writes for agents, so only a reviewer's finding is shown in its own words. */
 const faultLine = (fault: DispatchFixFault, resolve: MessageResolver): string =>
   isFinding(fault)
-    ? plainText(fault.text)
+    ? plainText(faultSentence(fault.text))
     : resolve(
         Object.hasOwn(NO_FINDING, fault.kind ?? "")
           ? NO_FINDING[fault.kind as keyof typeof NO_FINDING]
           : NO_FINDING.unknown,
       );
 
-/** Why the loop stopped, or null where the faults and tries above the question already say it. */
-function stopReason({ asked, faults }: DispatchFixLoop, resolve: MessageResolver): string | null {
-  const count = asked?.widenFiles?.length ?? 0;
-  switch (asked?.reason) {
-    case "outside":
-      return count === 0
-        ? resolve(msg("The fix needs permission to change more files."))
-        : resolve(
-            msg`${plural(
-              { count },
-              {
-                one: "The fix needs permission to change one more file.",
-                other: part`The fix needs permission to change ${{ count }} more files.`,
-              },
-            )}`,
-          );
-    case "disagree":
-      return resolve(msg("The fixer and the reviewer do not agree on whether this is fixed."));
-    case "time":
-      return resolve(msg("The automatic fix ran out of time."));
-    case "no-start":
-      if (faults.length === 0)
-        return resolve(msg("The review’s results could not be read, so the fix could not start."));
-      if (!faults.some(couldBeFixed)) return null;
-      return faults.some(({ tries }) => tries.length > 0)
-        ? resolve(msg("The automatic fix stopped before its last change was checked."))
-        : resolve(msg("The automatic fix could not start."));
-    default:
-      return null;
-  }
-}
-
-/** "Step 1 of 1" says nothing, so a one-step plan with one fault is headed by its task. */
-const headedByTask = (loop: DispatchFixLoop) =>
-  loop.stepsTotal === 1 && loop.faults.length === 1 && loop.title !== "";
-
 /** Agents write Markdown; the card shows their words as they are. */
 const plainText = (text: string) =>
   text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
 
-function momentLabel(
+interface NowLine {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly elapsed: string | null;
+}
+
+const liveTries = ({ moment, loop }: FixLoopView) =>
+  moment === "working"
+    ? loop.faults.flatMap(({ task, tries }) =>
+        tries
+          .slice(-1)
+          .filter(({ endedAt }) => endedAt === null)
+          .map(({ state, number }) => ({ task, state, number })),
+      )
+    : [];
+
+/** What is happening now, or null where a try's own row says it or nothing is left to do. */
+function nowLine(
   view: FixLoopView,
   failedChecks: string | null,
+  now: number,
   locale: string,
   resolve: MessageResolver,
-): string {
-  if (view.moment === "fixed") return fixedStepLabel(view.loop, view.triesUsed, resolve);
-  if (view.moment === "gate-failed" && failedChecks !== null) {
-    const checks = failedCheckSummary(failedChecks, locale, resolve);
-    if (checks)
-      return resolve(msg`Fixed, but ${{ checks }} failed. The main agent needs to look into it.`);
+): NowLine | null {
+  const { loop, personPicked } = view;
+  const line = (icon: LucideIcon, label: string, elapsed: string | null = null) => ({
+    icon,
+    label,
+    elapsed,
+  });
+  switch (view.moment) {
+    case "fixed":
+      return null;
+    case "working":
+      return liveTries(view).length > 0
+        ? null
+        : line(WrenchIcon, resolve(msg("The agent is working on it")));
+    case "needs-you":
+      return line(MessageSquareIcon, resolve(msg("Waiting for your answer")));
+    case "taken-over":
+      return line(WrenchIcon, resolve(msg("The agent is fixing it")));
+    case "stopped":
+      return line(
+        CircleStopIcon,
+        resolve(msg("The fix stopped. The agent has to start it again.")),
+      );
+    case "gate-failed": {
+      const checks = failedChecks === null ? "" : failedCheckSummary(failedChecks, locale, resolve);
+      return line(
+        XIcon,
+        checks === ""
+          ? resolve(msg("Fixed, but the checks failed. The agent needs to look into it."))
+          : resolve(msg`Fixed, but ${{ checks }} failed. The agent needs to look into it.`),
+      );
+    }
+    case "asked": {
+      const choice = personPicked ?? loop.asked?.answer?.choice;
+      if (choice === "try-again" || choice === "widen")
+        return line(WrenchIcon, resolve(msg("The agent tries again next")));
+      if (choice === "take-over") return line(WrenchIcon, resolve(msg("The agent fixes it next")));
+      if (choice !== undefined) return line(WrenchIcon, resolve(msg("The agent carries on next")));
+      const startedAt = loop.asked?.at ?? loop.startedAt;
+      return line(
+        MessageSquareIcon,
+        resolve(msg("Another agent is deciding what to do next")),
+        fixMinutesLabel(fixLoopMinutes({ ...loop, startedAt, endedAt: null }, now), resolve),
+      );
+    }
   }
-  // The loop still reads as asking until the run takes up the person's answer.
-  const answered = view.moment === "asked" && view.personPicked !== null;
-  if (answered) return resolve(msg("The run picks up your answer next."));
-  if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
-  const { faults } = view.loop;
-  const current = faults.flatMap(({ task, tries }) =>
-    tries.slice(-1).map((attempt) => ({ task, attempt })),
-  );
-  const live = current.filter(({ attempt }) => attempt.endedAt === null);
-  const shown = live.length > 0 ? live : current.slice(-1);
-  if (shown.length === 0) return resolve(msg("Working"));
-  const labels = shown.map(({ task, attempt: { state, number } }) => {
+}
+
+function statusLabel(view: FixLoopView, line: NowLine | null, resolve: MessageResolver): string {
+  if (view.moment === "fixed") return fixedOnTryLabel(view.triesUsed, resolve);
+  if (line !== null) return line.label;
+  const labels = liveTries(view).map(({ task, state, number }) => {
     const label = resolve(TRY_PRESENTATION[state].label(number));
-    return faults.length > 1 && task ? resolve(msg`${{ task }} · ${{ label }}`) : label;
+    return view.loop.faults.length > 1 && task ? resolve(msg`${{ task }} · ${{ label }}`) : label;
   });
   return [...new Set(labels)].join(" · ");
 }
 
-function StepProgress({ view, label }: { view: FixLoopView; label: string }) {
-  const { step, stepsTotal } = view.loop;
-  const complete = view.moment === "fixed" || view.moment === "gate-failed";
-  const held = view.moment === "asked" || view.moment === "needs-you" || view.moment === "stopped";
-  const done = complete ? step : step - 1;
-  const currentColor =
-    view.moment === "needs-you"
-      ? "bg-primary"
-      : held
-        ? "bg-info-foreground/65"
-        : "bg-info-foreground";
-  const track = "h-1.5 min-w-0 overflow-hidden rounded-full bg-foreground/12";
+function Now({ icon: Icon, label, elapsed }: NowLine) {
   return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuenow={step}
-      aria-valuemax={stepsTotal}
-      className="flex gap-1"
-    >
-      {stepsTotal > 12 ? (
-        <div className={cn("flex flex-1", track)}>
-          <span className="bg-foreground/60" style={{ width: `${(done / stepsTotal) * 100}%` }} />
-          {complete ? null : (
-            <span className={currentColor} style={{ width: `${100 / stepsTotal}%` }} />
-          )}
-        </div>
-      ) : (
-        Array.from({ length: stepsTotal }, (_, index) => {
-          const state = index < done ? "done" : index === done && !complete ? "current" : "pending";
-          return (
-            <span
-              key={index + 1}
-              data-step-state={state}
-              className={cn(
-                "flex-1",
-                track,
-                state === "done" && "bg-foreground/60",
-                state === "current" && currentColor,
-              )}
-            />
-          );
-        })
-      )}
-    </div>
-  );
-}
-
-function CoordinatorChip({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const overseer = useQuietThreadShellSelector(
-    threadRef,
-    (shell) => shell?.source.overseenByThreadId ?? null,
-  );
-  const connected = useEnvironmentConnected(threadRef.environmentId);
-  const ref =
-    overseer === null ? null : { environmentId: threadRef.environmentId, threadId: overseer };
-  const shellTitle = useQuietThreadShellSelector(ref, (shell) => shell?.title ?? null);
-  const lookup = useEnvironmentQuery(
-    ref !== null && connected && shellTitle === null
-      ? orchestrationEnvironment.threadLinkMetadata({
-          environmentId: ref.environmentId,
-          input: { threadIds: [ref.threadId] },
-        })
-      : null,
-  );
-  const title = shellTitle ?? (overseer === null ? null : lookup.data?.[overseer]?.title);
-  if (ref === null || !connected || !title) return null;
-  return (
-    <ContextChip
-      kind="neutral"
-      render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
-      className="mt-1 min-h-8 gap-1.5 rounded-lg border border-foreground/14 px-2.5 text-sm max-sm:min-h-11"
-    >
-      <MessageSquareIcon aria-hidden className="text-muted-foreground" />
-      <ContextChipLabel
-        dir="auto"
-        className="self-center max-sm:whitespace-normal max-sm:wrap-anywhere"
+    <div className="flex min-w-0 items-start gap-2.5">
+      <span
+        data-live
+        className="grid size-6 shrink-0 place-items-center rounded-full bg-info/12 text-info-foreground"
       >
-        {title}
-      </ContextChipLabel>
-    </ContextChip>
+        <Icon aria-hidden className="size-3.5" />
+      </span>
+      <span className="min-w-0 pt-0.5 text-muted-foreground wrap-anywhere">
+        {elapsed === null ? (
+          <strong className="fix-loop-live-label font-semibold">{label}</strong>
+        ) : (
+          <T>
+            <strong className="fix-loop-live-label font-semibold">
+              <Var>{label}</Var>
+            </strong>
+            {" · "}
+            <Var>{elapsed}</Var>
+          </T>
+        )}
+      </span>
+    </div>
   );
 }
 
@@ -350,10 +290,7 @@ function TryRow({
 }) {
   const { number, state, endedAt } = attempt;
   const stopped = moment === "stopped" && endedAt === null;
-  const live =
-    moment === "working" &&
-    endedAt === null &&
-    (state === "fixing" || state === "checking" || state === "reviewing");
+  const live = moment === "working" && endedAt === null;
   const presentation = TRY_PRESENTATION[state];
   const Icon = stopped ? CircleStopIcon : presentation.icon;
   const label = resolve(
@@ -363,102 +300,128 @@ function TryRow({
   );
   const minutes = fixTryMinutes(attempt, now);
   const elapsed =
-    minutes === 0
-      ? resolve(endedAt === null ? msg("just started") : msg("under a minute"))
+    minutes === 0 && endedAt === null
+      ? resolve(msg("just started"))
       : fixMinutesLabel(minutes, resolve);
   return (
     <li
-      className={cn(
-        "relative flex min-w-0 items-start gap-2.5",
-        hasNextTry && "after:top-6",
-        hasNextTry && TRY_CONNECTOR,
-      )}
+      className={cn("relative min-w-0", hasNextTry && "after:top-6", hasNextTry && TRY_CONNECTOR)}
     >
-      <span
-        data-live={live || undefined}
-        className={cn(
-          "grid size-6 shrink-0 place-items-center rounded-full bg-foreground/7 text-muted-foreground data-live:bg-info/12 data-live:text-info-foreground",
-          state === "fixed" && moment !== "gate-failed" && "text-success",
-        )}
-      >
-        <Icon aria-hidden className="size-3.5" />
-      </span>
-      <span className="min-w-0 pt-0.5 text-muted-foreground wrap-anywhere">
-        {stopped ? (
-          label
-        ) : live ? (
-          <T>
-            <strong className="fix-loop-live-label font-semibold">
-              <Var>{label}</Var>
-            </strong>
-            {" · "}
-            <Var>{elapsed}</Var>
-          </T>
-        ) : (
-          resolve(msg`${{ label }} · ${{ elapsed }}`)
-        )}
-      </span>
+      {live ? (
+        <Now icon={Icon} label={label} elapsed={elapsed} />
+      ) : (
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span
+            className={cn(
+              "grid size-6 shrink-0 place-items-center rounded-full bg-foreground/7 text-muted-foreground",
+              state === "fixed" && moment !== "gate-failed" && "text-success-foreground",
+            )}
+          >
+            <Icon aria-hidden className="size-3.5" />
+          </span>
+          <span className="min-w-0 pt-0.5 text-muted-foreground wrap-anywhere">
+            {stopped ? label : resolve(msg`${{ label }} · ${{ elapsed }}`)}
+          </span>
+        </div>
+      )}
     </li>
   );
 }
 
-function FixLoopTrail({
+const Heading = ({ children }: { children: string }) => (
+  <h3 className="min-w-0 font-semibold text-foreground text-sm wrap-anywhere">
+    {plainText(children)}
+  </h3>
+);
+
+function FixLoopContent({
   view,
+  line,
+  threadRef,
   now,
   resolve,
 }: {
   view: FixLoopView;
+  line: NowLine | null;
+  threadRef: ScopedThreadRef;
   now: number;
   resolve: MessageResolver;
 }) {
-  const { loop, personPicked } = view;
   const locale = useLocale();
+  const { loop, moment, personPicked, question } = view;
+  const { step, stepsTotal: total } = loop;
+  const isLive = (fault: DispatchFixFault) =>
+    moment === "working" && fault.tries.at(-1)?.endedAt === null;
+  // What is happening now comes last on the card.
+  const faults = [...loop.faults.filter((fault) => !isLive(fault)), ...loop.faults.filter(isLive)];
+  const work = faults[0]?.task || loop.title || resolve(msg("Automatic fix"));
+
   const choice = personPicked === null ? undefined : pickLabel(personPicked, loop, locale, resolve);
   const picked =
     personPicked === null
       ? null
       : choice === undefined
         ? resolve(msg("You answered"))
-        : resolve(msg`You picked “${{ label: choice }}”`);
-  const answerAt = loop.asked?.answer?.at;
-  const answerTime = answerAt === undefined ? Number.NaN : Date.parse(answerAt);
+        : resolve(msg`You chose: ${{ label: choice }}`);
+  const answerTime = Date.parse(loop.asked?.answer?.at ?? "");
   const afterAnswer = (entry: DispatchFixTry) => Date.parse(entry.startedAt) >= answerTime;
-  const nextFault =
-    picked === null ? -1 : loop.faults.findIndex(({ tries }) => tries.some(afterAnswer));
-  const pickedRow = (connect: boolean) =>
-    picked === null ? null : (
-      <li
+  const nextTry =
+    picked === null ? undefined : faults.flatMap(({ tries }) => tries).find(afterAnswer);
+  const lastUnchecked = loop.asked?.reason === "no-start" && faults.length === 1;
+
+  return (
+    <PluginCardShell
+      label={plainText(work)}
+      title={
+        // The line that a fixed step folds to already names it.
+        moment === "fixed" ? null : (
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 pt-1">
+            <Heading>{work}</Heading>
+            {total > 1 ? (
+              <span className="font-normal text-muted-foreground text-sm">
+                {resolve(msg`Step ${{ step }} of ${{ total }}`)}
+              </span>
+            ) : null}
+          </span>
+        )
+      }
+    >
+      <div
         className={cn(
-          "relative ps-8.5 text-muted-foreground wrap-anywhere",
-          connect && "after:top-0",
-          connect && TRY_CONNECTOR,
+          "min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed",
+          moment === "fixed" && "pt-3",
         )}
       >
-        {picked}
-      </li>
-    );
-  return (
-    <>
-      {loop.faults.map((fault, index) => {
-        const nextTry = index === nextFault ? fault.tries.find(afterAnswer) : undefined;
-        const task = fault.task || (loop.faults.length === 1 ? loop.title : "");
-        // Where the card's heading is this task, the name is not written twice.
-        const heading = headedByTask(loop) && task === loop.title;
-        const pickedHere = picked !== null && nextFault === -1 && index === loop.faults.length - 1;
-        const lastUnchecked = loop.asked?.reason === "no-start" && loop.faults.length === 1;
-        return (
+        {faults.length === 0 && loop.asked !== null ? (
+          <p className="wrap-anywhere">
+            {resolve(
+              loop.asked.reason === "no-start"
+                ? msg("The review’s results could not be read, so the fix could not start.")
+                : msg("The fix could not start."),
+            )}
+          </p>
+        ) : null}
+        {faults.map((fault, index) => (
           <div key={fault.taskId} className="min-w-0 space-y-2">
-            <div>
-              {task && !heading ? (
-                <p className="text-xs text-muted-foreground wrap-anywhere">{plainText(task)}</p>
-              ) : null}
-              <p className="font-medium wrap-anywhere">{faultLine(fault, resolve)}</p>
-            </div>
-            {fault.tries.length > 0 || pickedHere ? (
-              <ol aria-label={task || undefined} className="space-y-2">
+            {fault.task && (index > 0 || (moment === "fixed" && faults.length > 1)) ? (
+              <Heading>{fault.task}</Heading>
+            ) : null}
+            <p className="wrap-anywhere">{faultLine(fault, resolve)}</p>
+            {fault.tries.length > 0 ? (
+              <ol aria-label={fault.task || undefined} className="space-y-2">
                 {fault.tries.map((attempt, tryIndex) => (
                   <Fragment key={attempt.number}>
-                    {attempt === nextTry ? pickedRow(tryIndex > 0) : null}
+                    {attempt === nextTry ? (
+                      <li
+                        className={cn(
+                          "relative ps-8.5 text-muted-foreground wrap-anywhere",
+                          tryIndex > 0 && "after:top-0",
+                          tryIndex > 0 && TRY_CONNECTOR,
+                        )}
+                      >
+                        {picked}
+                      </li>
+                    ) : null}
                     <TryRow
                       attempt={attempt}
                       failedLabel={
@@ -469,144 +432,38 @@ function FixLoopTrail({
                             : notFixed
                       }
                       hasNextTry={tryIndex + 1 < fault.tries.length}
-                      moment={view.moment}
+                      moment={moment}
                       now={now}
                       resolve={resolve}
                     />
                   </Fragment>
                 ))}
-                {pickedHere ? pickedRow(false) : null}
               </ol>
             ) : null}
           </div>
-        );
-      })}
-    </>
-  );
-}
-
-// No button variant's edge or fill reaches 3:1 on the page in every built-in theme (outline: 1.11
-// in T3 Chat dark, primary: 2.16), so the card strengthens the outline; 80% is 3.21 at worst.
-const ANSWER_PANEL =
-  "-mx-3 bg-background pt-3 [&_ul:first-child]:pt-1.5 [&_ul_button]:border-muted-foreground/80 pointer-fine:[&_span>[data-slot=inline-button]]:min-h-7";
-
-function NeedsYou({
-  loop,
-  question,
-  resolve,
-}: {
-  loop: DispatchFixLoop;
-  question: InboxQuestion;
-  resolve: MessageResolver;
-}) {
-  // The question's own `why` is dispatch's text, and it repeats the fault and tries above.
-  const { why: _why, ...asked } = question;
-  const reason = stopReason(loop, resolve);
-
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <div className={ANSWER_PANEL}>
-        <QuestionInCard
-          key={asked.id}
-          question={{
-            ...asked,
-            question: resolve(msg("What should happen next?")),
-            ...(reason === null ? {} : { why: reason }),
-          }}
-        />
-      </div>
-      <Button
-        variant="ghost"
-        size="sm-touch"
-        className="-ms-2.5 text-muted-foreground"
-        render={<Link to="/needs-you" search={{ question: questionKey(asked) }} />}
-      >
-        {resolve(msg("Open in Needs you"))}
-      </Button>
-    </div>
-  );
-}
-
-function AskedCoordinator({
-  view,
-  threadRef,
-  now,
-  resolve,
-}: {
-  view: FixLoopView;
-  threadRef: ScopedThreadRef;
-  now: number;
-  resolve: MessageResolver;
-}) {
-  const startedAt = view.loop.asked?.at ?? view.loop.startedAt;
-  const minutes = fixLoopMinutes({ ...view.loop, startedAt, endedAt: null }, now);
-  return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <MessageSquareIcon aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 wrap-anywhere">
-        <p>
-          {resolve(msg`Asked the coordinator · ${{ elapsed: fixMinutesLabel(minutes, resolve) }}`)}
-        </p>
-        <CoordinatorChip threadRef={threadRef} />
-      </div>
-    </div>
-  );
-}
-
-function FixLoopContent({
-  view,
-  question,
-  threadRef,
-  status,
-  resolve,
-}: {
-  view: FixLoopView;
-  question: InboxQuestion | null;
-  threadRef: ScopedThreadRef;
-  status: string;
-  resolve: MessageResolver;
-}) {
-  const now = toServerClock(threadRef.environmentId, Date.parse(`${useNowMinute()}:00Z`));
-  const { step, stepsTotal: total } = view.loop;
-  const stepLabel = resolve(msg`Step ${{ step }} of ${{ total }}`);
-  const fixed = view.moment === "fixed";
-  const heading =
-    question !== null ? (
-      <span className="flex flex-wrap items-baseline gap-x-3 py-1">
-        <h3 className="font-semibold text-sm">{status}</h3>
-        {total > 1 ? <span className="text-muted-foreground">{stepLabel}</span> : null}
-      </span>
-    ) : (
-      <span className="py-1 text-sm wrap-anywhere">
-        {headedByTask(view.loop) ? plainText(view.loop.title) : stepLabel}
-      </span>
-    );
-
-  return (
-    <PluginCardShell label={fixed ? status : stepLabel} title={fixed ? null : heading}>
-      <div className={cn("min-w-0 space-y-3 px-3 pb-3 text-sm leading-relaxed", fixed && "pt-3")}>
-        {total > 1 ? <StepProgress view={view} label={stepLabel} /> : null}
-        <FixLoopTrail view={view} now={now} resolve={resolve} />
-        {view.moment === "asked" && view.personPicked === null ? (
-          <AskedCoordinator view={view} threadRef={threadRef} now={now} resolve={resolve} />
-        ) : question !== null ? (
-          <NeedsYou loop={view.loop} question={question} resolve={resolve} />
-        ) : view.moment === "asked" ||
-          view.moment === "gate-failed" ||
-          view.moment === "stopped" ||
-          view.moment === "taken-over" ? (
-          <p
-            className={cn(
-              "flex items-start gap-2.5 text-muted-foreground wrap-anywhere",
-              view.moment === "gate-failed" && "text-destructive-foreground",
-            )}
-          >
-            {view.moment === "gate-failed" ? (
-              <XIcon aria-hidden className="mt-1 size-4 shrink-0 text-destructive-foreground" />
-            ) : null}
-            {status}
-          </p>
+        ))}
+        {picked !== null && nextTry === undefined ? (
+          <p className="ps-8.5 text-muted-foreground wrap-anywhere">{picked}</p>
         ) : null}
+        {line === null ? null : <Now {...line} />}
+        {question === null ? null : (
+          <Button
+            variant="secondary"
+            size="sm-touch"
+            // In light themes the card has the button's own colour, so the button takes the page's.
+            className="ms-8.5 not-dark:bg-background not-dark:hover:bg-background/80"
+            render={
+              <Link
+                to="/needs-you"
+                search={{
+                  question: questionKey({ ...question, environmentId: threadRef.environmentId }),
+                }}
+              />
+            }
+          >
+            {resolve(msg({ context: "verb, opens the question" })`Answer`)}
+          </Button>
+        )}
       </div>
     </PluginCardShell>
   );
@@ -634,27 +491,15 @@ export function FixLoopCard({
       : null,
   );
   const view = fixLoopView(loop, threadRef.threadId, inbox.isSuccess ? inbox.data : null);
-  const status = momentLabel(view, failedChecks, locale, resolve);
-  // Combined as the Needs you page does it, which decides what may be closed.
-  const question =
-    view.question === null || !inbox.isSuccess
-      ? null
-      : (combineQuestionInboxes([
-          { environmentId: threadRef.environmentId, state: inbox.data },
-        ]).questions.find(({ id }) => id === view.question?.id) ?? null);
+  const now = toServerClock(threadRef.environmentId, Date.parse(`${useNowMinute()}:00Z`));
+  const line = nowLine(view, failedChecks, now, locale, resolve);
   return (
     <>
       <span role="status" className="sr-only">
-        {status}
+        {statusLabel(view, line, resolve)}
       </span>
       {collapsed ? null : (
-        <FixLoopContent
-          view={view}
-          question={question}
-          threadRef={threadRef}
-          status={status}
-          resolve={resolve}
-        />
+        <FixLoopContent view={view} line={line} threadRef={threadRef} now={now} resolve={resolve} />
       )}
     </>
   );

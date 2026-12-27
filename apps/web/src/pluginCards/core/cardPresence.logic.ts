@@ -1,6 +1,5 @@
 import {
   decisionWaitsOnPerson,
-  type DispatchFixLoop,
   type DispatchRunProgressCardData,
   type PluginCard,
   type PluginCheckState,
@@ -62,6 +61,7 @@ export function cardPresence(card: PluginCard, cards: ReadonlyArray<PluginCard>)
       if (card.data.status === "failed") return "failed";
       return card.data.rows.length > 0 ? "needs-you" : "background";
     case "dispatch.runProgress":
+      if (card.data.unreadable === true) return "active";
       if (card.data.fixLoop !== undefined) {
         const { state, gateFailedAt } = card.data.fixLoop;
         if (state !== "fixed") return "active";
@@ -106,23 +106,30 @@ interface CardSummary {
   readonly outcome: CardOutcome | null;
 }
 
-export function fixedStepLabel(loop: DispatchFixLoop, tries: number, resolve: MessageResolver) {
-  const step = loop.step;
+export function fixedOnTryLabel(tries: number, resolve: MessageResolver): string {
   switch (tries) {
     case 0:
     case 1:
-      return resolve(msg`Step ${{ step }} fixed on the first try`);
+      return resolve(msg("Fixed on the first try"));
     case 2:
-      return resolve(msg`Step ${{ step }} fixed on the second try`);
+      return resolve(msg("Fixed on the second try"));
     case 3:
-      return resolve(msg`Step ${{ step }} fixed on the third try`);
+      return resolve(msg("Fixed on the third try"));
     default:
-      return resolve(msg`Step ${{ step }} fixed on try ${{ tries }}`);
+      return resolve(msg`Fixed on try ${{ tries }}`);
   }
 }
 
-export function fixMinutesLabel(minutes: number, resolve: MessageResolver): string {
-  return resolve(msg`${{ minutes }} min`);
+const HOURS_FROM_MINUTES = 90;
+
+export function fixMinutesLabel(total: number, resolve: MessageResolver): string {
+  if (total === 0) return resolve(msg("under a minute"));
+  if (total < HOURS_FROM_MINUTES) return resolve(msg`${{ minutes: total }} min`);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return minutes === 0
+    ? resolve(msg`${{ hours }} h`)
+    : resolve(msg`${{ hours }} h ${{ minutes }} min`);
 }
 
 function verifyOutcome(
@@ -189,10 +196,16 @@ export function cardSummary(
       if (card.data.fixLoop !== undefined) {
         const { loop, triesUsed } = fixLoopView(card.data.fixLoop, card.threadId, null);
         const elapsed = fixMinutesLabel(fixLoopMinutes(loop, Date.parse(card.updatedAt)), resolve);
+        const { step, stepsTotal: total } = loop;
         return {
-          label: resolve(
-            msg`${{ step: fixedStepLabel(loop, triesUsed, resolve) }} · ${{ elapsed }}`,
-          ),
+          label: [
+            loop.title,
+            total > 1 ? resolve(msg`Step ${{ step }} of ${{ total }}`) : "",
+            fixedOnTryLabel(triesUsed, resolve),
+            elapsed,
+          ]
+            .filter(Boolean)
+            .join(" · "),
           outcome: null,
         };
       }

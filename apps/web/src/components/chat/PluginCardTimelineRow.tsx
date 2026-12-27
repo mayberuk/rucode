@@ -79,7 +79,9 @@ export function PluginCardTimelineRow({
               aria-hidden
               className={cn(
                 "size-4 shrink-0 stroke-2",
-                fixedLoop ? "text-success" : "text-icon-muted opacity-70 light:brightness-60",
+                fixedLoop
+                  ? "text-success-foreground"
+                  : "text-icon-muted opacity-70 light:brightness-60",
               )}
             />
           }

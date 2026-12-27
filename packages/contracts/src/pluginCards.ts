@@ -406,6 +406,8 @@ export const DispatchRunProgressCardData = Schema.Struct({
   /** Children left out of `children` per phase id, because the phase has more than the cap. */
   childrenHidden: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   fixLoop: Schema.optionalKey(DispatchFixLoop),
+  /** The run's record exists but cannot be read, so the other fields say nothing about it. */
+  unreadable: Schema.optionalKey(Schema.Boolean),
 });
 export type DispatchRunProgressCardData = typeof DispatchRunProgressCardData.Type;
 export const DispatchRunProgressCard = Schema.Struct({

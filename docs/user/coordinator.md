@@ -85,7 +85,7 @@ Each call says whether it can be undone, sometimes with a rough cost. Hover over
 
 RuCode tells the coordinator when work it oversees goes quiet, when a decision is left waiting, or when the same check keeps failing. The coordinator answers what your permissions cover, gets the work going again, or pauses the thread and records why.
 
-A stuck fix loop asks the coordinator first. If the coordinator passes the question to you, the run card shows it. Answer it alongside your other questions.
+A stuck fix loop asks the coordinator first. If the coordinator passes the question to you, the run card says it is waiting for your answer, and its **Answer** button opens the question in [Needs you](./needs-you.md).
 
 You hear about it only when something is yours to decide or do. When a piece of work has steps only you can take, they come on one card.
 

@@ -18,7 +18,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import {
   answerRpc,
@@ -47,7 +47,7 @@ const planningId = ThreadId.make("planning");
 const start = "2026-12-05T09:48:00Z";
 const askedAt = "2026-12-05T09:58:00Z";
 const now = "2026-12-05T10:00";
-const faultText = "x".repeat(200);
+const faultText = "x".repeat(190);
 const longTitle = "The page that opens when you choose a ticket from the list";
 const decision = { dir: "/repo", id: "fix-decision" };
 const path = (thread: ThreadId) => `/${environmentId}/${thread}`;
@@ -137,11 +137,6 @@ const question: QuestionInboxItem = {
   progress: null,
 };
 
-const widenOption = {
-  key: "widen",
-  label: "Also let it change watcher.ts, then try again",
-} as const;
-
 const inbox = (questions: ReadonlyArray<QuestionInboxItem> = [question]): QuestionInboxState => ({
   status: "ok",
   asOf: `${now}:00Z`,
@@ -157,7 +152,6 @@ const inbox = (questions: ReadonlyArray<QuestionInboxItem> = [question]): Questi
 
 function setup(
   initial: QuestionInboxState | "missing" | "failed" | null = null,
-  coordinator: "known" | "unknown" | "missing" = "known",
   withTimeline = false,
 ) {
   const stack = new DisposableStack();
@@ -191,15 +185,13 @@ function setup(
         ...threadWithHistory(threadId, withTimeline ? 1 : 0),
         title: "Build Ticket page",
         shell: {
-          overseenByThreadId: coordinator === "unknown" ? null : coordinatorId,
+          overseenByThreadId: coordinatorId,
           ...(withTimeline
             ? { driverFor: { threadId: planningId, title: "Ticket page plan" } }
             : {}),
         },
       },
-      ...(coordinator === "known"
-        ? [{ id: coordinatorId, title: "Ticket coordinator", runs: [], items: [] }]
-        : []),
+      { id: coordinatorId, title: "Ticket coordinator", runs: [], items: [] },
       ...(withTimeline ? [{ ...threadWithHistory(planningId, 1), title: "Ticket page plan" }] : []),
     ]),
   );
@@ -282,7 +274,12 @@ function Timeline({
   );
 }
 
-function card(value: DispatchFixLoop, timeline = false, otherCards: readonly PluginCard[] = []) {
+function card(
+  value: DispatchFixLoop,
+  timeline = false,
+  otherCards: readonly PluginCard[] = [],
+  failedChecks: string | null = null,
+) {
   return (
     <AppAtomRegistryProvider>
       <div className="chat-content-lane px-3 pt-3">
@@ -290,7 +287,7 @@ function card(value: DispatchFixLoop, timeline = false, otherCards: readonly Plu
           <Timeline value={value} otherCards={otherCards} />
         ) : (
           <DispatchRunProgressCard
-            card={runCard(value)}
+            card={runCard(value, failedChecks)}
             environmentId={environmentId}
             threadRef={{ environmentId, threadId }}
           />
@@ -318,7 +315,7 @@ it.each([
     await page.viewport(width, height);
     stack.defer(() => page.viewport(previous.width, previous.height));
     useRightPanelStore.setState(useRightPanelStore.getInitialState());
-    stack.use(setup(null, "known", true));
+    stack.use(setup(null, true));
     stack.use(
       answerRpc(WS_METHODS.pluginCardsSubscribeThread, (input: { threadId: ThreadId }) => {
         expect([threadId, planningId]).toContain(input.threadId);
@@ -327,7 +324,9 @@ it.each([
       }),
     );
     const app = stack.use(await openApp(path(threadId)));
-    const folded = app.getByRole("button", { name: "Step 3 fixed on the second try · 12 min" });
+    const folded = app.getByRole("button", {
+      name: `${longTitle} · Step 3 of 7 · Fixed on the second try · 12 min`,
+    });
     await expect.element(folded).toBeVisible();
     await expect.element(folded).toHaveAttribute("aria-expanded", "false");
     await folded.click();
@@ -365,14 +364,14 @@ it.each([
   await page.viewport(width, height);
   stack.defer(() => page.viewport(previous.width, previous.height));
   useRightPanelStore.setState(useRightPanelStore.getInitialState());
-  stack.use(setup(null, "known", true));
+  stack.use(setup(null, true));
   stack.use(
     answerRpc(WS_METHODS.pluginCardsSubscribeThread, () =>
       Stream.concat(Stream.succeed({ threadId, cards: [runCard(working)] }), Stream.never),
     ),
   );
   const app = stack.use(await openApp(path(threadId)));
-  const region = app.getByRole("region", { name: "Step 3 of 7" });
+  const region = app.getByRole("region", { name: "Ticket page" });
   await expect.element(region).toBeVisible();
   const reply = app.getByText("so the layout no longer jumps.", { exact: false });
   await expect.element(reply).toBeVisible();
@@ -444,14 +443,11 @@ it.each([
     ],
   });
   await using screen = await render(card(value));
-  const region = screen.getByRole("region", { name: "Step 3 of 7", exact: true });
+  const region = screen.getByRole("region", { name: "Ticket page", exact: true });
   await expect.element(region.getByText("Step 3 of 7", { exact: true })).toBeVisible();
-  const task = getComputedStyle(region.getByText("Ticket page", { exact: true }).element());
-  const fault = getComputedStyle(region.getByText(faultText, { exact: true }).element());
-  expect(parseFloat(task.fontSize)).toBeLessThan(parseFloat(fault.fontSize));
-  expect(task.color).not.toBe(fault.color);
+  await expect.element(region.getByRole("heading", { name: "Ticket page" })).toBeVisible();
   const currentLabel = region.getByRole("listitem").last().element().querySelector("strong");
-  if (state === "fixing" || state === "checking" || state === "reviewing") {
+  if (state !== "failed" && state !== "fixed") {
     expect(currentLabel?.textContent).toBe(`Try 2, ${label}`);
     const previous = region.getByText("Try 1, still there · 5 min", { exact: true }).element();
     const previousStyle = getComputedStyle(previous);
@@ -493,12 +489,403 @@ const keepTheme = () => {
   };
 };
 
+const work = "Print the order total";
+const sentence = "The total is missing on the second page.";
+const tryOf = (
+  number: number,
+  state: DispatchFixTry["state"],
+  startedAt: string,
+  endedAt: string | null = null,
+): DispatchFixTry => ({
+  number,
+  state,
+  startedAt: `2026-12-05T${startedAt}:00Z`,
+  endedAt: endedAt === null ? null : `2026-12-05T${endedAt}:00Z`,
+});
+const bug = (
+  tries: ReadonlyArray<DispatchFixTry>,
+  overrides: Partial<DispatchFixLoop["faults"][number]> = {},
+): DispatchFixLoop["faults"][number] => ({
+  taskId: "total",
+  task: work,
+  kind: "finding",
+  text: `Total missing: ${sentence}`,
+  tries,
+  ...overrides,
+});
+const step = (overrides: Partial<DispatchFixLoop> = {}): DispatchFixLoop => ({
+  ...working,
+  step: 1,
+  stepsTotal: 1,
+  title: work,
+  faults: [bug([tryOf(1, "fixing", "09:56")])],
+  ...overrides,
+});
+const askedNow = {
+  at: `${now}:00Z`,
+  reason: "two-failed",
+  decision,
+  answer: null,
+};
+const answeredWith = (choice: string, byPerson = true) => ({
+  ...askedNow,
+  answer: { choice, byPerson, at: `${now}:00Z` },
+});
+const twoFailed = [
+  bug([tryOf(1, "failed", "09:48", "09:53"), tryOf(2, "failed", "09:53", "09:53")]),
+];
+const twoFailedLines = ["Try 1, still there · 5 min", "Try 2, still there · under a minute"];
+const waits = ["Waiting for your answer", "Answer"];
+
+interface Case {
+  readonly state: string;
+  readonly loop: DispatchFixLoop;
+  readonly lines: ReadonlyArray<string>;
+  readonly inbox?: QuestionInboxState;
+  readonly failedChecks?: string;
+}
+
+const CASES: ReadonlyArray<Case> = [
+  {
+    state: "fixing, in a plan of five steps",
+    loop: step({ step: 2, stepsTotal: 5 }),
+    lines: [work, "Step 2 of 5", sentence, "Try 1, fixing now · 4 min"],
+  },
+  {
+    state: "reviewer checking",
+    loop: step({ faults: [bug([tryOf(1, "reviewing", "10:00")])] }),
+    lines: [work, sentence, "Try 1, reviewer checking · just started"],
+  },
+  {
+    state: "waiting its turn",
+    loop: step({ faults: [bug([tryOf(1, "waiting", "09:59")])] }),
+    lines: [work, sentence, "Try 1, waiting its turn · 1 min"],
+  },
+  {
+    state: "between two tries",
+    loop: step({ faults: [bug([tryOf(1, "failed", "09:56", "09:58")])] }),
+    lines: [work, sentence, "Try 1, still there · 2 min", "The agent is working on it"],
+  },
+  {
+    state: "one of two bugs fixed",
+    loop: step({
+      faults: [
+        bug([tryOf(1, "failed", "09:48", "09:53"), tryOf(2, "fixing", "09:53")]),
+        bug([tryOf(1, "fixed", "09:48", "09:52")], {
+          taskId: "search",
+          task: "Match search words",
+          text: "Two-word search is empty: Searching with two words finds nothing.",
+        }),
+      ],
+    }),
+    lines: [
+      "Match search words",
+      "Searching with two words finds nothing.",
+      "Try 1, fixed · 4 min",
+      work,
+      sentence,
+      "Try 1, still there · 5 min",
+      "Try 2, fixing now · 7 min",
+    ],
+  },
+  {
+    state: "a try of several hours",
+    loop: step({
+      faults: [bug([tryOf(1, "failed", "06:39", "08:08"), tryOf(2, "fixing", "08:08")])],
+    }),
+    lines: [work, sentence, "Try 1, still there · 89 min", "Try 2, fixing now · 1 h 52 min"],
+  },
+  {
+    state: "another agent decides",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...askedNow, at: "2026-12-05T08:30:00Z" },
+    }),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "Another agent is deciding what to do next · 1 h 30 min",
+    ],
+  },
+  {
+    state: "waits for the person",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...askedNow, reason: "outside", widenFiles: ["label.sh"] },
+    }),
+    inbox: inbox([{ ...question, raisedAt: `${now}:00Z` }]),
+    lines: [work, sentence, ...twoFailedLines, ...waits],
+  },
+  {
+    state: "answered on Needs you, and not taken up yet",
+    loop: step({ state: "asked", faults: twoFailed, asked: askedNow }),
+    inbox: inbox([
+      {
+        ...question,
+        raisedAt: `${now}:00Z`,
+        pending: { label: "Let the main agent fix it", until: `${now}:05Z` },
+      },
+    ]),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "You chose: Let the agent fix it",
+      "The agent fixes it next",
+    ],
+  },
+  {
+    state: "picked once more",
+    loop: step({ state: "asked", faults: twoFailed, asked: answeredWith("try-again") }),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "You chose: Try once more",
+      "The agent tries again next",
+    ],
+  },
+  {
+    state: "picked more files",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...answeredWith("widen"), widenFiles: ["label.sh"] },
+    }),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "You chose: Also let it change label.sh, then try again",
+      "The agent tries again next",
+    ],
+  },
+  {
+    state: "picked an answer this app does not know",
+    loop: step({ state: "asked", faults: twoFailed, asked: answeredWith("another-choice") }),
+    lines: [work, sentence, ...twoFailedLines, "You answered", "The agent carries on next"],
+  },
+  {
+    state: "another agent chose once more",
+    loop: step({ state: "asked", faults: twoFailed, asked: answeredWith("try-again", false) }),
+    lines: [work, sentence, ...twoFailedLines, "The agent tries again next"],
+  },
+  {
+    state: "picked the agent",
+    loop: step({ state: "taken-over", faults: twoFailed, asked: answeredWith("take-over") }),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "You chose: Let the agent fix it",
+      "The agent is fixing it",
+    ],
+  },
+  {
+    state: "trying again after the answer",
+    loop: step({
+      faults: [bug([...twoFailed[0]!.tries, tryOf(3, "fixing", "10:00")])],
+      asked: answeredWith("try-again"),
+    }),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "You chose: Try once more",
+      "Try 3, fixing now · just started",
+    ],
+  },
+  {
+    state: "stopped",
+    loop: step({ state: "stopped" }),
+    lines: [work, sentence, "Try 1, stopped", "The fix stopped. The agent has to start it again."],
+  },
+  {
+    state: "fixed, but checks failed",
+    loop: step({
+      state: "fixed",
+      endedAt: "2026-12-05T09:58:00Z",
+      gateFailedAt: `${now}:00Z`,
+      faults: [bug([tryOf(1, "fixed", "09:56", "09:58")])],
+    }),
+    failedChecks: "Unit",
+    lines: [
+      work,
+      sentence,
+      "Try 1, fixed · 2 min",
+      "Fixed, but the tests failed. The agent needs to look into it.",
+    ],
+  },
+  {
+    state: "fixed, but unnamed checks failed",
+    loop: step({
+      state: "fixed",
+      endedAt: "2026-12-05T09:58:00Z",
+      gateFailedAt: `${now}:00Z`,
+      faults: [bug([tryOf(1, "fixed", "09:56", "09:58")])],
+    }),
+    lines: [
+      work,
+      sentence,
+      "Try 1, fixed · 2 min",
+      "Fixed, but the checks failed. The agent needs to look into it.",
+    ],
+  },
+  {
+    state: "review timed out",
+    loop: step({
+      state: "asked",
+      asked: { ...askedNow, reason: "no-start" },
+      faults: [bug([], { kind: "review-timed-out", text: "" })],
+    }),
+    lines: [
+      work,
+      "The review ran out of time, so nothing was checked.",
+      "Another agent is deciding what to do next · under a minute",
+    ],
+  },
+  {
+    state: "stuck before any bug was found",
+    loop: step({
+      state: "asked",
+      asked: { ...askedNow, reason: "no-start" },
+      faults: [],
+    }),
+    inbox: inbox([{ ...question, raisedAt: `${now}:00Z` }]),
+    lines: [work, "The review’s results could not be read, so the fix could not start.", ...waits],
+  },
+  {
+    state: "a bug with code and only a title",
+    loop: step({
+      faults: [
+        bug([tryOf(1, "fixing", "09:56")], {
+          text: "`saveChoice()` drops **wrap: true** when `quantity > 1`",
+        }),
+      ],
+    }),
+    lines: [work, "saveChoice() drops wrap: true when quantity > 1", "Try 1, fixing now · 4 min"],
+  },
+];
+
+it.each(CASES)("says, in order: $state", async ({ loop: value, lines, failedChecks, ...rest }) => {
+  await using _phone = await phone();
+  using _view = setup(rest.inbox ?? null);
+  await using screen = await render(card(value, false, [], failedChecks ?? null));
+  const region = screen.getByRole("region").element() as HTMLElement;
+  await vi.waitFor(() =>
+    expect(region.innerText.split("\n").filter((text) => text.trim() !== "")).toEqual(lines),
+  );
+  if (value.state !== "fixed" || value.gateFailedAt !== null) {
+    const strong = [...region.querySelectorAll("strong")].at(-1)!;
+    const last = lines.at(-1) === "Answer" ? lines.at(-2)! : lines.at(-1)!;
+    expect(last.startsWith(strong.textContent!)).toBe(true);
+    expect(strong.closest("div")!.querySelector("[data-live] svg")).not.toBeNull();
+  }
+  expect(region.innerText).not.toMatch(/fixer|main agent|coordinator|\brun\b/i);
+  checkFits(screen);
+});
+
+it("folds a fixed step under the name of its work", async () => {
+  await using _phone = await phone();
+  using _view = setup();
+  const value = step({
+    state: "fixed",
+    startedAt: "2026-12-05T09:48:00Z",
+    endedAt: "2026-12-05T09:48:20Z",
+    faults: [
+      bug([
+        { ...tryOf(1, "failed", "09:48", "09:48") },
+        { ...tryOf(2, "fixed", "09:48", "09:48") },
+      ]),
+    ],
+  });
+  await using screen = await render(card(value, true));
+  const folded = screen.getByRole("button", {
+    name: `${work} · Fixed on the second try · under a minute`,
+    exact: true,
+  });
+  await folded.click();
+  const region = screen.getByRole("region", { name: work }).element() as HTMLElement;
+  expect(region.innerText.split("\n").filter(Boolean)).toEqual([
+    sentence,
+    "Try 1, still there · under a minute",
+    "Try 2, fixed · under a minute",
+  ]);
+});
+
+it("says in one line that the record cannot be read", async () => {
+  using _view = setup();
+  const { fixLoop: _fixLoop, ...data } = runCard(working).data;
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <DispatchRunProgressCard
+        card={{ ...runCard(working), data: { ...data, unreadable: true } }}
+        environmentId={environmentId}
+        threadRef={{ environmentId, threadId }}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  expect((screen.container as HTMLElement).innerText.trim()).toBe(
+    "This run's progress can't be read.",
+  );
+});
+
+it("opens the question it waits for from the keyboard and by touch", async () => {
+  await using _phone = await phone();
+  using _view = setup(inbox());
+  await using screen = await render(card(asked, true), { router: path(threadId) });
+  const answer = screen.getByRole("link", { name: "Answer", exact: true });
+  await expect.element(answer).toBeVisible();
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(answer.element());
+  expect(answer.element().matches(":focus-visible")).toBe(true);
+  expect(getComputedStyle(answer.element()).boxShadow).not.toBe("none");
+  await tap(answer.element());
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location).toMatchObject({
+      pathname: "/needs-you",
+      search: { question: `${environmentId}:question` },
+    }),
+  );
+});
+
+it("shows the answer button apart from the card in every built-in appearance", async () => {
+  using _view = setup(inbox());
+  const container = document.createElement("div");
+  container.className = "bg-background";
+  await using screen = await render(card(asked), { container });
+  const answer = screen.getByRole("link", { name: "Answer", exact: true });
+  await expect.element(answer).toBeVisible();
+  const button = answer.element() as HTMLElement;
+  button.style.transition = "none";
+  using _theme = keepTheme();
+  for (const theme of ["system", ...BUILT_IN_THEME_IDS] as const) {
+    for (const mode of ["light", "dark"] as const) {
+      document.documentElement.classList.toggle("dark", mode === "dark");
+      applyThemePalette(theme, mode);
+      const layers = [container, button.closest("section")!].map(
+        (element) => getComputedStyle(element).backgroundColor,
+      );
+      const style = getComputedStyle(button);
+      const fill = luminance(...layers, style.backgroundColor);
+      const text = luminance(...layers, style.backgroundColor, style.color);
+      const ratio = (one: number, other: number) =>
+        (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+      expect(fill, `${theme} ${mode}`).not.toBe(luminance(...layers));
+      expect(ratio(fill, text), `${theme} ${mode}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
 it("keeps live status text readable in every built-in appearance", async () => {
   using _view = setup();
   const container = document.createElement("div");
   container.className = "bg-background";
   await using screen = await render(card(working), { container });
-  const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
+  const region = screen.getByRole("region", { name: "Ticket page" }).element();
   const current = region.querySelector("strong")!;
   using _theme = keepTheme();
   const root = document.documentElement;
@@ -530,198 +917,27 @@ it("keeps live status text readable in every built-in appearance", async () => {
   }
 });
 
-it("gives the answers an edge of 3:1 on the page's colour in every built-in appearance", async () => {
-  using _view = setup(inbox());
-  await using screen = await render(card(asked));
-  const button = screen.getByRole("button", { name: "Try once more" });
-  await expect.element(button).toBeVisible();
-  const close = screen.getByRole("button", { name: "Close without answering" }).element();
-  expect(close.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-  const answer = button.element();
-  const panel = answer.closest(".bg-background")!;
-  answer.style.transition = "none";
-  using _theme = keepTheme();
-  for (const theme of ["system", ...BUILT_IN_THEME_IDS] as const) {
-    for (const mode of ["light", "dark"] as const) {
-      document.documentElement.classList.toggle("dark", mode === "dark");
-      applyThemePalette(theme, mode);
-      const pageColor = getComputedStyle(panel).backgroundColor;
-      const { backgroundColor, borderTopColor } = getComputedStyle(answer);
-      const lights = [
-        luminance(pageColor),
-        luminance(pageColor, backgroundColor, borderTopColor),
-      ].toSorted((left, right) => left - right);
-      expect((lights[1]! + 0.05) / (lights[0]! + 0.05), theme + " " + mode).toBeGreaterThanOrEqual(
-        3,
-      );
-    }
-  }
-});
-
-it.each([
-  [asked, "Asked the coordinator · 2 min"],
-  [
-    loop({ state: "stopped" }),
-    "The automatic fix stopped. The agent running this step has to restart it.",
-  ],
-  [loop({ state: "taken-over" }), "The main agent is fixing it"],
-  [
-    { ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" },
-    "Fixed, but the step’s checks failed. The main agent needs to look into it.",
-  ],
-] as const)("fits the $state moment at phone width", async (value, label) => {
-  await using _phone = await phone();
-  using _view = setup();
-  await using screen = await render(card(value, true));
-  await expect.element(screen.getByText(label, { exact: true }).first()).toBeVisible();
-  expect(screen.getByRole("button").elements()).toEqual([]);
-  if (value.state === "stopped") {
-    expect(screen.container.querySelector("[data-live]")).toBeNull();
-    const stopped = screen.getByRole("listitem").last().element();
-    expect(stopped.textContent).toBe("Try 2, stopped");
-    expect(stopped.querySelector(".lucide-circle-stop")).not.toBeNull();
-    using _minute = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-05T10:15");
-    await screen.rerender(card(value, true));
-    expect(screen.getByRole("listitem").last().element().textContent).toBe("Try 2, stopped");
-    await expect.element(screen.getByText("Try 1, still there · 5 min")).toBeVisible();
-  }
-  if (value.gateFailedAt) {
-    expect(screen.container.querySelector(".lucide-x.text-destructive-foreground")).not.toBeNull();
-    expect(screen.container.querySelector(".text-success")).toBeNull();
-  }
-  checkFits(screen);
-});
-
 it.each([
   ["loading", null],
   ["empty", inbox([])],
   ["missing", "missing"],
   ["failed", "failed"],
   ["unknown", { ...inbox(), asOf: null }],
-] as const)("keeps the coordinator link while the question list is %s", async (_name, result) => {
+] as const)("says another agent decides while the question list is %s", async (_name, result) => {
   using view = setup(result);
   await using screen = await render(card(asked));
   await expect
-    .element(screen.getByText("Asked the coordinator · 2 min", { exact: true }))
+    .element(screen.getByText("Another agent is deciding what to do next · 2 min", { exact: true }))
     .toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Ticket coordinator" })).toBeVisible();
-  expect(screen.getByRole("button").elements()).toEqual([]);
-  expect(view.subscribe).toHaveBeenCalledWith({});
+  expect(screen.getByRole("link").elements()).toEqual([]);
+  await vi.waitFor(() => expect(view.subscribe).toHaveBeenCalledWith({}));
 });
-
-it.each(["unknown", "missing"] as const)(
-  "omits the chip for a coordinator that is %s",
-  async (reason) => {
-    using _view = setup(null, reason);
-    await using screen = await render(card(asked));
-    await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-    expect(screen.getByRole("link").elements()).toEqual([]);
-  },
-);
-
-it("shows the agent's code words without their Markdown marks", async () => {
-  using _view = setup();
-  const value = loop({
-    faults: [{ ...working.faults[0]!, text: "`saveChoice()` drops **wrap** when `quantity > 1`" }],
-  });
-  await using screen = await render(card(value));
-  await expect
-    .element(screen.getByText("saveChoice() drops wrap when quantity > 1", { exact: true }))
-    .toBeVisible();
-});
-
-it("opens the coordinator by touch with no question to answer", async () => {
-  await using _phone = await phone();
-  using _view = setup();
-  await using screen = await render(card(asked, true), { router: `/${environmentId}/driver` });
-  const chip = screen.getByRole("link", { name: "Ticket coordinator" });
-  await expect.element(chip).toBeVisible();
-  await tap(chip.element());
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe(`/${environmentId}/coordinator`),
-  );
-});
-
-it.each(["light", "dark"])(
-  "summarizes the open fault and answers from the card in %s mode",
-  async (theme) => {
-    await using _phone = await phone();
-    using view = setup();
-    const container = document.createElement("div");
-    container.classList.toggle("dark", theme === "dark");
-    const value = {
-      ...asked,
-      asked: {
-        ...asked.asked!,
-        reason: "outside",
-        widenFiles: ["watcher.ts", "owner's notes.ts", "rename.ts"],
-      },
-      faults: [
-        { ...asked.faults[0]!, text: "Closing a ticket leaves the list hidden" },
-        {
-          taskId: "search",
-          task: "Search",
-          kind: "finding",
-          text: "Filters reset",
-          tries: [attempt({ state: "fixed", endedAt: askedAt })],
-        },
-      ],
-    };
-    await using screen = await render(card(value, true), { container });
-    await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-    const region = screen.getByRole("region", { name: "Step 3 of 7" }).element();
-    expect(getComputedStyle(region).borderTopWidth).toBe("0px");
-    await view.push(inbox());
-    await expect.element(screen.getByRole("heading", { name: "Needs your answer" })).toBeVisible();
-    await expect
-      .element(
-        screen.getByText("The fix needs permission to change 3 more files.", { exact: true }),
-      )
-      .toBeVisible();
-    await expect
-      .element(screen.getByText("What should happen next?", { exact: true }))
-      .toBeVisible();
-    expect(screen.getByText(question.question, { exact: true }).elements()).toEqual([]);
-    expect(
-      screen.getByText("Closing a ticket leaves the list hidden", { exact: true }).elements(),
-    ).toHaveLength(1);
-    expect(getComputedStyle(region).borderTopWidth).toBe("0px");
-    const answerButton = screen.getByRole("button", { name: "Try once more" }).element();
-    expect(getComputedStyle(answerButton).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
-    checkFits(screen);
-
-    await view.push(inbox([{ ...question, options: [...question.options, widenOption] }]));
-    await expect.element(screen.getByRole("button", { name: widenOption.label })).toBeVisible();
-    checkFits(screen);
-
-    await view.push(inbox([]));
-    await expect.element(screen.getByText("Asked the coordinator · 2 min")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Try once more" }).elements()).toEqual([]);
-    await view.push(inbox());
-
-    const answered: unknown[] = [];
-    using _answer = answerRpc(WS_METHODS.questionInboxAnswer, (input) => {
-      answered.push(input);
-      return Effect.void;
-    });
-    await screen.getByRole("button", { name: "Try once more" }).click();
-    await vi.waitFor(() => expect(answered).toEqual([{ id: "question", optionKey: "try-again" }]));
-
-    await tap(screen.getByRole("link", { name: "Open in Needs you" }).element());
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location).toMatchObject({
-        pathname: "/needs-you",
-        search: { question: `${environmentId}:question` },
-      }),
-    );
-  },
-);
 
 const DISPATCH_WORDS = "its review has no answer: the reviewer settled as deadline";
 
 it.each([
   ["review-timed-out", "The review ran out of time, so nothing was checked."],
-  ["work-cut-off", "The agent doing this step stopped before it finished."],
+  ["work-cut-off", "The agent stopped before it finished."],
   ["unknown", "Something went wrong in this step, and its details could not be read."],
   [
     "a-kind-of-a-newer-server",
@@ -738,60 +954,10 @@ it.each([
   };
   await using screen = await render(card(value));
   await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Try once more" })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Answer" })).toBeVisible();
   expect(screen.container.textContent).not.toContain("its review");
   expect(screen.container.textContent).not.toMatch(/Try \d|still there/);
   expect(screen.container.querySelector("ol")).toBeNull();
-});
-
-it.each([
-  ["two-failed", {}, null, "Try 2, still there"],
-  [
-    "outside",
-    { widenFiles: ["watcher.ts"] },
-    "The fix needs permission to change one more file.",
-    "Try 2, still there",
-  ],
-  ["outside", {}, "The fix needs permission to change more files.", "Try 2, still there"],
-  [
-    "disagree",
-    {},
-    "The fixer and the reviewer do not agree on whether this is fixed.",
-    "Try 2, still there",
-  ],
-  ["time", {}, "The automatic fix ran out of time.", "Try 2, still there"],
-  [
-    "no-start",
-    {},
-    "The automatic fix stopped before its last change was checked.",
-    "Try 2, not checked",
-  ],
-  ["a-reason-of-a-newer-dispatch", {}, null, "Try 2, still there"],
-])("gives its own reason for %s %j", async (reason, files, sentence, lastTry) => {
-  using _view = setup(inbox([{ ...question, earlier: null, why: DISPATCH_WORDS }]));
-  await using screen = await render(
-    card({ ...asked, asked: { ...asked.asked!, ...files, reason } }),
-  );
-  const heading = screen.getByText("What should happen next?", { exact: true });
-  await expect.element(heading).toBeVisible();
-  expect(screen.container.textContent).toContain(lastTry);
-  expect(screen.container.textContent).not.toContain("its review");
-  const answers = heading.element().nextElementSibling!.querySelector("ul")!;
-  expect(answers.previousElementSibling?.textContent ?? null).toBe(sentence);
-});
-
-it("says why it stopped when the review could not be read at all", async () => {
-  using _view = setup(inbox());
-  await using screen = await render(
-    card({ ...asked, faults: [], asked: { ...asked.asked!, reason: "no-start" } }),
-  );
-  await expect
-    .element(
-      screen.getByText("The review’s results could not be read, so the fix could not start.", {
-        exact: true,
-      }),
-    )
-    .toBeVisible();
 });
 
 it("does not say a problem is still there when none was named", async () => {
@@ -806,33 +972,9 @@ it("does not say a problem is still there when none was named", async () => {
   expect(screen.container.textContent).not.toContain("still there");
 });
 
-it("uses the unsuccessful task’s try count and keeps dispatch’s choices as written in Spanish", async () => {
-  using _view = setup(inbox([{ ...question, options: [...question.options, widenOption] }]));
-  const value = {
-    ...asked,
-    asked: { ...asked.asked!, widenFiles: ["watcher.ts"] },
-    faults: [
-      { ...asked.faults[0]!, tries: [attempt({ number: 1, state: "failed", endedAt: askedAt })] },
-      {
-        taskId: "other",
-        task: "Other task",
-        text: "Other fault",
-        tries: [attempt({ number: 4, state: "fixed", endedAt: askedAt })],
-      },
-    ],
-  };
-  await using screen = await render(card(value), { locale: "es" });
-  await expect.element(screen.getByText("¿Qué debe pasar ahora?", { exact: true })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: widenOption.label })).toBeVisible();
-  await expect.element(screen.getByRole("link", { name: "Abrir en Te necesitan" })).toBeVisible();
-});
-
 it.each([
-  [["a.ts", "b.ts", "c.ts"], "You picked “Also let it change 3 more files, then try again”"],
-  [
-    [`${"long-".repeat(14)}name.ts`],
-    "You picked “Also let it change one more file, then try again”",
-  ],
+  [["a.ts", "b.ts", "c.ts"], "You chose: Also let it change 3 more files, then try again"],
+  [[`${"long-".repeat(14)}name.ts`], "You chose: Also let it change one more file, then try again"],
 ])("counts the files of a pick too long to name", async (widenFiles, label) => {
   using _view = setup();
   const value = {
@@ -845,20 +987,12 @@ it.each([
   };
   await using screen = await render(card(value));
   await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
-  // The loop still reads as asking until the run takes the answer up.
-  expect(screen.container.textContent).not.toContain("Asked the coordinator");
-  await expect
-    .element(screen.getByText("The run picks up your answer next.", { exact: true }).last())
-    .toBeVisible();
 });
 
 it.each([
-  ["try-again", "You picked “Try once more”"],
-  ["take-over", "You picked “Let the main agent fix it”"],
-  [
-    "widen",
-    "You picked “Also let it change api/src/index.ts and web/src/index.ts, then try again”",
-  ],
+  ["try-again", "You chose: Try once more"],
+  ["take-over", "You chose: Let the agent fix it"],
+  ["widen", "You chose: Also let it change api/src/index.ts and web/src/index.ts, then try again"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
   await using _phone = await phone();
@@ -906,15 +1040,16 @@ it("unfolds and refolds the fixed trail by touch under reduced motion", async ()
   };
   using _view = setup();
   await using screen = await render(card(fixed, true));
-  const summary = screen.getByRole("button", { name: "Step 3 fixed on the second try · 12 min" });
+  const summary = screen.getByRole("button", {
+    name: `${longTitle} · Step 3 of 7 · Fixed on the second try · 12 min`,
+  });
   await expect.element(summary).toHaveAttribute("aria-expanded", "false");
-  expect(summary.element().querySelector(".lucide-check.text-success")).not.toBeNull();
+  expect(summary.element().querySelector(".lucide-check.text-success-foreground")).not.toBeNull();
   expect(screen.getByRole("list").elements()).toEqual([]);
   await tap(summary.element());
   await expect.element(summary).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Try 2, fixed · 4 min")).toBeVisible();
   expect(screen.getByText("Step 3 of 7", { exact: true }).elements()).toEqual([]);
-  await expect.element(screen.getByText("Ticket page", { exact: true })).toBeVisible();
   expect(screen.container.getAnimations({ subtree: true })).toEqual([]);
   checkFits(screen);
   await tap(summary.element());
@@ -935,7 +1070,7 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   } as const;
   await using screen = await render(card(old, true));
   const gateFailure = screen
-    .getByText("Fixed, but the step’s checks failed. The main agent needs to look into it.", {
+    .getByText("Fixed, but the checks failed. The agent needs to look into it.", {
       exact: true,
     })
     .last();
@@ -953,37 +1088,37 @@ it.each([
   {
     locale: "en",
     reason: "evidence:test-run, Unit",
-    status: "Fixed, but the tests failed. The main agent needs to look into it.",
+    status: "Fixed, but the tests failed. The agent needs to look into it.",
   },
   {
     locale: "en",
     reason:
       "private:check, Executor, Integration, evidence:design, Test review, Ownership, Contract, Review",
     status:
-      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the check that the code matches the plan, the code review, and another check failed. The main agent needs to look into it.",
+      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the check that the code matches the plan, the code review, and another check failed. The agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "Precheck, Commit identity, test-policy, evidence:e2e, planted-bug, planted-bug-branch",
     status:
-      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The main agent needs to look into it.",
+      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "private:check, another:internal-check",
-    status: "Fixed, but a check failed. The main agent needs to look into it.",
+    status: "Fixed, but a check failed. The agent needs to look into it.",
   },
   {
     locale: "es",
     reason: "evidence:test-run, Unit, Design",
     status:
-      "La corrección está hecha, pero hubo fallos en las pruebas y la revisión de diseño. El agente principal debe revisar la causa.",
+      "Corregido, pero hubo fallos en las pruebas y la revisión de diseño. El agente debe revisar la causa.",
   },
   {
     locale: "pt-BR",
     reason: "Unit, Design",
     status:
-      "A correção foi feita, mas houve falhas nas verificações (os testes e a revisão do design). O agente principal precisa investigar a causa.",
+      "Corrigido, mas houve falhas nas verificações (os testes e a revisão do design). O agente precisa investigar a causa.",
   },
 ] as const)(
   "describes failed checks in plain language ($locale, $reason)",
@@ -1008,8 +1143,8 @@ it.each([
 );
 
 it.each([
-  ["fr", "Étape 3 corrigée à la 4e tentative"],
-  ["ru", "Шаг 3 исправлен на 4-й попытке"],
+  ["fr", "Corrigé à la 4e tentative"],
+  ["ru", "Исправлено на 4-й попытке"],
 ] as const)("uses a natural ordinal for the fourth try in %s", async (locale, label) => {
   using _view = setup();
   const value = {
@@ -1026,12 +1161,17 @@ it.each([
 });
 
 it.each([
-  ["es", asked, "Se consultó al coordinador", "Se consultó al coordinador · 2 min"],
+  [
+    "es",
+    asked,
+    "Otro agente está decidiendo qué hacer ahora",
+    "Otro agente está decidiendo qué hacer ahora · 2 min",
+  ],
   [
     "sv",
     loop({ state: "stopped" }),
-    "Den automatiska rättningen avbröts. Agenten som kör det här steget måste starta om den.",
-    "Den automatiska rättningen avbröts. Agenten som kör det här steget måste starta om den.",
+    "Rättningen avbröts. Agenten måste starta den igen.",
+    "Rättningen avbröts. Agenten måste starta den igen.",
   ],
 ] as const)("states who did what in %s", async (locale, value, status, visible) => {
   using _view = setup();
@@ -1040,7 +1180,7 @@ it.each([
   await expect.element(screen.getByText(visible, { exact: true }).last()).toBeVisible();
 });
 
-it("renders each fault with its own task name and ordered trail", async () => {
+it("announces every bug being fixed and heads each with its own work", async () => {
   await using _phone = await phone();
   using _view = setup();
   const faults = [
@@ -1055,25 +1195,12 @@ it("renders each fault with its own task name and ordered trail", async () => {
   ];
   const value = loop({ faults, step: 1, stepsTotal: 1, title: "Ticket page" });
   await using screen = await render(card(value));
-  const region = screen.getByRole("region", { name: "Step 1 of 1", exact: true });
-  await expect.element(region.getByText("Step 1 of 1", { exact: true })).toBeVisible();
-  expect(screen.getByRole("progressbar").elements()).toEqual([]);
-  expect(
+  const headings = () =>
     screen
-      .getByRole("list")
+      .getByRole("heading")
       .elements()
-      .map((entry) => [
-        [...(entry.previousElementSibling?.children ?? [])].map((child) => child.textContent),
-        entry.textContent,
-      ]),
-  ).toEqual([
-    [["Ticket page", faultText], "Try 1, fixing now · 4 min"],
-    [["Search", "Filters reset"], "Try 1, fixing now · 4 min"],
-  ]);
-  const task = getComputedStyle(screen.getByText("Search", { exact: true }).element());
-  const fault = getComputedStyle(screen.getByText("Filters reset", { exact: true }).element());
-  expect(parseFloat(task.fontSize)).toBeLessThan(parseFloat(fault.fontSize));
-  expect(task.color).not.toBe(fault.color);
+      .map((entry) => entry.textContent);
+  expect(headings()).toEqual(["Ticket page", "Search"]);
   const status = screen.getByRole("status");
   expect(status.element().textContent).toBe(
     "Ticket page · Try 1, fixing now · Search · Try 1, fixing now",
@@ -1088,30 +1215,8 @@ it("renders each fault with its own task name and ordered trail", async () => {
       ],
     }),
   );
-  await expect.element(region.getByText("Step 1 of 1", { exact: true })).toBeVisible();
+  expect(headings()).toEqual(["Ticket page", "Search"]);
   expect(status.element().textContent).toBe("Search · Try 1, fixing now");
-});
-
-it.each([
-  [12, 12],
-  [13, 1],
-] as const)("draws %i steps with %i progress bar segments", async (total, segments) => {
-  using _view = setup();
-  await using screen = await render(card(loop({ stepsTotal: total })));
-  const bar = screen.getByRole("progressbar", { name: `Step 3 of ${total}` }).element();
-  expect(bar.children).toHaveLength(segments);
-  if (total === 12) {
-    expect([...bar.children].map((segment) => segment.getAttribute("data-step-state"))).toEqual([
-      "done",
-      "done",
-      "current",
-      ...Array.from({ length: 9 }, () => "pending"),
-    ]);
-    await screen.rerender(card({ ...asked, stepsTotal: total }));
-    expect(
-      bar.querySelector('[data-step-state="current"]')?.classList.contains("bg-info-foreground/65"),
-    ).toBe(true);
-  }
 });
 
 it("announces a changed try or moment once without reading the passing minutes", async () => {
@@ -1129,5 +1234,8 @@ it("announces a changed try or moment once without reading the passing minutes",
   const reviewing = [{ ...asked.faults[0]!, tries: [attempt({ state: "reviewing" })] }];
   await screen.rerender(card(loop({ faults: reviewing })));
   await screen.rerender(card(asked));
-  expect(changes).toEqual(["Try 2, reviewer checking", "Asked the coordinator"]);
+  expect(changes).toEqual([
+    "Try 2, reviewer checking",
+    "Another agent is deciding what to do next",
+  ]);
 });

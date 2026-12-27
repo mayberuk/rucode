@@ -7,7 +7,12 @@ import {
   type QuestionInboxState,
 } from "@t3tools/contracts";
 
-import { fixLoopMinutes, fixLoopView, fixTryMinutes } from "@t3tools/client-runtime/state/fix-loop";
+import {
+  faultSentence,
+  fixLoopMinutes,
+  fixLoopView,
+  fixTryMinutes,
+} from "@t3tools/client-runtime/state/fix-loop";
 
 const driverId = ThreadId.make("driver");
 const askedAt = "2026-11-21T09:14:00Z";
@@ -211,18 +216,36 @@ describe("fixLoopView", () => {
   });
 
   it.each([
+    { name: "can still be undone", given: { pending: { label: "Try once more", until: askedAt } } },
     {
-      name: "can still be undone",
-      pending: { label: "Try again", until: "2026-11-21T09:17:00Z" },
-      moment: "needs-you",
+      name: "is being recorded",
+      given: { progress: { status: "recording", label: "Try once more", detail: null } },
     },
-    {
-      name: "reached the undo deadline",
-      pending: { label: "Try again", until: "2026-11-21T09:16:00Z" },
+  ] as const)("shows the answer as picked while it $name", ({ given }) => {
+    const item = {
+      ...question,
+      options: [{ key: "try-again", label: "Try once more" }],
+      ...given,
+    };
+    expect(fixLoopView(loop, driverId, inbox(item))).toMatchObject({
       moment: "asked",
-    },
-    { name: "was answered with no undo pending", pending: null, moment: "asked" },
-  ] as const)("keeps the answer key when it $name", ({ pending, moment }) => {
+      question: null,
+      personPicked: "try-again",
+    });
+  });
+
+  it("still waits for the person when recording the answer failed", () => {
+    const item = {
+      ...question,
+      progress: { status: "failed", label: "Try once more", detail: null },
+    } as const;
+    expect(fixLoopView(loop, driverId, inbox(item))).toMatchObject({
+      moment: "needs-you",
+      personPicked: null,
+    });
+  });
+
+  it("keeps the answer once dispatch has it, whatever the list still says", () => {
     const answered: DispatchFixLoop = {
       ...loop,
       asked: {
@@ -231,12 +254,9 @@ describe("fixLoopView", () => {
         answer: { choice: "try-again", byPerson: true, at: "2026-11-21T09:15:00Z" },
       },
     };
-    const item = { ...question, pending };
-    expect(fixLoopView(answered, driverId, inbox(item))).toStrictEqual({
-      moment,
-      loop: answered,
-      triesUsed: 6,
-      question: moment === "needs-you" ? item : null,
+    expect(fixLoopView(answered, driverId, inbox(question))).toMatchObject({
+      moment: "asked",
+      question: null,
       personPicked: "try-again",
     });
   });
@@ -276,6 +296,31 @@ describe("fixLoopView", () => {
       question: null,
       personPicked: null,
     });
+  });
+});
+
+describe("faultSentence", () => {
+  // dp cuts a fault at 200 bytes, in the middle of a word.
+  const cut = (text: string) => text.slice(0, 200);
+  const long = "and it happens on every page that lists more than one screen of orders ".repeat(3);
+
+  it.each([
+    ["Total missing: The total is missing.", "The total is missing."],
+    ["Drops `wrap: true`: up.sh deletes the choice.", "up.sh deletes the choice."],
+    ["Total missing: refunds of zero", "Total missing: refunds of zero"],
+    ["Missing: the total of an order: The total is missing.", "The total is missing."],
+    ["The watcher misses a rename", "The watcher misses a rename"],
+    [
+      cut(`Total missing: The total is missing. It is lost first, ${long}`),
+      "The total is missing.",
+    ],
+    [cut(`Total missing: The total is missing ${long}`), "Total missing"],
+  ])("gives the sentence of %j", (text, sentence) => {
+    expect(faultSentence(text)).toBe(sentence);
+  });
+
+  it("marks a title that was cut", () => {
+    expect(faultSentence(cut(long))).toBe(`${cut(long).trimEnd()}…`);
   });
 });
 

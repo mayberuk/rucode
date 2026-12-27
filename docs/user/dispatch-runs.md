@@ -85,11 +85,21 @@ it has taken. A row with neither shows nothing extra.
 
 ## When a step has a fault
 
-A step with faults shows one card in the chat, with up to six recent faults and up to eight recent tries per fault. The task label sits above each fault. A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the fault. **Fixed** means it did. A finished try can take **under a minute**. A **stopped** try has no duration. The card shows a progress bar for plans with more than one step.
+A step with a bug shows one card in the chat. It is headed by the name of the work, with **Step 2 of 5** beside it when the plan has more than one step. Below that come the bug in the reviewer's words, the tries so far, and last what is happening now. When dispatch cut the reviewer's text short, the card shows the sentences that are whole, or else the bug's short title. A card holds up to six recent bugs, with up to eight recent tries each.
 
-If the fixer cannot go on, it asks the coordinator first. **Asked the coordinator** means it is waiting for the coordinator. The coordinator may decide, have the driver take over, or pass the question to you. When the card says **Needs your answer**, it shows the available choices. Select **Answer in Needs you** to answer alongside your other questions. **The driver is fixing it** means the driver has taken over. **The fixer stopped** means the driver must restart it before it can continue. When a step is fixed and its checks fail, the card names the failed checks that were recorded. The driver needs to investigate them.
+A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer checking**. **Still there** means that try did not fix the bug. **Fixed** means it did.
 
-Once a step is fixed and its checks have not failed, the card folds into one line, such as **Step 3 fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
+When the tries end without a fix, the last line says who acts next:
+
+- **Waiting for your answer**: the agent has a question for you. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
+- **You chose: …**: your answer, followed by what the agent does with it.
+- **Another agent is deciding what to do next**: you have nothing to do. That agent decides, or passes the question to you.
+- **The fix stopped**: the agent has to start it again.
+- **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the agent looks into it.
+
+If a run's record is damaged, one line says **This run's progress can't be read.**
+
+Once a step is fixed and its checks have not failed, the card folds into one line, such as **Ticket page · Step 3 of 7 · Fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
 
 If the driver was launched from a planning thread, **Driver for** in the thread’s details opens that thread. On a phone, the shortcut is at the top of the chat.
 
@@ -108,4 +118,4 @@ instructions and whether the driver accepted them.
 
 ## On the phone
 
-The web app on a phone shows the same fault card. Tap **Answer in Needs you** to respond, the coordinator’s name to open their thread, or the folded line to see the tries. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.
+The web app on a phone shows the same card. Tap **Answer** to open the question, or the folded line to see the tries. The native apps do not show the card. The Board has no phone version yet, so triage and close initiatives on a computer.

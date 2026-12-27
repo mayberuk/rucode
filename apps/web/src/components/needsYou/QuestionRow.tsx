@@ -175,30 +175,3 @@ export function QuestionRow(props: {
     </InboxItem>
   );
 }
-
-/** A question inside another card, such as a run's, where it is always open and fills the width. */
-export function QuestionInCard({ question }: { question: InboxQuestion }) {
-  const answer = useQuestionAnswer(question);
-  const { headline, rest } = splitQuestion(question.question);
-  if (question.pending !== null || answer.recording) {
-    return (
-      <div className="px-3">
-        <Answered headline={headline} question={question} answer={answer} />
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-1">
-      <p dir={textDirection(headline)} className="px-3 font-medium text-sm wrap-anywhere">
-        {headline}
-      </p>
-      <QuestionDetail
-        question={question}
-        answer={answer}
-        rest={rest}
-        showSource={false}
-        answerVariant="outline"
-      />
-    </div>
-  );
-}

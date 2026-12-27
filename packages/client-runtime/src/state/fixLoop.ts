@@ -17,15 +17,41 @@ export interface FixLoopView {
   readonly personPicked: string | null;
 }
 
+/** dp cuts a fault at 200 bytes, less when that splits a letter, and leaves no mark. */
+const CUT_FAULT_MIN_BYTES = 197;
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+
+/**
+ * dispatch sends a fault as "title: sentence". This gives the sentence, up to the last whole one
+ * where it was cut, and the title when no whole sentence is there.
+ */
+export function faultSentence(text: string): string {
+  const wasCut = byteLength(text) >= CUT_FAULT_MIN_BYTES;
+  // A title can hold a colon too, and what follows that one is seldom a capital.
+  const [, title, body] =
+    /^((?:`[^`]*`|[^`])*?): +(\p{Lu}.*)$/su.exec(text) ??
+    /^((?:`[^`]*`|[^`])*?): +(\S.*)$/s.exec(text) ??
+    [];
+  const words = body ?? text;
+  const whole = wasCut
+    ? /^.*[.!?](?=\s+[^\p{Ll}\s])/su.exec(words)?.[0]
+    : /[.!?]$/.test(words.trimEnd())
+      ? words
+      : undefined;
+  if (whole !== undefined && (body === undefined || !/^\p{Ll}+\s/u.test(whole))) return whole;
+  if (!wasCut) return text;
+  return title ?? `${text.trimEnd().replace(/…$/, "")}…`;
+}
+
 function findLoopQuestion(
-  loop: DispatchFixLoop,
+  { state, asked }: DispatchFixLoop,
   questions: QuestionInboxState | null | undefined,
 ): QuestionInboxItem | null {
-  const { asked } = loop;
   if (
-    loop.state !== "asked" ||
+    state !== "asked" ||
     asked === null ||
     asked.decision === null ||
+    asked.answer !== null ||
     questions?.status !== "ok" ||
     questions.asOf === null
   ) {
@@ -34,25 +60,29 @@ function findLoopQuestion(
 
   const { dir, id } = asked.decision;
   const askedMs = Date.parse(asked.at);
-  const readMs = Date.parse(questions.asOf);
   return (
     questions.questions.find(
       (item) =>
         item.decision?.dir === dir &&
         item.decision.id === id &&
         item.parkedAt === null &&
-        Date.parse(questionReachedAt(item)) >= askedMs &&
-        (item.pending === null ? asked.answer === null : Date.parse(item.pending.until) > readMs),
+        Date.parse(questionReachedAt(item)) >= askedMs,
     ) ?? null
   );
 }
+
+/** The label of an answer given in the app that dispatch has not taken up yet. */
+const givenLabel = ({ pending, progress }: QuestionInboxItem) =>
+  pending?.label ?? (progress?.status === "recording" ? progress.label : null);
 
 export function fixLoopView(
   loop: DispatchFixLoop,
   _threadId: ThreadId,
   questions: QuestionInboxState | null | undefined,
 ): FixLoopView {
-  const question = findLoopQuestion(loop, questions);
+  const found = findLoopQuestion(loop, questions);
+  const given = found === null ? null : givenLabel(found);
+  const question = given === null ? found : null;
   const answer = loop.asked?.answer;
   return {
     moment:
@@ -67,7 +97,10 @@ export function fixLoopView(
       ...loop.faults.flatMap((fault) => fault.tries.map((entry) => entry.number)),
     ),
     question,
-    personPicked: answer?.byPerson === true ? answer.choice : null,
+    personPicked:
+      answer?.byPerson === true
+        ? answer.choice
+        : (found?.options.find(({ label }) => label === given)?.key ?? null),
   };
 }
 

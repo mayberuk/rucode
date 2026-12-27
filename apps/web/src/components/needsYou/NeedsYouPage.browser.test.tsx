@@ -32,14 +32,13 @@ import {
   installFakeEnvironment,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
-import { act, render } from "../../../test/render";
+import { act } from "../../../test/render";
 
 await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { environmentCatalog } = await import("~/connection/catalog");
-const { QuestionInCard } = await import("./QuestionRow");
 const { useThreadFindStore } = await import("~/components/chat/threadFindStore");
 
 const WORK = ThreadId.make("thread-work");
@@ -757,17 +756,6 @@ describe("a question row", () => {
     await expect
       .element(page.getByRole("link", { name: "See everything that needs you" }))
       .not.toBeInTheDocument();
-  });
-
-  it("stands in another card without its source or number keys", async () => {
-    await using _app = await openPage(inbox());
-    await using screen = await render(
-      <QuestionInCard question={{ ...question("q1"), environmentId: ENVIRONMENT_ID }} />,
-    );
-    await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
-    expect(screen.container.textContent).not.toContain("Open chat");
-    expect(screen.container.querySelector("kbd")).toBeNull();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {
