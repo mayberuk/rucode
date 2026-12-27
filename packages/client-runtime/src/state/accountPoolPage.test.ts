@@ -140,6 +140,11 @@ describe("account pool page", () => {
     ]);
   });
 
+  it("keeps the line to a machine whose login expires soon", () => {
+    const expiring = input.signIns.map((signIn) => ({ ...signIn, status: "expiring" as const }));
+    expect(accountPoolPageModel({ ...input, signIns: expiring }).lines).toHaveLength(3);
+  });
+
   it("shows read-only books without making them a sync source or destination", () => {
     const viewer = syncPoolBooks([
       { environmentId, snapshot: { state: "readOnly", book, conversion: null } },

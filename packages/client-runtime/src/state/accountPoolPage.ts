@@ -112,7 +112,11 @@ export function accountPoolPageModel(input: {
   const lines = pools.flatMap(({ id: poolId, rows }) =>
     rows.flatMap(({ accountKey }) =>
       signIns
-        .filter((signIn) => signIn.accountKey === accountKey && signIn.status === "signedIn")
+        .filter(
+          (signIn) =>
+            signIn.accountKey === accountKey &&
+            (signIn.status === "signedIn" || signIn.status === "expiring"),
+        )
         .map(({ environmentId, instanceId }) => ({
           environmentId,
           poolId,
