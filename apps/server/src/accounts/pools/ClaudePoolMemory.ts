@@ -31,11 +31,9 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import { readClaudeLaunchArgSettings } from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { resolveClaudeSdkExecutablePath } from "../../provider/Drivers/ClaudeExecutable.ts";
-import {
-  claudeLocalSettingsDirectory,
-  resolveClaudeHomePath,
-} from "../../provider/Drivers/ClaudeHome.ts";
+import { resolveClaudeHomePath } from "../../provider/Drivers/ClaudeHome.ts";
 import { claudeManagedSettingsPaths } from "../../provider/Drivers/ClaudeSkills.ts";
 
 export interface PoolMemoryLaunch {
@@ -86,6 +84,7 @@ export class ClaudePoolMemory extends Context.Service<
 const driver = ProviderDriverKind.make("claudeAgent");
 const defaultId = defaultInstanceIdForDriver(driver);
 const remoteMemory = "CLAUDE_CODE_REMOTE_MEMORY_DIR";
+const projectVariable = "CLAUDE_CODE_PROJECT_DIR_NAME";
 const decodeInstances = Schema.decodeEffect(
   fromLenientJson(
     Schema.Struct({
@@ -108,6 +107,15 @@ const ownership = Schema.fromJsonString(
 );
 const decodeOwners = Schema.decodeOption(ownership);
 const encodeOwners = Schema.encodeEffect(ownership);
+
+// Claude Code's “Name the project directory yourself” rules exclude Windows device names on every OS.
+function configuredProjectName(config: ClaudeSettings, env: NodeJS.ProcessEnv) {
+  const name = env[projectVariable];
+  if (!name || !(config.homePath.trim() || env.CLAUDE_CONFIG_DIR)) return undefined;
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name))
+    return undefined;
+  return name;
+}
 
 // Claude's SDK caps the sanitized project name at 200 characters and appends a base-36 hash.
 function projectName(cwd: string) {
@@ -282,45 +290,94 @@ const make = Effect.gen(function* () {
       const home = yield* resolveClaudeHomePath(config, env).pipe(
         Effect.provideService(Path.Path, path),
       );
-      return { home, env, config };
+      return { home, env, config, project: configuredProjectName(config, env) };
     },
     Effect.mapError((cause) => new PoolMemoryUnavailable({ reason: "settingsFile", cause })),
   );
+
+  const projectRoot = Effect.fn("ClaudePoolMemory.projectRoot")(function* (cwd: string) {
+    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+      const git = path.join(dir, ".git");
+      const type = yield* entry(git).pipe(Effect.orElseSucceed(() => null));
+      if (
+        type === "Directory" &&
+        (yield* fs.exists(path.join(git, "HEAD")).pipe(Effect.orElseSucceed(() => false)))
+      )
+        return dir;
+      if (type === "File") {
+        const target = yield* fs.readFileString(git).pipe(
+          Effect.map(parseGitfileTarget),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (!target) return dir;
+        const admin = path.resolve(dir, target);
+        const common = yield* fs.readFileString(path.join(admin, "commondir")).pipe(
+          Effect.map((value) => path.resolve(admin, value.trim())),
+          Effect.orElseSucceed(() => undefined),
+        );
+        return common && path.basename(common) === ".git" ? path.dirname(common) : dir;
+      }
+      if (path.dirname(dir) === dir) return cwd;
+    }
+  });
+
+  const layout = (root: string, name: string) => {
+    const project = path.join("projects", name);
+    const memory = path.join(project, "memory");
+    return { root, memory, directories: ["projects", project, memory, "agent-memory"] };
+  };
 
   const choose = Effect.fn("ClaudePoolMemory.choose")(function* (
     input: PrepareInput,
     instances: ProviderInstanceConfigMap,
     owners: Readonly<Record<string, AccountPoolKey>>,
-    directories: string[],
+    saved: string | undefined,
+    defaultName: string,
   ) {
+    if (saved) {
+      yield* fs.makeDirectory(saved, { recursive: true, mode: 0o700 });
+      if ((yield* fs.realPath(saved)) !== saved)
+        return yield* new PoolMemoryUnavailable({ reason: "folder" });
+
+      // The login that names the saved home's project may have moved to another pool.
+      const inherited = (yield* HostProcess.Environment)[projectVariable];
+      for (const { environmentId, instanceId } of input.book.instances) {
+        if (environmentId !== input.environmentId) continue;
+        const env = instances[instanceId]?.environment;
+        if (!inherited && !env?.some((v) => v.name.toUpperCase() === projectVariable)) continue;
+        const instance = yield* instanceHome(instances, instanceId).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (!instance?.project) continue;
+        const home = yield* fs.realPath(instance.home).pipe(Effect.option);
+        if (Option.contains(home, saved)) return layout(saved, instance.project);
+      }
+      return layout(saved, defaultName);
+    }
     for (const { instanceId } of candidates(input)) {
       const instance = yield* instanceHome(instances, instanceId);
       if (!instance) continue;
-      const root = yield* fs.realPath(instance.home).pipe(
-        Effect.catchIf(
-          (e) => e.reason._tag === "NotFound",
-          () => Effect.succeed(instance.home),
-        ),
-        Effect.mapError((cause) => new PoolMemoryUnavailable({ reason: "folder", cause })),
-      );
+      yield* fs.makeDirectory(instance.home, { recursive: true, mode: 0o700 });
+      const root = yield* fs.realPath(instance.home);
       if (Object.hasOwn(owners, root)) continue;
+      const candidate = layout(root, instance.project ?? defaultName);
       let linked = false;
-      for (const relative of directories) {
-        const type = yield* entry(path.join(root, relative)).pipe(
-          Effect.mapError((cause) => new PoolMemoryUnavailable({ reason: "folder", cause })),
-        );
+      for (const relative of candidate.directories) {
+        const type = yield* entry(path.join(root, relative));
         if (type === "SymbolicLink") {
           linked = true;
           break;
         }
       }
-      if (!linked) return root;
+      if (!linked) return candidate;
     }
-    return yield* fs.makeDirectory(accounts, { recursive: true, mode: 0o700 }).pipe(
-      Effect.andThen(fs.makeTempDirectory({ directory: accounts, prefix: "claude-memory-" })),
-      Effect.flatMap(fs.realPath),
-      Effect.mapError((cause) => new PoolMemoryUnavailable({ reason: "folder", cause })),
-    );
+    const root = yield* fs
+      .makeDirectory(accounts, { recursive: true, mode: 0o700 })
+      .pipe(
+        Effect.andThen(fs.makeTempDirectory({ directory: accounts, prefix: "claude-memory-" })),
+        Effect.flatMap(fs.realPath),
+      );
+    return layout(root, defaultName);
   });
 
   const folder = Effect.fn("ClaudePoolMemory.folder")(
@@ -328,15 +385,10 @@ const make = Effect.gen(function* () {
       input: PrepareInput,
       instances: ProviderInstanceConfigMap,
       owners: Readonly<Record<string, AccountPoolKey>>,
+      name: string,
     ) {
-      const project = path.join("projects", projectName(input.cwd));
-      const memory = path.join(project, "memory");
-      const directories = ["projects", project, memory, "agent-memory"];
       const saved = Object.keys(owners).find((root) => owners[root] === input.poolId);
-      const root = saved ?? (yield* choose(input, instances, owners, directories));
-      yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 });
-      if ((yield* fs.realPath(root)) !== root)
-        return yield* new PoolMemoryUnavailable({ reason: "folder" });
+      const { root, memory, directories } = yield* choose(input, instances, owners, saved, name);
       for (const relative of directories) {
         const dir = path.join(root, relative);
         const type = yield* entry(dir);
@@ -369,14 +421,17 @@ const make = Effect.gen(function* () {
       input: PrepareInput,
       launch: PoolMemoryLaunch,
       running: Effect.Success<ReturnType<typeof instanceHome>>,
+      repository: string,
     ) {
       const { cwd } = input;
       const user = yield* HostProcess.HomeDirectory;
-      const differs = (value: string | undefined, expected: string) =>
-        !!value && path.resolve(cwd, expandHomePath(value, user)) !== expected;
+      const redirectsAgents = (value: string | undefined) =>
+        !!value && path.resolve(cwd, value) !== launch.agentMemoryRoot;
       const redirects = (settings: typeof memorySettings.Type) =>
-        differs(settings.autoMemoryDirectory, launch.projectMemoryDirectory) ||
-        differs(settings.env?.[remoteMemory], launch.agentMemoryRoot);
+        (!!settings.autoMemoryDirectory &&
+          path.resolve(cwd, expandHomePath(settings.autoMemoryDirectory, user)) !==
+            launch.projectMemoryDirectory) ||
+        redirectsAgents(settings.env?.[remoteMemory]);
       if (input.settingsPath) {
         const file = path.resolve(cwd, expandHomePath(input.settingsPath, user));
         if (redirects(yield* fs.readFileString(file).pipe(Effect.flatMap(decodeSettings))))
@@ -390,25 +445,25 @@ const make = Effect.gen(function* () {
         });
         if (settings && redirects(yield* decodeLaunchSettings(settings))) return true;
       }
-      if (!running || differs(running.env[remoteMemory], launch.agentMemoryRoot)) return true;
+      if (!running || redirectsAgents(running.env[remoteMemory])) return true;
       const own = yield* fs.realPath(running.home).pipe(Effect.option);
       if (!Option.contains(own, launch.agentMemoryRoot)) return true;
-      const local = yield* claudeLocalSettingsDirectory(cwd).pipe(
-        Effect.provideService(Path.Path, path),
-        Effect.provideService(FileSystem.FileSystem, fs),
-      );
+      const platform = yield* HostProcess.Platform;
+      const local = platform === "win32" || repository === user ? cwd : repository;
       const files = new Set([
         path.join(running.home, "settings.json"),
         path.join(running.home, "settings.local.json"),
         path.join(cwd, ".claude", "settings.json"),
         path.join(cwd, ".claude", "settings.local.json"),
         path.join(local, ".claude", "settings.local.json"),
-        ...claudeManagedSettingsPaths(path, yield* HostProcess.Platform, running.env),
+        ...claudeManagedSettingsPaths(path, platform, running.env),
       ]);
       for (const file of files) {
-        if ((yield* entry(file)) === null) continue;
-        if (redirects(yield* fs.readFileString(file).pipe(Effect.flatMap(decodeSettings))))
-          return true;
+        const settings = yield* fs.readFileString(file).pipe(
+          Effect.flatMap(decodeSettings),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (settings && redirects(settings)) return true;
       }
       return false;
     },
@@ -427,8 +482,9 @@ const make = Effect.gen(function* () {
     );
     const instances = settings.providerInstances ?? {};
     const running = yield* instanceHome(instances, input.instanceId);
-    const launch = yield* folder(input, instances, owners);
-    if (!(yield* needsOverride(input, launch, running))) return null;
+    const repository = yield* projectRoot(input.cwd);
+    const launch = yield* folder(input, instances, owners, projectName(repository));
+    if (!(yield* needsOverride(input, launch, running, repository))) return null;
     if (
       !(yield* checkProgram(input.executable, running?.env ?? (yield* HostProcess.Environment)))
     ) {
