@@ -14,9 +14,10 @@ import type {
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-// Codex starts its own background compaction at 65% of its compaction point
-// (model_async_compact_threshold_percent), so other harnesses start there too.
-const BACKGROUND_COMPACTION_START_RATIO = 0.65;
+const DEFAULT_TIMING: ProviderAdapter.ProviderAdapterBackgroundCompactionTiming = {
+  startRatio: 0.65,
+  applyWhen: "due",
+};
 
 /** What a background compaction was made from, kept to tell whether the session moved on since. */
 export interface BackgroundCompactionSource {
@@ -50,13 +51,14 @@ export function shouldPrepareBackgroundCompaction(
   usage: OrchestrationV2ProviderTurnTokenUsage | undefined,
   sessionThreshold?: number,
   retainedTokens = 0,
+  timing = DEFAULT_TIMING,
 ): boolean {
   const threshold = usage?.autoCompactThreshold ?? sessionThreshold;
   return (
     usage !== undefined &&
     threshold !== undefined &&
     usage.usedTokens - retainedTokens >=
-      BACKGROUND_COMPACTION_START_RATIO * (threshold - retainedTokens)
+      timing.startRatio * (threshold - retainedTokens)
   );
 }
 
@@ -223,9 +225,9 @@ export function backgroundCompactionRow(
 
 /**
  * Why the starting run switches to the copy, `does_not_fit` once it never can, or null for later.
- * A bare /compact takes it, other slash commands never do, and other runs only when the last
- * run's growth would pass the compaction point. The copy plus the tail must stay below a known
- * point.
+ * A bare /compact takes it and other slash commands never do. Other runs take it at once under
+ * `ready` timing, or under `due` when the last run's growth would pass the compaction point. The
+ * copy plus the tail must stay below a known point.
  */
 export function backgroundCompactionApplyReason(input: {
   readonly compaction: PreparedBackgroundCompaction;
@@ -233,7 +235,8 @@ export function backgroundCompactionApplyReason(input: {
   readonly message: "compaction" | "other_slash" | "normal";
   readonly usageByRun: ReadonlyArray<OrchestrationV2ProviderTurnTokenUsage>;
   readonly sessionThreshold?: number | undefined;
-}): "compaction_command" | "compaction_due" | "does_not_fit" | null {
+  readonly timing?: ProviderAdapter.ProviderAdapterBackgroundCompactionTiming | undefined;
+}): "compaction_command" | "compaction_due" | "compaction_ready" | "does_not_fit" | null {
   if (input.message === "other_slash") return null;
   const latest = input.usageByRun.at(-1);
   const threshold = latest?.autoCompactThreshold ?? input.sessionThreshold;
@@ -243,6 +246,9 @@ export function backgroundCompactionApplyReason(input: {
     if (counts.afterTokenCount >= threshold) return "does_not_fit";
   }
   if (input.message === "compaction") return "compaction_command";
+  if ((input.timing ?? DEFAULT_TIMING).applyWhen === "ready") {
+    return latest === undefined || threshold === undefined ? null : "compaction_ready";
+  }
   const previous = input.usageByRun.at(-2);
   if (latest === undefined || previous === undefined || threshold === undefined) return null;
   const growth = Math.max(0, latest.usedTokens - previous.usedTokens);

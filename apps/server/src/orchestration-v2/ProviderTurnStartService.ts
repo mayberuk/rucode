@@ -834,6 +834,7 @@ export const layer: Layer.Layer<
       >;
       readonly discard: ProviderAdapter.ProviderAdapterSessionRuntime["discardPreparedCompaction"];
       readonly sessionThreshold: number | undefined;
+      readonly timing: ProviderAdapter.ProviderAdapterSessionRuntime["backgroundCompactionTiming"];
       readonly message: "compaction" | "other_slash" | "normal";
       readonly run: OrchestrationV2Run;
       readonly rootNode: OrchestrationV2ExecutionNode;
@@ -895,6 +896,7 @@ export const layer: Layer.Layer<
             message: input.message,
             usageByRun,
             sessionThreshold: input.sessionThreshold,
+            timing: input.timing,
           })
         : null;
       // Kept for a later turn only while it still fits the session and nothing asked to compact.
@@ -1891,6 +1893,7 @@ export const layer: Layer.Layer<
             session.compactionThreshold?.(preparedCompaction.sourceNativeThreadId) ??
             Effect.undefined
           ),
+          timing: session.backgroundCompactionTiming,
           message: isCompactionCommandMessage(providerMessage)
             ? "compaction"
             : isSlashCommandMessage(providerMessage)

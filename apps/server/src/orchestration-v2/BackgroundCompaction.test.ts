@@ -142,6 +142,18 @@ it("counts only growth in the space left after adopting a compacted copy", () =>
   ).toBe(true);
 });
 
+it("prepares a copy at the share of the compaction point the provider asks for", () => {
+  const timing = { startRatio: 0.85, applyWhen: "ready" } as const;
+  const at = (usedTokens: number) =>
+    shouldPrepareBackgroundCompaction(
+      { ...usage(usedTokens, 1), autoCompactThreshold: 100_000 },
+      undefined,
+      undefined,
+      timing,
+    );
+  expect([at(84_999), at(85_000)]).toEqual([false, true]);
+});
+
 describe("invalidatesBackgroundCompaction", () => {
   it("drops the compaction once the session moves on", () => {
     const otherNative = {
@@ -293,6 +305,19 @@ describe("backgroundCompactionApplyReason", () => {
     expect(reason("other_slash", due)).toBeNull();
     expect(reason("normal", withoutPoint, 67_000)).toBe("compaction_due");
     expect(reason("normal", [usage(66_000, 2)])).toBeNull();
+  });
+
+  it("applies to the next ordinary run under ready timing, while the copy still fits", () => {
+    const reason = (message: "normal" | "other_slash", afterTokenCount: number) =>
+      backgroundCompactionApplyReason({
+        compaction: { ...compaction, prepared: { ...compaction.prepared, afterTokenCount } },
+        message,
+        usageByRun: [usage(50_000, 1), usage(50_100, 2)],
+        timing: { startRatio: 0.85, applyWhen: "ready" },
+      });
+    expect(reason("normal", 8_000)).toBe("compaction_ready");
+    expect(reason("other_slash", 8_000)).toBeNull();
+    expect(reason("normal", 66_999)).toBe("does_not_fit");
   });
 
   it("counts the whole tail from the cut, including tool calls already in flight", () => {

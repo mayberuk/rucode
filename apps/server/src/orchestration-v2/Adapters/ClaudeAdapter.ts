@@ -399,6 +399,12 @@ const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
 // A /compact of a large session takes minutes; one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
+// Claude compacts mid-turn, for about a minute, and a copy can only be swapped in between turns.
+// Replayed on 683 real compactions, this avoided 71% of them with 3k tokens replayed after the
+// summary; the shared default avoided 56% with 83k.
+const CLAUDE_BACKGROUND_COMPACTION_TIMING: ProviderAdapter.ProviderAdapterBackgroundCompactionTiming =
+  { startRatio: 0.85, applyWhen: "ready" };
+
 // Claude Code's isEnvTruthy.
 function isClaudeEnvTruthy(value: string | undefined): boolean {
   return value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
@@ -8542,6 +8548,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   tokenUsage,
                   autoCompactThresholds.get(context.nativeThreadId),
                   adoptedCompaction.inputTokens,
+                  CLAUDE_BACKGROUND_COMPACTION_TIMING,
                 )
               )
                 adoptedCompactions.delete(context.nativeThreadId);
@@ -19350,6 +19357,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               message: { ...turnInput.message, text: "/compact" },
             }),
           compactionRequiresUnpinnedHead: true,
+          backgroundCompactionTiming: CLAUDE_BACKGROUND_COMPACTION_TIMING,
           prepareCompaction,
           applyPreparedCompaction,
           discardPreparedCompaction,

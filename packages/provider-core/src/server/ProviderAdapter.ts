@@ -794,6 +794,13 @@ export interface ProviderAdapterForkThreadInput {
   readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
 }
 
+export interface ProviderAdapterBackgroundCompactionTiming {
+  /** Share of the provider's own compaction point at which a copy is prepared. */
+  readonly startRatio: number;
+  /** `due` waits until the next turn would likely pass the point; `ready` takes the next turn. */
+  readonly applyWhen: "due" | "ready";
+}
+
 /** A native compaction run on a copy of a session while the session kept working. */
 export interface ProviderAdapterPreparedCompaction {
   /** The native session holding the compacted copy. */
@@ -990,6 +997,8 @@ export interface ProviderAdapterSessionRuntime {
   ) => Effect.Effect<void, ProviderAdapterError>;
   /** A pinned head means rewind on this provider. Others advance it after every turn. */
   readonly compactionRequiresUnpinnedHead?: boolean;
+  /** When a copy is prepared and applied. Absent keeps the shared default. */
+  readonly backgroundCompactionTiming?: ProviderAdapterBackgroundCompactionTiming;
   /**
    * Copies the native session at its latest completed point and runs the provider's own
    * compaction on the copy, without touching the live session or its turn. Absent when the
