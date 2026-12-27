@@ -51,6 +51,8 @@ Upload evidence to GitHub and embed or link it here. Never commit PR-only assets
 Nothing to see? Replace the list with "No visible change: <why>".
 Before and Phone may say "none: <why>" (a new screen, a desktop-only window).
 Reader: an agent or person who did not build it and saw only the pictures, and the full commit id they show.
+Serious faults: "none", or one numbered line each: "1. <fault>. Fixed in <full commit id>, checked by <who did not build it> against <picture>".
+Small faults left: in plain words, or "none".
 UI files changed later and none of it can be seen? Add "- Since then: <full latest commit id>, <why>".
 Five seconds: the reader's own words for what the screen is for and what it asks of them. -->
 
@@ -59,7 +61,8 @@ Five seconds: the reader's own words for what the screen is for and what it asks
 - Phone:
 - Data shown:
 - Reader:
+- Serious faults:
+- Small faults left:
 - Five seconds:
-- Verdict:
 
 <!-- If you used an agent, end with the model and harness that did the work. -->
