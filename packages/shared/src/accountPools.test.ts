@@ -526,6 +526,18 @@ describe("poolCandidates", () => {
       null,
     ],
     [
+      "another owner's account nobody agreed to, in a deleted pool",
+      {
+        book: bookOf({
+          accounts: [account(a, { owner: "org:acme" })],
+          pools: [pool(home), pool(second, { replacedBy: home })],
+          memberships: [member(a, { poolId: second })],
+        }),
+      },
+      "notAllowedHere",
+      null,
+    ],
+    [
       "another owner's account that nobody agreed to",
       { book: bookOf({ accounts: [account(a, { owner: "org:acme" })] }) },
       "notAllowedHere",
@@ -737,6 +749,17 @@ describe("planPoolTurn on Automatic", () => {
     expect(planned(input)).toStrictEqual(expected);
   });
 
+  it("after one move waits for the earliest return, not the later limit, then uses it", () => {
+    const input = {
+      currentAccountKey: b,
+      lastRunEndedAt: now,
+      ...midTurn(true, hours(40)),
+      readings: readingsWith(out(a, 20), out(b, 40), out(c, 30)),
+    };
+    expect(planned(input)).toStrictEqual(waits("limit", a, hours(20)));
+    expect(planned({ ...input, now: hours(20) })).toStrictEqual(moves(a, "limitedMidTurn"));
+  });
+
   it("keeps a Codex thread through a pause", () => {
     const codex = (key: AccountKey) => account(key, { provider: "codex" });
     const book = bookOf({
@@ -752,6 +775,10 @@ describe("planPoolTurn with a choice", () => {
   const due = choosing({ _tag: "returnAtReset", accountKey: b, at: now });
   const removedA = bookOf({ memberships: [member(a, { removedAt: 1_000 }), member(b)] });
   const removedAt = (offset: number) => DateTime.makeUnsafe(1_000 + offset);
+  const offWithoutA = bookOf({
+    pools: [pool(home, { switchAutomatically: false })],
+    memberships: [member(b)],
+  });
   const keepsMore = bookOf({
     pools: [pool(home, { keep: percent(30) })],
     memberships: [member(b)],
@@ -839,6 +866,16 @@ describe("planPoolTurn with a choice", () => {
       "and ends when that is gone",
       { ...spending, readings: readingsWith(out(a, 20)) },
       ends(moves(b, "limited")),
+    ],
+    [
+      "switch off: an outside pick waits at its limit",
+      { ...picked(a), book: offWithoutA, readings: readingsWith(out(a, 20)) },
+      ends(waits("limit", a, hours(20))),
+    ],
+    [
+      "switch off: an outside pick waits at its keep amount",
+      { ...picked(a), book: offWithoutA, readings: readingsWith(low(a, 2, 20)) },
+      ends(waits("limit", a, hours(20), true)),
     ],
     ["a pin moves there", pinned(b), moves(b, "pinned")],
     ["a pin uses what is kept", { ...pinned(a), readings: readingsWith(low(a, 1, 20)) }, stay],
