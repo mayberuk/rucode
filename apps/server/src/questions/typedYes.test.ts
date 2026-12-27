@@ -484,6 +484,31 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  {
+    name: "passes over a step dp marks as not due",
+    step: { ...NEWER, later: true },
+    refusal: undefined,
+  },
+  {
+    name: "answers nothing when an older dp would give it to a step for later",
+    step: {
+      ...NEWER,
+      question: "Person-only step: judge the kite (waits: the merge). Can this be done?",
+    },
+    refusal:
+      "Your yes answered nothing: dispatch would have given it to a step for later. Choose the answer on the question instead.",
+  },
+])("$name", ({ step, refusal }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [step, question()] });
+    yield* h.send(message());
+    yield* h.changed;
+    expect((yield* h.lastRefusal)?.detail).toBe(refusal);
+    expect(yield* h.calls).toStrictEqual(refusal === undefined ? h.answered("u-1") : [LIST_CALL]);
+  }),
+);
+
 it.effect("answers the latest question when only an older one cannot be read", () =>
   Effect.gen(function* () {
     const h = yield* harness({ questions: [question(), UNREADABLE_QUESTION] });

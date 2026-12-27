@@ -63,7 +63,7 @@ function useCardFormat(now: Date) {
   };
 }
 
-export function CoordinatorCallsBadge({ count }: { readonly count: number }) {
+function CoordinatorCallsBadge({ count }: { readonly count: number }) {
   const m = useMessages();
   if (count <= 0) return null;
   return (

@@ -5,13 +5,17 @@ import {
   type QuestionInboxStatus,
   questionReachedAt,
   type ReadyToTryItem,
+  type ThreadId,
 } from "@t3tools/contracts";
+
+import type { ThreadAsk } from "./sidebarProfiles/attention.ts";
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 
 export interface CombinedQuestionInbox {
   readonly questions: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
   readonly parked: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
+  readonly later: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
   readonly ready: ReadonlyArray<InEnvironment<ReadyToTryItem>>;
   readonly notCounted: QuestionInboxState["notCounted"];
   readonly olderTotal: number;
@@ -28,6 +32,12 @@ export interface CombinedQuestionInbox {
 
 const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string): Array<A> =>
   [...items].sort((left, right) => Date.parse(at(right)) - Date.parse(at(left)));
+
+/** A typed "yes" passes over a question whose time ran out, so those never come first. */
+const byReached = <A extends QuestionInboxItem>(items: ReadonlyArray<A>): Array<A> =>
+  newestFirst(items, questionReachedAt).sort(
+    (left, right) => Number(left.parkedAt !== null) - Number(right.parkedAt !== null),
+  );
 
 /**
  * One list over every connected environment; a null `state` has sent nothing yet. An environment
@@ -49,10 +59,7 @@ export function combineQuestionInboxes(
   const sum = (pick: (state: QuestionInboxState) => number) =>
     sent.reduce((total, { state }) => total + pick(state), 0);
 
-  const questions = newestFirst(
-    join((state) => state.questions),
-    questionReachedAt,
-  );
+  const questions = byReached(join((state) => state.questions));
   const ready = newestFirst(
     join((state) => state.ready),
     (item) => item.reportedAt,
@@ -63,10 +70,8 @@ export function combineQuestionInboxes(
 
   return {
     questions,
-    parked: newestFirst(
-      join((state) => state.parked),
-      questionReachedAt,
-    ),
+    parked: byReached(join((state) => state.parked)),
+    later: byReached(join((state) => state.later ?? [])),
     ready,
     notCounted: {
       coordinator: sum((state) => state.notCounted.coordinator),
@@ -85,6 +90,68 @@ export function combineQuestionInboxes(
       state === null ? [environmentId] : [],
     ),
   };
+}
+
+export const URGENT_MS = 2 * 60 * 60_000;
+
+/** Questions about to be settled without the user, then the rest as they were. */
+export function soonestFirst<A extends Pick<QuestionInboxItem, "fallback">>(
+  questions: ReadonlyArray<A>,
+  nowMs: number,
+): ReadonlyArray<A> {
+  const due = ({ fallback }: A) => {
+    const left = fallback === undefined ? 0 : Date.parse(fallback.at) - nowMs;
+    return left > 0 && left < URGENT_MS ? left : URGENT_MS;
+  };
+  return [...questions].sort((left, right) => due(left) - due(right));
+}
+
+const HEADLINE_MAX = 200;
+
+/** The sentence that asks, to read on its own, and the rest of a long question. */
+export function splitQuestion(text: string): { readonly headline: string; readonly rest: string } {
+  const whole = text.trim();
+  if (whole.length <= 140 && !whole.includes("\n")) return { headline: whole, rest: "" };
+  const asks = whole
+    .split(/(?<=[.!?])\s+|\n+/)
+    .find((sentence) => sentence.endsWith("?") && sentence.length <= HEADLINE_MAX);
+  const headline = asks ?? whole.split("\n")[0]!;
+  const at = whole.indexOf(headline);
+  const parts = [whole.slice(0, at).trim(), whole.slice(at + headline.length).trim()];
+  return { headline, rest: parts.filter(Boolean).join("\n\n") };
+}
+
+/** The chats that ask for something no listed question already asks for them. */
+export function chatsNotListed<
+  Chat extends {
+    readonly thread: { readonly environmentId: EnvironmentId; readonly id: ThreadId };
+    readonly ask: Pick<ThreadAsk, "kind" | "more">;
+  },
+>(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox): ReadonlyArray<Chat> {
+  const unlisted = new Set([
+    ...inbox.loading,
+    ...inbox.problems.map(({ environmentId }) => environmentId),
+  ]);
+  return chats.filter(({ thread, ask }) => {
+    switch (ask.kind) {
+      case "possible-question":
+        return false;
+      case "approval":
+      case "failed":
+        return true;
+      case "decision":
+        // dispatch lists its decisions as questions wherever its list can be read.
+        return unlisted.has(thread.environmentId);
+      default: {
+        const listed = inbox.questions.filter(
+          (question) =>
+            question.environmentId === thread.environmentId &&
+            question.threads.some(({ threadId }) => threadId === thread.id),
+        );
+        return listed.length <= ask.more;
+      }
+    }
+  });
 }
 
 /** The older entries after a read; an environment whose read failed (null) keeps what it showed. */

@@ -92,7 +92,7 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ### See what is waiting for you
 
-Use **N waiting** in the sidebar header to filter every section to threads that need your attention. Select it again to clear the filter. The count includes approvals, questions, [guest requests](./guest-links.md), [dispatch](./dispatch-runs.md) **Decision** requests, and failures you have yet to open. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the count because they clear on their own.
+**Needs you** at the top of the sidebar counts everything that waits for you and opens it as [one list](./needs-you.md). It includes approvals, questions, [guest requests](./guest-links.md), [dispatch](./dispatch-runs.md) decisions, and failures you have yet to open. Each thread also says on its own row what it needs. A subagent's approval or question also appears on its parent thread. Provider limits appear on the thread and stay out of the count because they clear on their own.
 
 ### Open the Board
 

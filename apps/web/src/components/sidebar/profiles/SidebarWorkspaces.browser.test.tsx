@@ -143,7 +143,7 @@ it("lists both logins in one list and draws no switcher while no workspace is se
     workRow("work-audit"),
     workRow("work-question"),
   ]);
-  await expect.element(page.getByRole("button", { name: "2 waiting" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Needs you 2", exact: true })).toBeVisible();
   await expect.element(page.getByRole("group", { name: "Workspace" })).not.toBeInTheDocument();
 });
 
@@ -153,9 +153,6 @@ it("lists only the open workspace's threads, with every workspace's count on the
   await expect.element(workspace("Personal, 1 waiting")).toHaveAttribute("aria-pressed", "true");
   await expect.element(workspace("Work, 1 waiting")).toHaveAttribute("aria-pressed", "false");
   await expectRows([homeRow("home-notes"), homeRow("home-question")]);
-  await expect
-    .element(page.getByRole("button", { name: "1 waiting", exact: true }))
-    .not.toBeInTheDocument();
 
   await workspace("Work, 1 waiting").click();
   await expectRows([workRow("work-audit"), workRow("work-driver"), workRow("work-question")]);

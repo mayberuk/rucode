@@ -46,7 +46,8 @@ import { makeDirectoryWatcher } from "../pluginCards/sources/shared/directoryWat
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { type DpQuestion, listQuestions } from "./dpQuestions.ts";
+import { type DpQuestion, listQuestions, terminalOnlyAnswer } from "./dpQuestions.ts";
+import { plainQuestion, workName } from "./plainQuestion.ts";
 import { type QuestionAnswerProgress, QuestionAnswers } from "./questionAnswers.ts";
 import { ReadyToTry, type StoredReady } from "./ReadyToTry.ts";
 
@@ -80,12 +81,13 @@ const AFTER_PENDING_MS = 1_000;
 
 // These follow the limits in the contract; a longer value would make the whole list unsendable.
 const QUESTIONS_MAX = 200;
-const PARKED_MAX = 50;
+const LATER_MAX = 100;
 const READY_MAX = 100;
 const THREADS_MAX = 20;
 const OPTIONS_MAX = 8;
 const QUESTION_MAX_LENGTH = 2000;
 const LABEL_MAX_LENGTH = 120;
+const FACT_MAX_LENGTH = 500;
 const QUOTE_MAX_LENGTH = 1000;
 
 const STATUS_OF_READ = {
@@ -126,6 +128,8 @@ const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string) =>
 const normalizeText = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const label = (text: string) => truncate(text, LABEL_MAX_LENGTH);
+const fact = (text: string) => truncate(text, FACT_MAX_LENGTH);
+const nameOf = ({ initiative }: DpQuestion) => (initiative ? workName(initiative) : null);
 
 const whereAsked = (places: ReadonlyArray<ThreadId>, titles: Titles) => ({
   threads: places
@@ -164,18 +168,41 @@ const questionItem = (
   titles: Titles,
   progress: Progress,
 ): QuestionInboxItem => {
-  const { pending } = question;
+  const { pending, open, fallback } = question;
+  const plain = plainQuestion(question);
   const labelOf = (key: string) =>
-    label(question.options.find((option) => option.key === key)?.label ?? key);
+    label(
+      [...plain.options, ...question.options].find((option) => option.key === key)?.label ?? key,
+    );
   return {
     id: question.id,
     source: "question",
-    question: truncate(question.question, QUESTION_MAX_LENGTH),
-    initiative: question.initiative,
-    options: question.options
+    question: truncate(plain.question, QUESTION_MAX_LENGTH),
+    initiative: nameOf(question),
+    ...(question.initiative ? { initiativeSlug: question.initiative } : {}),
+    ...(plain.why === null ? {} : { why: fact(plain.why) }),
+    ...(open === null || !/^https?:\/\//i.test(open.url)
+      ? {}
+      : {
+          open: {
+            url: open.url,
+            ...(open.label === null ? {} : { label: label(open.label) }),
+          },
+        }),
+    ...(fallback === null ? {} : { fallback: { label: labelOf(fallback.key), at: fallback.at } }),
+    ...(question.waitsFor === null ? {} : { waitsFor: fact(question.waitsFor) }),
+    options: plain.options
       .filter((option) => isOptionKey(option.key))
       .slice(0, OPTIONS_MAX)
-      .map((option) => ({ key: option.key, label: label(option.label) })),
+      .map((option) => {
+        const command = terminalOnlyAnswer(question, option.key);
+        return {
+          key: option.key,
+          label: label(option.label),
+          ...(option.effect ? { effect: fact(option.effect) } : {}),
+          ...(command === null ? {} : { command }),
+        };
+      }),
     protected: question.protected !== null,
     estimateUsd: question.estimateUsd,
     raisedAt: question.raisedAt,
@@ -326,7 +353,10 @@ const make = Effect.gen(function* () {
 
   const build = Effect.fn("QuestionInbox.build")(function* () {
     const listed = (yield* knownQuestions) ?? [];
-    const forPerson = listed.filter((question) => question.for === "person");
+    const isLater = (question: DpQuestion) => plainQuestion(question).later;
+    const all = listed.filter((question) => question.for === "person");
+    const later = all.filter(isLater);
+    const forPerson = all.filter((question) => !isLater(question));
     const decisionKey = ({ dir, id }: { readonly dir: string; readonly id: string }) =>
       `${path.resolve(dir)}\n${id}`;
     const listedDecisions = new Set(
@@ -342,20 +372,24 @@ const make = Effect.gen(function* () {
     const { shown, older } = yield* splitReady;
     const ready = yield* readyItems(shown);
 
-    const open = newestFirst(
-      [
-        ...forPerson.filter((question) => question.parkedAt === null),
-        ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
-      ],
-      questionReachedAt,
-    );
+    // Time running out does not close a question, but a typed "yes" passes over it, so it is last.
+    const open = [
+      ...newestFirst(
+        [
+          ...forPerson.filter((question) => question.parkedAt === null),
+          ...cards.map((call) => ({ call, raisedAt: call.createdAt })),
+        ],
+        questionReachedAt,
+      ),
+      ...newestFirst(
+        forPerson.filter((question) => question.parkedAt !== null),
+        questionReachedAt,
+      ),
+    ];
     const shownOpen = open.slice(0, QUESTIONS_MAX);
-    const shownParked = newestFirst(
-      forPerson.filter((question) => question.parkedAt !== null),
-      questionReachedAt,
-    ).slice(0, PARKED_MAX);
+    const shownLater = newestFirst(later, questionReachedAt).slice(0, LATER_MAX);
     const titles = yield* readTitles(
-      [...shownOpen, ...shownParked].flatMap((row) =>
+      [...shownOpen, ...shownLater].flatMap((row) =>
         "call" in row ? (row.call.threadId ?? []) : placesOf(row),
       ),
     );
@@ -370,7 +404,8 @@ const make = Effect.gen(function* () {
         "call" in row ? callItem(row.call, titles, progress) : questionItem(row, titles, progress),
       ),
       questionTotal: open.length,
-      parked: shownParked.map((question) => questionItem(question, titles, progress)),
+      parked: [],
+      later: shownLater.map((question) => questionItem(question, titles, progress)),
       notCounted: { coordinator: countFor("coordinator"), agents: countFor("agent") },
       ready,
       olderTotal: older.length,

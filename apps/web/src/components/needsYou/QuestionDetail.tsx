@@ -1,0 +1,302 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { part, plural, useGT, useLocale, useMessages } from "gt-react";
+import { ExternalLinkIcon, MessageSquareIcon, SquareKanbanIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { useOpenLink } from "~/browser/useOpenLink";
+import { CommandBlock } from "~/components/CommandBlock";
+import { openNoteSource } from "~/components/notes/openNoteSource";
+import { Button, InlineButton } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
+import { toastManager } from "~/components/ui/toast";
+import { usePrimarySettings } from "~/hooks/useSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { textDirection } from "~/textDirection";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
+
+import type { QuestionAnswer } from "./useQuestionAnswer";
+import type { InboxQuestion } from "./useQuestionInbox";
+
+const TYPES_OR_CHOOSES =
+  "input, textarea, select, [contenteditable='true'], [role=menu], [role=dialog], [role=listbox]";
+
+function useDigits(count: number, press: (index: number) => void) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener while a question can be answered by number
+  useEffect(() => {
+    if (count === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest(TYPES_OR_CHOOSES)) return;
+      const index = Number(event.key) - 1;
+      if (!Number.isInteger(index) || index < 0 || index >= count) return;
+      event.preventDefault();
+      press(index);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [count, press]);
+}
+
+function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digits: boolean }) {
+  const { question, answer } = props;
+  const { options } = question;
+  const gt = useGT();
+  const [pressed, setPressed] = useState<string | null>(null);
+  const press = (index: number) => {
+    const option = options[index];
+    if (option === undefined || answer.busy) return;
+    setPressed(option.key);
+    if (option.command === undefined) answer.answer(option.key);
+  };
+  useDigits(props.digits ? options.length : 0, press);
+  const command = options.find(({ key }) => key === pressed)?.command;
+
+  return (
+    <>
+      <ul className="space-y-2 px-3">
+        {options.map((option, index) => (
+          <li key={option.key}>
+            <Button
+              variant="outline"
+              size="multiline"
+              className="w-full"
+              disabled={answer.busy}
+              aria-keyshortcuts={props.digits ? String(index + 1) : undefined}
+              aria-expanded={option.command === undefined ? undefined : pressed === option.key}
+              onClick={() => press(index)}
+            >
+              <span className="min-w-0 flex-1 text-start text-sm wrap-anywhere">
+                <span dir={textDirection(option.label)}>{option.label}</span>
+                {question.wouldPick === option.key ? (
+                  <span className="ms-2 font-normal text-muted-foreground text-xs">
+                    {gt`Suggested`}
+                  </span>
+                ) : null}
+                {option.effect ? (
+                  <span
+                    dir={textDirection(option.effect)}
+                    className="block font-normal text-muted-foreground text-xs leading-5"
+                  >
+                    {option.effect}
+                  </span>
+                ) : null}
+              </span>
+              {answer.busy && pressed === option.key ? (
+                <Spinner className="size-4 shrink-0" />
+              ) : props.digits ? (
+                <Kbd aria-hidden className="shrink-0 pointer-coarse:hidden">
+                  {index + 1}
+                </Kbd>
+              ) : null}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {command === undefined ? null : (
+        <div role="status" className="space-y-2 px-3">
+          <p className="text-sm">
+            {gt`Only you can give this answer. Run this in a terminal to give it:`}
+          </p>
+          <CommandBlock command={command} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * What a question is about and its answers, without the question itself. It fills the width of the
+ * card it stands in and brings its own side padding.
+ */
+export function QuestionDetail(props: {
+  question: InboxQuestion;
+  answer: QuestionAnswer;
+  /** The part of the question that its heading leaves out. */
+  rest?: string;
+  environmentName?: string | null;
+  /** Left out where the question already stands in the thread that asks it. */
+  showSource?: boolean;
+  /** Whether the number keys answer it. */
+  digits?: boolean;
+}) {
+  const { question, answer, rest = "", showSource = true, digits = false } = props;
+  const { environmentId, earlier, fallback, open } = question;
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const openLink = useOpenLink(null);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+
+  const openThread = (threadId: ThreadId) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+    });
+
+  const count = question.threadCount;
+  const [thread] = question.threads;
+  const slug = question.initiativeSlug;
+  const source = !showSource ? null : thread === undefined ? (
+    slug ? (
+      <InlineButton
+        tone="muted"
+        touchTarget="padded"
+        onClick={() => void navigate({ to: "/board", search: { environmentId, slug } })}
+      >
+        <SquareKanbanIcon aria-hidden className="me-1 size-3.5" />
+        {question.initiative ?? slug}
+      </InlineButton>
+    ) : null
+  ) : count === 1 ? (
+    <InlineButton tone="muted" touchTarget="padded" onClick={() => openThread(thread.threadId)}>
+      <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
+      <span className="truncate" dir={textDirection(thread.title)}>
+        {thread.title}
+      </span>
+    </InlineButton>
+  ) : (
+    <Menu>
+      <MenuTrigger render={<InlineButton tone="muted" touchTarget="padded" />}>
+        <MessageSquareIcon aria-hidden className="me-1 size-3.5" />
+        {gt`${plural(
+          { count },
+          { one: part`Asked in ${{ count }} thread`, other: part`Asked in ${{ count }} threads` },
+        )}`}
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {question.threads.map(({ threadId, title }) => (
+          <MenuItem key={threadId} onClick={() => openThread(threadId)}>
+            {title}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+
+  const silence =
+    question.waitsFor !== undefined
+      ? gt`Comes after: ${{ step: question.waitsFor }}`
+      : fallback && Date.parse(fallback.at) > now
+        ? gt`If you don't answer, “${{ answer: fallback.label }}” is picked at ${{
+            time: formatUpcomingTimestamp(fallback.at, timestampFormat, now, undefined, m),
+          }}.`
+        : gt`Nothing is decided until you answer.`;
+
+  return (
+    <div className="space-y-3 pb-3">
+      {rest || question.why || question.changed || earlier || question.estimateUsd !== null ? (
+        <div className="space-y-2 px-3 text-foreground/90 text-sm wrap-anywhere">
+          {rest ? (
+            <p className="whitespace-pre-wrap" dir={textDirection(rest)}>
+              {rest}
+            </p>
+          ) : null}
+          {question.why ? (
+            <p className="whitespace-pre-wrap" dir={textDirection(question.why)}>
+              {question.why}
+            </p>
+          ) : null}
+          {question.changed ? <p>{gt`What is new: ${{ change: question.changed }}`}</p> : null}
+          {question.estimateUsd === null ? null : (
+            <p>
+              {gt`Costs up to ${{
+                amount: new Intl.NumberFormat(locale, {
+                  style: "currency",
+                  currency: "USD",
+                }).format(question.estimateUsd),
+              }}.`}
+            </p>
+          )}
+          {earlier ? (
+            <p>
+              {gt`You said on ${{
+                date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(
+                  new Date(earlier.at),
+                ),
+              }}:`}{" "}
+              “
+              <InlineButton
+                tone="muted"
+                className="max-w-full wrap-anywhere [--inline-button-text-align:start] [--inline-button-white-space:normal]"
+                onClick={() =>
+                  void openNoteSource(
+                    environmentId,
+                    {
+                      threadId: earlier.threadId,
+                      messageId: earlier.messageId,
+                      threadTitle: "",
+                      at: earlier.at,
+                      by: "user",
+                    },
+                    earlier.quote,
+                    navigate,
+                  )
+                }
+              >
+                {earlier.quote}
+              </InlineButton>
+              ”
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {open ? (
+        <div className="px-3">
+          <Button
+            size="multiline"
+            className="max-w-full wrap-anywhere"
+            onClick={() =>
+              void openLink(open.url).catch(() =>
+                toastManager.add({ type: "error", title: gt`Could not open the link` }),
+              )
+            }
+          >
+            <ExternalLinkIcon aria-hidden />
+            {open.label ?? gt`Open the page`}
+          </Button>
+        </div>
+      ) : null}
+      {!answer.readOnly && question.options.length > 0 ? (
+        <Answers question={question} answer={answer} digits={digits} />
+      ) : null}
+      {answer.problem ? (
+        <p
+          role="alert"
+          className="px-3 text-destructive-foreground text-sm whitespace-pre-wrap wrap-anywhere"
+        >
+          {answer.mustOpenThread && thread ? (
+            <InlineButton touchTarget="padded" onClick={() => openThread(thread.threadId)}>
+              {answer.problem}
+            </InlineButton>
+          ) : (
+            answer.problem
+          )}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 text-muted-foreground text-xs">
+        <span className="min-w-0 wrap-anywhere">{silence}</span>
+        {source}
+        {props.environmentName ? <span>{props.environmentName}</span> : null}
+        {answer.readOnly ? null : (
+          <InlineButton
+            tone="muted"
+            touchTarget="padded"
+            className="sm:ms-auto"
+            disabled={answer.busy}
+            onClick={answer.drop}
+          >
+            {gt`Drop this question`}
+          </InlineButton>
+        )}
+      </div>
+    </div>
+  );
+}

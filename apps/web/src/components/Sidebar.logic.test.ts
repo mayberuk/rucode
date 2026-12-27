@@ -37,7 +37,6 @@ import {
   withoutRemovedCheckout,
   resolveSidebarDecisionRowKeys,
   countUncarriedSidebarDecisions,
-  filterSidebarSectionsToWaiting,
   sidebarStatusCountsAsWaiting,
   resolveSidebarThreadStatus,
   resolveSidebarFolderDot,
@@ -1144,40 +1143,6 @@ describe("sidebarStatusCountsAsWaiting", () => {
     ["offline", false],
   ])("%s counts as waiting: %s", (status, counts) => {
     expect(sidebarStatusCountsAsWaiting(status)).toBe(counts);
-  });
-});
-
-describe("filterSidebarSectionsToWaiting", () => {
-  const waiting = (thread: { readonly waits: boolean }) => thread.waits;
-  const t = (id: string, waits: boolean) => ({ id, waits });
-
-  it("keeps each waiting thread in its own section and order", () => {
-    const filtered = filterSidebarSectionsToWaiting(
-      {
-        pinned: [t("p1", false), t("p2", true)],
-        active: [t("a1", true), t("a2", false), t("a3", true)],
-        working: [t("w1", false)],
-        snoozed: [t("s1", true)],
-        settled: [t("d1", false), t("d2", true), t("d3", true)],
-      },
-      waiting,
-    );
-    expect(filtered.pinned.map((x) => x.id)).toEqual(["p2"]);
-    expect(filtered.active.map((x) => x.id)).toEqual(["a1", "a3"]);
-    expect(filtered.working).toEqual([]);
-    expect(filtered.snoozed.map((x) => x.id)).toEqual(["s1"]);
-    expect(filtered.settled.map((x) => x.id)).toEqual(["d2", "d3"]);
-  });
-
-  it("returns empty sections when nothing waits or nothing is listed", () => {
-    const none = { pinned: [], active: [], working: [], snoozed: [], settled: [] };
-    expect(filterSidebarSectionsToWaiting(none, waiting)).toEqual(none);
-    expect(
-      filterSidebarSectionsToWaiting(
-        { ...none, active: [t("a", false)], settled: [t("d", false)] },
-        waiting,
-      ),
-    ).toEqual(none);
   });
 });
 

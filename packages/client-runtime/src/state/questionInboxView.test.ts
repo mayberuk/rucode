@@ -77,7 +77,7 @@ const state = (extra: Partial<QuestionInboxState> = {}): QuestionInboxState => (
 });
 
 describe("combineQuestionInboxes", () => {
-  it("sorts a passed-on question by when it reached the user", () => {
+  it("sorts by when a question reached the user, and those out of time last", () => {
     const passedOn = question("a-1", "2026-12-26T08:00:00.000Z", {
       passedAt: "2026-12-26T11:00:00.000Z",
     });
@@ -85,14 +85,17 @@ describe("combineQuestionInboxes", () => {
       passedAt: "2026-12-26T09:00:00.000Z",
     });
     const plain = question("c-1", "2026-12-26T10:30:00.000Z");
+    const outOfTime = question("d-1", "2026-12-26T11:30:00.000Z", {
+      parkedAt: "2026-12-26T11:40:00.000Z",
+    });
     const combined = combineQuestionInboxes([
       {
         environmentId: home,
         state: state({ questions: [passedOn, raisedLater], parked: [passedOn] }),
       },
-      { environmentId: work, state: state({ questions: [plain], parked: [plain] }) },
+      { environmentId: work, state: state({ questions: [plain, outOfTime], parked: [plain] }) },
     ]);
-    expect(combined.questions.map(({ id }) => id)).toEqual(["a-1", "c-1", "b-1"]);
+    expect(combined.questions.map(({ id }) => id)).toEqual(["a-1", "c-1", "b-1", "d-1"]);
     expect(combined.parked.map(({ id }) => id)).toEqual(["a-1", "c-1"]);
   });
 
@@ -142,6 +145,7 @@ describe("combineQuestionInboxes", () => {
         { ...parkedNew, environmentId: work },
         { ...parkedOld, environmentId: home },
       ],
+      later: [],
       ready: [
         { ...readyNew, environmentId: work },
         { ...readyOld, environmentId: home },

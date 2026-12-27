@@ -30,12 +30,22 @@ const TURN = { transcriptPath: "/srv/sample/session.jsonl", uuid: "uuid-1" };
 const QUOTE = "/srv/sample/session.jsonl:uuid-1";
 const ID = "0123456789ab-1";
 
+const ANSWERS = [
+  { key: "go", label: "Go" },
+  { key: "stop", label: "Stop" },
+];
+
 const bare: DpQuestion = {
   id: "",
   question: "",
   for: "person",
   initiative: null,
   decision: null,
+  why: null,
+  open: null,
+  later: false,
+  waitsFor: null,
+  fallback: null,
   options: [],
   protected: null,
   guarded: false,
@@ -208,6 +218,54 @@ it.layer(services)("listQuestions", (it) => {
     {
       record: { passedAt: "2026-03-09T13:00:00Z" },
       expected: { passedAt: "2026-03-09T13:00:00Z" },
+    },
+    {
+      record: { why: "W", open: { url: "https://kite.test" }, later: true, waitsFor: "part 2" },
+      expected: {
+        why: "W",
+        open: { url: "https://kite.test", label: null },
+        later: true,
+        waitsFor: "part 2",
+      },
+    },
+    {
+      record: { options: ANSWERS, wouldPick: "go", atEnd: "default", endsAt: "e" },
+      expected: {
+        options: ANSWERS,
+        wouldPick: "go",
+        endsAt: "e",
+        fallback: { key: "go", at: "e" },
+      },
+    },
+    {
+      record: { options: ANSWERS, wouldPick: "go", atEnd: "park", endsAt: "e", defaultAt: "d" },
+      expected: {
+        options: ANSWERS,
+        wouldPick: "go",
+        endsAt: "e",
+        fallback: { key: "go", at: "d" },
+      },
+    },
+    {
+      record: { options: ANSWERS, wouldPick: "go", atEnd: "park", endsAt: "e" },
+      expected: { options: ANSWERS, wouldPick: "go", endsAt: "e", fallback: null },
+    },
+    {
+      record: {
+        options: ANSWERS,
+        wouldPick: "go",
+        atEnd: "default",
+        endsAt: "e",
+        protected: "spending",
+      },
+      expected: {
+        options: ANSWERS,
+        wouldPick: "go",
+        endsAt: "e",
+        protected: "spending",
+        guarded: true,
+        fallback: { key: "stop", at: "e" },
+      },
     },
   ])("reads $record", ({ record, expected }) =>
     Effect.gen(function* () {

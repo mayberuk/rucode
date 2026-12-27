@@ -1,10 +1,13 @@
-import { olderAfterRead } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
+import { olderAfterRead, soonestFirst } from "@t3tools/client-runtime/state/question-inbox-view";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { plural, part, useGT } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { PageEmptyState } from "~/components/PageEmptyState";
+import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { SidebarInset } from "~/components/ui/sidebar";
@@ -13,18 +16,31 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { textDirection } from "~/textDirection";
 
+import { ChatRow } from "./ChatRow";
 import { QuestionRow } from "./QuestionRow";
 import { ReadyRow } from "./ReadyRow";
-import { type InboxReadyItem, type InboxView, useQuestionInbox } from "./useQuestionInbox";
+import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
+import { useWaitingChats, type WaitingChat } from "./useWaitingChats";
 
 type Inbox = ReturnType<typeof useQuestionInbox>;
+
+const questionKey = (question: InboxQuestion) => `${question.environmentId}:${question.id}`;
 
 /** One thread can have several older entries. */
 const readyKey = (item: InboxReadyItem) =>
   `${item.environmentId}:${item.threadId}:${item.reportedAt}`;
+
+/** The key of the one open item, and what a row needs to open or close itself. */
+interface Opener {
+  readonly isOpen: (key: string) => boolean;
+  readonly set: (key: string, open: boolean) => void;
+  readonly answered: (key: string) => void;
+}
 
 function Fold(props: { label: string; children: ReactNode; onOpen?: () => void }) {
   return (
@@ -33,12 +49,22 @@ function Fold(props: { label: string; children: ReactNode; onOpen?: () => void }
         <ChevronRightIcon aria-hidden className="size-3.5 group-data-panel-open:rotate-90" />
         {props.label}
       </CollapsibleTrigger>
-      <CollapsiblePanel>{props.children}</CollapsiblePanel>
+      <CollapsiblePanel className="-mx-3">
+        <div className="px-3">{props.children}</div>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }
 
-function Older({ inbox }: { inbox: Inbox }) {
+function Older({
+  inbox,
+  opener,
+  projectOf,
+}: {
+  inbox: Inbox;
+  opener: Opener;
+  projectOf: ProjectOf;
+}) {
   const gt = useGT();
   const readyOlder = useAtomCommand(questionInboxEnvironment.readyOlder, {
     reportFailure: false,
@@ -64,15 +90,22 @@ function Older({ inbox }: { inbox: Inbox }) {
 
   return (
     <Fold label={`${gt`Older`} ${inbox.view.olderTotal}`} onOpen={() => void load()}>
-      <ul className="divide-y divide-border">
-        {older.items.map((item) => (
-          <ReadyRow
-            key={readyKey(item)}
-            item={item}
-            environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
-            older
-          />
-        ))}
+      <ul>
+        {older.items.map((item) => {
+          const key = readyKey(item);
+          return (
+            <li key={key}>
+              <ReadyRow
+                item={item}
+                projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
+                environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
+                open={opener.isOpen(key)}
+                onOpenChange={(open) => opener.set(key, open)}
+                older
+              />
+            </li>
+          );
+        })}
       </ul>
       {older.status === "loading" ? (
         <div role="status" aria-label={gt`Loading older entries`} className="space-y-2 py-3">
@@ -156,31 +189,138 @@ function Problems({ inbox }: { inbox: Inbox }) {
   ));
 }
 
-function Questions({ inbox, items }: { inbox: Inbox; items: InboxView["questions"] }) {
-  return (
-    <ul className="divide-y divide-border">
-      {items.map((question) => (
+/** The project of a thread, when this client knows the thread. */
+function useProjectOf() {
+  const projects = new Map(
+    useProjects().map((project) => [`${project.environmentId}:${project.id}`, project]),
+  );
+  const projectIds = new Map(
+    useQuietThreadShells().map((thread) => [
+      `${thread.environmentId}:${thread.id}`,
+      `${thread.environmentId}:${thread.projectId}`,
+    ]),
+  );
+  return (environmentId: EnvironmentId, threadId: ThreadId | undefined) =>
+    projects.get(projectIds.get(`${environmentId}:${threadId}`) ?? "") ?? null;
+}
+
+type ProjectOf = ReturnType<typeof useProjectOf>;
+
+const projectOfQuestion = (question: InboxQuestion, projectOf: ProjectOf) =>
+  question.threads
+    .map(({ threadId }) => projectOf(question.environmentId, threadId))
+    .find((project) => project !== null) ?? null;
+
+interface Group {
+  readonly title: string | null;
+  readonly project: ReturnType<ProjectOf>;
+  readonly questions: Array<InboxQuestion>;
+  readonly chats: Array<WaitingChat>;
+}
+
+function groupByProject(
+  questions: ReadonlyArray<InboxQuestion>,
+  chats: ReadonlyArray<WaitingChat>,
+  projectOf: ProjectOf,
+): ReadonlyArray<Group> {
+  const groups = new Map<string, Group>();
+  const groupOf = (project: ReturnType<ProjectOf>, fallback: string | null) => {
+    const title = project?.title ?? fallback;
+    const key = title ?? "";
+    const group = groups.get(key) ?? { title, project, questions: [], chats: [] };
+    groups.set(key, group);
+    return group;
+  };
+  for (const question of questions) {
+    groupOf(projectOfQuestion(question, projectOf), question.initiative).questions.push(question);
+  }
+  for (const chat of chats) {
+    const { environmentId, id } = chat.thread;
+    groupOf(projectOf(environmentId, id), null).chats.push(chat);
+  }
+  return [...groups.values()];
+}
+
+function Questions(props: {
+  inbox: Inbox;
+  opener: Opener;
+  items: ReadonlyArray<InboxQuestion>;
+  laterIn?: ProjectOf;
+}) {
+  const { inbox, opener } = props;
+  return props.items.map((question) => {
+    const key = questionKey(question);
+    return (
+      <li key={key} data-question={question.id} data-inbox-item={key}>
         <QuestionRow
-          key={`${question.environmentId}:${question.id}`}
           question={question}
           environmentName={inbox.multiple ? inbox.name(question.environmentId) : null}
+          {...(props.laterIn
+            ? {
+                laterIn: projectOfQuestion(question, props.laterIn)?.title ?? question.initiative,
+              }
+            : {})}
+          open={opener.isOpen(key)}
+          onOpenChange={(open) => opener.set(key, open)}
+          onAnswered={() => opener.answered(key)}
         />
-      ))}
-    </ul>
-  );
+      </li>
+    );
+  });
 }
 
 export function NeedsYouPage() {
   const gt = useGT();
   const inbox = useQuestionInbox();
   const { view } = inbox;
+  const chats = useWaitingChats(view);
+  const projectOf = useProjectOf();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const cameForReady = useLocation({ select: ({ hash }) => hash === "ready-to-try" });
+  // Undefined until the user opens or closes something; null keeps everything closed.
+  const [chosen, setChosen] = useState<string | null>();
+
   const ready = view.ready.filter((item) => item.doneAt === null);
-  const { coordinator, agents } = view.notCounted;
+  const waiting = view.needsYou + chats.length;
+  const questions = soonestFirst(view.questions, now);
+  const unanswered = questions.filter(
+    ({ pending, progress }) => pending === null && progress?.status !== "recording",
+  );
+  const [firstQuestion] = unanswered;
+  const [firstReady] = ready;
+  const suggested =
+    firstQuestion !== undefined && !(cameForReady && firstReady !== undefined)
+      ? questionKey(firstQuestion)
+      : firstReady !== undefined && (cameForReady || chats.length === 0)
+        ? readyKey(firstReady)
+        : null;
+  const openKey = chosen === undefined ? suggested : chosen;
+  const opener: Opener = {
+    isOpen: (key) => key === openKey,
+    set: (key, open) => setChosen(open ? key : null),
+    answered: (key) => {
+      const column = document.querySelector('[data-page="needs-you"]');
+      const item = column?.querySelector(`[data-inbox-item="${CSS.escape(key)}"]`);
+      const focused = document.activeElement;
+      // The browser drops the focus of a pressed answer once its button is disabled.
+      const hadFocus = focused === document.body || (item?.contains(focused) ?? false);
+      const next = unanswered.find((question) => questionKey(question) !== key);
+      flushSync(() =>
+        setChosen((current) =>
+          current !== undefined && current !== key ? current : next && questionKey(next),
+        ),
+      );
+      if (hadFocus) column?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
+    },
+  };
+
   const nothingWaiting =
+    waiting === 0 &&
     view.questions.length === 0 &&
     inbox.read &&
     inbox.loading.length === 0 &&
     !inbox.problems.some((problem) => problem.status === "failed");
+  const showsReady = ready.length > 0 || view.olderTotal > 0;
 
   return (
     <SidebarInset
@@ -189,16 +329,15 @@ export function NeedsYouPage() {
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
       <WorkspacePageHeader electron={isElectron} reserveNativeControls={isElectron}>
-        <div className="mx-auto flex w-full max-w-184 items-center gap-2">
-          <CircleHelpIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
+        <div className="mx-auto flex w-full max-w-184 items-center gap-2 sm:px-6">
           <h1 className="truncate font-medium text-sm">{gt`Needs you`}</h1>
-          {inbox.readable.length > 0 ? (
-            <span className="text-muted-foreground text-xs tabular-nums">{view.needsYou}</span>
+          {waiting > 0 ? (
+            <span className="text-muted-foreground text-sm tabular-nums">{waiting}</span>
           ) : null}
         </div>
       </WorkspacePageHeader>
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-184 px-4 pb-10 sm:px-6">
+        <div className="mx-auto w-full max-w-184 px-4 pt-2 pb-16 sm:px-6">
           <Problems inbox={inbox} />
           {inbox.noEnvironment ? (
             <PageEmptyState
@@ -209,50 +348,85 @@ export function NeedsYouPage() {
             />
           ) : null}
           {inbox.skeleton ? (
-            <div role="status" aria-label={gt`Loading questions`} className="py-2">
+            <div role="status" aria-label={gt`Loading questions`} className="py-4">
               {[0, 1, 2].map((index) => (
-                <div key={index} className="space-y-2 py-4">
+                <div key={index} className="flex h-9 items-center">
                   <Skeleton className={index === 1 ? "h-3.5 w-2/5" : "h-3.5 w-3/5"} />
-                  <Skeleton className="h-3 w-32" />
                 </div>
               ))}
             </div>
           ) : null}
           {view.lastRefusal ? (
-            <p className="pt-3 text-destructive-foreground text-sm whitespace-pre-wrap wrap-anywhere">
-              {view.lastRefusal.detail}
-            </p>
+            <div className="pt-3 text-sm wrap-anywhere">
+              <p>{gt`The “yes” you typed in chat was not used.`}</p>
+              <p className="whitespace-pre-wrap text-muted-foreground">{view.lastRefusal.detail}</p>
+            </div>
           ) : null}
-          <Questions inbox={inbox} items={view.questions} />
-          {nothingWaiting ? <p className="py-6 text-sm">{gt`Nothing needs you`}</p> : null}
-          {view.parked.length > 0 ? (
-            <Fold label={`${gt`Ran out of time`} ${view.parked.length}`}>
-              <Questions inbox={inbox} items={view.parked} />
-            </Fold>
-          ) : null}
-          {ready.length > 0 || view.olderTotal > 0 ? (
-            <section id="ready-to-try" className="pt-8">
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <CircleCheckIcon aria-hidden className="size-4 shrink-0" />
-                <h2 className="font-medium text-xs">{gt`Ready to try`}</h2>
-                <span className="text-xs tabular-nums">{view.readyCount}</span>
-              </div>
-              <ul className="divide-y divide-border">
-                {ready.map((item) => (
-                  <ReadyRow
-                    key={readyKey(item)}
-                    item={item}
-                    environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
-                  />
+          {groupByProject(questions, chats, projectOf).map((group) => (
+            <section key={group.title ?? ""} className="pt-6 first-of-type:pt-2">
+              <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
+                {group.project ? (
+                  <ProjectFavicon project={group.project} className="size-4 shrink-0" />
+                ) : null}
+                <span className="truncate" dir={textDirection(group.title ?? "")}>
+                  {group.title ?? gt`Other`}
+                </span>
+              </h2>
+              <ul>
+                <Questions inbox={inbox} opener={opener} items={group.questions} />
+                {group.chats.map((chat) => (
+                  <li key={`${chat.thread.environmentId}:${chat.thread.id}`}>
+                    <ChatRow chat={chat} />
+                  </li>
                 ))}
               </ul>
-              {view.olderTotal > 0 ? <Older inbox={inbox} /> : null}
+            </section>
+          ))}
+          {!nothingWaiting ? null : showsReady ? (
+            <p className="pt-8 text-sm">{gt`Nothing needs you right now`}</p>
+          ) : (
+            <PageEmptyState
+              className="py-24"
+              icon={<CircleCheckIcon />}
+              title={gt`Nothing needs you right now`}
+              description={gt`Questions from your agents show up here once you can answer them, and finished work shows up when you can try it.`}
+            />
+          )}
+          {showsReady ? (
+            <section id="ready-to-try" className="scroll-mt-4 pt-10">
+              <h2 className="flex h-8 items-center gap-2 text-muted-foreground text-xs">
+                <CircleCheckIcon aria-hidden className="size-4 shrink-0" />
+                {gt`Ready to try`}
+              </h2>
+              <ul>
+                {ready.map((item) => {
+                  const key = readyKey(item);
+                  return (
+                    <li key={key}>
+                      <ReadyRow
+                        item={item}
+                        projectTitle={projectOf(item.environmentId, item.threadId)?.title ?? null}
+                        environmentName={inbox.multiple ? inbox.name(item.environmentId) : null}
+                        open={opener.isOpen(key)}
+                        onOpenChange={(open) => opener.set(key, open)}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+              {view.olderTotal > 0 ? (
+                <Older inbox={inbox} opener={opener} projectOf={projectOf} />
+              ) : null}
             </section>
           ) : null}
-          {coordinator + agents > 0 ? (
-            <p className="pt-8 text-muted-foreground text-xs">
-              {gt`Not counted: ${{ coordinator }} with the coordinator, ${{ agents }} between agents.`}
-            </p>
+          {view.later.length > 0 ? (
+            <div className="pt-8">
+              <Fold label={gt`For later`}>
+                <ul>
+                  <Questions inbox={inbox} opener={opener} items={view.later} laterIn={projectOf} />
+                </ul>
+              </Fold>
+            </div>
           ) : null}
         </div>
       </div>

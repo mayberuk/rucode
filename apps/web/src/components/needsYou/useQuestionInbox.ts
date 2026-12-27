@@ -1,5 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
+import {
+  combineQuestionInboxes,
+  type CombinedQuestionInbox,
+} from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -8,7 +11,7 @@ import { useContext } from "react";
 import { useEnvironments } from "~/state/environments";
 import { questionInboxEnvironment } from "~/state/questionInbox";
 
-export type InboxView = ReturnType<typeof combineQuestionInboxes>;
+export type InboxView = CombinedQuestionInbox;
 export type InboxQuestion = InboxView["questions"][number];
 export type InboxReadyItem = InboxView["ready"][number];
 
@@ -26,9 +29,15 @@ const inboxAtom = Atom.family((key: string) =>
         failed: result._tag === "Failure",
       };
     });
-    const view = combineQuestionInboxes(
+    const combined = combineQuestionInboxes(
       reads.map(({ environmentId, state }) => ({ environmentId, state: state ?? null })),
     );
+    // An older server keeps the questions whose time ran out apart. They still need an answer.
+    const view = {
+      ...combined,
+      questions: [...combined.questions, ...combined.parked],
+      needsYou: combined.needsYou + combined.parked.length,
+    };
     // A null list is a server without the call; no list at all is still loading.
     const outdated = reads.filter((read) => read.state === null);
     const unread = reads.filter(

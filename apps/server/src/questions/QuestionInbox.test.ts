@@ -407,106 +407,202 @@ const heldBy = (h: Harness) =>
     awaitingReady: [...awaitingReady].toSorted(),
   }));
 
-it.effect("sorts dp's record into the person's open questions, parked ones and counts", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const h = yield* harness({
-      out: yield* fs.readFileString(SAMPLE_LIST),
-      settings: { chiefThreadId: BOAT },
-    });
-    const bare = {
-      source: "question",
-      initiative: null,
-      options: [],
-      protected: false,
-      estimateUsd: null,
-      endsAt: null,
-      parkedAt: null,
-      threads: [],
-      threadCount: 1,
-      earlier: null,
-      changed: null,
-      wouldPick: null,
-      pending: null,
-      progress: null,
-    };
-    expect(yield* h.inbox.state).toEqual({
-      status: "ok",
-      asOf: START,
-      chiefThreadId: BOAT,
-      questions: [
-        {
-          ...bare,
-          id: "a1a1a1a1a1a1-1",
-          question: "Which colour should the sample kite be?",
-          options: [
-            { key: "red", label: "Red" },
-            { key: "blue", label: "Blue" },
-          ],
-          threads: [{ threadId: KITE, title: "Title of thread-kite" }],
-          threadCount: 2,
-          wouldPick: "blue",
-          raisedAt: "2026-03-09T12:00:00.123456789Z",
-          endsAt: "2026-03-10T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "b2b2b2b2b2b2-2",
-          question: "Buy the larger box of paper seeds?",
-          initiative: "paper-garden",
-          options: [
-            { key: "yes", label: "Buy it" },
-            { key: "no", label: "Do not buy" },
-          ],
-          protected: true,
-          estimateUsd: 12.5,
-          raisedAt: "2026-03-08T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "c3c3c3c3c3c3-3",
-          question: "Keep the lighthouse on the map?",
-          earlier: {
-            quote: "I like the lighthouse.",
-            threadId: "thread-map",
-            messageId: "message-7",
-            at: "2026-03-01T09:00:00Z",
+it.effect(
+  "lists the person's questions, those whose time ran out last, and counts the others",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const h = yield* harness({
+        out: yield* fs.readFileString(SAMPLE_LIST),
+        settings: { chiefThreadId: BOAT },
+      });
+      const bare = {
+        source: "question",
+        initiative: null,
+        options: [],
+        protected: false,
+        estimateUsd: null,
+        endsAt: null,
+        parkedAt: null,
+        threads: [],
+        threadCount: 1,
+        earlier: null,
+        changed: null,
+        wouldPick: null,
+        pending: null,
+        progress: null,
+      };
+      expect(yield* h.inbox.state).toEqual({
+        status: "ok",
+        asOf: START,
+        chiefThreadId: BOAT,
+        questions: [
+          {
+            ...bare,
+            id: "a1a1a1a1a1a1-1",
+            question: "Which colour should the sample kite be?",
+            options: [
+              { key: "red", label: "Red" },
+              { key: "blue", label: "Blue" },
+            ],
+            threads: [{ threadId: KITE, title: "Title of thread-kite" }],
+            threadCount: 2,
+            wouldPick: "blue",
+            raisedAt: "2026-03-09T12:00:00.123456789Z",
+            endsAt: "2026-03-10T12:00:00Z",
           },
-          changed: "The map now has a second page.",
-          raisedAt: "2026-03-07T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "d4d4d4d4d4d4-4",
-          question: "Name the sample boat Pebble?",
-          pending: { label: "yes", until: "2026-03-06T12:01:00Z" },
-          raisedAt: "2026-03-06T12:00:00Z",
-        },
-        {
-          ...bare,
-          id: "080808080808-8",
-          question: "Does the toy train need a bell?",
-          threadCount: 0,
-          raisedAt: "2026-03-03T12:00:00Z",
-        },
-      ],
-      questionTotal: 5,
-      parked: [
-        {
-          ...bare,
-          id: "e5e5e5e5e5e5-5",
-          question: "Plant the imaginary hedge this week?",
-          raisedAt: "2026-03-02T12:00:00Z",
-          endsAt: "2026-03-03T12:00:00Z",
-          parkedAt: "2026-03-03T12:00:00Z",
-        },
-      ],
-      notCounted: { coordinator: 1, agents: 1 },
-      ready: [],
-      olderTotal: 0,
-      lastRefusal: null,
-    });
-  }).pipe(Effect.provide(NodeServices.layer)),
+          {
+            ...bare,
+            id: "b2b2b2b2b2b2-2",
+            question: "Buy the larger box of paper seeds?",
+            initiative: "Paper garden",
+            initiativeSlug: "paper-garden",
+            options: [
+              { key: "yes", label: "Buy it" },
+              { key: "no", label: "Do not buy" },
+            ],
+            protected: true,
+            estimateUsd: 12.5,
+            raisedAt: "2026-03-08T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "c3c3c3c3c3c3-3",
+            question: "Keep the lighthouse on the map?",
+            earlier: {
+              quote: "I like the lighthouse.",
+              threadId: "thread-map",
+              messageId: "message-7",
+              at: "2026-03-01T09:00:00Z",
+            },
+            changed: "The map now has a second page.",
+            raisedAt: "2026-03-07T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "d4d4d4d4d4d4-4",
+            question: "Name the sample boat Pebble?",
+            pending: { label: "yes", until: "2026-03-06T12:01:00Z" },
+            raisedAt: "2026-03-06T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "080808080808-8",
+            question: "Does the toy train need a bell?",
+            threadCount: 0,
+            raisedAt: "2026-03-03T12:00:00Z",
+          },
+          {
+            ...bare,
+            id: "e5e5e5e5e5e5-5",
+            question: "Plant the imaginary hedge this week?",
+            raisedAt: "2026-03-02T12:00:00Z",
+            endsAt: "2026-03-03T12:00:00Z",
+            parkedAt: "2026-03-03T12:00:00Z",
+          },
+        ],
+        questionTotal: 6,
+        parked: [],
+        later: [],
+        notCounted: { coordinator: 1, agents: 1 },
+        ready: [],
+        olderTotal: 0,
+        lastRefusal: null,
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const stepText = (waits: string) =>
+  `Person-only step: judge the paper kite on a phone (waits: ${waits}; done when: he has said what is wrong). Can this be done?`;
+const stepAnswers = [
+  { key: "done", label: "It is done" },
+  { key: "later", label: "I will do it when the run gets there" },
+  { key: "no", label: "It will not be done" },
+];
+const plainAnswers = [
+  { key: "done", label: "I've done it", effect: "The agents carry on, knowing it is done." },
+  { key: "no", label: "It won't be done", effect: "The agents are told not to count on it." },
+];
+const yesNo = [{ key: "yes", label: "Yes, merge it" }];
+
+it.effect.each([
+  {
+    name: "a step that holds up a phase",
+    record: { question: stepText("phase 2"), options: stepAnswers },
+    now: { question: "Judge the paper kite on a phone", options: plainAnswers },
+  },
+  {
+    name: "a step for the end of the work",
+    record: { question: stepText("the merge, not this part"), options: stepAnswers },
+    later: { question: "Judge the paper kite on a phone", options: plainAnswers },
+  },
+  {
+    name: "a step nothing waits for, whose time ran out",
+    record: {
+      question: stepText("nothing in this part"),
+      options: stepAnswers,
+      parkedAt: after(MINUTE),
+    },
+    later: { question: "Judge the paper kite on a phone" },
+  },
+  {
+    name: "a question with Markdown in it",
+    record: { question: "Keep **both** `kite` files?", options: [{ key: "a", label: "`Both`" }] },
+    now: { question: "Keep both kite files?", options: [{ key: "a", label: "Both" }] },
+  },
+  {
+    name: "a check of work that is not built yet",
+    record: {
+      question:
+        "Live probe L2 needs a person: open the kite page (proves: it loads). What did it show?",
+    },
+    later: {
+      question: "Try it by hand: open the kite page",
+      why: "This shows whether it works: it loads.",
+    },
+  },
+  {
+    name: "a permission to merge",
+    record: {
+      question: "kite-plan.md names a merge and no grant allows one. May the run merge it?",
+      options: yesNo,
+      initiative: "paper-kite-2026-03",
+      protected: "release-merge",
+    },
+    now: {
+      question: "May the agents merge Paper kite themselves once it is finished?",
+      why: "The plan ends with a merge, and nobody has allowed one yet.",
+      initiative: "Paper kite",
+      options: [{ ...yesNo[0], command: `dp question answer ${Q1} yes` }],
+    },
+  },
+  {
+    name: "a step that a newer dp says is not due",
+    record: { question: "Judge the kite", later: true, waitsFor: "The first build" },
+    later: { question: "Judge the kite", waitsFor: "The first build" },
+  },
+  {
+    name: "a page to look at first",
+    record: { question: "Is the kite right?", open: { url: "https://kite.test", label: "Kite" } },
+    now: { open: { url: "https://kite.test", label: "Kite" } },
+  },
+  {
+    name: "a link that is no web page",
+    record: { question: "Is the kite right?", open: { url: "file:///etc/hosts" } },
+    now: { question: "Is the kite right?" },
+  },
+])("words $name plainly and counts it only when it can be done now", ({ record, now, later }) =>
+  Effect.gen(function* () {
+    const h = yield* harness({ questions: [question(Q1, record)] });
+    const state = yield* h.inbox.state;
+    yield* encodeState(state);
+    expect(state.questionTotal).toBe(now === undefined ? 0 : 1);
+    expect(state.questions).toHaveLength(now === undefined ? 0 : 1);
+    expect(state.later).toHaveLength(later === undefined ? 0 : 1);
+    const [item] = [...state.questions, ...(state.later ?? [])];
+    expect(item).toMatchObject(now ?? later);
+    expect(item?.open).toEqual(now?.open);
+  }),
 );
 
 it.effect("sends 200 of 700 open questions, the newest, and the true number", () =>

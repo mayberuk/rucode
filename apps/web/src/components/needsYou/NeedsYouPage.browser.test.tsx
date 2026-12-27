@@ -16,7 +16,6 @@ import { recordServerClock } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { setLocale } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -31,8 +30,7 @@ import {
   installFakeEnvironment,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
-import { act } from "../../../test/render";
-import { DEFAULT_LOCALE } from "../../i18n/locales";
+import { act, render } from "../../../test/render";
 
 await installFakeDriver();
 const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
@@ -40,6 +38,7 @@ const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { toastManager } = await import("~/components/ui/toast");
+const { QuestionInCard } = await import("./QuestionRow");
 const { useThreadFindStore } = await import("~/components/chat/threadFindStore");
 
 const WORK = ThreadId.make("thread-work");
@@ -73,7 +72,7 @@ function question(id: string, fields: Partial<QuestionInboxItem> = {}): Question
     threadCount: 2,
     earlier: null,
     changed: null,
-    wouldPick: "merge",
+    wouldPick: null,
     pending: null,
     progress: null,
     ...fields,
@@ -216,27 +215,27 @@ const laptop = (state: QuestionInboxState, scopes?: ReadonlyArray<never>) => () 
   });
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+/** A row's own button, whose name goes on with its age or time left. */
+const row = (title: string) => page.getByRole("button", { name: title, exact: false }).first();
 const text = (value: string) => page.getByText(value, { exact: true });
 const pageRoot = () => document.querySelector<HTMLElement>('[data-page="needs-you"]')!;
 
 describe("answering", () => {
-  it("sends the pressed option, shows Recording and drops the row once recorded", async () => {
+  it("sends the pressed option, says it is being saved and drops the row once recorded", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await expect.element(text("Should we merge q1?")).toBeVisible();
-    // Neither option may look chosen, even with one the agent would pick.
-    expect(button("Merge it").element().className).toBe(button("Wait").element().className);
 
     await userEvent.click(button("Merge it"));
 
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
-    await expect.element(text("Recording")).toBeVisible();
-    await expect.element(button("Merge it")).toBeDisabled();
-    await expect.element(button("Wait")).toBeDisabled();
-    await expect.element(button("Not needed")).toBeDisabled();
+    await expect.element(text("Saving your answer")).toBeVisible();
+    for (const name of ["Merge it", "Wait", "Drop this question"]) {
+      await expect.element(button(name)).not.toBeInTheDocument();
+    }
 
     await app.push(inbox({ questions: [] }));
     await expect.element(text("Should we merge q1?")).not.toBeInTheDocument();
-    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
   });
 
   it("shows the options before the host says what this client may do, and sends a press after", async () => {
@@ -258,21 +257,21 @@ describe("answering", () => {
       },
     });
     await expect.element(text("Should we merge q1?")).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Not needed"]) {
+    for (const name of ["Merge it", "Wait", "Drop this question"]) {
       expect(button(name).elements()).toHaveLength(1);
     }
 
     await userEvent.click(button("Merge it"));
-    await expect.element(text("Recording")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Merge it/ })).toBeDisabled();
     expect(app.calls.answer).toEqual([]);
 
     session.resolve();
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
   });
 
-  it("closes a question with Not needed and no option", async () => {
+  it("drops a question with no option", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
-    await userEvent.click(button("Not needed"));
+    await userEvent.click(button("Drop this question"));
     await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
     expect(app.calls.answer).toEqual([]);
   });
@@ -280,7 +279,7 @@ describe("answering", () => {
   it("shows a pending answer with the seconds left, and Undo brings the buttons back", async () => {
     const pending = { label: "Merge it", until: fromNow(42_000) };
     await using app = await openPage(inbox({ questions: [question("q1", { pending })] }));
-    await expect.element(text("Answered “Merge it”")).toBeVisible();
+    await expect.element(text("You answered “Merge it”")).toBeVisible();
     await expect.element(button("Merge it")).not.toBeInTheDocument();
 
     await userEvent.click(button("Undo (42 s)"));
@@ -288,7 +287,7 @@ describe("answering", () => {
 
     await app.push(inbox({ questions: [question("q1")] }));
     await expect.element(button("Merge it")).toBeEnabled();
-    await expect.element(text("Answered “Merge it”")).not.toBeInTheDocument();
+    await expect.element(text("You answered “Merge it”")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -324,7 +323,7 @@ describe("answering", () => {
     const pending = { label: "Wait", until: fromNow(42_000) };
     await app.push(inbox({ questions: [question("q1", { pending })] }));
 
-    await expect.element(text("Answered “Wait”")).toBeVisible();
+    await expect.element(text("You answered “Wait”")).toBeVisible();
     await expect.element(refusal).not.toBeInTheDocument();
   });
 
@@ -349,10 +348,10 @@ describe("answering", () => {
     await expect.poll(() => app.calls.undo).toEqual([{ id: "q1" }]);
     await act(async () => {});
     await expect.element(button("Undo (42 s)")).toBeDisabled();
-    await expect.element(text("Recording")).not.toBeInTheDocument();
+    await expect.element(text("Saving your answer")).not.toBeInTheDocument();
   });
 
-  it("keeps the buttons disabled after an accepted retry while another list changes", async () => {
+  it("offers no second answer after an accepted retry while another list changes", async () => {
     const progress = { status: "failed" as const, label: "Merge it", detail: "Disk full." };
     let second!: Awaited<ReturnType<ReturnType<typeof laptop>>>;
     await using app = await openPage(inbox({ questions: [question("q1", { progress })] }), {
@@ -360,21 +359,22 @@ describe("answering", () => {
         (second = await laptop(inbox({ questions: [question("remote", { options: [] })] }))()),
     });
     await expect.element(text("Should we merge remote?")).toBeVisible();
+    await userEvent.click(row("Should we merge q1?"));
     await userEvent.click(button("Merge it"));
     await expect.poll(() => app.calls.answer).toEqual([{ id: "q1", optionKey: "merge" }]);
 
     await act(() => second.drop());
     await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
 
-    await expect.element(button("Merge it")).toBeDisabled();
-    await expect.element(text("Recording")).toBeVisible();
+    await expect.element(button("Merge it")).not.toBeInTheDocument();
+    await expect.element(text("Saving your answer")).toBeVisible();
     await expect.element(text("Disk full.")).not.toBeInTheDocument();
   });
 
   it("shows why a recording was refused and gives the buttons back", async () => {
     await using app = await openPage(inbox({ questions: [question("q1")] }));
     await userEvent.click(button("Merge it"));
-    await expect.element(text("Recording")).toBeVisible();
+    await expect.element(text("Saving your answer")).toBeVisible();
 
     const progress = {
       status: "failed" as const,
@@ -385,7 +385,7 @@ describe("answering", () => {
 
     await expect.element(text("Run dp decision answer in a terminal.")).toBeVisible();
     await expect.element(button("Merge it")).toBeEnabled();
-    await expect.element(text("Recording")).not.toBeInTheDocument();
+    await expect.element(text("Saving your answer")).not.toBeInTheDocument();
   });
 
   it("shows a refused call in the row and gives the buttons back", async () => {
@@ -426,7 +426,7 @@ describe("answering", () => {
     });
     await userEvent.click(button("Undo (42 s)"));
     await expect.element(text(line)).toBeVisible();
-    await expect.element(text("Answered “Merge it”")).toBeVisible();
+    await expect.element(text("You answered “Merge it”")).toBeVisible();
   });
 
   it("offers the thread when the answer cannot be posted anywhere", async () => {
@@ -457,41 +457,133 @@ describe("a question row", () => {
     expect(useThreadFindStore.getState().start?.entryId).toBe("thread-other-user-0");
   });
 
-  it("shows its initiative, threads, time left, cost, the last refusal and what is not counted", async () => {
+  it("says what it costs, what silence does and which threads asked", async () => {
     await using app = await openPage(
       inbox({
-        questions: [question("q1", { protected: true, estimateUsd: 12 })],
-        parked: [question("q2", { parkedAt: fromNow(-HOUR), endsAt: null })],
-        notCounted: { coordinator: 5, agents: 2 },
-        lastRefusal: { detail: "That message was not yours.", at: fromNow(-MINUTE) },
+        questions: [
+          question("q1", {
+            estimateUsd: 12,
+            fallback: { label: "Wait", at: fromNow(34 * MINUTE + 1_000) },
+          }),
+        ],
       }),
     );
-    await expect.element(text("Checkout retries").first()).toBeVisible();
-    await expect.element(text("ends in 23 h")).toBeVisible();
-    await expect.element(text("$12")).toBeVisible();
-    await expect.element(button("Merge it")).toBeEnabled();
+    await expect.element(text("34 min left")).toBeVisible();
+    await expect.element(text("Costs up to $12.00.")).toBeVisible();
     await expect
-      .element(text("Not counted: 5 with the coordinator, 2 between agents."))
+      .element(page.getByText(/^If you don't answer, “Wait” is picked at /))
       .toBeVisible();
-    const refusal = text("That message was not yours.").element();
-    const first = text("Should we merge q1?").element();
-    expect(refusal.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    await expect.element(text("Should we merge q2?")).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Ran out of time 1" }));
-    await expect.element(text("Should we merge q2?")).toBeVisible();
-
-    await userEvent.click(button("asked in 2 threads").first());
+    await userEvent.click(button("Asked in 2 threads"));
     await userEvent.click(page.getByRole("menuitem", { name: "Review retries" }));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${OTHER}`);
   });
 
-  it("has no menu when none of the threads that asked can be named", async () => {
+  it("puts a refused typed yes above the questions", async () => {
     await using _app = await openPage(
-      inbox({ questions: [question("q1", { threads: [], threadCount: 1 })] }),
+      inbox({
+        questions: [question("q1")],
+        lastRefusal: { detail: "That message was not yours.", at: fromNow(-MINUTE) },
+      }),
     );
-    await expect.element(text("asked in 1 thread")).toBeVisible();
-    await expect.element(button("asked in 1 thread")).not.toBeInTheDocument();
+    const refusal = text("That message was not yours.");
+    await expect.element(refusal).toBeVisible();
+    expect(
+      refusal.element().compareDocumentPosition(text("Should we merge q1?").element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("answers by number and goes on to the next question with the focus", async () => {
+    await using app = await openPage(
+      inbox({
+        questions: [
+          question("q1"),
+          question("q2", { raisedAt: fromNow(-3 * HOUR) }),
+          question("soon", {
+            raisedAt: fromNow(-5 * HOUR),
+            fallback: { label: "Wait", at: fromNow(HOUR) },
+          }),
+        ],
+      }),
+    );
+    await expect.element(row("Should we merge soon?")).toHaveAttribute("aria-expanded", "true");
+    const order = [...pageRoot().querySelectorAll<HTMLElement>("[data-question]")];
+    expect(order.map((item) => item.dataset.question)).toEqual(["soon", "q1", "q2"]);
+
+    await act(() => (row("Should we merge soon?").element() as HTMLElement).focus());
+    await userEvent.keyboard("2");
+
+    await expect.poll(() => app.calls.answer).toEqual([{ id: "soon", optionKey: "wait" }]);
+    await expect.element(row("Should we merge q1?")).toHaveAttribute("aria-expanded", "true");
+    await expect.element(row("Should we merge q1?")).toHaveFocus();
+    await expect.element(row("Should we merge q2?")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens what the person has to judge", async () => {
+    await using _app = await openPage(
+      inbox({
+        questions: [
+          question("q1", {
+            why: "Only you can judge how it looks.",
+            open: { url: "https://example.test/preview", label: "Open the preview" },
+            options: [{ key: "yes", label: "Ship it", effect: "It goes into the next release." }],
+            wouldPick: "yes",
+          }),
+        ],
+      }),
+    );
+    await expect.element(text("Only you can judge how it looks.")).toBeVisible();
+    await expect.element(button("Open the preview")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /^Ship it.*Suggested.*It goes into the next/ }))
+      .toBeVisible();
+  });
+
+  it("shows the command for an answer only a terminal can give, and sends nothing", async () => {
+    const command = "dp question answer q1 yes --confirm";
+    await using app = await openPage(
+      inbox({
+        questions: [question("q1", { options: [{ key: "yes", label: "Allow it", command }] })],
+      }),
+    );
+    await userEvent.click(button("Allow it"));
+    await expect
+      .element(
+        page
+          .getByRole("status")
+          .getByText(/dp question/)
+          .first(),
+      )
+      .toBeVisible();
+    expect(pageRoot().textContent).toContain(command);
+    expect(app.calls.answer).toEqual([]);
+  });
+
+  it("keeps steps that are not due out of the count, in a closed fold", async () => {
+    await using _app = await openPage(
+      inbox({
+        questions: [question("q1")],
+        later: [question("q9", { waitsFor: "the next release" })],
+      }),
+    );
+    await expect.poll(() => pageRoot().querySelector("h1 + span")?.textContent).toBe("1");
+    await expect.element(text("Should we merge q9?")).not.toBeInTheDocument();
+
+    await userEvent.click(button("For later"));
+    await userEvent.click(row("Should we merge q9?"));
+    await expect.element(text("Comes after: the next release")).toBeVisible();
+  });
+
+  it("stands in another card without its source or number keys", async () => {
+    await using _app = await openPage(inbox());
+    await using screen = await render(
+      <QuestionInCard question={{ ...question("q1"), environmentId: ENVIRONMENT_ID }} />,
+    );
+    await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
+    expect(screen.container.textContent).not.toContain("Asked in");
+    expect(screen.container.querySelector("kbd")).toBeNull();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {
@@ -501,7 +593,7 @@ describe("a question row", () => {
     });
     await expect.element(button("Merge it")).toBeVisible();
     const node = pageRoot().querySelector<HTMLElement>('[data-question="q1"] p')!;
-    expect(node.textContent).toBe(long);
+    expect(node.textContent).toBe(long.slice("First line.\n".length).trim());
     expect(getComputedStyle(node).whiteSpace).toBe("pre-wrap");
     for (const element of [node, ...pageRoot().querySelectorAll<HTMLElement>("button")]) {
       expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(390);
@@ -521,39 +613,48 @@ describe("a question row", () => {
     });
     await expect.element(text("Should we merge remote?")).toBeVisible();
     await expect.element(text("laptop").first()).toBeVisible();
-    for (const name of ["Merge it", "Wait", "Not needed", "Done", "Undo"]) {
+    for (const name of ["Merge it", "Wait", "Drop this question", "It works", "Unsettle"]) {
       await expect.element(button(name)).not.toBeInTheDocument();
     }
   });
 });
 
 describe("ready to try", () => {
-  it("removes a row on Done and offers Undo, which closes the notice", async () => {
+  it("removes a row on It works and offers Undo, which closes the notice", async () => {
     const add = toastManager.add;
     // Without its timeout, only Undo can close the notice.
     using _add = vi
       .spyOn(toastManager, "add")
       .mockImplementation((toast) => add({ ...toast, timeout: 0 }));
     await using app = await openPage(inbox({ ready: [ready("thread-work")] }));
-    await userEvent.click(button("Done"));
+    await userEvent.click(button("It works"));
     await expect.poll(() => app.calls.done).toEqual([{ threadId: WORK }]);
     await app.push(inbox({ ready: [ready("thread-work", { doneAt: fromNow(0) })] }));
     await expect.element(text("Change from thread-work")).not.toBeInTheDocument();
-    await expect.element(text("Marked done")).toBeVisible();
+    await expect.element(text("Taken off the list")).toBeVisible();
 
     await userEvent.click(button("Undo"));
     await expect.poll(() => app.calls.undoDone).toEqual([{ threadId: WORK }]);
-    await expect.element(text("Marked done")).not.toBeInTheDocument();
+    await expect.element(text("Taken off the list")).not.toBeInTheDocument();
   });
 
-  it("keeps the row and says so when Done fails", async () => {
+  it("keeps the row and says so when It works fails", async () => {
     await using _app = await openPage(inbox({ ready: [ready("thread-work")] }), {
       done: () => Effect.fail(new QuestionInboxError({ reason: "failed", detail: "Disk full." })),
     });
-    await userEvent.click(button("Done"));
-    await expect.element(text("Couldn't mark it done")).toBeVisible();
+    await userEvent.click(button("It works"));
+    await expect.element(text("Couldn't take it off the list")).toBeVisible();
     await expect.element(text("Change from thread-work")).toBeVisible();
-    await expect.element(button("Done")).toBeEnabled();
+    await expect.element(button("It works")).toBeEnabled();
+  });
+
+  it("opens the thread with a draft on It doesn't work", async () => {
+    await using app = await openPage(inbox({ ready: [ready("thread-work")] }));
+    await userEvent.click(button("It doesn't work"));
+    await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
+    const draft = page.getByText("I tried “Change from thread-work” and it doesn't work:");
+    await expect.element(draft).toBeVisible();
+    expect(app.calls.done).toEqual([]);
   });
 
   it("links only web addresses", async () => {
@@ -565,35 +666,24 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(button("https://example.test/preview")).toBeVisible();
-    await expect.element(page.getByText("javascript:alert(1)")).not.toBeInTheDocument();
+    await expect.element(button("Try it")).toBeVisible();
+    await userEvent.click(row("Change from thread-other"));
+    await expect.element(button("It works")).toBeVisible();
+    await expect.element(button("Try it")).not.toBeInTheDocument();
   });
 
-  it("shows Settled with an Undo that unsettles the thread, which still opens", async () => {
+  it("unsettles a settled thread, which still opens", async () => {
     await using app = await openPage(inbox({ ready: [ready("thread-work", { settled: true })] }), {
       settledThread: WORK,
     });
-    await expect
-      .element(page.elementLocator(pageRoot()).getByText("Settled", { exact: true }))
-      .toBeVisible();
-    await userEvent.click(button("Undo"));
+    await expect.element(page.getByText(/^This thread is settled\./)).toBeVisible();
+    await userEvent.click(button("Unsettle"));
     await expect
       .poll(() => dispatchedCommands().filter((command) => command.type === "thread.unsettle"))
       .toMatchObject([{ threadId: WORK, reason: "user" }]);
 
-    await userEvent.click(button("Open thread"));
+    await userEvent.click(button("Title of thread-work"));
     await expect.poll(() => app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${WORK}`);
-  });
-
-  it("words Settled for one thread, not for a list of them", async () => {
-    await using _app = await openPage(inbox({ ready: [ready("thread-work", { settled: true })] }), {
-      settledThread: WORK,
-    });
-    await using stack = new AsyncDisposableStack();
-    stack.defer(() => act(() => setLocale(DEFAULT_LOCALE)));
-    await act(() => setLocale("es"));
-    const row = page.elementLocator(pageRoot());
-    await expect.element(row.getByText("Resuelto", { exact: true })).toBeVisible();
   });
 
   it("says Installed only for a checked copy", async () => {
@@ -610,10 +700,13 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(text("Installed: dispatch 2.1 on devbox")).toBeVisible();
-    await expect.element(text("Says it's installed: dispatch 2.1 on laptop")).toBeVisible();
-    await expect.element(text("Says it's installed: gitty on laptop")).toBeVisible();
-    await expect.element(text("Installed: dispatch 2.1 on laptop")).not.toBeInTheDocument();
+    await expect.element(text("Installed on devbox: dispatch 2.1")).toBeVisible();
+    await expect
+      .element(text("Should be on laptop: dispatch 2.1. Nothing has checked this."))
+      .toBeVisible();
+    await expect
+      .element(text("Should be on laptop: gitty. Nothing has checked this."))
+      .toBeVisible();
   });
 
   it("lists night entries and unread pull requests under Nothing needs you", async () => {
@@ -634,14 +727,16 @@ describe("ready to try", () => {
         ],
       }),
     );
-    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
     await expect.element(text("Title of thread-work")).toBeVisible();
-    await expect.element(text("Finished overnight")).toBeVisible();
-    await expect.element(text("Title of thread-other")).toBeVisible();
-    await expect.element(text("Failed overnight")).toBeVisible();
+    await expect
+      .element(text("This finished overnight. Its thread says what changed."))
+      .toBeVisible();
+    await userEvent.click(row("Title of thread-other"));
+    await expect.element(text("This stopped with an error overnight.")).toBeVisible();
     for (const number of [1, 2]) {
       await expect
-        .element(text(`Couldn't read the state of https://example.test/repo/pull/${number}`))
+        .element(text(`Couldn't check whether https://example.test/repo/pull/${number} is merged`))
         .toBeVisible();
     }
   });
@@ -655,9 +750,9 @@ describe("ready to try", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Older 1" }));
 
-    await expect.element(text("Change from thread-old")).toBeVisible();
-    await expect.element(button("Open thread")).toBeVisible();
-    await expect.element(button("Done")).not.toBeInTheDocument();
+    await userEvent.click(row("Change from thread-old"));
+    await expect.element(button("Title of thread-old")).toBeVisible();
+    await expect.element(button("It works")).not.toBeInTheDocument();
     expect(app.calls.older).toBe(1);
   });
 
@@ -687,11 +782,11 @@ describe("states", () => {
     await using app = await openPage(null);
     const skeleton = page.getByRole("status", { name: "Loading questions" });
     await expect.element(skeleton).toBeVisible();
-    await expect.element(text("Nothing needs you")).not.toBeInTheDocument();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
 
     await app.push(inbox());
 
-    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
     await expect.element(skeleton).not.toBeInTheDocument();
   });
 
@@ -705,7 +800,7 @@ describe("states", () => {
     await expect
       .element(page.getByRole("status", { name: "Loading questions" }))
       .not.toBeInTheDocument();
-    await expect.element(text("Nothing needs you")).not.toBeInTheDocument();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -739,7 +834,7 @@ describe("states", () => {
       subscribe: () => Stream.die("socket closed early"),
     });
     await expect.element(text("Couldn't read the questions on Render scenarios")).toBeVisible();
-    await expect.element(text("Nothing needs you")).not.toBeInTheDocument();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
     const before = app.calls.subscribe;
     await userEvent.click(button("Retry"));
     await expect.poll(() => app.calls.subscribe).toBe(before + 1);
@@ -771,13 +866,13 @@ describe("states", () => {
     );
 
     await expect.element(text("Should we merge remote?")).not.toBeInTheDocument();
-    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
     await expect.element(text("laptop is offline")).not.toBeInTheDocument();
   });
 
   it("says that no environment is connected when every one is turned off", async () => {
     await using _app = await openPage(inbox());
-    await expect.element(text("Nothing needs you")).toBeVisible();
+    await expect.element(text("Nothing needs you right now")).toBeVisible();
 
     await act(() =>
       runAtomCommand(appAtomRegistry, environmentCatalog.setEnabled, {
@@ -788,7 +883,7 @@ describe("states", () => {
 
     await expect.element(text("No environment connected")).toBeVisible();
     await expect.element(text("Connect an environment to see what needs you.")).toBeVisible();
-    await expect.element(text("Nothing needs you")).not.toBeInTheDocument();
+    await expect.element(text("Nothing needs you right now")).not.toBeInTheDocument();
   });
 
   it("names an environment as offline until it reconnects", async () => {
