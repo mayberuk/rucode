@@ -320,7 +320,7 @@ const make = Effect.gen(function* () {
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const commandId = CommandId.make(
-        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,
+        `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(target.environmentId)}:${encodeURIComponent(key)}`,
       );
       const inherited = parent.thread.modelSelection;
       // A retry of a recorded task may name no model; it still resolves to that task.

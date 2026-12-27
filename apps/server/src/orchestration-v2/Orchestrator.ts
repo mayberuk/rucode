@@ -5683,9 +5683,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const now = yield* DateTime.now;
+    const source = parent ?? (command.accountFrom ? yield* findThread(command.accountFrom) : null);
     const inherited =
-      parent && (yield* sameAccountProvider(parent, command.modelSelection.instanceId))
-        ? inheritedThreadAccount(parent)
+      source && (yield* sameAccountProvider(source, command.modelSelection.instanceId))
+        ? inheritedThreadAccount(source)
         : undefined;
     const account = yield* checkedAccountFields(command, command.modelSelection, now);
     const planned = yield* planNewThreadSelection(command, {

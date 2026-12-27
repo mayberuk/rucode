@@ -7,6 +7,7 @@ import {
   type OrchestratorMcpThreadFreshHandoffResult,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  threadAccountChoice,
   ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -19,8 +20,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
-
-import { inheritedThreadAccount } from "@t3tools/provider-core/server/subagentProjection";
 
 import {
   type CheckedAccountRequest,
@@ -206,9 +205,9 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
         projectPools: yield* projectPools(source.projectId),
         person: actor === "user",
       });
-  const { accountChoice: pin } = inheritedThreadAccount(source);
   // The new thread continues this work, so it stays on the pinned account until a person unpins it.
-  const account = pin && !named.choice && !named.poolId ? { choice: pin } : named;
+  const keepsPin = threadAccountChoice(source)._tag === "pinned" && !named.choice && !named.poolId;
+  const account = keepsPin ? { accountFrom: source.id } : named;
   const launched = yield* launches
     .launch({
       ...account,

@@ -44,9 +44,10 @@ export function instanceAccountKey(
 }
 
 /**
- * The pin rule: an agent may not move work off an account a person pinned, and a pinned thread
- * keeps its pool until a person unpins it. Every route that takes an account, pool or sign-in asks
- * here and uses only the answer.
+ * The pin rule. A pinned thread's own turns run only on its pinned account and pool, or wait. Its
+ * agent's tools here refuse another account, pool or sign-in of the pinned provider; a delegated
+ * task or fresh hand-off with nothing named keeps the pin and pool, any other new thread is
+ * Automatic. The pin does not reach another machine, or `t3 thread start` run in a shell.
  */
 export const checkAccountRequest = Effect.fn("checkAccountRequest")(function* (input: {
   /** `change` moves the thread itself, so another provider leaves the pinned account too. */

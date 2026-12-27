@@ -121,6 +121,7 @@ export interface ThreadLaunchInput extends Pick<
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly parentThreadId?: ThreadId;
+  readonly accountFrom?: ThreadId;
   readonly reuseExistingThread?: boolean;
   readonly projectCheckStartedAt?: string;
   readonly projectId: ProjectId;
@@ -1750,6 +1751,7 @@ const make = Effect.gen(function* () {
               ...(input.choice === undefined ? {} : { choice: input.choice }),
               ...(input.poolId === undefined ? {} : { poolId: input.poolId }),
               ...(input.crossings === undefined ? {} : { crossings: input.crossings }),
+              ...(input.accountFrom === undefined ? {} : { accountFrom: input.accountFrom }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}

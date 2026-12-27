@@ -15,6 +15,7 @@ import {
   type RunId,
   type ServerProvider,
   T3_PROJECT_FILE_NAME,
+  threadAccountChoice,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -673,14 +674,16 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // An agent here could send these too, to have its sign-in taken for a link's.
+      const { delegatedFrom, workflowRun } = scope.client?.linked === true ? input : {};
       // A linked delegation always sends an instance; it repeats it as `account` when its caller named it.
       const delegatedInstance =
-        input.delegatedFrom !== undefined &&
+        delegatedFrom !== undefined &&
         input.pool === undefined &&
         input.account === input.modelSelection?.instanceId;
       const explicitInstance =
         input.modelSelection !== undefined &&
-        (input.delegatedFrom === undefined ? input.workflowRun === undefined : delegatedInstance);
+        (delegatedFrom === undefined ? workflowRun === undefined : delegatedInstance);
       const choosing =
         !replaying && (explicitInstance || input.account !== undefined || input.pool !== undefined);
       const actor = yield* OrchestrationMcp.accountChoiceActor(scope);
@@ -739,16 +742,13 @@ const launchesThread = McpToolAccess.startsThreads(
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
-        ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+        ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...(linkOrigin === undefined || input.handedOffFrom === undefined
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
 
-        // A link's word for it, like `delegatedFrom`: nothing else may name a run.
-        ...(linkOrigin === undefined || input.workflowRun === undefined
-          ? {}
-          : { workflowRun: input.workflowRun }),
+        ...(workflowRun === undefined ? {} : { workflowRun }),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {
@@ -811,15 +811,15 @@ const launchesThread = McpToolAccess.startsThreads(
     }),
   // The launched thread carries the caller's link, if it has one.
   "stamped",
+  // That machine can hold another account under any sign-in id, this thread's own included.
   ({ caller }, { account, pool, modelSelection }) =>
-    caller === undefined
-      ? Effect.void
-      : checkAccountRequest({
-          work: "create",
-          thread: caller,
-          request: { account, pool, instanceId: modelSelection?.instanceId },
-          runsOn: modelSelection?.instanceId ?? caller.providerInstanceId,
-        }),
+    caller && threadAccountChoice(caller)._tag === "pinned" && (account ?? pool ?? modelSelection)
+      ? new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "personRequired: This thread's account is pinned, and the pin does not reach another machine. Leave out account, pool and modelSelection to start there on that machine's defaults, or ask a person to choose.",
+        })
+      : Effect.void,
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {

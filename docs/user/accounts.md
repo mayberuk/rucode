@@ -79,7 +79,7 @@ Open the account menu in the composer.
 - **Pool** changes which pool the thread uses.
 - Accounts outside the pool are listed under **Outside** the pool's name.
 
-A thread that an agent starts begins on the account you picked or pinned for its parent. A pin on the parent applies to it too, until you unpin.
+A pinned thread's own turns run only on that account and in its pool, or wait and say why. Its agent cannot choose another account, pool or sign-in of the same provider with RuCode's tools. A task it delegates on this machine, or a fresh thread that continues its work here, keeps the pin and the pool; any other thread it starts is Automatic unless it names an account. A pin does not reach another machine: the agent can start work there, but not choose the account. A pin does not stop an agent from running `t3 thread start` in a shell.
 
 Each move leaves a line in the thread, such as which account ran down and which one took over. Select it to see why the thread moved.
 

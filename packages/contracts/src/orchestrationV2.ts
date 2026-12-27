@@ -3963,6 +3963,8 @@ export const OrchestrationV2Command = Schema.Union([
     accountMode: Schema.optional(ThreadAccountMode),
     ...accountChoiceFields,
     parentThreadId: Schema.optionalKey(ThreadId),
+    /** Only the server sets this: the thread whose pin and pool the new one keeps. */
+    accountFrom: Schema.optional(ThreadId),
     reviewPullRequest: Schema.optional(
       Schema.Struct({
         ...ThreadPullRequestKey.fields,

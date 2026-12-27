@@ -51,7 +51,7 @@ export function subagentThreadTitle(input: {
 }
 
 /** What a new thread takes over from its source, which is still the one waiting for its answers. */
-export function withoutQuestions({
+function withoutQuestions({
   openQuestions: _openQuestions,
   questionAlertId: _questionAlertId,
   dismissedQuestionKeys: _dismissedQuestionKeys,
