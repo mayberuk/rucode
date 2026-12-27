@@ -6,7 +6,7 @@ const memoryUnavailable = msg("The pool's memory folder could not be used.");
 export const accountPoolCopy = {
   page: {
     title: msg("Accounts"),
-    view: msg("View"),
+    view: msg({ context: "noun, label for the Canvas/List switch" })`View`,
     canvas: msg("Canvas"),
     list: msg("List"),
     details: msg("Details"),
@@ -145,8 +145,10 @@ export const accountPoolCopy = {
       msg`${{ from }} is down to ${{ percent }}%, back ${{ time }} · now on ${{ to }}`,
     continued: (from: string, to: string) =>
       msg`${{ from }} ran out mid-turn · continued on ${{ to }}`,
-    companyAccount: (account: string) => msg`Now on ${{ account }}, a company account`,
-    summary: (account: string) => msg`Now on ${{ account }}, with a summary of this thread`,
+    companyAccount: (from: string, percent: number, to: string) =>
+      msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, a company account`,
+    summary: (from: string, percent: number, to: string) =>
+      msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, with a summary of this thread`,
     leftAndBack: (percent: number, time: string) => msg`${{ percent }}% left, back ${{ time }}`,
     causes: {
       keepReached: msg("The previous account reached the amount you chose to keep."),
