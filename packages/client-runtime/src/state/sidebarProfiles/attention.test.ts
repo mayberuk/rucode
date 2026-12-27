@@ -267,6 +267,7 @@ describe("resolveThreadAsk", () => {
         text: expected,
         more: 0,
         askedAt: `2026-06-20T${askedAt}:00.000Z`,
+        ...(expected === null ? {} : { messageId: "message-1" }),
       });
     });
 

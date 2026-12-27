@@ -16,6 +16,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool } from "effect/ai";
 
+import { lastAskedQuestions } from "../../../orchestration-v2/needsYouQuestions.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
@@ -225,6 +226,36 @@ const firstPersonMessageAfter = Effect.fn("CoordinatorMessage.firstPersonMessage
     .toSorted((left, right) => DateTime.toEpochMillis(left) - DateTime.toEpochMillis(right))[0];
 });
 
+/** Sends the answer, then settles what it answers, since a thread the person started waits for them. */
+const settlingQuestions = Effect.fn("CoordinatorMessage.settlingQuestions")(function* <A, E, R>(
+  threadId: ThreadId,
+  send: Effect.Effect<A, E, R>,
+) {
+  // Read first: the run this starts can ask something new.
+  const { threads, projection } = yield* readThread(threadId, []);
+  const settledQuestions = lastAskedQuestions(projection.thread);
+  const sent = yield* send;
+  if (settledQuestions.length === 0) return sent;
+  yield* threads
+    .dispatch({
+      type: "thread.coordination.sync",
+      threadId: projection.thread.id,
+      commandId: yield* newCommandId(),
+      overseenByThreadId: projection.thread.overseenByThreadId ?? null,
+      waitingCalls: [],
+      settledQuestions,
+    })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Failed to settle the questions a coordinator answered", {
+          threadId,
+          cause,
+        }),
+      ),
+    );
+  return sent;
+});
+
 type Message =
   | {
       readonly kind: "answer";
@@ -316,7 +347,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
         const answeredAt = yield* firstPersonMessageAfter(threadId, record.status.observedAt);
         if (answeredAt !== undefined) return yield* alreadyAnswered("person", answeredAt);
       }
-      return yield* send(message, "auto", key);
+      return yield* settlingQuestions(threadId, send(message, "auto", key));
     }
     case "directive": {
       const threads = yield* ThreadManagementService.ThreadManagementService;

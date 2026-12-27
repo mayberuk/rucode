@@ -1,4 +1,4 @@
-import type { CoordinatorThreadRecord, QuestionInboxItem } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord, MessageId, QuestionInboxItem } from "@t3tools/contracts";
 import { questionDismissedTag } from "@t3tools/shared/questionDismissal";
 import * as DateTime from "effect/DateTime";
 
@@ -22,6 +22,8 @@ export interface ThreadAsk {
   readonly more: number;
   /** Null when the shell does not carry the time. */
   readonly askedAt: string | null;
+  /** The message that asks it, when the shell names one. */
+  readonly messageId?: MessageId;
 }
 
 export interface ThreadAskInput {
@@ -141,6 +143,7 @@ function questionAsk(
     text: oldest.text ?? oldest.summary,
     more: Math.max(questions.length, source.openQuestionCount ?? 0) - 1,
     askedAt: DateTime.formatIso(oldest.firstAskedAt),
+    ...(oldest.messageId === undefined ? {} : { messageId: oldest.messageId }),
   };
 }
 
@@ -199,6 +202,7 @@ function possibleQuestionAsk(source: ThreadSource): ThreadAsk | null {
     text,
     more: 0,
     askedAt: DateTime.formatIso(asksNow ? latestRunCompletedAt : possibleQuestionAt),
+    ...(asksNow ? { messageId: message.id } : {}),
   };
 }
 
