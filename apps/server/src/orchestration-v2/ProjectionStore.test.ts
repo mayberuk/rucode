@@ -3075,7 +3075,7 @@ it.effect.each([
     },
   },
   { description: "from an older thread", handoffLeftOut: undefined },
-])("projects thread links and left-out paths $description", ({ handoffLeftOut }) =>
+])("projects handoff links and left-out paths $description", ({ handoffLeftOut }) =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const createdAt = yield* DateTime.now;
@@ -3091,11 +3091,6 @@ it.effect.each([
       environmentId: EnvironmentId.make("environment:target"),
       threadId: ThreadId.make("thread:target"),
       title: "Target thread",
-    };
-    const driverFor = {
-      environmentId: EnvironmentId.make("environment:planner"),
-      threadId: ThreadId.make("thread:planner"),
-      title: "Plan the work",
     };
     const thread = {
       id,
@@ -3126,14 +3121,14 @@ it.effect.each([
       type: "thread.created",
       threadId: id,
       occurredAt: createdAt,
-      payload: { ...thread, handedOffFrom, driverFor },
+      payload: { ...thread, handedOffFrom },
     });
     yield* store.apply({
       id: EventId.make("event:handoff-projection:recorded"),
       type: "thread.metadata-updated",
       threadId: id,
       occurredAt: updatedAt,
-      payload: { ...thread, handedOffFrom, handedOffTo, driverFor, updatedAt },
+      payload: { ...thread, handedOffFrom, handedOffTo, updatedAt },
     });
 
     const [listed] = (yield* store.getShellSnapshot()).threads;
@@ -3145,7 +3140,6 @@ it.effect.each([
       assert.equal(shell?.id, id);
       assert.deepPropertyVal(shell, "handedOffFrom", handedOffFrom);
       assert.deepPropertyVal(shell, "handedOffTo", handedOffTo);
-      assert.deepPropertyVal(shell, "driverFor", driverFor);
     }
     for (const shell of [listed, projected]) {
       if (handoffLeftOut === undefined) {

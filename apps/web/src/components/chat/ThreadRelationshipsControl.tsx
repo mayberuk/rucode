@@ -37,7 +37,6 @@ import {
   NodeId,
   type EnvironmentId,
   type OrchestrationV2HandoffLink,
-  type OrchestrationV2ThreadReference,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
@@ -77,7 +76,6 @@ import {
   useQuietThreadShell,
   useQuietThreadShellSelector,
   useThreadRelationshipShells,
-  useRemoteDriverShells,
   useReopenedRemoteTasks,
   useHiddenThreadKeys,
   useAnyEnvironmentHiding,
@@ -88,8 +86,6 @@ import {
   useEnvironmentLabel,
   useEnvironmentProvidersIgnoringCheckedAt,
 } from "../../state/environments";
-import { useEnvironmentConnection } from "../../state/presentation";
-import { useThreadTitle } from "../../state/threadTitles";
 import { serverEnvironment } from "../../state/server";
 import {
   applyProviderInstanceSettings,
@@ -117,7 +113,6 @@ import {
 } from "../../rightPanelStore";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -269,7 +264,7 @@ function relationshipHint(
   resolve: MessageResolver,
 ) {
   if (sideChat) return resolve(msg("Open side chat"));
-  if (edge.kind === "handoff" || edge.kind === "driver") return resolve(msg("Open thread"));
+  if (edge.kind === "handoff") return resolve(msg("Open thread"));
   if (edge.kind === "transfer") return resolve(msg("Open context transfer in this chat"));
   if (edge.kind === "subagent") {
     return edge.sourceThreadId === currentThreadId
@@ -447,28 +442,17 @@ function RemoteSubagentRow(props: {
 function RelationshipRowTitle(props: {
   readonly title: string;
   readonly label?: string | undefined;
-  readonly wrapOnPhone?: boolean | undefined;
 }) {
   return (
-    <span className={cn("min-w-0 flex-1", props.wrapOnPhone && "max-sm:py-1.5")}>
+    <span className="min-w-0 flex-1">
       <span
-        className={cn(
-          "block truncate text-left text-sm font-medium leading-4 text-foreground/85",
-          props.wrapOnPhone &&
-            "max-sm:overflow-visible max-sm:whitespace-normal max-sm:wrap-anywhere",
-        )}
+        className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
         dir={textDirection(props.title)}
       >
         {props.title}
       </span>
       {props.label === undefined ? null : (
-        <span
-          className={cn(
-            "block truncate text-left text-2xs text-muted-foreground",
-            props.wrapOnPhone &&
-              "max-sm:overflow-visible max-sm:whitespace-normal max-sm:wrap-anywhere",
-          )}
-        >
+        <span className="block truncate text-left text-2xs text-muted-foreground">
           {props.label}
         </span>
       )}
@@ -476,57 +460,23 @@ function RelationshipRowTitle(props: {
   );
 }
 
-export function DriverPlanningLink({
-  environmentId,
-  planning,
-  onOpen,
-}: {
-  environmentId: EnvironmentId;
-  planning: OrchestrationV2ThreadReference;
-  onOpen: (threadId: ThreadId, environmentId: EnvironmentId) => void;
-}) {
-  const gt = useGT();
-  const ref = scopeThreadRef(planning.environmentId ?? environmentId, planning.threadId);
-  const hidden = useHiddenThreadKeys().has(threadKey(ref));
-  const liveTitle = useThreadTitle(hidden ? null : ref, environmentId);
-  if (hidden) return null;
-  const title = liveTitle || planning.title || gt`Thread`;
-  return (
-    <div data-chat-driver-link className="shrink-0 px-4 sm:hidden">
-      <div className="chat-content-lane">
-        <ContextChip
-          kind="neutral"
-          render={<button type="button" onClick={() => onOpen(ref.threadId, ref.environmentId)} />}
-          className="min-h-11 gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowRightIcon aria-hidden />
-          <ContextChipLabel className="self-center whitespace-normal wrap-anywhere">
-            {gt`Driver for ${{ title }}`}
-          </ContextChipLabel>
-        </ContextChip>
-      </div>
-    </div>
-  );
-}
-
+/**
+ * A thread on a linked environment: the one whose agent delegated this thread, or, with
+ * `handoffLabel`, one side of a handoff. A parent opens there when this client is connected to
+ * that environment, else read-only.
+ */
 function LinkedRelationshipRow(props: {
   readonly childRef: ScopedThreadRef;
   readonly link: OrchestrationV2HandoffLink;
   readonly fallbackLabel?: string | undefined;
   readonly anyInstanceBadge: boolean;
-  readonly relationshipLabel?: string | undefined;
-  readonly driverLink?: "plan" | "driver";
-  readonly wrapOnPhone?: boolean | undefined;
+  readonly handoffLabel?: string | undefined;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const { link, driverLink, relationshipLabel, wrapOnPhone } = props;
-  const related = relationshipLabel !== undefined || driverLink !== undefined;
+  const { link, handoffLabel } = props;
   const environmentLabel = useEnvironmentLabel(link.environmentId);
-  const { connection } = useEnvironmentConnection(
-    driverLink === undefined ? null : link.environmentId,
-  );
   const linkedRef = scopeThreadRef(link.environmentId, link.threadId);
   // The title it had when it was linked, until this client sees the thread itself.
   const linkedTitle = useQuietThreadShellSelector(linkedRef, selectShellTitle);
@@ -535,12 +485,7 @@ function LinkedRelationshipRow(props: {
   const label = environmentLabel ?? props.fallbackLabel;
   const title = linkedTitle ?? link.title;
   const opener = useLinkedThreadOpener(props.childRef, { ...linkedRef, label: label ?? "" }, title);
-  const unavailable =
-    related &&
-    link.environmentId !== props.childRef.environmentId &&
-    (environmentLabel === null ||
-      (driverLink !== undefined && connection !== null && connection.phase !== "connected"));
-  const unavailableHint = gt`Connect to the linked environment to open this thread`;
+  const unavailable = handoffLabel !== undefined && environmentLabel === null;
   // The thread may have been deleted there since it was linked, and the shell can't tell a
   // deleted thread from one this client never loaded, so ask its environment.
   const openLinkedThread = async () => {
@@ -557,7 +502,10 @@ function LinkedRelationshipRow(props: {
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: related ? gt`Could not open the thread` : gt`Could not open the parent thread`,
+        title:
+          handoffLabel === undefined
+            ? gt`Could not open the parent thread`
+            : gt`Could not open the thread`,
       });
       return;
     }
@@ -565,7 +513,10 @@ function LinkedRelationshipRow(props: {
     if (result.value[link.threadId] === undefined) {
       toastManager.add({
         type: "info",
-        title: related ? gt`The thread was deleted` : gt`The parent thread was deleted`,
+        title:
+          handoffLabel === undefined
+            ? gt`The parent thread was deleted`
+            : gt`The thread was deleted`,
       });
       return;
     }
@@ -575,12 +526,7 @@ function LinkedRelationshipRow(props: {
     });
   };
   return (
-    <li
-      className={cn(
-        "group relative flex h-8 items-center rounded-lg",
-        wrapOnPhone && "max-sm:h-auto",
-      )}
-    >
+    <li className="group relative flex h-8 items-center rounded-lg">
       <Tooltip>
         <TooltipTrigger
           delay={200}
@@ -589,12 +535,9 @@ function LinkedRelationshipRow(props: {
               size="sm"
               variant="ghost"
               part="row"
-              className={wrapOnPhone ? "max-sm:h-auto max-sm:min-h-11" : undefined}
+              aria-disabled={unavailable || undefined}
               onClick={() => {
-                if (unavailable) {
-                  toastManager.add({ type: "info", title: unavailableHint });
-                  return;
-                }
+                if (unavailable) return;
                 if (opener?.mode === "linked") opener.open("main");
                 else void openLinkedThread();
               }}
@@ -603,21 +546,12 @@ function LinkedRelationshipRow(props: {
         >
           <ThreadRelationshipIcon
             anyInstanceBadge={props.anyInstanceBadge}
-            fallbackIcon={related ? ArrowRightIcon : CornerLeftUpIcon}
+            fallbackIcon={handoffLabel === undefined ? CornerLeftUpIcon : ArrowRightIcon}
             status={null}
           />
-          <RelationshipRowTitle
-            title={driverLink === "plan" ? gt`Driver for ${{ title }}` : title}
-            label={relationshipLabel}
-            wrapOnPhone={wrapOnPhone}
-          />
+          <RelationshipRowTitle title={title} label={handoffLabel} />
           {label ? (
-            <span
-              className={cn(
-                "max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground",
-                wrapOnPhone && "max-sm:max-w-1/3 max-sm:whitespace-normal max-sm:wrap-anywhere",
-              )}
-            >
+            <span className="max-w-1/2 shrink-0 truncate text-2xs text-muted-foreground">
               <T>
                 on <Var>{label}</Var>
               </T>
@@ -628,12 +562,10 @@ function LinkedRelationshipRow(props: {
           <LineageTooltipContent
             title={title}
             hint={
-              related
-                ? unavailable
-                  ? unavailableHint
-                  : environmentLabel === null
-                    ? gt`Open thread`
-                    : gt`Open thread on ${{ label: environmentLabel }}`
+              handoffLabel !== undefined
+                ? environmentLabel === null
+                  ? gt`Connect to the linked environment to open this thread`
+                  : gt`Open thread on ${{ label: environmentLabel }}`
                 : label
                   ? gt`Open parent agent on ${{ label }}`
                   : gt`Open parent agent on a linked environment`
@@ -642,6 +574,22 @@ function LinkedRelationshipRow(props: {
         </TooltipPopup>
       </Tooltip>
     </li>
+  );
+}
+
+function HandoffLinkRow(props: {
+  readonly childRef: ScopedThreadRef;
+  readonly link: OrchestrationV2HandoffLink;
+  readonly label: string;
+  readonly anyInstanceBadge: boolean;
+}) {
+  return (
+    <LinkedRelationshipRow
+      childRef={props.childRef}
+      link={props.link}
+      handoffLabel={props.label}
+      anyInstanceBadge={props.anyInstanceBadge}
+    />
   );
 }
 
@@ -726,9 +674,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const relationshipShells = useThreadRelationshipShells(ref);
   const threadHasSubagents = useThreadHasSubagents(ref);
   const hiddenKeys = useHiddenThreadKeys();
-  const remoteDrivers = useRemoteDriverShells(ref).filter(
-    ({ environmentId, id }) => !hiddenKeys.has(threadKey({ environmentId, threadId: id })),
-  );
   const hidingAnywhere = useAnyEnvironmentHiding();
   const allProjects = useProjects();
   const archived = useArchivedThreadSnapshots([props.environmentId]);
@@ -765,8 +710,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       : null;
   const parentProjection = useQuietThreadProjection(parentRef)?.projection;
   const navigate = useNavigate();
-  const router = useRouter();
-  const readPlanningThread = useAtomCommand(threadTitlesRead);
   const view = useOwnerWindow();
   const subagentsOpen = useRightPanelStore((state) => {
     const stored = selectThreadRightPanelState(state.byThreadKey, rightPanelHostRef(ref));
@@ -906,7 +849,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const visibleRelationships = relationshipRows.filter(
     ({ threadId, edge }) =>
       edge.kind === "subagent" ||
-      (edge.kind === "driver" && currentThread?.driverFor?.threadId === threadId) ||
       !unlistedThreadIds.includes(threadId) ||
       Object.hasOwn(resolvedThreadTitles, threadId) ||
       ((!threadTitles.isSuccess || threadTitles.isPending) &&
@@ -922,7 +864,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     previous = [],
     sideChats = [],
   } = groupBy(visibleRelationships, ({ threadId, edge }) => {
-    if (edge.kind === "handoff" || edge.kind === "driver") return "related";
+    if (edge.kind === "handoff") return "related";
     const isParent = isParentThreadRelationship(edge, props.threadId);
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
       return "sideChats";
@@ -1003,7 +945,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const delegatedFrom = currentThread?.delegatedFrom;
   const handedOffFromLabel = gt`Handed off from`;
   const handedOffToLabel = gt`Handed off to`;
-  const driverLabel = gt({ context: "thread relationship: the session running a plan" })`Driver`;
   const separateHandoffLinks = [
     { link: handedOffFrom, label: handedOffFromLabel, direction: "from" },
     { link: handedOffTo, label: handedOffToLabel, direction: "to" },
@@ -1014,24 +955,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       (row.link.environmentId !== props.environmentId ||
         (row.direction === "to" && !graph.nodes.get(row.link.threadId)?.thread)),
   );
-  const planning = currentThread?.driverFor;
-  const remotePlanning =
-    planning?.environmentId !== undefined &&
-    planning.environmentId !== props.environmentId &&
-    !hiddenKeys.has(
-      threadKey({ environmentId: planning.environmentId, threadId: planning.threadId }),
-    )
-      ? {
-          environmentId: planning.environmentId,
-          threadId: planning.threadId,
-          title: planning.title || gt`Thread`,
-        }
-      : null;
-  const hasSeparateRelationships =
-    delegatedFrom !== undefined ||
-    separateHandoffLinks.length > 0 ||
-    remotePlanning !== null ||
-    remoteDrivers.length > 0;
+  const hasSeparateRelationships = delegatedFrom !== undefined || separateHandoffLinks.length > 0;
   const overseenBy = currentThread?.overseenByThreadId ?? null;
   const overseerId = overseenBy !== null && !isHiddenRelation(overseenBy) ? overseenBy : null;
   const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
@@ -1068,28 +992,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(routeRef),
     });
-  };
-
-  // The planning row stays listed after its thread is deleted, and that route redirects home.
-  const openPlanningThread = async (threadId: ThreadId) => {
-    if (unlistedThreadIds.includes(threadId) && !Object.hasOwn(resolvedThreadTitles, threadId)) {
-      const location = router.latestLocation;
-      const result = await readPlanningThread({
-        environmentId: props.environmentId,
-        input: { threadIds: [threadId] },
-      });
-      // A late answer must not pull back a user who has moved on.
-      if (router.latestLocation !== location) return;
-      if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: gt`Could not open the thread` });
-        return;
-      }
-      if (result.value[threadId] === undefined) {
-        toastManager.add({ type: "info", title: gt`The thread was deleted` });
-        return;
-      }
-    }
-    openThread(threadId);
   };
 
   // A subagent or side chat of this thread opens beside it or in its place, as the click asks.
@@ -1203,20 +1105,17 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
         : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
     const isHandoff = edge.kind === "handoff";
-    const isDriver = edge.kind === "driver";
     const incoming = edge.targetThreadId === props.threadId;
-    const isPlanning = isDriver && incoming;
     const handoffLink = isHandoff ? (incoming ? handedOffFrom : handedOffTo) : undefined;
-    const RelationshipIcon =
-      isHandoff || isDriver
-        ? ArrowRightIcon
-        : isParent
-          ? CornerLeftUpIcon
-          : isSubagent || edge.kind === "spawned"
-            ? BotIcon
-            : node?.thread?.lineage.sideChat === true
-              ? MessagesSquareIcon
-              : GitForkIcon;
+    const RelationshipIcon = isHandoff
+      ? ArrowRightIcon
+      : isParent
+        ? CornerLeftUpIcon
+        : isSubagent || edge.kind === "spawned"
+          ? BotIcon
+          : node?.thread?.lineage.sideChat === true
+            ? MessagesSquareIcon
+            : GitForkIcon;
 
     const projectedAgent = isSubagent && !isParent ? subagentsByThreadId.get(threadId) : undefined;
     const workflowGroup =
@@ -1248,7 +1147,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
         childThread?.title ??
         agent?.title ??
         (handoffLink?.threadId === threadId ? handoffLink.title : undefined) ??
-        (isDriver ? (incoming ? planning?.title : undefined) || gt`Thread` : threadId),
+        threadId,
       isSubagent,
     });
     const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
@@ -1265,18 +1164,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       ? "group-hover:opacity-0 group-focus-within:opacity-0 pointer-coarse:opacity-0 [@media(hover:none)]:opacity-0"
       : "";
     const project = projects.find((project) => project.id === childThread?.projectId);
-    const isSideChat =
-      !isHandoff && !isDriver && node?.thread?.lineage.sideChat === true && !isParent;
+    const isSideChat = !isHandoff && node?.thread?.lineage.sideChat === true && !isParent;
     const hint = relationshipHint(edge, props.threadId, isSideChat, m);
     const openProps =
       isSideChat || (isSubagent && !isParent)
         ? trigger((intent) => openSideThreadRow(threadId, intent))
-        : {
-            onClick: () =>
-              isDriver && threadId === planning?.threadId
-                ? void openPlanningThread(threadId)
-                : openThread(threadId),
-          };
+        : { onClick: () => openThread(threadId) };
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
@@ -1307,22 +1200,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           provider={provider}
           providerEntries={providerEntries}
           fallbackIcon={RelationshipIcon}
-          status={isPlanning ? null : rowStatus}
+          status={rowStatus}
         />
         <RelationshipRowTitle
-          title={isPlanning ? gt`Driver for ${{ title: threadTitle }}` : threadTitle}
-          label={
-            isDriver
-              ? incoming
-                ? undefined
-                : driverLabel
-              : isHandoff
-                ? incoming
-                  ? handedOffFromLabel
-                  : handedOffToLabel
-                : undefined
-          }
-          wrapOnPhone={isDriver}
+          title={threadTitle}
+          label={isHandoff ? (incoming ? handedOffFromLabel : handedOffToLabel) : undefined}
         />
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
@@ -1336,7 +1218,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           >
             <AgentElapsed agent={agent} compact />
           </span>
-        ) : !isMergeTarget && !isPlanning ? (
+        ) : !isMergeTarget ? (
           <span
             className={
               workflowGroup
@@ -1358,7 +1240,6 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
               size="sm"
               variant="ghost"
               part={workflowGroup ? "primary" : "row"}
-              className={isDriver ? "max-sm:h-auto max-sm:min-h-11" : undefined}
               {...openProps}
             />
           }
@@ -1389,13 +1270,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       );
     }
     return (
-      <li
-        key={threadId}
-        className={cn(
-          "group relative flex h-8 items-center rounded-lg",
-          isDriver && "max-sm:h-auto",
-        )}
-      >
+      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
         {isMergeTarget ? (
           <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <Tooltip>
@@ -1581,32 +1456,12 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                 />
               )}
               {separateHandoffLinks.map(({ link, label, direction }) => (
-                <LinkedRelationshipRow
+                <HandoffLinkRow
                   key={direction}
                   childRef={ref}
                   link={link}
-                  relationshipLabel={label}
+                  label={label}
                   anyInstanceBadge={hasInstanceBadge(providerEntries)}
-                />
-              ))}
-              {remotePlanning === null ? null : (
-                <LinkedRelationshipRow
-                  childRef={ref}
-                  link={remotePlanning}
-                  driverLink="plan"
-                  anyInstanceBadge={hasInstanceBadge(providerEntries)}
-                  wrapOnPhone
-                />
-              )}
-              {remoteDrivers.map(({ environmentId, id, title }) => (
-                <LinkedRelationshipRow
-                  key={threadKey({ environmentId, threadId: id })}
-                  childRef={ref}
-                  link={{ environmentId, threadId: id, title }}
-                  driverLink="driver"
-                  relationshipLabel={driverLabel}
-                  anyInstanceBadge={hasInstanceBadge(providerEntries)}
-                  wrapOnPhone
                 />
               ))}
             </ThreadLineageRowList>

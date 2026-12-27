@@ -42,11 +42,6 @@ import {
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
-const driverFor = {
-  threadId: "thread-planning",
-  environmentId: "environment-planning",
-  title: "Search page plan",
-};
 
 const decodeOrchestrationV2Command = Schema.decodeUnknownSync(OrchestrationV2Command);
 const encodeOrchestrationV2CommandSummary = Schema.encodeSync(OrchestrationV2CommandSummary);
@@ -108,7 +103,6 @@ describe("orchestration V2 contracts", () => {
       },
       { name: "an automatic account mode", fields: { accountMode: { _tag: "automatic" } } },
       { name: "a pinned account mode", fields: { accountMode: pinned } },
-      { name: "a planning thread reference", fields: { driverFor } },
     ])("keeps $name in the command on decode and encode", ({ fields }) => {
       const command = { ...create, ...fields };
       expect(decode(command)).toStrictEqual(command);
@@ -785,19 +779,6 @@ describe("thread contracts", () => {
     visibleItemCount: 0,
   };
 
-  it("keeps the planning thread reference on an app thread", () => {
-    const decodeJson = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
-    const decodeRuntime = Schema.decodeUnknownSync(OrchestrationV2AppThread);
-    const encodeJson = Schema.encodeSync(OrchestrationV2AppThreadJson);
-    const input = { ...thread, driverFor };
-    const decoded = decodeJson(input);
-
-    expect(decoded.driverFor).toStrictEqual(driverFor);
-    expect(decodeRuntime(decoded)).toStrictEqual(decoded);
-    expect(encodeJson(decoded)).toStrictEqual({ ...input, lastVisitedAt: null });
-    expect(decodeJson(thread)).not.toHaveProperty("driverFor");
-  });
-
   it("round-trips an app thread with two open questions and decodes older threads", () => {
     const decodeJson = Schema.decodeUnknownSync(OrchestrationV2AppThreadJson);
     const decodeRuntime = Schema.decodeUnknownSync(OrchestrationV2AppThread);
@@ -888,7 +869,6 @@ describe("thread contracts", () => {
       { name: "both links", fields: { handedOffFrom, handedOffTo } },
       { name: "only the source link", fields: { handedOffFrom } },
       { name: "only the destination link", fields: { handedOffTo } },
-      { name: "a planning thread reference", fields: { driverFor } },
       { name: "question fields", fields: questions },
     ])("round-trips $name", ({ fields }) => {
       const encoded = encode(decode({ ...input, ...fields }));
@@ -905,12 +885,7 @@ describe("thread contracts", () => {
       } else {
         expect(decoded).toMatchObject(fields);
       }
-      for (const field of [
-        "handedOffFrom",
-        "handedOffTo",
-        "driverFor",
-        ...Object.keys(questions),
-      ]) {
+      for (const field of ["handedOffFrom", "handedOffTo", ...Object.keys(questions)]) {
         if (field in fields) continue;
         expect(encoded).not.toHaveProperty(field);
         expect(decoded).not.toHaveProperty(field);
@@ -930,7 +905,6 @@ describe("thread contracts", () => {
       const decoded = decode(input);
       expect(decoded).not.toHaveProperty("handedOffFrom");
       expect(decoded).not.toHaveProperty("handedOffTo");
-      expect(decoded).not.toHaveProperty("driverFor");
       expect(decoded).not.toHaveProperty("openQuestions");
       expect(decoded).not.toHaveProperty("openQuestionCount");
       expect(decoded).not.toHaveProperty("possibleQuestionAt");

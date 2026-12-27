@@ -91,17 +91,15 @@ A try can be **waiting its turn**, **fixing now**, **checking**, or **reviewer c
 
 When the tries end without a fix, the last line says who acts next:
 
-- **Waiting for your answer**: the agent has a question for you. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
-- **You chose: …**: your answer, followed by what the agent does with it.
+- **Waiting for your answer: …**: the line ends with what is being asked. Select **Answer** to open that question in [Needs you](./needs-you.md). It is answered there, not on the card.
+- **You chose: …**: your answer, followed by who does what with it: the fixer (the agent making the tries) or the main agent (the one running the whole job).
 - **Another agent is deciding what to do next**: you have nothing to do. That agent decides, or passes the question to you.
-- **The fix stopped**: the agent has to start it again.
-- **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the agent looks into it.
+- **The fix stopped**: the main agent has to start it again.
+- **Fixed, but … failed**: the bug is fixed, but the step's checks failed. The card names them where they were recorded, and the main agent looks into it.
 
-If a run's record is damaged, one line says **This run's progress can't be read.**
+If a run's record is damaged, one line says **This run's progress can't be read**. RuCode then can't tell whether the work goes on, so ask the main agent to check.
 
 Once a step is fixed and its checks have not failed, the card folds into one line, such as **Ticket page · Step 3 of 7 · Fixed on the second try · 12 min**. A card with failed checks also folds when a newer run of the same part passes that step or a later one. Open the line to see the tries and any earlier check failure.
-
-If the driver was launched from a planning thread, **Driver for** in the thread’s details opens that thread. On a phone, the shortcut is at the top of the chat.
 
 This needs a dispatch version with the fix loop switched on. Without it, the ordinary run card stays.
 

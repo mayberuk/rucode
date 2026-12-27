@@ -43,7 +43,6 @@ const { useRightPanelStore } = await import("~/rightPanelStore");
 const environmentId = ENVIRONMENT_ID;
 const threadId = ThreadId.make("driver");
 const coordinatorId = ThreadId.make("coordinator");
-const planningId = ThreadId.make("planning");
 const start = "2026-12-05T09:48:00Z";
 const askedAt = "2026-12-05T09:58:00Z";
 const now = "2026-12-05T10:00";
@@ -186,13 +185,9 @@ function setup(
         title: "Build Ticket page",
         shell: {
           overseenByThreadId: coordinatorId,
-          ...(withTimeline
-            ? { driverFor: { threadId: planningId, title: "Ticket page plan" } }
-            : {}),
         },
       },
       { id: coordinatorId, title: "Ticket coordinator", runs: [], items: [] },
-      ...(withTimeline ? [{ ...threadWithHistory(planningId, 1), title: "Ticket page plan" }] : []),
     ]),
   );
   stack.use(answerRpc(WS_METHODS.questionInboxSubscribe, subscribe));
@@ -306,53 +301,31 @@ async function phone(): Promise<AsyncDisposable> {
 it.each([
   { width: 390, height: 844 },
   { width: 1280, height: 800 },
-])(
-  "loads the run card and driver link through the app at $width pixels",
-  async ({ width, height }) => {
-    await using stack = new AsyncDisposableStack();
-    finishTestAfter(stack);
-    const previous = { width: window.innerWidth, height: window.innerHeight };
-    await page.viewport(width, height);
-    stack.defer(() => page.viewport(previous.width, previous.height));
-    useRightPanelStore.setState(useRightPanelStore.getInitialState());
-    stack.use(setup(null, true));
-    stack.use(
-      answerRpc(WS_METHODS.pluginCardsSubscribeThread, (input: { threadId: ThreadId }) => {
-        expect([threadId, planningId]).toContain(input.threadId);
-        const cards = input.threadId === threadId ? [runCard(fixed)] : [];
-        return Stream.concat(Stream.succeed({ threadId: input.threadId, cards }), Stream.never);
-      }),
-    );
-    const app = stack.use(await openApp(path(threadId)));
-    const folded = app.getByRole("button", {
-      name: `${longTitle} · Step 3 of 7 · Fixed on the second try · 12 min`,
-    });
-    await expect.element(folded).toBeVisible();
-    await expect.element(folded).toHaveAttribute("aria-expanded", "false");
-    await folded.click();
-    await expect.element(app.getByText("Try 2, fixed · 4 min", { exact: true })).toBeVisible();
-    await folded.click();
-    await expect.element(folded).toHaveAttribute("aria-expanded", "false");
-    const planning = app.getByRole("button", { name: "Driver for Ticket page plan", exact: true });
-    await expect.element(planning).toBeVisible();
-    const shortcut = planning.element().closest("[data-chat-driver-link]");
-    if (width === 390) {
-      expect(shortcut).not.toBeNull();
-      const message = app.getByText(`Answer 0 for ${threadId}.`, { exact: true });
-      await expect.element(message).toBeVisible();
-      const text = document.createRange();
-      text.selectNodeContents(message.element());
-      expect(planning.element().getBoundingClientRect().left).toBeCloseTo(
-        text.getBoundingClientRect().left,
-      );
-      await tap(planning.element());
-    } else {
-      expect(shortcut).toBeNull();
-      await planning.click();
-    }
-    await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(planningId)));
-  },
-);
+])("loads the run card through the app at $width pixels", async ({ width, height }) => {
+  await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  stack.defer(() => page.viewport(previous.width, previous.height));
+  useRightPanelStore.setState(useRightPanelStore.getInitialState());
+  stack.use(setup(null, true));
+  stack.use(
+    answerRpc(WS_METHODS.pluginCardsSubscribeThread, (input: { threadId: ThreadId }) => {
+      expect(input.threadId).toBe(threadId);
+      return Stream.concat(Stream.succeed({ threadId, cards: [runCard(fixed)] }), Stream.never);
+    }),
+  );
+  const app = stack.use(await openApp(path(threadId)));
+  const folded = app.getByRole("button", {
+    name: `${longTitle} · Step 3 of 7 · Fixed on the second try · 12 min`,
+  });
+  await expect.element(folded).toBeVisible();
+  await expect.element(folded).toHaveAttribute("aria-expanded", "false");
+  await folded.click();
+  await expect.element(app.getByText("Try 2, fixed · 4 min", { exact: true })).toBeVisible();
+  await folded.click();
+  await expect.element(folded).toHaveAttribute("aria-expanded", "false");
+});
 
 it.each([
   { width: 390, height: 844 },
@@ -535,7 +508,10 @@ const twoFailed = [
   bug([tryOf(1, "failed", "09:48", "09:53"), tryOf(2, "failed", "09:53", "09:53")]),
 ];
 const twoFailedLines = ["Try 1, still there · 5 min", "Try 2, still there · under a minute"];
-const waits = ["Waiting for your answer", "Answer"];
+const waits = [
+  "Waiting for your answer: should the fixer try again, or the main agent take over?",
+  "Answer",
+];
 
 interface Case {
   readonly state: string;
@@ -564,7 +540,7 @@ const CASES: ReadonlyArray<Case> = [
   {
     state: "between two tries",
     loop: step({ faults: [bug([tryOf(1, "failed", "09:56", "09:58")])] }),
-    lines: [work, sentence, "Try 1, still there · 2 min", "The agent is working on it"],
+    lines: [work, sentence, "Try 1, still there · 2 min", "The fixer is working on it"],
   },
   {
     state: "one of two bugs fixed",
@@ -620,6 +596,68 @@ const CASES: ReadonlyArray<Case> = [
     lines: [work, sentence, ...twoFailedLines, ...waits],
   },
   {
+    state: "asks for one more file",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...askedNow, widenFiles: ["label.sh"] },
+    }),
+    inbox: inbox([
+      {
+        ...question,
+        options: [{ key: "widen", label: "Also let it change" }, ...question.options],
+        raisedAt: `${now}:00Z`,
+      },
+    ]),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "Waiting for your answer: may the fixer change another file the fix needs?",
+      "Answer",
+    ],
+  },
+  {
+    state: "asks for several files",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...askedNow, widenFiles: ["label.sh", "search.sh", "page.sh"] },
+    }),
+    inbox: inbox([
+      {
+        ...question,
+        options: [{ key: "widen", label: "Also let it change" }, ...question.options],
+        raisedAt: `${now}:00Z`,
+      },
+    ]),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "Waiting for your answer: may the fixer change 3 more files the fix needs?",
+      "Answer",
+    ],
+  },
+  {
+    state: "asks something the card has no words for",
+    loop: step({
+      state: "asked",
+      faults: twoFailed,
+      asked: { ...askedNow },
+    }),
+    inbox: inbox([
+      { ...question, options: [{ key: "drop", label: "Drop it" }], raisedAt: `${now}:00Z` },
+    ]),
+    lines: [
+      work,
+      sentence,
+      ...twoFailedLines,
+      "Waiting for your answer: what should happen next?",
+      "Answer",
+    ],
+  },
+  {
     state: "answered on Needs you, and not taken up yet",
     loop: step({ state: "asked", faults: twoFailed, asked: askedNow }),
     inbox: inbox([
@@ -633,8 +671,8 @@ const CASES: ReadonlyArray<Case> = [
       work,
       sentence,
       ...twoFailedLines,
-      "You chose: Let the agent fix it",
-      "The agent fixes it next",
+      "You chose: Let the main agent fix it",
+      "The main agent fixes it next",
     ],
   },
   {
@@ -645,7 +683,7 @@ const CASES: ReadonlyArray<Case> = [
       sentence,
       ...twoFailedLines,
       "You chose: Try once more",
-      "The agent tries again next",
+      "The fixer tries again next",
     ],
   },
   {
@@ -660,18 +698,18 @@ const CASES: ReadonlyArray<Case> = [
       sentence,
       ...twoFailedLines,
       "You chose: Also let it change label.sh, then try again",
-      "The agent tries again next",
+      "The fixer tries again next",
     ],
   },
   {
     state: "picked an answer this app does not know",
     loop: step({ state: "asked", faults: twoFailed, asked: answeredWith("another-choice") }),
-    lines: [work, sentence, ...twoFailedLines, "You answered", "The agent carries on next"],
+    lines: [work, sentence, ...twoFailedLines, "You answered", "The main agent carries on next"],
   },
   {
     state: "another agent chose once more",
     loop: step({ state: "asked", faults: twoFailed, asked: answeredWith("try-again", false) }),
-    lines: [work, sentence, ...twoFailedLines, "The agent tries again next"],
+    lines: [work, sentence, ...twoFailedLines, "The fixer tries again next"],
   },
   {
     state: "picked the agent",
@@ -680,8 +718,8 @@ const CASES: ReadonlyArray<Case> = [
       work,
       sentence,
       ...twoFailedLines,
-      "You chose: Let the agent fix it",
-      "The agent is fixing it",
+      "You chose: Let the main agent fix it",
+      "The main agent is fixing it",
     ],
   },
   {
@@ -701,7 +739,12 @@ const CASES: ReadonlyArray<Case> = [
   {
     state: "stopped",
     loop: step({ state: "stopped" }),
-    lines: [work, sentence, "Try 1, stopped", "The fix stopped. The agent has to start it again."],
+    lines: [
+      work,
+      sentence,
+      "Try 1, stopped",
+      "The fix stopped. The main agent has to start it again.",
+    ],
   },
   {
     state: "fixed, but checks failed",
@@ -716,7 +759,7 @@ const CASES: ReadonlyArray<Case> = [
       work,
       sentence,
       "Try 1, fixed · 2 min",
-      "Fixed, but the tests failed. The agent needs to look into it.",
+      "Fixed, but the tests failed. The main agent needs to look into it.",
     ],
   },
   {
@@ -731,7 +774,7 @@ const CASES: ReadonlyArray<Case> = [
       work,
       sentence,
       "Try 1, fixed · 2 min",
-      "Fixed, but the checks failed. The agent needs to look into it.",
+      "Fixed, but the checks failed. The main agent needs to look into it.",
     ],
   },
   {
@@ -784,7 +827,7 @@ it.each(CASES)("says, in order: $state", async ({ loop: value, lines, failedChec
     expect(last.startsWith(strong.textContent!)).toBe(true);
     expect(strong.closest("div")!.querySelector("[data-live] svg")).not.toBeNull();
   }
-  expect(region.innerText).not.toMatch(/fixer|main agent|coordinator|\brun\b/i);
+  expect(region.innerText).not.toMatch(/coordinator|\brun\b|\bthe agent\b/i);
   checkFits(screen);
 });
 
@@ -829,7 +872,7 @@ it("says in one line that the record cannot be read", async () => {
     </AppAtomRegistryProvider>,
   );
   expect((screen.container as HTMLElement).innerText.trim()).toBe(
-    "This run's progress can't be read.",
+    "This run's progress can't be read, so it isn't known whether the work goes on. Ask the main agent to check.",
   );
 });
 
@@ -937,7 +980,7 @@ const DISPATCH_WORDS = "its review has no answer: the reviewer settled as deadli
 
 it.each([
   ["review-timed-out", "The review ran out of time, so nothing was checked."],
-  ["work-cut-off", "The agent stopped before it finished."],
+  ["work-cut-off", "The fixer stopped before it finished."],
   ["unknown", "Something went wrong in this step, and its details could not be read."],
   [
     "a-kind-of-a-newer-server",
@@ -991,7 +1034,7 @@ it.each([
 
 it.each([
   ["try-again", "You chose: Try once more"],
-  ["take-over", "You chose: Let the agent fix it"],
+  ["take-over", "You chose: Let the main agent fix it"],
   ["widen", "You chose: Also let it change api/src/index.ts and web/src/index.ts, then try again"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
@@ -1070,7 +1113,7 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   } as const;
   await using screen = await render(card(old, true));
   const gateFailure = screen
-    .getByText("Fixed, but the checks failed. The agent needs to look into it.", {
+    .getByText("Fixed, but the checks failed. The main agent needs to look into it.", {
       exact: true,
     })
     .last();
@@ -1088,37 +1131,37 @@ it.each([
   {
     locale: "en",
     reason: "evidence:test-run, Unit",
-    status: "Fixed, but the tests failed. The agent needs to look into it.",
+    status: "Fixed, but the tests failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason:
       "private:check, Executor, Integration, evidence:design, Test review, Ownership, Contract, Review",
     status:
-      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the check that the code matches the plan, the code review, and another check failed. The agent needs to look into it.",
+      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the check that the code matches the plan, the code review, and another check failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "Precheck, Commit identity, test-policy, evidence:e2e, planted-bug, planted-bug-branch",
     status:
-      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The agent needs to look into it.",
+      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The main agent needs to look into it.",
   },
   {
     locale: "en",
     reason: "private:check, another:internal-check",
-    status: "Fixed, but a check failed. The agent needs to look into it.",
+    status: "Fixed, but a check failed. The main agent needs to look into it.",
   },
   {
     locale: "es",
     reason: "evidence:test-run, Unit, Design",
     status:
-      "Corregido, pero hubo fallos en las pruebas y la revisión de diseño. El agente debe revisar la causa.",
+      "Corregido, pero hubo fallos en las pruebas y la revisión de diseño. El agente principal debe revisar la causa.",
   },
   {
     locale: "pt-BR",
     reason: "Unit, Design",
     status:
-      "Corrigido, mas houve falhas nas verificações (os testes e a revisão do design). O agente precisa investigar a causa.",
+      "Corrigido, mas houve falhas nas verificações (os testes e a revisão do design). O agente principal precisa investigar a causa.",
   },
 ] as const)(
   "describes failed checks in plain language ($locale, $reason)",
@@ -1170,8 +1213,8 @@ it.each([
   [
     "sv",
     loop({ state: "stopped" }),
-    "Rättningen avbröts. Agenten måste starta den igen.",
-    "Rättningen avbröts. Agenten måste starta den igen.",
+    "Rättningen avbröts. Huvudagenten måste starta den igen.",
+    "Rättningen avbröts. Huvudagenten måste starta den igen.",
   ],
 ] as const)("states who did what in %s", async (locale, value, status, visible) => {
   using _view = setup();

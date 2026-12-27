@@ -76,7 +76,6 @@ export const THREAD_SHELL_WIRE_POLICY = {
   handedOffFrom: "keep",
   handedOffTo: "keep",
   handoffLeftOut: "keep",
-  driverFor: "keep",
   workflowRun: "keep",
   handoff: "keep",
   latestRunId: "null",

@@ -186,7 +186,6 @@ it.effect.each([
           }
         : {}),
       launchedFrom: { threadId: ThreadId.make("launching-thread") },
-      driverFor: { threadId: ThreadId.make("thread:planner"), title: "Plan" },
       handoff: {
         state: "departed",
         handoffId: "handoff:fork-source",
@@ -248,7 +247,6 @@ it.effect.each([
     assert.notProperty(result.targetThread, "handedOffFrom");
     assert.notProperty(result.targetThread, "handedOffTo");
     assert.isUndefined(result.targetThread.launchedFrom);
-    assert.notProperty(result.targetThread, "driverFor");
     assert.isUndefined(result.targetThread.handoff);
     assert.notProperty(result.targetThread, "openQuestions");
     assert.notProperty(result.targetThread, "questionAlertId");

@@ -318,7 +318,7 @@ export const DispatchFixTry = Schema.Struct({
 export type DispatchFixTry = typeof DispatchFixTry.Type;
 
 /** What a fault is about: a problem a reviewer wrote down, or why the loop had nothing to fix. */
-export const DISPATCH_FIX_FAULT_KINDS = [
+const DISPATCH_FIX_FAULT_KINDS = [
   "finding",
   "work-timed-out",
   "work-cut-off",

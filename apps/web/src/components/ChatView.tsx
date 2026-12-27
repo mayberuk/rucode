@@ -413,7 +413,6 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
-import { DriverPlanningLink } from "./chat/ThreadRelationshipsControl";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -5007,13 +5006,6 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        {activeThreadShell?.source.driverFor ? (
-          <DriverPlanningLink
-            environmentId={activeThread.environmentId}
-            planning={activeThreadShell.source.driverFor}
-            onOpen={onOpenRelatedThreadStable}
-          />
-        ) : null}
         {chatBody}
 
         {embedded ? null : (

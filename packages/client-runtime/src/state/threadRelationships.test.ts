@@ -2,8 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { presentThreadShell } from "./models.ts";
-import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
@@ -158,89 +156,6 @@ describe("thread relationships", () => {
       expect(graph.edges).toEqual([]);
     },
   );
-
-  it.each([
-    { spawned: false, scoped: true },
-    { spawned: true, scoped: true },
-    { spawned: false, scoped: false },
-  ])(
-    "lists a driver and its planning thread with shared lineage=$spawned, scoped=$scoped",
-    ({ spawned, scoped }) => {
-      const environmentId = EnvironmentId.make("local");
-      const planning = { ...v2ThreadShell, title: "Search page plan" };
-      const driverFor = { threadId: planning.id, title: planning.title };
-      const driver = {
-        ...v2ThreadShell,
-        id: ThreadId.make("search-driver"),
-        title: "Build Search page",
-        driverFor,
-        lineage: { ...v2ThreadShell.lineage, parentThreadId: spawned ? planning.id : null },
-        activityRunStatus: "running" as const,
-      };
-      const graph = deriveThreadRelationshipGraph({
-        threads: [planning, driver],
-        projection: null,
-        ...(scoped ? { environmentId } : {}),
-      });
-      const edge = {
-        sourceThreadId: planning.id,
-        targetThreadId: driver.id,
-        kind: "driver",
-        status: "running",
-      };
-      expect(presentThreadShell(environmentId, driver).driverFor).toStrictEqual(driverFor);
-      expect(graph.edges).toStrictEqual(spawned ? [{ ...edge, kind: "spawned" }, edge] : [edge]);
-      expect(immediateThreadRelationships(graph, driver.id)).toStrictEqual([
-        { threadId: planning.id, fromThreadId: driver.id, depth: 1, edge },
-      ]);
-      expect(immediateThreadRelationships(graph, planning.id)).toStrictEqual([
-        { threadId: driver.id, fromThreadId: planning.id, depth: 1, edge },
-      ]);
-      expect(isParentThreadRelationship({ ...edge, kind: "driver" }, driver.id)).toBe(false);
-    },
-  );
-
-  it("keeps the local link to a planning thread omitted from the shell", () => {
-    const environmentId = EnvironmentId.make("local");
-    const planningId = ThreadId.make("planning");
-    const driver = { ...v2ThreadShell, driverFor: { threadId: planningId, environmentId } };
-    const graph = deriveThreadRelationshipGraph({
-      threads: [driver],
-      projection: null,
-      environmentId,
-    });
-    expect(graph.edges).toStrictEqual([
-      { sourceThreadId: planningId, targetThreadId: driver.id, kind: "driver", status: "idle" },
-    ]);
-    expect(graph.nodes.get(planningId)).toStrictEqual({
-      threadId: planningId,
-      thread: null,
-      missing: true,
-    });
-  });
-
-  it("leaves a remote planning reference off the local graph even when its id is present", () => {
-    const environmentId = EnvironmentId.make("local");
-    const planning = v2ThreadShell;
-    const driver = {
-      ...v2ThreadShell,
-      id: ThreadId.make("driver"),
-      driverFor: { threadId: planning.id, environmentId: EnvironmentId.make("remote") },
-    };
-    const graph = deriveThreadRelationshipGraph({
-      threads: [planning, driver],
-      projection: null,
-      environmentId,
-    });
-    expect(graph.edges).toStrictEqual([]);
-  });
-
-  it("requires a loaded planning thread when the graph has no environment", () => {
-    const driver = { ...v2ThreadShell, driverFor: { threadId: ThreadId.make("planning") } };
-    expect(
-      deriveThreadRelationshipGraph({ threads: [driver], projection: null }).edges,
-    ).toStrictEqual([]);
-  });
 
   it.each([
     { lineage: { relationshipToParent: null }, forkedFromRun: false, kind: "spawned" },

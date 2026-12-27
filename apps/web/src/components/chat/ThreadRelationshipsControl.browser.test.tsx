@@ -11,7 +11,7 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { cdp, page } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -21,9 +21,6 @@ const state = vi.hoisted(() => ({
   relatedShells: [] as unknown[],
   remoteShells: new Map<string, { title: string; source?: OrchestrationV2ThreadShell }>(),
   connectedEnvironment: null as EnvironmentId | null,
-  savedOfflineEnvironment: null as EnvironmentId | null,
-  linkedEnvironments: new Map<EnvironmentId, string>(),
-  remoteDrivers: [] as { environmentId: EnvironmentId; id: ThreadId; title: string }[],
   family: null as OrchestrationV2ThreadFamily | null,
   familyQuery: {},
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
@@ -88,7 +85,6 @@ vi.mock(import("../../state/entities"), () => ({
       ? []
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useProjects: (() => []) as never,
-  useRemoteDriverShells: (() => state.remoteDrivers) as never,
   useHiddenThreadKeys: (() => state.hiddenKeys) as never,
   useAnyEnvironmentHiding: (() => false) as never,
   useThreadHasSubagents: (() => false) as never,
@@ -98,23 +94,14 @@ vi.mock(import("../../state/environments"), () => ({
   useEnvironments: (() => []) as never,
   usePrimaryEnvironment: (() => null) as never,
   useEnvironmentLabel: ((id: EnvironmentId | null) =>
-    id !== null && (id === state.connectedEnvironment || id === state.savedOfflineEnvironment)
-      ? "Linked machine"
-      : null) as never,
+    id !== null && id === state.connectedEnvironment ? "Linked machine" : null) as never,
   useEnvironmentConnected: ((id: EnvironmentId | null) =>
     id !== null && id === state.connectedEnvironment) as never,
   useEnvironmentProvidersIgnoringCheckedAt: () => state.providers,
 }));
-vi.mock(import("../../state/presentation"), async (original) => ({
-  ...(await original()),
-  useEnvironmentConnection: ((id: EnvironmentId | null) => ({
-    connection:
-      id !== null && id === state.savedOfflineEnvironment ? { phase: "disconnected" } : null,
-  })) as never,
-}));
 vi.mock(import("../../state/peerLinks"), () => ({
   peerLinkEnvironment: { readThread: {} } as never,
-  useLinkedEnvironments: (() => state.linkedEnvironments) as never,
+  useLinkedEnvironments: (() => new Map()) as never,
 }));
 vi.mock(import("../../lib/archivedThreadsState"), () => ({
   useArchivedThreadSnapshots: (() => ({
@@ -150,9 +137,6 @@ function setup() {
   state.relatedShells = [];
   state.remoteShells.clear();
   state.connectedEnvironment = null;
-  state.savedOfflineEnvironment = null;
-  state.linkedEnvironments.clear();
-  state.remoteDrivers = [];
   state.family = null;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
@@ -381,24 +365,10 @@ it.each([
       },
     },
   };
-  await using screen = await render(
-    <ToastProvider timeout={0}>
-      <ThreadRelationshipsPanel
-        environmentId={environmentId}
-        threadId={threadId}
-        showLineage
-        showSideChats={false}
-      />
-    </ToastProvider>,
-  );
+  await using screen = await renderLineage();
   const row = screen.getByRole("button", { name: /Stored remote title/ });
   await expect.element(row.getByText(label, { exact: true })).toBeVisible();
-  await row.click();
-  await expect
-    .element(
-      page.getByText("Connect to the linked environment to open this thread", { exact: true }),
-    )
-    .toBeVisible();
+  await expect.element(row).toHaveAttribute("aria-disabled", "true");
 });
 
 it("shows the stored destination title when a local handoff is omitted from the shell", async () => {
@@ -710,262 +680,4 @@ it("reads a coordinator once and does not pull the user back after they move on"
   reply.resolve(AsyncResult.success({ [coordinatorId]: "Ship the release" }));
   await reply.promise;
   expect(screen.router?.state.location.pathname).toBe("/environment/elsewhere");
-});
-
-const planningId = ThreadId.make("planning");
-const driverId = ThreadId.make("driver");
-const driverTitle = "Driving the ticket page update ".repeat(4).slice(0, 120);
-const remoteEnvironmentId = EnvironmentId.make("remote");
-
-function setupDriver(remote = false, connected = false) {
-  setup();
-  const fixture = makeThreadProjectionFixture();
-  const planning = {
-    ...fixture,
-    thread: {
-      ...fixture.thread,
-      id: planningId,
-      title: "Ticket page plan",
-      activityRunStatus: "completed" as const,
-      snoozedUntil: "2099-01-01T02:00:00Z",
-    },
-  };
-  const driver = {
-    ...fixture,
-    thread: {
-      ...fixture.thread,
-      id: driverId,
-      title: driverTitle,
-      driverFor: {
-        threadId: planningId,
-        title: planning.thread.title,
-        ...(remote ? { environmentId: remoteEnvironmentId } : {}),
-      },
-    },
-  };
-  state.connectedEnvironment = connected ? remoteEnvironmentId : null;
-  return { driver, planning };
-}
-
-async function driverViewport(width: number, height: number): Promise<AsyncDisposable> {
-  const previous = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(width, height);
-  return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
-}
-
-async function tapDriver(button: Element) {
-  const { x, y, width, height } = button.getBoundingClientRect();
-  const center = { x: x + width / 2, y: y + height / 2 };
-  expect(height).toBeGreaterThanOrEqual(44);
-  for (const offset of [-20, 20]) {
-    expect(button.contains(document.elementFromPoint(center.x, center.y + offset))).toBe(true);
-  }
-  const session = cdp();
-  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [center] });
-  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-}
-
-it.each([
-  { width: 390, height: 844, wraps: true },
-  { width: 1280, height: 800, wraps: false },
-])(
-  "displays the driver title correctly at $width pixels and opens it",
-  async ({ width, height, wraps }) => {
-    await using _viewport = await driverViewport(width, height);
-    const { driver, planning } = setupDriver();
-    state.projection = planning;
-    state.relatedShells = [driver.thread];
-    await using screen = await render(
-      <div className="w-70 max-w-full">
-        <ThreadRelationshipsPanel
-          environmentId={environmentId}
-          threadId={planningId}
-          showLineage
-          showSideChats={false}
-        />
-      </div>,
-      { router: "/environment/planning" },
-    );
-    const row = screen.getByRole("button", { name: /Driving the ticket page update/ });
-    await expect.element(row.getByText("Driver", { exact: true })).toBeVisible();
-    const title = row.getByText(driverTitle, { exact: true }).element() as HTMLElement;
-    expect(title.textContent).toBe(driverTitle);
-    expect(title.scrollWidth > title.clientWidth).toBe(!wraps);
-    expect(title.getBoundingClientRect().height > 16).toBe(wraps);
-    if (wraps) {
-      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
-      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(390);
-      await tapDriver(row.element());
-    } else {
-      await row.click();
-    }
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe("/environment/driver"),
-    );
-  },
-);
-
-it.each([
-  { name: "local", remote: false, connected: false, path: "/environment/planning" },
-  { name: "connected remote", remote: true, connected: true, path: "/remote/planning" },
-  { name: "disconnected remote", remote: true, connected: false, path: "/environment/driver" },
-])(
-  "opens or explains a $name planning thread from its driver",
-  async ({ remote, connected, path }) => {
-    await using _viewport = await driverViewport(390, 844);
-    const { driver, planning } = setupDriver(remote, connected);
-    state.projection = driver;
-    state.relatedShells = remote ? [] : [planning.thread];
-    state.titlesRead = vi.fn((input: unknown) => {
-      expect(input).toEqual({
-        environmentId: remoteEnvironmentId,
-        input: { threadIds: [planningId] },
-      });
-      return AsyncResult.success({ [planningId]: planning.thread.title });
-    });
-    await using screen = await render(
-      <ToastProvider timeout={0}>
-        <ThreadRelationshipsPanel
-          environmentId={environmentId}
-          threadId={driverId}
-          showLineage
-          showSideChats={false}
-        />
-      </ToastProvider>,
-      { router: "/environment/driver" },
-    );
-    const row = screen.getByRole("button", { name: /^Driver for Ticket page plan/ });
-    await expect
-      .element(row.getByText("Driver for Ticket page plan", { exact: true }))
-      .toBeVisible();
-    expect(row.getByText("Done", { exact: true }).elements()).toEqual([]);
-    await tapDriver(row.element());
-    if (remote && !connected) {
-      await expect
-        .element(
-          page.getByText("Connect to the linked environment to open this thread", { exact: true }),
-        )
-        .toBeVisible();
-      expect(state.titlesRead).not.toHaveBeenCalled();
-    }
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(path));
-    if (connected) expect(state.titlesRead).toHaveBeenCalledTimes(1);
-  },
-);
-
-it.each([true, false])(
-  "opens or explains a remote driver from its plan when connected is %s",
-  async (connected) => {
-    await using _viewport = await driverViewport(390, 844);
-    const { planning } = setupDriver(true, connected);
-    state.projection = planning;
-    state.remoteDrivers = [
-      { environmentId: remoteEnvironmentId, id: driverId, title: driverTitle },
-    ];
-    if (!connected) state.savedOfflineEnvironment = remoteEnvironmentId;
-    state.titlesRead = vi.fn((input: unknown) => {
-      expect(input).toEqual({
-        environmentId: remoteEnvironmentId,
-        input: { threadIds: [driverId] },
-      });
-      return AsyncResult.success({ [driverId]: driverTitle });
-    });
-    await using screen = await render(
-      <ToastProvider timeout={0}>
-        <ThreadRelationshipsPanel
-          environmentId={environmentId}
-          threadId={planningId}
-          showLineage
-          showSideChats={false}
-        />
-      </ToastProvider>,
-      { router: "/environment/planning" },
-    );
-    const row = screen.getByRole("button", { name: /Driving the ticket page update/ });
-    await expect.element(row.getByText("Driver", { exact: true })).toBeVisible();
-    await tapDriver(row.element());
-    if (connected) {
-      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/remote/driver"));
-      expect(state.titlesRead).toHaveBeenCalledTimes(1);
-    } else {
-      await expect
-        .element(
-          page.getByText("Connect to the linked environment to open this thread", { exact: true }),
-        )
-        .toBeVisible();
-      expect(screen.router?.state.location.pathname).toBe("/environment/planning");
-      expect(state.titlesRead).not.toHaveBeenCalled();
-    }
-  },
-);
-
-it("omits Lineage when its only relationship is a hidden remote driver", async () => {
-  const { planning } = setupDriver(true, true);
-  state.projection = planning;
-  state.remoteDrivers = [{ environmentId: remoteEnvironmentId, id: driverId, title: driverTitle }];
-  state.hiddenKeys = new Set([
-    threadKey({ environmentId: remoteEnvironmentId, threadId: driverId }),
-  ]);
-  await using screen = await render(
-    <ThreadRelationshipsPanel
-      environmentId={environmentId}
-      threadId={planningId}
-      showLineage
-      showSideChats={false}
-    />,
-  );
-  expect(screen.container.querySelector("[data-thread-relationships-panel]")).toBeNull();
-});
-
-it("opens a handoff through a peer link when the saved environment is disconnected", async () => {
-  const { planning } = setupDriver(true);
-  state.projection = {
-    ...planning,
-    thread: {
-      ...planning.thread,
-      handedOffTo: {
-        environmentId: remoteEnvironmentId,
-        threadId: driverId,
-        title: "Handoff destination",
-      },
-    },
-  };
-  state.savedOfflineEnvironment = remoteEnvironmentId;
-  state.linkedEnvironments.set(remoteEnvironmentId, "Linked machine");
-  state.titlesRead = vi.fn();
-  await using screen = await render(
-    <ToastProvider timeout={0}>
-      <ThreadRelationshipsPanel
-        environmentId={environmentId}
-        threadId={planningId}
-        showLineage
-        showSideChats={false}
-      />
-    </ToastProvider>,
-    { router: "/environment/planning" },
-  );
-  await screen.getByRole("button", { name: /Handoff destination/ }).click();
-  await vi.waitFor(() =>
-    expect(screen.router?.state.location.pathname).toBe("/linked/environment/remote/driver"),
-  );
-  expect(state.titlesRead).not.toHaveBeenCalled();
-});
-
-it.each([
-  ["de", "Ausführender Thread für Ticket page plan"],
-  ["zh", "“Ticket page plan”的执行线程"],
-] as const)("names the planner from its driver in %s", async (locale, name) => {
-  const { driver, planning } = setupDriver();
-  state.projection = driver;
-  state.relatedShells = [planning.thread];
-  await using screen = await render(
-    <ThreadRelationshipsPanel
-      environmentId={environmentId}
-      threadId={driverId}
-      showLineage
-      showSideChats={false}
-    />,
-    { locale },
-  );
-  await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
 });

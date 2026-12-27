@@ -941,10 +941,6 @@ it.effect(
         filed: true,
         notDoneReason: null,
       });
-      expect(defaulted.launched[0]?.driverFor).toEqual({
-        threadId: "thread:launcher",
-        title: "Plan the work",
-      });
       // Exactly one command: the launcher's spawn group is never joined or claimed.
       expect(defaulted.dispatched).toEqual([
         {
@@ -1058,6 +1054,35 @@ it.effect("retries a timed driver launch with one thread and the first time", ()
   }),
 );
 
+it.effect("does not call a later time passed when a launch without one is retried", () =>
+  Effect.gen(function* () {
+    const { projectId, built, call } = yield* clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      realLaunch: true,
+      launched: [],
+      callerThread: launcherThread,
+      coordinatorStore: true,
+    });
+    const launch = (driverDoneBy: string) =>
+      call("t3_thread_launch", {
+        title: "Driver",
+        projectId,
+        clientRequestId: "driver-retry-later",
+        modelSelection: launcherThread.modelSelection,
+        driverDoneBy,
+      });
+    yield* Effect.gen(function* () {
+      yield* launch("1970-01-01T00:00:00.000Z");
+      yield* TestClock.adjust("1 hour");
+      const repeated = (yield* launch(expectedTime)).at(-1)?.result;
+      expect(repeated).toHaveProperty(
+        "launchRecord.notDoneReason",
+        "This call repeated an earlier launch, whose record stays as it was.",
+      );
+    }).pipe(Effect.provideContext(built));
+  }),
+);
+
 it.effect.each([{ provider: "claudeAgent" }, { provider: "codex" }])(
   "a $provider driver for an approved plan records the time and joins the launcher's group",
   ({ provider }) =>
@@ -1079,10 +1104,6 @@ it.effect.each([{ provider: "claudeAgent" }, { provider: "codex" }])(
         { driverDoneBy },
       );
       expect(launch.launched).toHaveLength(1);
-      expect(launch.launched[0]?.driverFor).toEqual({
-        threadId: "thread:launcher",
-        title: "Plan the work",
-      });
       const recorded = {
         initiativeId: null,
         launcherThreadId: "thread:launcher",
@@ -1121,10 +1142,6 @@ it.effect.each(["1969-12-31T23:59:59.999Z", "1970-01-01T00:00:00.000Z"])(
         { driverDoneBy },
       );
       expect(launch.launched).toHaveLength(1);
-      expect(launch.launched[0]?.driverFor).toEqual({
-        threadId: "thread:launcher",
-        title: "Plan the work",
-      });
       const recorded = {
         initiativeId: null,
         launcherThreadId: "thread:launcher",
@@ -1352,7 +1369,6 @@ it.effect(
         {},
       );
       expect(plain.result).not.toHaveProperty("launchRecord");
-      expect(plain.launched[0]).not.toHaveProperty("driverFor");
       expect(plain.dispatched).toEqual([
         {
           type: "thread.group.set",
@@ -1466,11 +1482,6 @@ it.effect.each([
       );
       expect(launch.result?.launchRecord).toMatchObject({ launcherThreadId, recorded: true });
       expect(launch.fact).toMatchObject({ launcherThreadId });
-      if (senderThread === undefined) {
-        expect(launch.launched[0]).not.toHaveProperty("driverFor");
-      } else {
-        expect(launch.launched[0]?.driverFor).toEqual(senderThread);
-      }
     }),
 );
 
@@ -1551,10 +1562,6 @@ it.effect(
           initiative: { initiativeId: "rucode-small-fixes", launcherThreadId: unrelatedThread.id },
         },
       );
-      expect(launch.launched[0]?.driverFor).toEqual({
-        threadId: "thread:unrelated",
-        title: "Review the plan",
-      });
       expect(launch.launched[0]?.launchedFrom).toEqual({ threadId: "thread:launcher" });
       const recorded = {
         initiativeId: "rucode-small-fixes",
@@ -1607,32 +1614,33 @@ it.effect("a timed driver refuses a named launcher that the caller may not chang
   }),
 );
 
-it.effect("a timed launch from a linked machine keeps the remote planner's machine and title", () =>
-  Effect.gen(function* () {
-    const senderThread = {
-      environmentId: EnvironmentId.make("environment:origin"),
-      threadId: ThreadId.make("thread:origin-planner"),
-      title: "Remote plan",
-    };
-    const launch = yield* launchForInitiative(
-      { linked: true, senderThread, threadGroups: true, coordinatorStore: true },
-      { driverDoneBy: expectedTime },
-    );
-    expect(launch.launched).toHaveLength(1);
-    expect(launch.launched[0]?.driverFor).toEqual(senderThread);
-    expect(launch.result?.launchRecord).toEqual({
-      initiativeId: null,
-      groupId: null,
-      launcherThreadId: "thread:origin-planner",
-      orchestratorSession: null,
-      providerInstance: "claudeAgent",
-      doneBy: expectedTime,
-      recorded: true,
-      filed: false,
-      notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
-    });
-    expect(launch.dispatched).toEqual([]);
-  }),
+it.effect(
+  "a timed launch from a linked machine names the remote planner, which will not sleep here",
+  () =>
+    Effect.gen(function* () {
+      const senderThread = {
+        environmentId: EnvironmentId.make("environment:origin"),
+        threadId: ThreadId.make("thread:origin-planner"),
+        title: "Remote plan",
+      };
+      const launch = yield* launchForInitiative(
+        { linked: true, senderThread, threadGroups: true, coordinatorStore: true },
+        { driverDoneBy: expectedTime },
+      );
+      expect(launch.launched).toHaveLength(1);
+      expect(launch.result?.launchRecord).toEqual({
+        initiativeId: null,
+        groupId: null,
+        launcherThreadId: "thread:origin-planner",
+        orchestratorSession: null,
+        providerInstance: "claudeAgent",
+        doneBy: expectedTime,
+        recorded: true,
+        filed: false,
+        notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
+      });
+      expect(launch.dispatched).toEqual([]);
+    }),
 );
 
 it.effect("a timed launch explains when the named launcher is missing", () =>
@@ -1669,7 +1677,6 @@ it.effect("drops a linked sender's id that names a thread here it may not change
       { initiative: { initiativeId: "rucode" } },
     );
     expect(launch.launched).toHaveLength(1);
-    expect(launch.launched[0]).not.toHaveProperty("driverFor");
     expect(launch.fact).toMatchObject({ launcherThreadId: null });
   }),
 );
@@ -2407,4 +2414,21 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       expect(result.at(-1)?.result).toMatchObject({ id: projectId, autoPull: true });
     }),
   ),
+);
+
+it.effect("promises no sleep to a remote launcher when the time given has passed", () =>
+  Effect.gen(function* () {
+    const senderThread = {
+      environmentId: EnvironmentId.make("environment:origin"),
+      threadId: ThreadId.make("thread:origin-planner"),
+      title: "Remote plan",
+    };
+    const launch = yield* launchForInitiative(
+      { linked: true, senderThread, coordinatorStore: true },
+      { driverDoneBy: "1970-01-01T00:00:00.000Z" },
+    );
+    expect(launch.result?.launchRecord).toMatchObject({
+      notDoneReason: "The launching thread is not on this machine, so it will not sleep.",
+    });
+  }),
 );

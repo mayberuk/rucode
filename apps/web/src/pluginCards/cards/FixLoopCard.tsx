@@ -48,7 +48,7 @@ const TRY_PRESENTATION = {
 
 const PICK_LABELS = new Map<string, string>([
   ["try-again", msg("Try once more")],
-  ["take-over", msg("Let the agent fix it")],
+  ["take-over", msg("Let the main agent fix it")],
 ]);
 
 function pickLabel(
@@ -118,11 +118,11 @@ function failedCheckSummary(names: string, locale: string, resolve: MessageResol
 type DispatchFixFault = DispatchFixLoop["faults"][number];
 
 const NO_FINDING = {
-  "work-timed-out": msg("The agent ran out of time."),
-  "work-cut-off": msg("The agent stopped before it finished."),
-  "work-not-started": msg("The agent could not start."),
-  "work-spend-limit": msg("The agent reached its spending limit."),
-  "work-no-changes": msg("The agent finished without changing anything."),
+  "work-timed-out": msg("The fixer ran out of time."),
+  "work-cut-off": msg("The fixer stopped before it finished."),
+  "work-not-started": msg("The fixer could not start."),
+  "work-spend-limit": msg("The fixer reached its spending limit."),
+  "work-no-changes": msg("The fixer finished without changing anything."),
   "review-timed-out": msg("The review ran out of time, so nothing was checked."),
   "review-cut-off": msg("The review stopped before it finished, so nothing was checked."),
   "review-spend-limit": msg("The review reached its spending limit, so nothing was checked."),
@@ -158,6 +158,27 @@ const faultLine = (fault: DispatchFixFault, resolve: MessageResolver): string =>
 /** Agents write Markdown; the card shows their words as they are. */
 const plainText = (text: string) =>
   text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+
+/** The card names what is asked, so the person knows before opening it. */
+function questionLine({ loop, question }: FixLoopView, resolve: MessageResolver): string {
+  const keys = new Set(question?.options.map(({ key }) => key));
+  const count = loop.asked?.widenFiles?.length ?? 0;
+  if (keys.has("widen") && count > 0)
+    return resolve(
+      msg`${plural(
+        { count },
+        {
+          one: "Waiting for your answer: may the fixer change another file the fix needs?",
+          other: part`Waiting for your answer: may the fixer change ${{ count }} more files the fix needs?`,
+        },
+      )}`,
+    );
+  if (keys.has("try-again") && keys.has("take-over") && !keys.has("widen"))
+    return resolve(
+      msg("Waiting for your answer: should the fixer try again, or the main agent take over?"),
+    );
+  return resolve(msg("Waiting for your answer: what should happen next?"));
+}
 
 interface NowLine {
   readonly icon: LucideIcon;
@@ -195,31 +216,33 @@ function nowLine(
     case "working":
       return liveTries(view).length > 0
         ? null
-        : line(WrenchIcon, resolve(msg("The agent is working on it")));
+        : line(WrenchIcon, resolve(msg("The fixer is working on it")));
     case "needs-you":
-      return line(MessageSquareIcon, resolve(msg("Waiting for your answer")));
+      return line(MessageSquareIcon, questionLine(view, resolve));
     case "taken-over":
-      return line(WrenchIcon, resolve(msg("The agent is fixing it")));
+      return line(WrenchIcon, resolve(msg("The main agent is fixing it")));
     case "stopped":
       return line(
         CircleStopIcon,
-        resolve(msg("The fix stopped. The agent has to start it again.")),
+        resolve(msg("The fix stopped. The main agent has to start it again.")),
       );
     case "gate-failed": {
       const checks = failedChecks === null ? "" : failedCheckSummary(failedChecks, locale, resolve);
       return line(
         XIcon,
         checks === ""
-          ? resolve(msg("Fixed, but the checks failed. The agent needs to look into it."))
-          : resolve(msg`Fixed, but ${{ checks }} failed. The agent needs to look into it.`),
+          ? resolve(msg("Fixed, but the checks failed. The main agent needs to look into it."))
+          : resolve(msg`Fixed, but ${{ checks }} failed. The main agent needs to look into it.`),
       );
     }
     case "asked": {
       const choice = personPicked ?? loop.asked?.answer?.choice;
       if (choice === "try-again" || choice === "widen")
-        return line(WrenchIcon, resolve(msg("The agent tries again next")));
-      if (choice === "take-over") return line(WrenchIcon, resolve(msg("The agent fixes it next")));
-      if (choice !== undefined) return line(WrenchIcon, resolve(msg("The agent carries on next")));
+        return line(WrenchIcon, resolve(msg("The fixer tries again next")));
+      if (choice === "take-over")
+        return line(WrenchIcon, resolve(msg("The main agent fixes it next")));
+      if (choice !== undefined)
+        return line(WrenchIcon, resolve(msg("The main agent carries on next")));
       const startedAt = loop.asked?.at ?? loop.startedAt;
       return line(
         MessageSquareIcon,

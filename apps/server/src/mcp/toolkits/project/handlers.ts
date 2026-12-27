@@ -341,9 +341,9 @@ const launchesThread = McpToolAccess.startsThreads(
       const context = yield* readCaller();
       const { caller } = context;
       const isDriver = input.initiative !== undefined || input.driverDoneBy !== undefined;
-      const driverFor = isDriver
+      const launcherThreadId = isDriver
         ? yield* launcherFor(context, input.initiative?.launcherThreadId)
-        : undefined;
+        : null;
       if (input.reviewPullRequest !== undefined && !scope.capabilities.has("pull-requests")) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
@@ -708,7 +708,7 @@ const launchesThread = McpToolAccess.startsThreads(
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
-        ...(driverFor === undefined ? {} : { driverFor }),
+
         // A link's word for it, like `delegatedFrom`: nothing else may name a run.
         ...(linkOrigin === undefined || input.workflowRun === undefined
           ? {}
@@ -746,7 +746,7 @@ const launchesThread = McpToolAccess.startsThreads(
             threads: context.threads,
             thread,
             initiative: input.initiative,
-            launcherThreadId: driverFor?.threadId ?? null,
+            launcherThreadId,
             driverDoneBy: input.driverDoneBy,
             fresh,
           })

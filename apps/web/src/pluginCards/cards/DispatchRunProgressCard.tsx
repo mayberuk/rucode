@@ -205,7 +205,9 @@ export function DispatchRunProgressCard(
     props.card.data.reason === "dp reported no outcome" ? null : props.card.data.reason;
   if (unreadable === true)
     return (
-      <p className="text-muted-foreground text-sm">{gt`This run's progress can't be read.`}</p>
+      <p className="text-muted-foreground text-sm">
+        {gt`This run's progress can't be read, so it isn't known whether the work goes on. Ask the main agent to check.`}
+      </p>
     );
   return loop === undefined ? (
     <RunProgressCard {...props} />

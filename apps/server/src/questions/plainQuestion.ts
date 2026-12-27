@@ -40,7 +40,7 @@ const FIX_LOOP =
 
 const FIX_LOOP_EFFECTS: Readonly<Record<string, string>> = {
   "try-again": "The fixer gets one more go at it.",
-  "take-over": "The fixer stops, and the agent running the whole job fixes it.",
+  "take-over": "The fixer stops, and the main agent fixes it.",
   widen: "The fixer may edit that too, and gets one more go.",
 };
 
