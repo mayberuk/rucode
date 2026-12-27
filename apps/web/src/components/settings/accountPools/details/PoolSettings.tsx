@@ -254,6 +254,10 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
   const move = (from: number, to: number) => reorder(pool, from, to, onEdit);
   const poolId = pool.id;
   const rival = model.pools.some((p) => p.provider === pool.provider && p.id !== poolId);
+  const heir = model.pools.some(
+    (p) =>
+      p.provider === pool.provider && p.id !== poolId && p.settings.owner === pool.settings.owner,
+  );
   const available = model.accounts.filter(
     (a) => a.provider === pool.provider && !pool.rows.some((row) => row.accountKey === a.key),
   );
@@ -365,13 +369,13 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
         <Button
           size="sm-touch"
           variant="ghost"
-          disabled={disabled || !rival}
+          disabled={disabled || !heir}
           onClick={() => display.openDialog({ kind: "delete", poolId })}
         >
           <Trash2Icon />
           {m(copy.poolDetails.deletePool)}
         </Button>
-        {!rival && (
+        {!heir && (
           <p className="text-xs text-foreground/80">{m(copy.poolDetails.lastProviderPool)}</p>
         )}
       </section>

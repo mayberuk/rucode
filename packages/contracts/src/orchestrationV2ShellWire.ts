@@ -131,6 +131,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   toolOverrides: "keep",
   accountMode: "keep",
   accountChoice: "keep",
+  accountChoiceAt: "keep",
   accountPool: "keep",
   acceptedCrossings: "keep",
   accountWait: "keep",

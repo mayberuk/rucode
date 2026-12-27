@@ -521,7 +521,7 @@ export function useComposerAccounts(options: {
     parentPoolId: null,
     backgroundWork: backgroundWorkHoldsCompletion(shell?.pendingBackgroundTasks ?? []),
     midTurnLimit: null,
-    choiceMadeAt: shell ? null : now,
+    choiceMadeAt: shell ? (shell.accountChoiceAt ?? null) : now,
   };
   const input: ComposerAccount["input"] = { ...facts, state, draft: !shell };
   const onChange = async (update: DraftAccount) => {

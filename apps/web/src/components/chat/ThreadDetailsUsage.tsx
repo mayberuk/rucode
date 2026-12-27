@@ -681,7 +681,7 @@ function ThreadDetailsAccountRows({
         : null,
       backgroundWork: (thread.pendingBackgroundTasks?.length ?? 0) > 0,
       midTurnLimit: null,
-      choiceMadeAt: null,
+      choiceMadeAt: thread.accountChoiceAt ?? null,
       now: DateTime.makeUnsafe(now),
       signIns,
       readings,

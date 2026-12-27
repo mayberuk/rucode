@@ -306,17 +306,10 @@ export function applyPoolEdit(
         !replacement ||
         replacement === pool ||
         replacement.existence.removed ||
-        replacement.provider !== pool.provider
+        replacement.provider !== pool.provider ||
+        replacement.settings.owner !== owner
       ) {
         return refuse("replacementRequired");
-      }
-      if (
-        owner &&
-        replacement.settings.owner &&
-        owner !== replacement.settings.owner &&
-        !edit.crossingAccepted
-      ) {
-        return refuse("crossingNotAccepted");
       }
       const existence = {
         ...pool.existence,

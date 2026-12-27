@@ -557,12 +557,27 @@ it.each([false, true])(
 );
 
 it.each([false, true])(
-  "requires a same-provider replacement, counts what moves, and warns before crossing (phone %s)",
+  "requires a replacement of the same provider and owner and counts what moves (phone %s)",
   async (narrow) => {
     await page.viewport(1280, 800);
     await using _phone = narrow ? await phone() : null;
     const edit = vi.fn();
-    await using screen = await render(<Harness onEdit={edit} />);
+    const samePersonal = {
+      ...book,
+      pools: book.pools.map((row) =>
+        row.id === team ? { ...row, settings: { ...row.settings, owner: "personal" } } : row,
+      ),
+    };
+    const model = accountPoolPageModel({
+      ...input,
+      sync: syncPoolBooks(
+        [laptop, studio].map((environmentId) => ({
+          environmentId,
+          snapshot: { state: "ready", book: samePersonal, conversion: null },
+        })),
+      ),
+    });
+    await using screen = await render(<Harness model={model} onEdit={edit} />);
     await button("Personal").click();
     await button("Delete pool").click();
     await expect
@@ -583,7 +598,6 @@ it.each([false, true])(
         .map((item) => item.element().textContent),
     ).toEqual(["Work"]);
     await page.getByRole("option", { name: "Work" }).click();
-    await expect.element(dialog().getByText(warning)).toBeVisible();
     expect(edit.mock.calls).toEqual([]);
     fits(submit.element());
     const cancel = dialog().getByRole("button", { name: "Cancel" });
@@ -591,15 +605,15 @@ it.each([false, true])(
     fits(cancel.element());
     await submit.click();
     expect(edit.mock.calls).toEqual([
-      [{ _tag: "deletePool", poolId: personal, replacementPoolId: team, crossingAccepted: true }],
+      [{ _tag: "deletePool", poolId: personal, replacementPoolId: team }],
     ]);
     expect(screen.container.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 );
 
-it("explains why a sole provider pool cannot be deleted", async () => {
+it.each([tools, personal])("explains why %s has no pool to replace it", async (poolId) => {
   await page.viewport(1280, 800);
-  await using screen = await render(<Harness initial={{ _tag: "pool", poolId: tools }} />);
+  await using screen = await render(<Harness initial={{ _tag: "pool", poolId }} />);
   await expect.element(button("Delete pool")).toBeDisabled();
   await expect
     .element(

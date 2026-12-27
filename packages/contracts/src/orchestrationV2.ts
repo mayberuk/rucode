@@ -3076,6 +3076,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   accountMode: Schema.optional(ThreadAccountMode),
   accountChoice: Schema.optional(ThreadAccountChoice),
+  /** When a picked account was chosen: a removal from the pool older than this does not end it. */
+  accountChoiceAt: Schema.optional(Schema.DateTimeUtc),
   accountPool: Schema.optional(ThreadPoolChoice),
   acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptance)),
   accountWait: Schema.optional(AccountRunWait),
@@ -3179,6 +3181,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
   accountMode: OrchestrationV2ThreadShell.fields.accountMode,
   accountChoice: OrchestrationV2ThreadShell.fields.accountChoice,
+  accountChoiceAt: OrchestrationV2ThreadShell.fields.accountChoiceAt,
   accountPool: OrchestrationV2ThreadShell.fields.accountPool,
   acceptedCrossings: OrchestrationV2ThreadShell.fields.acceptedCrossings,
   accountWait: OrchestrationV2ThreadShell.fields.accountWait,

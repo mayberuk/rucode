@@ -471,8 +471,10 @@ const make = Effect.gen(function* () {
     const { book } = snapshot;
     const { primary } = binding(snapshot, modelSelection.instanceId);
     const resolve = poolResolver(book);
-    const source = thread?.accountPool ? resolve(thread.accountPool.poolId) : primary;
-    const pool = poolId ? resolve(poolId) : source;
+    const recorded = thread?.accountPool?.poolId;
+    // Not resolved: a yes is owed against the owner the thread had, even after its pool is replaced.
+    const source = recorded ? book.pools.find((row) => row.id === recorded) : primary;
+    const pool = poolId ? resolve(poolId) : source && resolve(source.id);
     const reject = new AccountPoolError({
       reason: "crossingNotAccepted",
       message: "crossingNotAccepted",

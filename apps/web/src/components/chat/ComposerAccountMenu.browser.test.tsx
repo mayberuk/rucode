@@ -704,12 +704,13 @@ const connectedWith = (shown: AccountPoolBook, signIns: ReadonlyArray<AccountSig
 it("keeps a former pool member picked again after its removal", async () => {
   await page.viewport(1080, 844);
   // The server dates the pick by its command, so a removal older than the pick does not end it.
+  const shell = { ...pickedShell, accountChoiceAt: DateTime.makeUnsafe(10) };
   const removed = {
     ...member(spare),
     existence: { removed: true, crossingAcceptedAt: null, stamp: { by: environmentId, at: 5 } },
   };
   connectedWith({ ...book, memberships: [member(home), removed] }, [signIn(home), signIn(spare)]);
-  await using _screen = await renderShellMenu();
+  await using _screen = await renderShellMenu(shell);
   await button(/Choose account/).click();
   await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
   await expect.element(button("Automatic")).toHaveAttribute("aria-pressed", "false");

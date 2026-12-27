@@ -267,8 +267,7 @@ function membershipAccepted(book: AccountPoolBook, row: PoolBookMembership, pool
   const account = accountOf(book, row.accountKey);
   if (!accepted && source?.settings.owner !== account?.owner) return false;
 
-  // membershipRows already resolved this path. Deletion asks about owner changes only
-  // between two owned pools, so an ownerless step cannot establish consent.
+  // membershipRows already resolved this path. An ownerless step cannot establish consent.
   while (source && source.id !== pool.id) {
     if (source.settings.owner === null) return false;
     const next = source.existence.replacedBy;

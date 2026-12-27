@@ -23,7 +23,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { applyPoolEdit } from "@t3tools/shared/accountPoolBook";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -1009,18 +1009,18 @@ it.effect("an agent cannot move a deleted pool's thread to another owner's pool"
       // Either personal copy; which one the pool picked is not what is under test.
       const personal = created!.providerInstanceId;
       expect([primaryId, copyId]).toContain(personal);
-      const deleted = applyPoolEdit(
-        live.book,
-        {
-          _tag: "deletePool",
-          poolId,
-          replacementPoolId: workCodex.poolId,
-          crossingAccepted: true,
-        },
-        { environmentId, now: 1, person: true },
-      );
-      if ("_tag" in deleted) return yield* Effect.die(deleted);
-      live.book = deleted;
+      // Written by hand: only sync can replace a pool with one of another owner.
+      live.book = {
+        ...live.book,
+        pools: live.book.pools.map((pool) =>
+          pool.id === poolId
+            ? {
+                ...pool,
+                existence: { ...pool.existence, removed: true, replacedBy: workCodex.poolId },
+              }
+            : pool,
+        ),
+      };
       const send = (id: string) =>
         threads.dispatch({
           type: "message.dispatch",

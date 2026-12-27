@@ -121,7 +121,6 @@ export const AccountPoolEdit = Schema.Union([
   Schema.TaggedStruct("deletePool", {
     poolId: AccountPoolKey,
     replacementPoolId: Schema.optionalKey(Schema.NullOr(AccountPoolKey)),
-    crossingAccepted: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct("addMember", {
     ...member,

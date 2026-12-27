@@ -178,13 +178,13 @@ function DeletePoolDialog({
   const [id, setId] = useState<AccountPoolKey | null>(null);
   const { model, poolLabel } = display;
   const options = model.pools.filter(
-    (other) => other.provider === pool.provider && other.id !== pool.id,
+    (other) =>
+      other.provider === pool.provider &&
+      other.id !== pool.id &&
+      other.settings.owner === pool.settings.owner,
   );
   const replacement = options.find((other) => other.id === id);
   const { threads, projects, machines } = display.poolImpact(pool.id);
-  const owner = pool.settings.owner;
-  const to = replacement?.settings.owner ?? null;
-  const owned = replacement?.rows.filter(({ account }) => account.owner === to);
   return (
     <Confirmation
       destructive
@@ -198,7 +198,6 @@ function DeletePoolDialog({
             _tag: "deletePool",
             poolId: pool.id,
             replacementPoolId: replacement.id,
-            crossingAccepted: !!owner && !!to && owner !== to,
           });
       }}
     >
@@ -210,16 +209,6 @@ function DeletePoolDialog({
         disabled={disabled}
         onChange={setId}
       />
-      {replacement && (
-        <Warning
-          from={to}
-          to={owner}
-          account={
-            owned?.length === 1 ? display.accountLabel(owned[0]!.account) : poolLabel(replacement)
-          }
-          pool={poolLabel(pool)}
-        />
-      )}
     </Confirmation>
   );
 }

@@ -14383,7 +14383,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        shells.push(shellFromState({ state, visibleItemCount }));
+        const accountChoiceAt = yield* getAccountChoiceTime(state.thread);
+        shells.push({
+          ...shellFromState({ state, visibleItemCount }),
+          ...(accountChoiceAt && { accountChoiceAt }),
+        });
       }
       return shells;
     });

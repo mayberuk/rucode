@@ -58,7 +58,6 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { applyPoolEdit } from "@t3tools/shared/accountPoolBook";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1797,17 +1796,15 @@ it.effect(
 
         yield* change(company);
         const companySession = yield* manager.open(input);
-        const afterDeletion = applyPoolEdit(
-          book,
-          {
-            _tag: "deletePool",
-            poolId: company,
-            replacementPoolId: personal,
-            crossingAccepted: true,
-          },
-          { environmentId, now: 1, person: true },
-        );
-        if ("_tag" in afterDeletion) return yield* afterDeletion;
+        // Written by hand: only sync can replace a pool with one of another owner.
+        const afterDeletion = {
+          ...book,
+          pools: book.pools.map((pool) =>
+            pool.id === company
+              ? { ...pool, existence: { ...pool.existence, removed: true, replacedBy: personal } }
+              : pool,
+          ),
+        };
         slot.current = { environmentId, book: Effect.succeed(afterDeletion), memory };
         const reopened = yield* manager.open(input);
         assert.notStrictEqual(reopened, companySession);

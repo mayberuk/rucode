@@ -181,11 +181,8 @@ describe("pool book merge", () => {
   });
 
   it("retains account and pool tombstones across newer settings and moves both defaults", () => {
-    const deleted = edit(
-      edit(book, { _tag: "removeAccount", accountKey: main }),
-      { ...drop, crossingAccepted: true },
-      11,
-    );
+    const sameOwner = { ...book, pools: [pool, { ...pool, id: work }, book.pools[2]!] };
+    const deleted = edit(edit(sameOwner, { _tag: "removeAccount", accountKey: main }), drop, 11);
     const stale = edit(
       edit(book, update, 90, c),
       { _tag: "renamePool", poolId: home, name: "New" },
@@ -427,7 +424,6 @@ describe("pool edits", () => {
       input: { ...book, accounts: [{ ...account, key: company, owner: "org:other" }] },
       reason: "crossingNotAccepted",
     },
-    { name: "replacement crosses owners", change: drop, reason: "crossingNotAccepted" },
     {
       name: "no replacement",
       change: { _tag: "deletePool", poolId: home },
@@ -448,7 +444,7 @@ describe("pool edits", () => {
       change: drop,
       input: {
         ...book,
-        pools: [pool, { ...office, existence: { ...office.existence, removed: true } }],
+        pools: [pool, { ...pool, id: work, existence: { ...pool.existence, removed: true } }],
       },
       reason: "replacementRequired",
     },
@@ -502,6 +498,22 @@ describe("pool edits", () => {
     const result = applyPoolEdit(input ?? book, change, { ...context, person });
     expect(result).toBeInstanceOf(AccountPoolError);
     expect(result).toMatchObject({ reason });
+  });
+
+  it.each([
+    { from: "personal", to: "org:team" },
+    { from: "personal", to: null },
+    { from: null, to: "personal" },
+  ])("replaces a $from pool only with one of the same owner, not $to", ({ from, to }) => {
+    const owned = (owner: string | null) => ({ ...pool, settings: { ...pool.settings, owner } });
+    const replacedBy = (owner: string | null) =>
+      applyPoolEdit(
+        { ...book, pools: [owned(from), { ...owned(owner), id: work }] },
+        drop,
+        context,
+      );
+    expect(replacedBy(to)).toMatchObject({ reason: "replacementRequired" });
+    expect(replacedBy(from)).toHaveProperty("pools.0.existence.replacedBy", work);
   });
 
   it("creates a pool, takes its first owner's identity and changes only the selected machine default", () => {

@@ -94,7 +94,7 @@ describe("account pool storage", () => {
     { _tag: "renamePool", poolId: "p", name: "Other" },
     { _tag: "setPoolSwitch", poolId: "p", switchAutomatically: false },
     { _tag: "setPoolKeep", poolId: "p", keep },
-    { _tag: "deletePool", poolId: "p", replacementPoolId: "q", crossingAccepted: true },
+    { _tag: "deletePool", poolId: "p", replacementPoolId: "q" },
     { _tag: "addMember", ...member, backup: true, keep, crossingAccepted: true },
     { _tag: "removeMember", ...member },
     { _tag: "setMemberBackup", ...member, backup: false },
