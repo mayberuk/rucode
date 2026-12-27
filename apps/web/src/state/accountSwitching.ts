@@ -1,4 +1,5 @@
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import {
   type AtomCommandResult,
   isAtomCommandOutcomeUnknown,
@@ -29,6 +30,7 @@ import {
   AuthDiagnosticsReadScope,
   EnvironmentId,
   isJarvisThread,
+  type AccountSignIn,
   type AccountSwitchingSettings,
   type AccountPoolBook,
   type AccountPoolKey,
@@ -404,7 +406,7 @@ export function useComposerAccounts(options: {
     (machine) => machine.environmentId === environmentId,
   )?.snapshot;
   const local = load.snapshots.find((row) => row.environmentId === environmentId);
-  const source = typeof snapshot === "object" ? snapshot.book : pools.book;
+  const source = environmentPoolBook(pools, environmentId);
   const offline =
     snapshot === "offline" ||
     (snapshot === "loading" && !!shell && !local && !load.loading.includes(environmentId));
@@ -422,18 +424,6 @@ export function useComposerAccounts(options: {
     pending: boolean;
     error: string | null;
   } | null>(null);
-  const [kept, setKept] = useState<{
-    threadKey: string;
-    input: PoolTurnInput;
-    source: typeof source;
-    asOf: typeof usage.asOf;
-  } | null>(null);
-  const previous =
-    kept?.threadKey === threadKey &&
-    kept.input.environmentId === environmentId &&
-    kept.input.provider === provider
-      ? kept.input
-      : null;
   if (
     !active ||
     snapshot === "olderVersion" ||
@@ -448,22 +438,22 @@ export function useComposerAccounts(options: {
     usage.failedEnvironments.includes(environmentId)
       ? "failed"
       : !source ||
-          !local ||
-          typeof snapshot !== "object" ||
-          snapshot.state === "converting" ||
-          (usage.pending && !usage.value)
+          (!offline &&
+            (!local ||
+              typeof snapshot !== "object" ||
+              snapshot.state === "converting" ||
+              (usage.pending && !usage.value)))
         ? "loading"
         : "ready";
-  const raw = source ?? previous?.book ?? emptyPoolBook();
+  const raw = source ?? emptyPoolBook();
   const book = {
     ...raw,
     accounts: raw.accounts.map((row) => {
       if (row.settings.name) return row;
       const known = fleet.accounts.find((entry) => entry.key === row.key);
-      const name = known
-        ? accountDisplayLabel(known, fleet, m)
-        : previous?.book.accounts.find((entry) => entry.key === row.key)?.settings.name;
-      return name ? { ...row, settings: { ...row.settings, name } } : row;
+      return known
+        ? { ...row, settings: { ...row.settings, name: accountDisplayLabel(known, fleet, m) } }
+        : row;
     }),
   };
   const instance = book.instances.find(
@@ -474,8 +464,26 @@ export function useComposerAccounts(options: {
       (row) => row.instanceId === (instance?.sharesLoginOf ?? shell?.providerInstanceId),
     )?.accountKey ??
     instance?.accountKey ??
-    previous?.currentAccountKey ??
     null;
+  // Nobody can say who is signed in on an offline machine, so it goes by the accounts it last listed.
+  const signIns: ReadonlyArray<AccountSignIn> = !offline
+    ? (local?.signIns ?? [])
+    : book.instances.flatMap(({ environmentId: machine, instanceId, accountKey }) =>
+        machine === environmentId && accountKey
+          ? {
+              instanceId,
+              accountKey,
+              observedAccountKey: accountKey,
+              origin: "addAccount",
+              status: "signedIn",
+              mismatchKind: null,
+              loginExpiresAt: null,
+              boundaryOverride: false,
+              eligibleForAutomatic: true,
+              checkedAt: null,
+            }
+          : [],
+      );
   const draft = draftAccountFor(draftLaunchAccount(options.draft), book, provider);
   const thread = shell ?? {
     accountChoice: draft.choice,
@@ -502,8 +510,8 @@ export function useComposerAccounts(options: {
     model,
     thread,
     currentAccountKey: shell ? key : null,
-    signIns: local?.signIns ?? [],
-    readings,
+    signIns,
+    readings: offline ? [] : readings,
     turnedOff,
     withoutModel: missingModelInstances(entries, model),
     withoutMemory: new Set(),
@@ -515,21 +523,7 @@ export function useComposerAccounts(options: {
     midTurnLimit: null,
     choiceMadeAt: shell ? null : now,
   };
-  if (
-    state === "ready" &&
-    (!previous ||
-      kept?.source !== source ||
-      previous.currentAccountKey !== key ||
-      previous.model !== model ||
-      kept?.asOf !== usage.asOf ||
-      previous.signIns !== facts.signIns)
-  ) {
-    setKept({ threadKey, input: facts, source, asOf: usage.asOf });
-  }
-  const input: ComposerAccount["input"] =
-    offline && previous
-      ? { ...previous, thread, draft: !shell }
-      : { ...facts, thread, state, draft: !shell };
+  const input: ComposerAccount["input"] = { ...facts, state, draft: !shell };
   const onChange = async (update: DraftAccount) => {
     if (offline || !options.canOperate) return;
     if (!shell) {
@@ -552,7 +546,6 @@ export function useComposerAccounts(options: {
       offline ||
       !options.canOperate ||
       snapshot === "failed" ||
-      (typeof snapshot === "object" && snapshot.state === "readOnly") ||
       (save?.threadKey === threadKey && save.pending),
     error: save?.threadKey === threadKey ? save.error : null,
     onChange,

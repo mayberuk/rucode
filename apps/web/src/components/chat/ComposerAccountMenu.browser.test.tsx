@@ -13,6 +13,8 @@ import {
 } from "@t3tools/contracts";
 import "~/index.css";
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
+import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { PoolTurnInput } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { it, expect, onTestFinished, vi } from "vite-plus/test";
@@ -591,6 +593,107 @@ it("lets a local move pick the previous account or pin the destination", async (
   ]);
 });
 
+/** One machine, fed into the atoms the account hooks read. */
+function mockMachine(
+  phase: "connected" | "offline",
+  fleet: object,
+  signIns: ReadonlyArray<AccountSignIn>,
+) {
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(environmentPresentations.presentationsAtom, "read").mockReturnValue(
+    new Map([
+      [
+        environmentId,
+        {
+          entry: {
+            enabled: true,
+            target: { _tag: "PrimaryConnectionTarget", label: "Laptop", httpBaseUrl: "" },
+          },
+          connection: { phase },
+        },
+      ],
+    ]) as never,
+  );
+  vi.spyOn(accountEnvironment, "snapshot").mockReturnValue(
+    Atom.make(
+      AsyncResult.success({ environmentId, accounts: [], pools: [], signIns, machineScope: "any" }),
+    ) as never,
+  );
+  vi.spyOn(accountPools.fleetAtom, "read").mockReturnValue(fleet as never);
+}
+
+const pickedShell = {
+  source: {},
+  providerInstanceId: instance(spare),
+  accountChoice: picked,
+  accountPool: { poolId, from: "thread" },
+  pendingBackgroundTasks: [],
+  latestRun: null,
+} as unknown as EnvironmentThreadShell;
+function ShellMenu() {
+  const account = useComposerAccounts({
+    ref: { environmentId, threadId },
+    threadKey: threadId,
+    draftId: null,
+    draft: null,
+    shell: pickedShell,
+    provider: "claudeAgent",
+    entries: [],
+    model: null,
+    projectPools: undefined,
+    canOperate: true,
+    onManage: () => {},
+    onSettings: () => {},
+    onChooseModel: () => {},
+  });
+  return account ? <ComposerAccountMenu account={account} /> : null;
+}
+const renderShellMenu = () =>
+  render(
+    <RegistryContext value={AtomRegistry.make()}>
+      <ShellMenu />
+    </RegistryContext>,
+  );
+
+it("shows an unopened thread's saved pick from the offline machine's last pool book", async () => {
+  await page.viewport(1080, 844);
+  const lastBook: AccountPoolBook = {
+    ...book,
+    instances: [home, spare, work].map((key) => ({
+      environmentId,
+      instanceId: instance(key),
+      accountKey: key,
+      poolId,
+      sharesLoginOf: null,
+      stamp,
+    })),
+  };
+  mockMachine("offline", syncPoolBooks([{ environmentId, snapshot: "offline", lastBook }]), []);
+  await using _screen = await renderShellMenu();
+  await button(/Choose account.*Spare/).click();
+  await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
+  await expect.element(button("Automatic")).toHaveAttribute("aria-pressed", "false");
+  await expect.element(button("Automatic")).toBeDisabled();
+  await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeDisabled();
+  await expect.element(button("Sign in")).not.toBeInTheDocument();
+});
+
+it("still lets a thread be moved and pinned while the pool book is read-only", async () => {
+  await page.viewport(1080, 844);
+  mockMachine(
+    "connected",
+    { book, knownBook: book, machines: [{ environmentId, snapshot: { state: "readOnly", book } }] },
+    [signIn(home), signIn(spare)],
+  );
+  await using _screen = await renderShellMenu();
+  await button(/Choose account/).click();
+  await expect.element(button("Automatic")).toBeEnabled();
+  await expect.element(button(/^Home/)).toBeEnabled();
+  await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeEnabled();
+});
+
 const draftId = DraftId.make("menu-draft");
 function DraftMenu({
   provider,
@@ -654,33 +757,11 @@ it("launches a draft with both yeses, and with none of another provider's choice
     ],
   };
   const signIns = [home, spare, work, codex, codexSpare].map((key) => signIn(key));
-  // One connected machine, fed into the atoms the account hooks read.
-  onTestFinished(() => {
-    vi.restoreAllMocks();
-  });
-  vi.spyOn(environmentPresentations.presentationsAtom, "read").mockReturnValue(
-    new Map([
-      [
-        environmentId,
-        {
-          entry: {
-            enabled: true,
-            target: { _tag: "PrimaryConnectionTarget", label: "Laptop", httpBaseUrl: "" },
-          },
-          connection: { phase: "connected" },
-        },
-      ],
-    ]) as never,
+  mockMachine(
+    "connected",
+    { book: full, knownBook: full, machines: [{ environmentId, snapshot: { book: full } }] },
+    signIns,
   );
-  vi.spyOn(accountEnvironment, "snapshot").mockReturnValue(
-    Atom.make(
-      AsyncResult.success({ environmentId, accounts: [], pools: [], signIns, machineScope: "any" }),
-    ) as never,
-  );
-  vi.spyOn(accountPools.fleetAtom, "read").mockReturnValue({
-    book: full,
-    machines: [{ environmentId, snapshot: { book: full } }],
-  } as never);
   const registry = AtomRegistry.make();
   useComposerDraftStore
     .getState()
