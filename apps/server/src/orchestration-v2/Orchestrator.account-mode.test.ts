@@ -333,15 +333,23 @@ const send = {
   creationSource: "web",
 } as const;
 
+const unexpectedPlannerCall = () => Effect.die("Unexpected account planning operation");
+const unusedPlanner = {
+  planThreadCreate: unexpectedPlannerCall,
+  planTurnStart: unexpectedPlannerCall,
+  validateAccountMode: unexpectedPlannerCall,
+} satisfies AccountTurnPlanner["Service"];
+
 it.effect.each([
   { name: "pick", choice: picked, mode: automatic },
   { name: "pin", choice: pinnedToSpare, mode: pinnedToSpare },
 ])(
-  "stores a $name and crossing together, then keeps only a pin on a pool change",
+  "stores a $name and crossing together, then only a pin refuses a pool change",
   ({ choice, mode }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* orchestrator.dispatch({ ...create(), poolId: AccountPoolKey.make("pool:old") });
+      const oldPoolId = AccountPoolKey.make("pool:old");
+      yield* orchestrator.dispatch({ ...create(), poolId: oldPoolId });
       yield* TestClock.setTime(1000);
       const result = yield* orchestrator.dispatch({ ...setChoice, choice, crossings: [crossing] });
       const accepted = [{ ...crossing, at: DateTime.makeUnsafe(1000) }];
@@ -358,11 +366,28 @@ it.effect.each([
         assert.deepEqual(thread?.accountPool, { poolId: "pool:old", from: "thread" });
         assert.deepEqual(thread?.acceptedCrossings, accepted);
       }
-      yield* orchestrator.dispatch({ ...setChoice, commandId: CommandId.make("set:pool"), poolId });
+      const slot = yield* AccountTurnPlannerSlot;
+      const pinned = "Spare is pinned to this thread. Unpin it first.";
+      slot.current = {
+        ...unusedPlanner,
+        validateAccountMode: () => Effect.void,
+        checkCrossing: ({ keepsPin, choice: kept }) =>
+          keepsPin && kept?._tag === "pinned"
+            ? Effect.fail(new AccountPoolError({ reason: "accountNotFound", message: pinned }))
+            : Effect.void,
+      };
+      const isPin = choice._tag === "pinned";
+      const move = { ...setChoice, commandId: CommandId.make("set:pool"), poolId };
+      const moved = yield* Effect.result(orchestrator.dispatch(move));
+      if (isPin) {
+        if (moved._tag !== "Failure") return assert.fail("the pool change went through");
+        assert.include(moved.failure, { _tag: "OrchestratorDispatchError", cause: pinned });
+      } else assert.equal(moved._tag, "Success");
+      const accountPool = { poolId: isPin ? oldPoolId : poolId, from: "thread" };
       const shell = yield* orchestrator.getThreadShell(threadId);
       assert.deepEqual(shell?.accountMode, mode);
       assert.deepEqual(shell?.accountChoice, mode);
-      assert.deepEqual(shell?.accountPool, { poolId, from: "thread" });
+      assert.deepEqual(shell?.accountPool, accountPool);
       assert.deepEqual(shell?.acceptedCrossings, accepted);
 
       yield* orchestrator.dispatch(setMode("pin", pinnedToSpare));
@@ -374,8 +399,11 @@ it.effect.each([
       const cleared = yield* orchestrator.getThreadShell(threadId);
       assert.deepEqual(cleared?.accountMode, automatic);
       assert.deepEqual(cleared?.accountChoice, automatic);
-      assert.deepEqual(cleared?.accountPool, { poolId, from: "thread" });
-    }).pipe(Effect.provide(layerTest)),
+      assert.deepEqual(cleared?.accountPool, accountPool);
+    }).pipe(
+      Effect.provide(layerTest),
+      Effect.provideService(AccountTurnPlannerSlot, { current: null }),
+    ),
 );
 
 it.effect.each([
@@ -549,13 +577,6 @@ it.effect("an answer alone keeps the pin and earlier acceptances on its own thre
     assert.isUndefined(child?.acceptedCrossings);
   }).pipe(Effect.provide(layerTest)),
 );
-
-const unexpectedPlannerCall = () => Effect.die("Unexpected account planning operation");
-const unusedPlanner = {
-  planThreadCreate: unexpectedPlannerCall,
-  planTurnStart: unexpectedPlannerCall,
-  validateAccountMode: unexpectedPlannerCall,
-} satisfies AccountTurnPlanner["Service"];
 
 it.effect("a new thread accepts a personal account from the project's company pool", () =>
   Effect.gen(function* () {
