@@ -481,7 +481,7 @@ it("replaces email labels and excludes adopted homes from the new setup", () => 
     ...alone,
     registry: {
       ...alone.registry,
-      accounts: { [work.key]: registry.accounts[work.key]! },
+      accounts: { [work.key]: { ...work, label: "Team <a@example.test>" } },
       bindings: {},
     },
   });
