@@ -12,6 +12,7 @@ import {
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import { INDEFINITE_SNOOZE_UNTIL, SIDEBAR_PROFILE_TAG_PREFIX } from "@t3tools/contracts/settings";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -364,6 +365,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           });
         }
         const actor = yield* accountChoiceActor(scope);
+        const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+          Effect.mapError(unavailable),
+        );
         const account = yield* resolveAccountChoice(
           input,
           modelSelection ?? thread.modelSelection,
@@ -373,6 +377,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               modelSelection.instanceId !== thread.providerInstanceId,
             thread,
             person: actor === "user",
+            projectPools: resolveProjectSettings(settings, thread.projectId).settings.accountPools,
           },
         );
         let sequence: number | undefined;
@@ -380,9 +385,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           let choice = account.choice;
           const { current } = yield* AccountTurnPlannerSlot;
           if (actor === "user" && choice && current) {
-            const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
-              Effect.mapError(unavailable),
-            );
             const planned = yield* current
               .planThreadCreate({
                 modelSelection: modelSelection ?? thread.modelSelection,

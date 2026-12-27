@@ -562,6 +562,7 @@ const accountPlanning = Effect.fnUntraced(function* (used: number) {
 const startParent = Effect.fnUntraced(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
   slot: { current: AccountTurnPlanner["Service"] | null },
+  pool: AccountPoolKey | null = poolId,
 ) {
   const model = "gpt-5";
   const { projectId } = liveThreadShell(threadId);
@@ -574,7 +575,7 @@ const startParent = Effect.fnUntraced(function* (
     projectId,
     title: "Parent",
     modelSelection: { instanceId: primaryId, model },
-    poolId,
+    ...(pool && { poolId: pool }),
     branch: null,
     worktreePath: "/fixture",
     runtimeMode: "full-access",
@@ -708,6 +709,63 @@ it.effect.each([
       Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),
     );
   }),
+);
+
+it.effect.each(
+  ["create_threads", "delegate_task"].flatMap((tool) => [
+    { tool, pool: workCodex.poolId, refused: false },
+    { tool, pool: poolId, refused: true },
+  ]),
+)(
+  "$tool from a thread with no pool, naming $pool, goes by the project's pool",
+  ({ tool, pool, refused }) =>
+    Effect.gen(function* () {
+      const model = "gpt-5";
+      const serverLayer = McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(yield* accountPlanning(50)),
+      );
+      const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
+      yield* Effect.gen(function* () {
+        const server = yield* McpServer.McpServer;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        yield* startParent(threads, slot, null);
+        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+          projectSettingsOverrides: {
+            [liveThreadShell(threadId).projectId]: {
+              accountPools: { codex: workCodex.poolId },
+            },
+          },
+        });
+        const target = { model, pool };
+        const result = yield* server.callTool({
+          name: tool,
+          arguments:
+            tool === "delegate_task"
+              ? { task: "Research", target }
+              : { threads: [{ title: "Research", target }] },
+        });
+        if (refused) {
+          expect(result.isError).toBe(true);
+          expect(JSON.stringify(result.content)).toContain("personRequired");
+          return;
+        }
+        expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
+        const childId =
+          tool === "delegate_task"
+            ? decodeDelegation(result.structuredContent).childThreadId!
+            : decodeCreatedThreads(result.structuredContent).threads[0]!.threadId;
+        expect(yield* threads.getThreadShell(childId)).toMatchObject({
+          providerInstanceId: workCodex.instanceId,
+          accountPool: { poolId: workCodex.poolId, from: "thread" },
+        });
+      }).pipe(
+        Effect.provide(serverLayer),
+        Effect.provideService(AccountTurnPlannerSlot, slot),
+        Effect.provideService(McpSchema.McpServerClient, client),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),
+      );
+    }),
 );
 
 const inOwnPool = (copy: typeof workClaude) => ({

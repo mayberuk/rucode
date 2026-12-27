@@ -1733,7 +1733,7 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       >;
       /** Only for a child that inherits this pool. */
       readonly parentPool?: ThreadPoolChoice | undefined;
-      readonly projectPools?:
+      readonly projectPools:
         | Partial<Record<"codex" | "claudeAgent", ThreadPoolChoice["poolId"]>>
         | undefined;
       readonly person?: boolean;
@@ -1942,6 +1942,11 @@ const make = Effect.gen(function* () {
       );
     return selection;
   });
+  const projectAccountPools = (projectId: ProjectId) =>
+    serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      Effect.map((settings) => resolveProjectSettings(settings, projectId).settings.accountPools),
+    );
   const secretRequests = yield* SecretRequests.SecretRequests;
   const launchFence = yield* LaunchFence.LaunchFence;
 
@@ -3910,6 +3915,7 @@ const make = Effect.gen(function* () {
                 input.target.providerInstanceId === parent.thread.providerInstanceId
               ),
             parentPool: parent.thread.accountPool,
+            projectPools: yield* projectAccountPools(parent.thread.projectId),
           });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -4413,6 +4419,7 @@ const make = Effect.gen(function* () {
                 ? {}
                 : yield* resolveAccountChoice(request.target ?? {}, target.modelSelection, {
                     explicitInstance: request.target?.providerInstanceId !== undefined,
+                    projectPools: yield* projectAccountPools(parent.thread.projectId),
                   });
               const created = yield* threadManagement
                 .dispatch({
