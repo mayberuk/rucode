@@ -214,7 +214,7 @@ describe("while the server has not answered", () => {
       notes,
       answer: () => answered.resolve(),
       [Symbol.asyncDispose]: async () => {
-        await app.unmount();
+        await app[Symbol.asyncDispose]();
         notes[Symbol.dispose]();
       },
     };

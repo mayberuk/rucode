@@ -39,7 +39,7 @@ import {
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
 
 await installFakeDriver();
-const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { AppRoot } = await import("~/AppRoot");
 const { getRouter } = await import("~/router");
 const { __setClientSettingsForTests } = await import("~/hooks/useSettings");
@@ -52,7 +52,6 @@ const { notesSearchFromUrl } = await import("./notesSearch.logic");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 
 const WORK = ThreadId.make("thread-work");
-await loadRoutes("/notes", `/${ENVIRONMENT_ID}/${WORK}`, "/settings/connections");
 const LAPTOP_ID = EnvironmentId.make("environment-laptop");
 const NOW = new Date(2026, 11, 25, 12);
 const daysAgo = (days: number) => new Date(2026, 11, 25 - days, 9).toISOString();

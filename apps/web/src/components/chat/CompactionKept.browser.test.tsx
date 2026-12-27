@@ -24,10 +24,9 @@ import {
 import { act } from "../../../test/render";
 
 await installFakeDriver();
-const { finishTestAfter, loadRoutes, openApp } = await import("../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 
-await loadRoutes(`/${ENVIRONMENT_ID}/thread-work`);
 // One thread per test: the app caches a thread's rows across tests.
 let opened = 0;
 const COMPLETED_AT = "2026-03-17T19:20:00.000Z";
