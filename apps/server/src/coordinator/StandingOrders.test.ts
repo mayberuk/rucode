@@ -179,6 +179,58 @@ describe("editing standing orders", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("replaces an order in one write, or saves nothing when there is none to replace", () =>
+    Effect.gen(function* () {
+      const orders = yield* StandingOrders;
+      const scope = { kind: "threads", threadIds: [ThreadId.make("thread:a")] } as const;
+      const old = yield* orders.upsert(asThread, { text: "Old rule.", scope });
+      const next = yield* orders.upsert(asThread, { text: "New rule.", retire: old.id });
+      const texts = Effect.map(orders.allActive, (active) =>
+        active.filter((order) => order.createdBy === "coordinator").map((order) => order.text),
+      );
+      assert.deepEqual(next.scope, scope);
+      assert.deepEqual(yield* texts, ["New rule."]);
+
+      const missed = yield* orders
+        .upsert(asThread, { text: "Third rule.", scope, retire: old.id })
+        .pipe(Effect.flip);
+      assert.strictEqual(missed.reason, "not_found");
+      assert.deepEqual(yield* texts, ["New rule."]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps the old order alone when retiring it fails during a replacement", () =>
+    Effect.gen(function* () {
+      const orders = yield* begin;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const context = yield* Layer.build(
+        Layer.fresh(ordersLayer).pipe(
+          Layer.provide(
+            Layer.succeed(CoordinatorStore.CoordinatorStore, {
+              ...store,
+              putRecord: (record) =>
+                record.status === "retired"
+                  ? Effect.die("retirement failed")
+                  : store.putRecord(record),
+            }),
+          ),
+        ),
+      );
+      const failing = Context.get(context, StandingOrders);
+      const before = yield* orders.allActive;
+
+      const exit = yield* Effect.exit(
+        failing.upsert(asThread, {
+          text: "New rule.",
+          retire: StandingOrderId.make("order_seed-1"),
+        }),
+      );
+
+      assert.strictEqual(exit._tag, "Failure");
+      assert.deepStrictEqual(yield* orders.allActive, before);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("retires an order so it leaves the list, and editing it again brings it back", () =>
     Effect.gen(function* () {
       const orders = yield* begin;
