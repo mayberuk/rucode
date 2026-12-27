@@ -318,7 +318,6 @@ import {
   useSidebarPendingFileDropStore,
 } from "../sidebarPendingFileDropStore";
 import {
-  draftLaunchAccount,
   composerDraftHasNonPromptContent,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -3765,7 +3764,7 @@ export default function ChatView(props: ChatViewProps) {
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     draftAccount: poolAccount
-      ? draftLaunchAccount(draftThread)
+      ? poolAccount.draftAccount
       : legacyLaunch.mode
         ? { accountMode: legacyLaunch.mode }
         : {},

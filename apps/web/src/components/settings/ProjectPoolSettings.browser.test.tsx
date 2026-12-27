@@ -17,7 +17,7 @@ import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 
 import {
@@ -30,6 +30,8 @@ import {
 } from "../../../test/fakeEnvironment";
 await installFakeDriver();
 const { openApp } = await import("../../../test/openApp");
+const { appAtomRegistry } = await import("~/rpc/atomRegistry");
+const { accountPools } = await import("~/state/accountPools");
 
 const machine = ENVIRONMENT_ID;
 const project = PROJECT_ID;
@@ -247,6 +249,31 @@ it("links an empty pool list to Accounts", async () => {
   await expect.element(app.getByRole("combobox", { name: "Claude pool" })).toBeDisabled();
 });
 
+it.each(["olderVersion", "undone"] as const)(
+  "offers no pool controls or Retry for a machine that is %s",
+  async (kind) => {
+    using _environment = start();
+    using _pools = answerRpc(WS_METHODS.accountsPoolsSubscribe, () =>
+      kind === "undone"
+        ? snapshot({ ...ready, state: "undone" })
+        : Stream.die(new Error(`Unknown request tag: ${WS_METHODS.accountsPoolsSubscribe}`)),
+    );
+    await using app = await openApp(projectPath);
+    await vi.waitUntil(() =>
+      appAtomRegistry
+        .get(accountPools.fleetAtom)
+        .machines.some(({ snapshot }) =>
+          typeof snapshot === "string" ? snapshot === kind : snapshot.state === kind,
+        ),
+    );
+    await expect.element(app.getByText("New threads", { exact: true }).first()).toBeVisible();
+    await expect
+      .element(app.getByRole("combobox", { name: "Claude pool" }))
+      .not.toBeInTheDocument();
+    await expect.element(app.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  },
+);
+
 it("keeps the last known pool with both controls disabled offline", async () => {
   using _environment = installFakeEnvironment([], {
     settings: {
@@ -275,4 +302,10 @@ it("keeps the last known pool with both controls disabled offline", async () => 
     { text: "Personal Claude", disabled: true },
     { text: "Codex team", disabled: true },
   ]);
+  app.router.history.push("/settings/general");
+  const claudePool = app.getByRole("combobox", { name: "Claude pool", includeHidden: true });
+  await expect.element(claudePool).not.toBeInTheDocument();
+  app.router.history.push(projectPath);
+  await expect.element(claudePool).toHaveTextContent("Personal Claude");
+  await expect.element(claudePool).toBeDisabled();
 });

@@ -386,11 +386,13 @@ it.effect("a pick overrides the automatic starting account", () =>
         modelSelection,
         choice: { _tag: "picked", accountKey: workKey },
         poolId: otherPoolKey,
-        crossing: {
-          target: { _tag: "pool", poolId: otherPoolKey },
-          fromOwner: "personal",
-          toOwner: "org:work",
-        },
+        crossings: [
+          {
+            target: { _tag: "pool", poolId: otherPoolKey },
+            fromOwner: "personal",
+            toOwner: "org:work",
+          },
+        ],
       });
       const planned = yield* planner.planThreadCreate({
         isInstanceDisabled: noneDisabled,
@@ -1615,7 +1617,7 @@ it.effect.each([
           modelSelection: selection(mainInstance),
           choice: workPick,
           poolId: poolKey,
-          crossing: answer,
+          crossings: answer && [answer],
         }),
       );
       assert.equal(result.reason, "crossingNotAccepted");
@@ -1639,7 +1641,7 @@ it.effect("an accepted outside account moves by summary", () =>
         modelSelection: selection(mainInstance),
         choice: workPick,
         poolId: poolKey,
-        crossing,
+        crossings: [crossing],
       });
       const decision = yield* planner.planTurnStart(
         turnWith({ accountChoice: workPick, acceptedCrossings: [{ ...crossing, at: now }] }),
@@ -1831,14 +1833,31 @@ it.effect("a new thread cannot submit a stale pool answer or change owners witho
       const input = { ...createInput, poolId: otherPoolKey };
       const answer = { ...crossing, target: { _tag: "pool" as const, poolId: otherPoolKey } };
       for (const invalid of [undefined, { ...answer, toOwner: "org:old" }]) {
-        const error = yield* Effect.flip(planner.planThreadCreate({ ...input, crossing: invalid }));
+        const error = yield* Effect.flip(
+          planner.planThreadCreate({ ...input, crossings: invalid && [invalid] }),
+        );
         assert.equal(error.reason, "crossingNotAccepted");
       }
-      assert.deepEqual(yield* planner.planThreadCreate({ ...input, crossing: answer }), {
+      assert.deepEqual(yield* planner.planThreadCreate({ ...input, crossings: [answer] }), {
         modelSelection: selection(workInstance),
         accountMode: undefined,
         accountPool: { poolId: otherPoolKey, from: "thread" },
       });
+      // A personal account outside the company pool needs its own yes beside the pool's.
+      const outside = {
+        target: { _tag: "account" as const, accountKey: mainKey },
+        fromOwner: "org:work",
+        toOwner: "personal",
+      };
+      const picked = { ...input, accountChoice: { _tag: "picked" as const, accountKey: mainKey } };
+      for (const crossings of [[answer], [outside]]) {
+        const error = yield* Effect.flip(planner.planThreadCreate({ ...picked, crossings }));
+        assert.equal(error.reason, "crossingNotAccepted");
+      }
+      const both = yield* planner.planThreadCreate({ ...picked, crossings: [answer, outside] });
+      assert.deepEqual(both.accountPool, { poolId: otherPoolKey, from: "thread" });
+      assert.deepEqual(both.accountChoice, { _tag: "picked", accountKey: mainKey });
+      assert.deepEqual(both.modelSelection, selection(mainInstance));
     }),
   ),
 );
@@ -1847,7 +1866,7 @@ it.effect("an agent cannot supply a yes or spendKept", () =>
   withPlanner(layerFor({ readings: mainAtMovePoint }), (planner) =>
     Effect.gen(function* () {
       for (const input of [
-        { accountChoice: workPick, crossing },
+        { accountChoice: workPick, crossings: [crossing] },
         {
           accountChoice: { _tag: "picked" as const, accountKey: mainKey, spendKept: true as const },
         },
@@ -1892,7 +1911,7 @@ it.effect("a person's accepted pick outside the pool can spend the default keep"
         ...createInput,
         accountChoice: workPick,
         person: true,
-        crossing,
+        crossings: [crossing],
       });
       assert.deepEqual(result.accountChoice, { ...workPick, spendKept: true });
       assert.deepEqual(result.modelSelection, selection(workInstance));
@@ -1987,7 +2006,7 @@ it.effect("a project pool takes precedence over a person's default provider copy
         accountChoice: pick,
       };
       for (const poolId of [undefined, otherPoolKey]) {
-        const planned = yield* planner.planThreadCreate({ ...input, poolId, crossing: answer });
+        const planned = yield* planner.planThreadCreate({ ...input, poolId, crossings: [answer] });
         assert.deepEqual(planned.accountPool, {
           poolId: otherPoolKey,
           from: poolId ? "thread" : "project",
@@ -1997,7 +2016,7 @@ it.effect("a project pool takes precedence over a person's default provider copy
           planner.planThreadCreate({
             ...input,
             poolId,
-            crossing: { ...answer, fromOwner: "org:old" },
+            crossings: [{ ...answer, fromOwner: "org:old" }],
           }),
         );
         assert.equal(stale.reason, "crossingNotAccepted");

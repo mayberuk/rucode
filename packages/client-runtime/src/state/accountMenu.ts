@@ -206,6 +206,11 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
       reason: block,
       fix: block === null ? null : fixes[block],
       selectable: block === null || block === "keepReached",
+      choice: {
+        _tag: "picked",
+        accountKey,
+        ...(block === "keepReached" && { spendKept: true as const }),
+      },
       crossing: crossing({ _tag: "account", accountKey }, owner),
     } as const;
   };
@@ -277,11 +282,10 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     pin: explicit && {
       accountKey: explicit.accountKey,
       checked: explicit._tag === "pinned",
-      choice: {
-        _tag: explicit._tag === "pinned" ? "picked" : "pinned",
-        accountKey: explicit.accountKey,
-        ...(pinnedRow?.reason === "keepReached" && { spendKept: true as const }),
-      },
+      choice:
+        explicit._tag === "picked"
+          ? ({ _tag: "pinned", accountKey: explicit.accountKey } as const)
+          : (pinnedRow?.choice ?? ({ _tag: "picked", accountKey: explicit.accountKey } as const)),
     },
     bottomLine: bottomLine(),
     details: {

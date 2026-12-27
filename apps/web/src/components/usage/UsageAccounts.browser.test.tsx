@@ -1703,6 +1703,34 @@ it("says which account of a pool runs first and marks the Backup one", async () 
     .toBeVisible();
 });
 
+it("still lists an account that was removed from its only pool", async () => {
+  setupSharedPools({ name: "Reserve Claude" });
+  const book = state.book!;
+  state.book = {
+    ...book,
+    memberships: book.memberships.map((row) =>
+      row.accountKey === AccountKey.make("acct-backup")
+        ? { ...row, existence: { ...row.existence, removed: true } }
+        : row,
+    ),
+  };
+  await using screen = await renderView();
+  await expect.element(screen.getByText("2 accounts", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Claude, not in a pool" })
+        .getByRole("button", { name: /Reserve Claude/ }),
+    )
+    .toBeVisible();
+  expect(
+    screen
+      .getByRole("region", { name: "Daily work" })
+      .element()
+      .textContent?.includes("Reserve Claude"),
+  ).toBe(false);
+});
+
 it("shows a shared account in both named pools and counts it once", async () => {
   const accountKey = setupSharedPools(null);
   await using screen = await renderView();

@@ -1,7 +1,8 @@
 import { accountPoolPageModel } from "@t3tools/client-runtime/state/accountPoolPage";
-import type {
-  AccountKey,
-  AccountPoolBook,
+import {
+  AccountPoolKey,
+  type AccountKey,
+  type AccountPoolBook,
   AccountSwitchingSettings,
   EnvironmentId,
   ProviderInstanceId,
@@ -46,6 +47,7 @@ import * as DateTime from "effect/DateTime";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { planDisplayName } from "../settings/addAccountDialog.logic";
 import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import type { FleetLoad, PoolGroup } from "../settings/accountsSettings.logic";
@@ -806,9 +808,10 @@ export function usageAccountPools(
   fleet: AccountFleet,
   readings: readonly UsageAccountReading[],
   now: DateTime.Utc,
+  resolve: MessageResolver = mSource,
 ) {
   const roster = accountPoolPageModel({
-    sync: { state: "ready", book, machines: [], targets: [], notUpdated: [] },
+    sync: { state: "ready", book, knownBook: book, machines: [], targets: [], notUpdated: [] },
     signIns: fleet.accounts.flatMap(({ signIns }) => signIns),
     readings: { _tag: "ready", values: readings },
     now,
@@ -847,5 +850,18 @@ export function usageAccountPools(
       return account === undefined ? [] : [account];
     }),
   }));
+  const pooled = new Set(groups.flatMap((group) => group.accounts.map(({ key }) => key)));
+  for (const provider of ["claudeAgent", "codex"] as const) {
+    const left = accounts.filter((row) => row.provider === provider && !pooled.has(row.key));
+    if (left.length === 0) continue;
+    groups.push({
+      key: AccountPoolKey.make(`no-pool:${provider}`),
+      provider,
+      scope: left[0]!.scope,
+      name: resolve(accountPoolCopy.usage.noPool(provider === "claudeAgent" ? "Claude" : "Codex")),
+      named: false,
+      accounts: left,
+    });
+  }
   return { accounts, groups };
 }

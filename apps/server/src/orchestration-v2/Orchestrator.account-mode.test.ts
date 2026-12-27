@@ -343,7 +343,7 @@ it.effect.each([
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* orchestrator.dispatch({ ...create(), poolId: AccountPoolKey.make("pool:old") });
       yield* TestClock.setTime(1000);
-      const result = yield* orchestrator.dispatch({ ...setChoice, choice, crossing });
+      const result = yield* orchestrator.dispatch({ ...setChoice, choice, crossings: [crossing] });
       const accepted = [{ ...crossing, at: DateTime.makeUnsafe(1000) }];
       assert.deepEqual(
         result.storedEvents.map(({ event }) => event.type),
@@ -393,7 +393,7 @@ it.effect.each([
   {
     name: "accepting a crossing",
     before: automatic,
-    command: { ...setChoice, choice: picked, crossing },
+    command: { ...setChoice, choice: picked, crossings: [crossing] },
   },
   {
     name: "spending kept usage",
@@ -504,7 +504,7 @@ it.effect("refuses a crossing on an agent launch before creating a thread", () =
       orchestrator.dispatch({
         ...create(),
         choice: picked,
-        crossing,
+        crossings: [crossing],
         createdBy: "agent",
         creationSource: "mcp",
       }),
@@ -517,11 +517,16 @@ it.effect("refuses a crossing on an agent launch before creating a thread", () =
 it.effect("an answer alone keeps the pin and earlier acceptances on its own thread", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({ ...create(), choice: pinnedToSpare, crossing, poolId });
+    yield* orchestrator.dispatch({
+      ...create(),
+      choice: pinnedToSpare,
+      crossings: [crossing],
+      poolId,
+    });
     const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
     yield* TestClock.setTime(1000);
     const answer = { ...crossing, target: { _tag: "pool", poolId } } as const;
-    yield* orchestrator.dispatch({ ...setChoice, crossing: answer });
+    yield* orchestrator.dispatch({ ...setChoice, crossings: [answer] });
     const shell = yield* orchestrator.getThreadShell(threadId);
     assert.deepEqual(shell?.accountChoice, pinnedToSpare);
     assert.deepEqual(shell?.acceptedCrossings, [
@@ -566,7 +571,7 @@ it.effect("a new thread accepts a personal account from the project's company po
       planThreadCreate: (input) => {
         assert.equal(input.projectPoolId, poolId);
         assert.deepEqual(input.accountChoice, picked);
-        assert.deepEqual(input.crossing, answer);
+        assert.deepEqual(input.crossings, [answer]);
         return Effect.succeed({
           modelSelection: { ...input.modelSelection, instanceId: spareInstanceId },
           accountMode: automatic,
@@ -578,7 +583,7 @@ it.effect("a new thread accepts a personal account from the project's company po
       ...create(),
       projectId: companyProject,
       choice: picked,
-      crossing: answer,
+      crossings: [answer],
     });
     const { thread } = yield* orchestrator.getThreadProjection(threadId);
     assert.equal(thread.providerInstanceId, spareInstanceId);
@@ -605,7 +610,7 @@ it.effect.each(["native import", "update"] as const)(
             modelSelection: create().modelSelection,
             choice: picked,
             poolId,
-            crossing,
+            crossings: [crossing],
           });
           return Effect.fail(
             new AccountPoolError({ reason: "crossingNotAccepted", message: "Owners changed" }),
@@ -624,7 +629,7 @@ it.effect.each(["native import", "update"] as const)(
             : setChoice),
           choice: picked,
           poolId,
-          crossing,
+          crossings: [crossing],
         }),
       );
       assert.include(error, { _tag: "OrchestratorDispatchError", cause: "crossingNotAccepted" });
@@ -745,7 +750,7 @@ it.effect.each([
 ] as const)("a delegated child $name", ({ parent, target, named, expected, mode, inheritsPool }) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({ ...create(), choice: parent, poolId, crossing });
+    yield* orchestrator.dispatch({ ...create(), choice: parent, poolId, crossings: [crossing] });
     yield* orchestrator.dispatch(send);
     const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
     const modelSelection = { instanceId: target, model: "child" };

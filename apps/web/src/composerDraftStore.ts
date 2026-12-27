@@ -496,7 +496,7 @@ const [automaticChoice, pickedChoice, pinnedChoice] = ThreadAccountChoice.member
 const DraftAccount = Schema.Struct({
   choice: Schema.optionalKey(Schema.Union([automaticChoice, pickedChoice, pinnedChoice])),
   poolId: Schema.optionalKey(AccountPoolKey),
-  crossing: Schema.optionalKey(CrossingAnswer),
+  crossings: Schema.optionalKey(Schema.mutable(Schema.Array(CrossingAnswer))),
 });
 export type DraftAccount = typeof DraftAccount.Type;
 const isDraftAccount = Schema.is(DraftAccount);
@@ -3956,20 +3956,25 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             if (!draft) return state;
             const { accountMode: _old, ...rest } = draft;
             const previous = draft.account;
-            const accepted = previous?.crossing;
-            const keepAnswer =
-              accepted?.target._tag === "pool" ||
-              (accepted?.target._tag === "account" &&
-                update.choice &&
-                update.choice._tag !== "automatic" &&
-                update.choice.accountKey === accepted.target.accountKey);
+            const { choice } = update;
+            const crossings = [
+              ...(previous?.crossings ?? []).filter(
+                ({ target }) =>
+                  target._tag === "pool" ||
+                  (!update.crossings &&
+                    choice !== undefined &&
+                    choice._tag !== "automatic" &&
+                    choice.accountKey === target.accountKey),
+              ),
+              ...(update.crossings ?? []),
+            ];
             const account =
               update.poolId !== undefined
                 ? update
                 : {
                     ...(previous?.poolId ? { poolId: previous.poolId } : {}),
-                    ...(keepAnswer ? { crossing: accepted } : {}),
                     ...update,
+                    ...(crossings.length > 0 ? { crossings } : {}),
                   };
             return {
               draftThreadsByThreadKey: {

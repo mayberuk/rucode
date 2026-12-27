@@ -407,7 +407,7 @@ describe("account mode", () => {
         threadId: THREAD_ID,
         choice,
         poolId,
-        crossing,
+        crossings: [crossing],
       };
       const result = yield* Effect.forkChild(
         h.commands.setAccountChoice.run(h.registry, { environmentId: ENVIRONMENT_ID, input }),

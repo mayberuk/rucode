@@ -15,6 +15,8 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  type ModelSelection,
+  type ProjectId,
   type AccountPoolBook,
   type OrchestrationV2ThreadProjection,
   ProviderInstanceId,
@@ -46,7 +48,6 @@ import * as ProviderAdapters from "../../../orchestration-v2/ProviderAdapterRegi
 import * as UsageLedgerStore from "../../../usage/ledger/UsageLedgerStore.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
-import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -385,90 +386,6 @@ it.effect.each(configurationCases)("configures through MCP with $name", (entry) 
   }),
 );
 
-it.effect.each([
-  {
-    name: "an account and pool by name",
-    args: { account: "Work", pool: "Focused" },
-    accountChoice: undefined,
-    requested: undefined,
-  },
-  {
-    name: "a pool by name and an account by id",
-    args: { account: accountKey, pool: "Focused" },
-    accountChoice: undefined,
-    requested: { accountKey, poolId: focusedPool },
-  },
-  {
-    name: "a pool over a person's pin",
-    args: { pool: "Focused" },
-    accountChoice: { _tag: "pinned", accountKey },
-    requested: undefined,
-  },
-  {
-    name: "a pool over the agent's own pick",
-    args: { pool: "Focused" },
-    accountChoice: { _tag: "picked", accountKey },
-    agentAccountPick: { accountKey },
-    requested: { poolId: focusedPool },
-  },
-] as const)("asks to move a thread with $name", ({ args, accountChoice, requested, ...entry }) =>
-  Effect.gen(function* () {
-    const proposals: Array<unknown> = [];
-    const shell = {
-      ...liveThreadShell(threadId),
-      accountPool: { poolId, from: "machine" as const },
-      ...(accountChoice && { accountChoice }),
-      ...("agentAccountPick" in entry && { agentAccountPick: entry.agentAccountPick }),
-    };
-    const base = makeMcpTestBaseLayer({ name: "account-handoff" });
-    const mocked = Layer.mergeAll(
-      Layer.effect(
-        ThreadManagement.ThreadManagementService,
-        Effect.map(ThreadManagement.ThreadManagementService, (real) =>
-          ThreadManagement.ThreadManagementService.of({
-            ...real,
-            getThreadShell: () => Effect.succeed(shell),
-            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
-          }),
-        ),
-      ),
-      Layer.effect(
-        ThreadHandoff.ThreadHandoff,
-        Effect.succeed({
-          propose: (_scope: unknown, input: { readonly requestedAccount?: unknown }) => {
-            proposals.push(input.requestedAccount);
-            return Effect.succeed({});
-          },
-        } as unknown as ThreadHandoff.ThreadHandoff["Service"]),
-      ),
-    ).pipe(Layer.provideMerge(base));
-    const result = yield* Effect.gen(function* () {
-      const server = yield* McpServer.McpServer;
-      return yield* server.callTool({ name: "t3_thread_handoff", arguments: args });
-    }).pipe(
-      Effect.provide(
-        McpHttpServer.layerOrchestratorToolkit.pipe(
-          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-          Layer.provide(mocked),
-        ),
-      ),
-      Effect.provideService(AccountTurnPlannerSlot, { current: planner }),
-      Effect.provideService(McpSchema.McpServerClient, client),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, {
-        environmentId,
-        requestNamespace: "test-session",
-        thread: { threadId, providerSessionId: "test-session", providerInstanceId: primaryId },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration"] as const),
-      }),
-    );
-    expect(result.isError === true, JSON.stringify(result.content)).toBe(requested === undefined);
-    if (requested === undefined) expect(JSON.stringify(result.content)).toContain("personRequired");
-    expect(proposals).toEqual(requested === undefined ? [] : [requested]);
-  }),
-);
-
 const decodeCreatedThreads = Schema.decodeUnknownSync(OrchestratorMcpCreateThreadsResult);
 const decodeFreshHandoff = Schema.decodeUnknownSync(OrchestratorMcpThreadFreshHandoffResult);
 const decodeDelegation = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskResult);
@@ -718,6 +635,14 @@ it.effect.each([
     instance: copyId,
     choice: { _tag: "automatic" },
   },
+  {
+    name: "the instance of the account a person pinned the parent to",
+    explicit: true,
+    parentPin: { _tag: "pinned", accountKey },
+    used: 50,
+    instance: primaryId,
+    choice: { _tag: "pinned", accountKey, inheritedFrom: threadId },
+  },
 ] as const)("chooses an account through MCP with $name", (entry) =>
   Effect.gen(function* () {
     const model = "gpt-5";
@@ -731,6 +656,15 @@ it.effect.each([
       const server = yield* McpServer.McpServer;
       const threads = yield* ThreadManagement.ThreadManagementService;
       yield* startParent(threads, slot);
+      if ("parentPin" in entry) {
+        yield* threads.dispatch({
+          type: "thread.account-choice.set",
+          commandId: CommandId.make("person-pins-parent"),
+          threadId,
+          choice: entry.parentPin,
+          createdBy: "user",
+        });
+      }
       if ("pool" in entry) {
         const result = yield* server.callTool({
           name: "create_threads",
@@ -873,20 +807,84 @@ const seedProject = Effect.fnUntraced(function* () {
   return projectId;
 });
 
-const launchOn = Effect.fnUntraced(function* (copy: { readonly instanceId: ProviderInstanceId }) {
-  const projectId = yield* seedProject();
+const launchThread = Effect.fnUntraced(function* (
+  projectId: ProjectId,
+  target: { readonly modelSelection?: ModelSelection; readonly pool?: string },
+) {
   const toolkit = yield* ProjectToolkit;
   const [launched] = yield* toolkit
     .handle("t3_thread_launch", {
       projectId,
       title: "Launched",
-      modelSelection: { instanceId: copy.instanceId, model: "gpt-5" },
+      ...target,
       workspaceStrategy: { type: "root" },
     })
     .pipe(Stream.unwrap, Stream.runCollect);
   expect(launched?.isFailure, JSON.stringify(launched?.result)).toBe(false);
   return (launched!.result as { readonly threadId: ThreadId }).threadId;
 });
+
+const launchOn = Effect.fnUntraced(function* ({ instanceId }: { instanceId: ProviderInstanceId }) {
+  return yield* launchThread(yield* seedProject(), {
+    modelSelection: { instanceId, model: "gpt-5" },
+  });
+});
+
+it.effect("a thread an agent launches with a pool follows it over the named instance", () =>
+  Effect.gen(function* () {
+    const { layer } = yield* launchLayer();
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launchThread(yield* seedProject(), {
+        modelSelection: { instanceId: copyId, model: "gpt-5" },
+        pool: "Focused",
+      });
+      expect(yield* threads.getThreadShell(launched)).toMatchObject({
+        createdBy: "agent",
+        providerInstanceId: primaryId,
+        accountChoice: { _tag: "automatic" },
+        accountPool: { poolId: focusedPool, from: "thread" },
+      });
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...agentScope,
+        thread: undefined,
+        client: { sessionId: "agent-session", label: "Claude Code", access: "full-access" },
+      }),
+    );
+  }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
+);
+
+it.effect("a person's plain terminal start follows the project's pool", () =>
+  Effect.gen(function* () {
+    const { layer, sessionId } = yield* launchLayer();
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const projectId = yield* seedProject();
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        projectSettingsOverrides: {
+          [projectId]: {
+            accountPools: { codex: focusedPool },
+            defaultModelSelection: { instanceId: copyId, model: "gpt-5" },
+          },
+        },
+      });
+      expect(yield* threads.getThreadShell(yield* launchThread(projectId, {}))).toMatchObject({
+        createdBy: "user",
+        providerInstanceId: primaryId,
+        accountPool: { poolId: focusedPool, from: "project" },
+      });
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...agentScope,
+        thread: undefined,
+        client: { sessionId, label: "t3 thread cli", access: "full-access" },
+      }),
+    );
+  }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
+);
 
 it.effect("a person's terminal start on another owner's copy follows that copy's pool", () =>
   Effect.gen(function* () {
@@ -967,9 +965,25 @@ it.effect("an agent moves a thread it launched to another provider until a perso
 );
 
 it.effect.each([
-  { name: "an agent names an account in the copy's own pool", person: false, from: "account" },
-  { name: "a person names an account in the project's pool", person: true, from: "project" },
-])("a fresh handoff ignores the source thread's pool when $name", ({ person, from }) =>
+  {
+    name: "an agent names an account in the copy's own pool",
+    person: false,
+    account: workCodex.key,
+    from: "account",
+  },
+  {
+    name: "a person names an account in the project's pool",
+    person: true,
+    account: workCodex.key,
+    from: "project",
+  },
+  {
+    name: "a person names nothing and the project has a pool",
+    person: true,
+    account: undefined,
+    from: "project",
+  },
+])("a fresh handoff ignores the source thread's pool when $name", ({ person, account, from }) =>
   Effect.gen(function* () {
     const { layer, sessionId } = yield* launchLayer();
     const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
@@ -1008,12 +1022,12 @@ it.effect.each([
 
       const result = yield* server.callTool({
         name: "t3_thread_fresh_handoff",
-        arguments: { threadId, file, account: workCodex.key },
+        arguments: { threadId, file, ...(account && { account }) },
       });
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
       const fresh = decodeFreshHandoff(result.structuredContent);
       expect(yield* threads.getThreadShell(fresh.threadId)).toMatchObject({
-        ...inOwnPool(workCodex),
+        ...(account && inOwnPool(workCodex)),
         accountPool: { poolId: workCodex.poolId, from },
       });
     }).pipe(

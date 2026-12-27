@@ -428,7 +428,7 @@ it.live("a draft saves its pool, pick and crossing at creation, once across retr
         ...launchInput({ command: "launch:draft", message: "Start" }),
         choice,
         poolId,
-        crossing,
+        crossings: [crossing],
       };
       const {
         projection: { thread },

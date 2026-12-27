@@ -116,7 +116,7 @@ export interface ThreadLaunchInitialMessage {
 
 export interface ThreadLaunchInput extends Pick<
   OrchestrationV2ThreadLaunchInput,
-  "choice" | "poolId" | "crossing"
+  "choice" | "poolId" | "crossings"
 > {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
@@ -1749,7 +1749,7 @@ const make = Effect.gen(function* () {
               ...(input.accountMode === undefined ? {} : { accountMode: input.accountMode }),
               ...(input.choice === undefined ? {} : { choice: input.choice }),
               ...(input.poolId === undefined ? {} : { poolId: input.poolId }),
-              ...(input.crossing === undefined ? {} : { crossing: input.crossing }),
+              ...(input.crossings === undefined ? {} : { crossings: input.crossings }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}

@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import {
   ProviderDriverKind,
   type AccountKey,
-  type AccountPoolBook,
   type AccountSwitchingSettings,
   type EnvironmentId,
   type UsageAccountReading,
@@ -11,7 +10,6 @@ import {
   type UsageMachine,
   type UsageProviderKind,
 } from "@t3tools/contracts";
-import { mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import { mergeAccountFleet, type AccountFleet } from "@t3tools/shared/accountRegistry";
 import { pickPauseCandidate, poolLanes, type PoolCoverage } from "@t3tools/shared/usageInsights";
 import {
@@ -46,7 +44,6 @@ import { useSwitchingRulesSource } from "../settings/accountsSettingsView";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { useRetainedValue } from "../Sidebar.logic";
 import { Skeleton } from "../ui/skeleton";
 import { UsageAccountRow, type AccountRowContext, type SignInAgainTarget } from "./UsageAccountRow";
 import {
@@ -297,20 +294,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const { fleet: wholeFleet, load, labelOf } = useAccountFleet();
   const search = useUsageSearch();
   const sync = useAtomValue(accountPools.fleetAtom);
-  const knownBook =
-    sync.book ??
-    sync.machines.reduce<AccountPoolBook | null>((book, { snapshot }) => {
-      if (typeof snapshot === "string" || snapshot.state !== "readOnly") return book;
-      return book === null ? snapshot.book : mergePoolBooks(book, snapshot.book);
-    }, null);
-  const retainedBook = useRetainedValue("usage-pools", knownBook);
-  const book =
-    knownBook ??
-    (sync.machines.some(
-      ({ snapshot }) => snapshot === "offline" || snapshot === "loading" || snapshot === "failed",
-    )
-      ? retainedBook
-      : null);
+  const book = sync.knownBook;
   const usesPools = book !== null || wholeFleet.machines.some(({ hasPools }) => hasPools === true);
   const poolsPending = usesPools && book === null && sync.state === "loading";
   const poolsTimedOut = useReadTimedOut(poolsPending);
@@ -332,7 +316,7 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
   const accounts = useUsageAccounts(frame.environmentIds);
   const now = DateTime.makeUnsafe(frame.now);
   const userPools =
-    book === null ? null : usageAccountPools(book, selectedFleet, accounts.value ?? [], now);
+    book === null ? null : usageAccountPools(book, selectedFleet, accounts.value ?? [], now, m);
   const accountFleet =
     userPools === null ? selectedFleet : { ...selectedFleet, accounts: userPools.accounts };
   const fleet = visibleFleet(accountFleet, hiddenDrivers);
@@ -586,7 +570,10 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
                 },
               )}`,
             )}
-            {groups.some((group) => group.accounts.length > 1) ? (
+            {groups.some(
+              (group) =>
+                group.accounts.length > 1 && book?.pools.some(({ id }) => id === group.key),
+            ) ? (
               <span className="block">{m(accountPoolCopy.usage.order)}</span>
             ) : null}
           </span>

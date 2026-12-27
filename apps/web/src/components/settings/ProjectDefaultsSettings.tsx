@@ -28,6 +28,7 @@ import {
 } from "../../state/environments";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { accountPools } from "../../state/accountPools";
+import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
@@ -665,16 +666,10 @@ const NO_POOL_BOOK = emptyPoolBook();
 function ProjectPoolSettings() {
   const { scope, environments, connectedEnvironments } = useSettingsScope();
   const sync = useAtomValue(accountPools.fleetAtom);
-  const previousBook = useRetainedValue("project-pools", sync.book);
-  const machines = sync.machines.filter(({ environmentId }) =>
+  const scoped = sync.machines.filter(({ environmentId }) =>
     scope.environmentIds.includes(environmentId),
   );
-  const localSnapshot = machines.find(
-    ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "readOnly",
-  )?.snapshot;
-  const displayBook =
-    sync.book ??
-    (localSnapshot && typeof localSnapshot !== "string" ? localSnapshot.book : previousBook);
+  const machines = scoped.filter((machine) => !hasNoPools(machine));
   const key = JSON.stringify(scope.members.map(({ environmentId, id }) => [environmentId, id]));
   const writes = useAtomValue(pendingScopedWritesAtom);
   const confirmed = applyPendingScopedWrites(
@@ -709,21 +704,15 @@ function ProjectPoolSettings() {
       ));
   const timedOut = useReadTimedOut(loading);
   const failed =
-    !offline &&
-    (timedOut ||
-      (!loading &&
-        machines.some(
-          ({ snapshot }) =>
-            typeof snapshot === "string" ||
-            (snapshot.state !== "ready" && snapshot.state !== "readOnly"),
-        )));
+    !offline && (timedOut || (!loading && machines.some(({ snapshot }) => snapshot === "failed")));
+  if (scoped.length > 0 && machines.length === 0) return null;
   return (
     <>
       {(["claudeAgent", "codex"] as const).map((provider) => (
         <ProjectPoolRow
           key={JSON.stringify([key, provider])}
           provider={provider}
-          book={displayBook ?? NO_POOL_BOOK}
+          book={sync.knownBook ?? NO_POOL_BOOK}
           saved={saved.map((entry) => entry[provider])}
           environmentIds={scope.environmentIds}
           offline={offline}
@@ -777,11 +766,18 @@ function ProjectPoolRow({
   const selected = options.find(
     (option) => option.value === (value ?? (offline ? machinePool : null)),
   );
+  // Offline and never read: "Same as machine" would claim a saved pool away.
+  const unread =
+    offline &&
+    value === null &&
+    (saved.length === 0 || (book === NO_POOL_BOOK && saved.some((id) => id !== undefined)));
   const selectedLabel = selected
     ? optionLabel(selected)
-    : value === undefined
-      ? m(msg({ context: "values differ across targets" })`Mixed`)
-      : inherit;
+    : unread
+      ? m(accountPoolCopy.addAccount.offline)
+      : value === undefined
+        ? m(msg({ context: "values differ across targets" })`Mixed`)
+        : inherit;
 
   return (
     <SettingsRow

@@ -30,6 +30,7 @@ import {
   EnvironmentId,
   isJarvisThread,
   type AccountSwitchingSettings,
+  type AccountPoolBook,
   type AccountPoolKey,
   type AccountProvider,
   type ProviderInstanceId,
@@ -358,6 +359,23 @@ export async function saveThreadAccountChoice(
     : (thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(copy.errors.editFailed));
 }
 
+/** A draft keeps what was chosen under another provider, for switching back, but never sends it. */
+function draftAccountFor(draft: DraftAccount, book: AccountPoolBook, provider: string) {
+  const accountFits = (key: string) =>
+    (book.accounts.find((row) => row.key === key)?.provider ?? provider) === provider;
+  const poolFits = (id: string) =>
+    (book.pools.find((row) => row.id === id)?.provider ?? provider) === provider;
+  const { choice, poolId, crossings = [] } = draft;
+  const answers = crossings.filter(({ target }) =>
+    target._tag === "pool" ? poolFits(target.poolId) : accountFits(target.accountKey),
+  );
+  return {
+    ...(choice && (choice._tag === "automatic" || accountFits(choice.accountKey)) && { choice }),
+    ...(poolId && poolFits(poolId) && { poolId }),
+    ...(answers.length > 0 && { crossings: answers }),
+  };
+}
+
 export function useComposerAccounts(options: {
   ref: ScopedThreadRef;
   threadKey: string;
@@ -372,7 +390,7 @@ export function useComposerAccounts(options: {
   onManage: ComposerAccount["onManage"];
   onSettings: () => void;
   onChooseModel: () => void;
-}): ComposerAccount | null {
+}): (ComposerAccount & { draftAccount: DraftAccount }) | null {
   const { environmentId } = options.ref;
   const { provider, threadKey, entries, model } = options;
   const { shell } = options;
@@ -458,11 +476,11 @@ export function useComposerAccounts(options: {
     instance?.accountKey ??
     previous?.currentAccountKey ??
     null;
-  const draft = draftLaunchAccount(options.draft);
+  const draft = draftAccountFor(draftLaunchAccount(options.draft), book, provider);
   const thread = shell ?? {
     accountChoice: draft.choice,
     accountPool: draft.poolId ? { poolId: draft.poolId, from: "thread" as const } : undefined,
-    acceptedCrossings: draft.crossing ? [{ ...draft.crossing, at: now }] : undefined,
+    acceptedCrossings: draft.crossings?.map((answer) => ({ ...answer, at: now })),
   };
   const turnedOff = new Set(
     entries.filter((entry) => !entry.enabled).map((entry) => entry.instanceId),
@@ -523,6 +541,7 @@ export function useComposerAccounts(options: {
   const current = fleet.accounts.find((row) => row.key === key);
   return {
     input,
+    draftAccount: draft,
     currentName: current ? accountDisplayLabel(current, fleet, m) : undefined,
     menu: accountMenuModel(input),
     machine: labelOf(environmentId),

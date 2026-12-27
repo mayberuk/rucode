@@ -242,7 +242,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
               disabled={disabled}
               onClick={() => {
                 setAsk(null);
-                onChange({ ...ask.update, crossing: ask.crossing.answer });
+                onChange({ ...ask.update, crossings: [ask.crossing.answer] });
               }}
             >
               <span dir="auto" className="min-w-0 wrap-anywhere">
@@ -328,7 +328,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
           )}
           {section.rows.map((row) => {
             const label = name(row.accountKey);
-            const choice = { _tag: "picked", accountKey: row.accountKey } as const;
+            const { choice } = row;
             const selected = row.mark === "picked" || row.mark === "pinned";
             const fix =
               row.fix === "signIn"
@@ -494,11 +494,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
             checked={pin.checked}
             disabled={disabled}
             onCheckedChange={() =>
-              select(
-                { choice: { ...pin.choice, _tag: pin.checked ? "picked" : "pinned" } },
-                pinRow?.crossing ?? null,
-                name(pin.accountKey),
-              )
+              select({ choice: pin.choice }, pinRow?.crossing ?? null, name(pin.accountKey))
             }
           />
         </label>

@@ -679,7 +679,7 @@ const launchesThread = McpToolAccess.startsThreads(
         (input.delegatedFrom === undefined ? input.workflowRun === undefined : delegatedInstance);
       const choosing =
         !replaying && (explicitInstance || input.account !== undefined || input.pool !== undefined);
-      const actor = choosing ? yield* OrchestrationMcp.accountChoiceActor(scope) : "agent";
+      const actor = yield* OrchestrationMcp.accountChoiceActor(scope);
       const account = choosing
         ? yield* OrchestrationMcp.resolveAccountChoice(
             delegatedInstance ? {} : input,

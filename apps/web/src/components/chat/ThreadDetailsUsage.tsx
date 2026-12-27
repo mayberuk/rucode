@@ -11,6 +11,7 @@ import {
   type UsageSummary,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import {
   collectProviderUsageLimits,
@@ -760,7 +761,9 @@ export function ThreadDetailsUsage({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const book = useAtomValue(accountPools.fleetAtom, ({ book }) => book);
+  const book = useAtomValue(accountPools.fleetAtom, (sync) =>
+    environmentPoolBook(sync, environmentId),
+  );
   const providers = useProvidersForCwd(environmentId, cwd);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const limitsRef = useRef<HTMLDivElement>(null);

@@ -379,7 +379,7 @@ describe("V2 environment commands", () => {
   const choiceFields = {
     choice: { _tag: "picked", accountKey: AccountKey.make("account:team") },
     poolId,
-    crossing: { target: { _tag: "pool", poolId }, fromOwner: "personal", toOwner: "org:team" },
+    crossings: [{ target: { _tag: "pool", poolId }, fromOwner: "personal", toOwner: "org:team" }],
   } as const;
   it.effect.each([
     { name: "a pick and crossing", fields: choiceFields },

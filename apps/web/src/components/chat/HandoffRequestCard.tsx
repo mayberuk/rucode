@@ -3,7 +3,6 @@ import {
   HANDOFF_LINK_DEFAULT_ACCESS,
   handoffLinkCandidates,
   handoffRequestDisplay,
-  handoffRequestedAccount,
   type HandoffRequestItem,
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
@@ -22,9 +21,8 @@ import {
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";
-import { use, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
-import { accountPoolCopy } from "~/state/accountPoolCopy";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import { peerLinkEnvironment, useLinkableMachines } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
@@ -34,7 +32,6 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
-import { MoveAccountContext } from "./AccountMoveMarker";
 import { useHandoffProject } from "./useHandoffProject";
 import { WorkLogRow } from "./WorkLog";
 
@@ -73,8 +70,6 @@ function PendingHandoffRequest(props: {
   const gt = useGT();
   const m = useMessages();
   const { item } = props;
-  const asked = handoffRequestedAccount(item, use(MoveAccountContext)?.input.book);
-  const askedCopy = accountPoolCopy.handoffCard;
   const canMove = useAtomValue(canMoveThreadsAtom(props.environmentId));
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
@@ -215,13 +210,6 @@ function PendingHandoffRequest(props: {
             becomes read-only.
           </T>
         </p>
-        {asked !== null ? (
-          <p dir="auto" className="min-w-0 px-1 text-xs text-foreground">
-            {asked.kind === "account"
-              ? m(asked.name ? askedCopy.account(asked.name) : askedCopy.unnamedAccount)
-              : m(asked.name ? askedCopy.pool(asked.name) : askedCopy.unnamedPool)}
-          </p>
-        ) : null}
         <Select
           value={target?.environmentId ?? null}
           disabled={disabled || (options.length === 0 && linkable.length === 0)}

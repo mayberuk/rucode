@@ -5520,7 +5520,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     now: DateTime.Utc,
     thread?: OrchestrationV2AppThread,
   ) {
-    const { poolId, crossing } = command;
+    const { poolId, crossings = [] } = command;
     const choice =
       command.choice ??
       (command.type === "thread.create" ? command.accountMode : undefined) ??
@@ -5536,7 +5536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.createdBy !== undefined &&
       command.createdBy !== "user" &&
-      (crossing || (choice?._tag === "picked" && choice.spendKept) || personChose)
+      (crossings.length > 0 || (choice?._tag === "picked" && choice.spendKept) || personChose)
     ) {
       return yield* refuse("personRequired");
     }
@@ -5545,7 +5545,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       planner?.checkCrossing &&
       // Only planThreadCreate knows the new thread's default pool. Native imports skip it.
       (command.type !== "thread.create" || command.importedNativeThread) &&
-      (crossing ||
+      (crossings.length > 0 ||
         (thread &&
           (poolId !== undefined || choice?._tag === "picked" || choice?._tag === "pinned")))
     ) {
@@ -5554,7 +5554,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           modelSelection,
           choice: choice ?? previous,
           poolId: poolId ?? thread?.accountPool?.poolId,
-          crossing,
+          crossings,
           ...((thread?.accountPool || thread?.acceptedCrossings) && { thread }),
           ...(thread &&
             command.createdBy !== undefined && { person: command.createdBy === "user" }),
@@ -5566,8 +5566,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...fields,
       ...agentAccountPick(command, choice, poolId, thread?.agentAccountPick),
       ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
-      ...(crossing && {
-        acceptedCrossings: [...(thread?.acceptedCrossings ?? []), { ...crossing, at: now }],
+      ...(crossings.length > 0 && {
+        acceptedCrossings: [
+          ...(thread?.acceptedCrossings ?? []),
+          ...crossings.map((answer) => ({ ...answer, at: now })),
+        ],
       }),
     };
     if (
@@ -5690,7 +5693,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       accountPool: account.accountPool,
       poolId: command.poolId,
       parentPoolId: inherited?.accountPool?.poolId,
-      crossing: command.crossing,
+      crossings: command.crossings,
       acceptedCrossings: account.acceptedCrossings,
       cwd: command.worktreePath ?? undefined,
     });
@@ -14726,7 +14729,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.continuationPrompt === undefined
             ? {}
             : { continuationPrompt: command.continuationPrompt }),
-          ...(command.requestedAccount && { requestedAccount: command.requestedAccount }),
+
           handoffStatus: command.handoffStatus,
           ...(command.acceptedEnvironmentId === undefined
             ? {}

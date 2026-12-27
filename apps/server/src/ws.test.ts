@@ -6273,11 +6273,13 @@ it.effect("launchThread hands the launch service a new thread's initial account 
     const account = {
       choice: { _tag: "picked" as const, accountKey: AccountKey.make("account:spare") },
       poolId: AccountPoolKey.make("pool:work"),
-      crossing: {
-        target: { _tag: "pool" as const, poolId: AccountPoolKey.make("pool:work") },
-        fromOwner: "personal" as const,
-        toOwner: "org:work" as const,
-      },
+      crossings: [
+        {
+          target: { _tag: "pool" as const, poolId: AccountPoolKey.make("pool:work") },
+          fromOwner: "personal" as const,
+          toOwner: "org:work" as const,
+        },
+      ],
     };
 
     yield* Effect.flip(

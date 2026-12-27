@@ -120,12 +120,6 @@ export const accountPoolCopy = {
     shortenAndMove: msg("Shorten and move"),
     moveWithoutShortening: msg("Move without shortening"),
   },
-  handoffCard: {
-    account: (account: string) => msg`The agent asks to continue it on ${{ account }}.`,
-    unnamedAccount: msg("The agent asks to continue it on a specific account."),
-    pool: (pool: string) => msg`The agent asks to continue it in the pool ${{ pool }}.`,
-    unnamedPool: msg("The agent asks to continue it in a specific pool."),
-  },
   firstOpen: {
     notice: msg("Your accounts are now in pools. Nothing was signed out."),
     undo: msg("Undo"),
@@ -293,6 +287,7 @@ export const accountPoolCopy = {
   },
   usage: {
     limitsShownIn: (pool: string) => msg`Limits shown in ${{ pool }}`,
+    noPool: (provider: string) => msg`${{ provider }}, not in a pool`,
     order: msg(
       "In each pool, the account whose week resets soonest runs first. Backup accounts run last.",
     ),

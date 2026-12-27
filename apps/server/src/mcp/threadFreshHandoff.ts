@@ -197,7 +197,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   const choosing =
     (input.account !== undefined || input.pool !== undefined) &&
     !(yield* (yield* readCaller()).threads.hasReceipt(commandId));
-  const actor = choosing ? yield* accountChoiceActor(scope) : "agent";
+  const actor = yield* accountChoiceActor(scope);
   const account = choosing
     ? yield* resolveAccountChoice(input, source.modelSelection, {
         projectPools: yield* projectPools(source.projectId),

@@ -135,7 +135,7 @@ interface ThreadCreateInput {
   readonly projectId?: ProjectId | undefined;
   readonly person?: boolean;
   readonly acceptedCrossings?: ReadonlyArray<ThreadCrossingAcceptance> | undefined;
-  readonly crossing?: CrossingAnswer | undefined;
+  readonly crossings?: ReadonlyArray<CrossingAnswer> | undefined;
   readonly cwd?: string | undefined;
   readonly modelSelection: ModelSelection;
   readonly accountMode: ThreadAccountMode | undefined;
@@ -193,7 +193,7 @@ export class AccountTurnPlanner extends Context.Service<
       readonly modelSelection: ModelSelection;
       readonly choice: ThreadAccountChoice | undefined;
       readonly poolId: AccountPoolKey | undefined;
-      readonly crossing?: CrossingAnswer | undefined;
+      readonly crossings?: ReadonlyArray<CrossingAnswer> | undefined;
       readonly thread?: PoolThread;
       readonly person?: boolean;
     }) => Effect.Effect<void, AccountPoolError>;
@@ -466,7 +466,7 @@ const make = Effect.gen(function* () {
 
   const checkCrossing: NonNullable<AccountTurnPlanner["Service"]["checkCrossing"]> = Effect.fn(
     "AccountTurnPlanner.checkCrossing",
-  )(function* ({ modelSelection, choice, poolId, crossing, thread, person }) {
+  )(function* ({ modelSelection, choice, poolId, crossings = [], thread, person }) {
     const snapshot = yield* state.snapshot;
     const { book } = snapshot;
     const { primary } = binding(snapshot, modelSelection.instanceId);
@@ -477,14 +477,13 @@ const make = Effect.gen(function* () {
       reason: "crossingNotAccepted",
       message: "crossingNotAccepted",
     });
-    if (crossing && person === false)
+    if (crossings.length > 0 && person === false)
       return yield* new AccountPoolError({ reason: "personRequired", message: "personRequired" });
     if (poolId && !pool)
       return yield* new AccountPoolError({ reason: "poolNotFound", message: "poolNotFound" });
     const key = choice && choice._tag !== "automatic" ? choice.accountKey : null;
     const account = book.accounts.find((a) => a.key === key && !a.existence.removed);
-    if (crossing) {
-      const { target, fromOwner, toOwner } = crossing;
+    for (const { target, fromOwner, toOwner } of crossings) {
       if (target._tag === "account") {
         if (
           target.accountKey !== key ||
@@ -505,7 +504,7 @@ const make = Effect.gen(function* () {
       source.settings.owner &&
       pool.settings.owner &&
       source.settings.owner !== pool.settings.owner &&
-      crossing?.target._tag !== "pool" &&
+      !crossings.some((answer) => answer.target._tag === "pool") &&
       !crossingAccepted(
         book,
         { ...thread, accountPool: { poolId: source.id, from: "thread" } },
@@ -517,7 +516,7 @@ const make = Effect.gen(function* () {
       key &&
       pool &&
       crossesOwner(book, key, pool.id) &&
-      crossing?.target._tag !== "account" &&
+      !crossings.some((answer) => answer.target._tag === "account") &&
       !crossingAccepted(
         book,
         { ...thread, accountPool: { poolId: pool.id, from: "thread" } },
@@ -661,12 +660,12 @@ const make = Effect.gen(function* () {
       (bound.primary ? { poolId: bound.primary.id, from: "account" as const } : null);
     if (!accountPool) return yield* refusal("outsidePool", bound.account);
     const { poolId } = accountPool;
-    if (input.crossing || named?.from === "thread") {
+    if (input.crossings?.length || named?.from === "thread") {
       const checked = yield* checkCrossing({
         modelSelection,
         choice,
         poolId,
-        crossing: input.crossing,
+        crossings: input.crossings,
         thread: {
           accountPool: resolveThreadPool({ ...base, thread: {} }) ?? undefined,
           acceptedCrossings: input.acceptedCrossings,
@@ -687,7 +686,7 @@ const make = Effect.gen(function* () {
     }
     const acceptedCrossings = [
       ...(input.acceptedCrossings ?? []),
-      ...(input.crossing ? [{ ...input.crossing, at: now }] : []),
+      ...(input.crossings ?? []).map((answer) => ({ ...answer, at: now })),
     ];
     if (choice._tag === "picked" && choice.spendKept && person !== true)
       return yield* refusal("personRequired", bound.account);

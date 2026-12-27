@@ -1586,11 +1586,13 @@ const choose = (a: Environment, choice: ThreadAccountChoice) =>
     ...(choice._tag === "automatic"
       ? {}
       : {
-          crossing: {
-            target: { _tag: "account", accountKey: work },
-            fromOwner: "personal",
-            toOwner: "org:acme",
-          },
+          crossings: [
+            {
+              target: { _tag: "account", accountKey: work },
+              fromOwner: "personal",
+              toOwner: "org:acme",
+            },
+          ],
         }),
   });
 
@@ -1625,97 +1627,6 @@ it.live.each([
         expect(thread.acceptedCrossings).toEqual(before.acceptedCrossings);
       }),
     ).pipe(Effect.provide(layerTestHost)),
-);
-
-it.live.each([
-  {
-    name: "keeps the account and pool its agent asked for",
-    person: undefined,
-    expected: { _tag: "picked", accountKey: login },
-  },
-  {
-    name: "keeps a person's later pin over its agent's request",
-    person: { _tag: "pinned", accountKey: work },
-    expected: { _tag: "pinned", accountKey: work },
-  },
-] as const)("an accepted move $name after a lost reply", ({ person, expected }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { root, laptopRepo, boxRepo } = yield* makeRepos;
-      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const turnEnds = yield* Deferred.make<void>();
-      const a = yield* makeEnvironment(laptop, {
-        root,
-        repo: laptopRepo,
-        captured,
-        book,
-        holdTurn: Deferred.await(turnEnds),
-      });
-      const b = yield* makeEnvironment(box, {
-        root,
-        repo: boxRepo,
-        captured,
-        book,
-        lostImportReplies: yield* Ref.make(1),
-      });
-      yield* link(a, b, "full-access");
-      yield* createThread(a, laptopRepo);
-      yield* a.orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("command:send:account-move"),
-        threadId,
-        messageId: MessageId.make("message:account-move"),
-        text: "Move this to the box.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-      });
-      yield* until(a.orchestrator, threadId, (projection) =>
-        projection.runs.some((run) => run.status === "running"),
-      );
-      yield* a.handoff.propose(
-        {
-          environmentId: laptop.environmentId,
-          requestNamespace: "test",
-          thread: {
-            threadId,
-            providerSessionId: "session",
-            providerInstanceId: modelSelection.instanceId,
-          },
-          client: undefined,
-          capabilities: new Set(["orchestration"]),
-          issuedAt: 0,
-        },
-        {
-          environmentId: box.environmentId,
-          requestedAccount: { accountKey: login, poolId: custom },
-        },
-      );
-      const card = (yield* a.orchestrator.getThreadProjection(threadId)).turnItems.find(
-        (item) => item.type === "handoff_request",
-      );
-      if (card === undefined) return yield* Effect.die("no card");
-      yield* a.handoff.start({
-        threadId,
-        environmentId: box.environmentId,
-        turnItemId: card.id,
-      });
-      if (person) yield* choose(a, person);
-      yield* a.handoff.start_();
-      yield* Deferred.succeed(turnEnds, undefined);
-      yield* until(
-        a.orchestrator,
-        threadId,
-        (projection) => projection.thread.handoff?.state === "departed",
-      );
-      const move = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
-      if (move?.state !== "departed") return yield* Effect.die("Move did not land");
-      const { thread } = yield* b.orchestrator.getThreadProjection(move.threadId);
-      expect(thread.accountPool).toEqual({ poolId: custom, from: "thread" });
-      expect(thread.accountChoice).toEqual(expected);
-    }),
-  ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("a move follows the replacement of the thread's recorded pool", () =>

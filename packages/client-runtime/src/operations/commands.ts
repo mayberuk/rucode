@@ -173,14 +173,14 @@ export interface SetThreadToolOverridesInput extends ThreadCommandInput {
 
 type AccountChoiceFields = Pick<
   Extract<OrchestrationV2Command, { type: "thread.account-choice.set" }>,
-  "choice" | "poolId" | "crossing"
+  "choice" | "poolId" | "crossings"
 >;
 
 function accountChoiceFields(input: AccountChoiceFields | undefined) {
   return {
     ...(input?.choice === undefined ? {} : { choice: input.choice }),
     ...(input?.poolId === undefined ? {} : { poolId: input.poolId }),
-    ...(input?.crossing === undefined ? {} : { crossing: input.crossing }),
+    ...(input?.crossings === undefined ? {} : { crossings: input.crossings }),
   };
 }
 

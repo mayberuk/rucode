@@ -9,8 +9,6 @@ import {
   type OrchestratorMcpThreadImportInput,
   PEER_LINK_USAGE_READ_ROUTE,
   threadAccountChoice,
-  type ThreadAccountChoice,
-  type ThreadHandoffRequestedAccount,
   threadMoveMessageId,
   UsageMachineAnswer,
   ThreadHandoffError,
@@ -109,7 +107,6 @@ export class ThreadHandoff extends Context.Service<
         readonly environmentId?: EnvironmentId | undefined;
         readonly projectId?: ProjectId | undefined;
         readonly continuationPrompt?: string | undefined;
-        readonly requestedAccount?: RequestedAccount | undefined;
       },
     ) => Effect.Effect<
       { readonly environmentId?: EnvironmentId; readonly label?: string },
@@ -248,8 +245,6 @@ const reportMessages = (summary: string, sections: ReadonlyArray<string>) => {
   return reports;
 };
 
-type RequestedAccount = typeof ThreadHandoffRequestedAccount.Type;
-
 const make = Effect.gen(function* () {
   const handoffs = yield* Scope.Scope;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -303,7 +298,7 @@ const make = Effect.gen(function* () {
 
   const accountForMove = Effect.fn("ThreadHandoff.accountForMove")(function* (
     thread: OrchestrationV2AppThread,
-    { environmentId, sentAccount, requestedAccount }: Departing,
+    { environmentId, sentAccount }: Departing,
   ): Effect.fn.Return<OrchestratorMcpThreadImportInput["account"], ThreadHandoffError> {
     const peer = yield* links
       .resolve(environmentId)
@@ -313,21 +308,13 @@ const make = Effect.gen(function* () {
         ),
       );
     if (sentAccount && peer.capabilities.threadAccountChoice === true) return sentAccount;
-    const current = threadAccountChoice(thread);
-    // The person can choose while the move waits for the turn to end; that choice wins.
-    const requested =
-      current._tag === "automatic" && thread.accountPool?.from !== "thread"
-        ? requestedAccount
-        : undefined;
-    const choice: ThreadAccountChoice = requested?.accountKey
-      ? { _tag: "picked", accountKey: requested.accountKey }
-      : current;
+    const choice = threadAccountChoice(thread);
     const book = Option.isSome(pools) ? (yield* pools.value.read).book : undefined;
     const { instanceId } = thread.modelSelection;
     const binding = book?.instances.find(
       (row) => row.environmentId === hereId && row.instanceId === instanceId,
     );
-    const poolId = requested?.poolId ?? thread.accountPool?.poolId ?? binding?.poolId;
+    const poolId = thread.accountPool?.poolId ?? binding?.poolId;
     const resolve = book && poolResolver(book);
     const pool = poolId == null ? undefined : resolve?.(poolId);
     if (peer.capabilities.threadAccountChoice !== true) {
@@ -335,14 +322,7 @@ const make = Effect.gen(function* () {
         reason: "refused",
         message: `Update RuCode on ${peer.link.label} before moving this thread so it keeps its account choice.`,
       });
-      if (
-        sentAccount ||
-        requested ||
-        choice._tag !== "automatic" ||
-        !book ||
-        !pool ||
-        !pool.settings.owner
-      )
+      if (sentAccount || choice._tag !== "automatic" || !book || !pool || !pool.settings.owner)
         return yield* update;
       const key = yield* linkedLogin(peer, instanceId);
       const login = book.accounts.find((row) => row.key === key && !row.existence.removed);
@@ -1495,10 +1475,7 @@ const make = Effect.gen(function* () {
     card: Pick<
       RequestCard,
       "id" | "threadId" | "runId" | "nodeId" | "environmentId" | "label" | "projectId"
-    > & {
-      readonly continuationPrompt?: string | undefined;
-      readonly requestedAccount?: RequestedAccount | undefined;
-    },
+    > & { readonly continuationPrompt?: string | undefined },
     handoffStatus: RequestCard["handoffStatus"],
   ) =>
     threads
@@ -1515,7 +1492,6 @@ const make = Effect.gen(function* () {
         ...(card.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: card.continuationPrompt }),
-        ...(card.requestedAccount && { requestedAccount: card.requestedAccount }),
         handoffStatus,
       })
       .pipe(
@@ -1605,7 +1581,6 @@ const make = Effect.gen(function* () {
           nodeId: run.rootNodeId,
           ...suggestion,
           continuationPrompt: input.continuationPrompt,
-          requestedAccount: input.requestedAccount,
         },
         "pending",
       );
@@ -1680,7 +1655,6 @@ const make = Effect.gen(function* () {
         ...(request?.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: request.continuationPrompt }),
-        ...(request?.requestedAccount && { requestedAccount: request.requestedAccount }),
       };
       // Once the move starts, the server owns it even if the client stops waiting.
       return yield* Effect.gen(function* () {
@@ -1829,13 +1803,7 @@ const make = Effect.gen(function* () {
           ? SUBAGENTS_STILL_WORK
           : yield* checkoutInUse(records.thread);
         if (blocked !== undefined) {
-          const {
-            acceptedAt: _a,
-            projectId: _p,
-            continuationPrompt: _c,
-            requestedAccount: _r,
-            ...failed
-          } = handoff;
+          const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* failMove(threadId, "pending", {
             ...failed,
             state: "failed",

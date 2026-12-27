@@ -36,6 +36,39 @@ export interface AccountPoolMachine {
     | "loading"
     | "failed";
   readonly failure?: AccountPoolError["reason"] | "failed";
+  /** The book it last sent, for while it is not sending one. */
+  readonly lastBook?: AccountPoolBook;
+}
+
+/** A retry changes nothing here: the server predates pools, or has not converted or has undone them. */
+export function hasNoPools({ snapshot }: AccountPoolMachine) {
+  if (typeof snapshot === "string")
+    return snapshot === "olderVersion" || snapshot === "incompatible";
+  return snapshot.state === "undone" || snapshot.state === "notConverted";
+}
+
+/** What the machine's pools are, or were when it last answered. */
+function machinePoolBook(machine: AccountPoolMachine) {
+  const { snapshot, lastBook } = machine;
+  if (hasNoPools(machine)) return null;
+  if (typeof snapshot !== "string" && snapshot.state !== "converting") return snapshot.book;
+  return lastBook ?? null;
+}
+
+/** The book to show for one machine: its own, else the one the other machines share. */
+export function environmentPoolBook(
+  {
+    machines,
+    knownBook,
+  }: {
+    readonly machines: ReadonlyArray<AccountPoolMachine>;
+    readonly knownBook: AccountPoolBook | null;
+  },
+  environmentId: EnvironmentId,
+) {
+  const machine = machines.find((row) => row.environmentId === environmentId);
+  if (!machine) return knownBook;
+  return hasNoPools(machine) ? null : (machinePoolBook(machine) ?? knownBook);
 }
 type Reason =
   | Exclude<AccountPoolMachine["snapshot"], AccountPoolSnapshot>
@@ -74,7 +107,13 @@ export function syncPoolBooks(machines: ReadonlyArray<AccountPoolMachine>) {
   } else {
     state = machines.some(({ snapshot }) => snapshot === "failed") ? "failed" : "unknown";
   }
-  return { state, book, machines, targets, notUpdated };
+  // `book` is what may be written back; `knownBook` is what may be shown.
+  let knownBook: AccountPoolBook | null = null;
+  for (const machine of machines) {
+    const seen = machinePoolBook(machine);
+    if (seen) knownBook = knownBook === null ? seen : mergePoolBooks(knownBook, seen);
+  }
+  return { state, book, knownBook, machines, targets, notUpdated };
 }
 
 interface Presentation {
@@ -223,7 +262,16 @@ export function createAccountPoolAtoms<R, E>(
         });
       }
     }
-    return syncPoolBooks(machines);
+    const previous = Option.getOrUndefined(get.self<ReturnType<typeof syncPoolBooks>>());
+    return syncPoolBooks(
+      machines.map((machine) => {
+        const before = previous?.machines.find(
+          (row) => row.environmentId === machine.environmentId,
+        );
+        const lastBook = before && machinePoolBook(before);
+        return lastBook ? { ...machine, lastBook } : machine;
+      }),
+    );
   });
   const fleetAtom = Atom.make((get) => {
     const plan = get(planAtom);

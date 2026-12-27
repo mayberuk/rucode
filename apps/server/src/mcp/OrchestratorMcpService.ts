@@ -6,6 +6,7 @@ import {
   CommandId,
   personChoseThreadAccount,
   type PoolBookPool,
+  threadAccountChoice,
   type ThreadPoolChoice,
   ProviderDriverKind,
   type RunId,
@@ -1868,11 +1869,9 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
         ...(fromOwner &&
           toOwner &&
           fromOwner !== toOwner && {
-            crossing: {
-              target: { _tag: "pool" as const, poolId: ownPool.id },
-              fromOwner,
-              toOwner,
-            },
+            crossings: [
+              { target: { _tag: "pool" as const, poolId: ownPool.id }, fromOwner, toOwner },
+            ],
           }),
       };
     }
@@ -3904,7 +3903,12 @@ const make = Effect.gen(function* () {
       const account = isRetryOfAcceptedDelegation
         ? {}
         : yield* resolveAccountChoice(input.target ?? {}, target.modelSelection, {
-            explicitInstance: input.target?.providerInstanceId !== undefined,
+            explicitInstance:
+              input.target?.providerInstanceId !== undefined &&
+              !(
+                threadAccountChoice(parent.thread)._tag === "pinned" &&
+                input.target.providerInstanceId === parent.thread.providerInstanceId
+              ),
             parentPool: parent.thread.accountPool,
           });
       const runtimeMode = yield* resolveRuntimeMode(

@@ -113,11 +113,13 @@ describe("orchestration V2 contracts", () => {
         fields: {
           choice: { _tag: "picked", accountKey: "account:spare" },
           poolId: "pool:personal",
-          crossing: {
-            target: { _tag: "account", accountKey: "account:spare" },
-            fromOwner: "personal",
-            toOwner: "org:work",
-          },
+          crossings: [
+            {
+              target: { _tag: "account", accountKey: "account:spare" },
+              fromOwner: "personal",
+              toOwner: "org:work",
+            },
+          ],
         },
       },
     ])("keeps $name in the command on decode and encode", ({ fields }) => {
@@ -171,7 +173,7 @@ describe("orchestration V2 contracts", () => {
       toOwner: "org:work",
     };
     it.each([
-      { choice: picked, poolId: "pool:a", crossing },
+      { choice: picked, poolId: "pool:a", crossings: [crossing] },
       { poolId: "pool:b" },
       { choice: { _tag: "automatic" }, createdBy: "agent" },
     ])("round-trips an account choice %j", (fields) => {
@@ -863,7 +865,7 @@ describe("thread contracts", () => {
       workspaceStrategy: { type: "root" },
       choice: { _tag: "picked", accountKey: "other" },
       poolId: "pool",
-      crossing,
+      crossings: [crossing],
     };
     const codec = Schema.toCodecJson(OrchestrationV2ThreadLaunchInput);
     expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(input))).toStrictEqual(input);

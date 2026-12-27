@@ -2,6 +2,7 @@ import {
   AccountKey,
   AccountPoolKey,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   ProviderInstanceId,
   type AccountPoolBook,
@@ -14,13 +15,19 @@ import "~/index.css";
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
 import type { PoolTurnInput } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
-import { it, expect, vi } from "vite-plus/test";
+import { it, expect, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
-import { AsyncResult } from "effect/reactivity";
 import * as Cause from "effect/Cause";
-import { saveThreadAccountChoice } from "../../state/accountSwitching";
+import { saveThreadAccountChoice, useComposerAccounts } from "../../state/accountSwitching";
+import { DraftId, useComposerDraftStore, type DraftAccount } from "../../composerDraftStore";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { accountEnvironment } from "../../state/accounts";
+import { accountPools } from "../../state/accountPools";
+import { environmentPresentations } from "../../state/presentation";
 import { useState } from "react";
 import { useAccountPoolNotice } from "./accountPoolNotices";
 import { ComposerBannerStack } from "./ComposerBannerStack";
@@ -220,11 +227,13 @@ it("keeps the warning and both decisions inside the phone sheet and sends only o
     [
       {
         choice: { _tag: "picked", accountKey: work },
-        crossing: {
-          target: { _tag: "account", accountKey: work },
-          fromOwner: "personal",
-          toOwner: "org:acme",
-        },
+        crossings: [
+          {
+            target: { _tag: "account", accountKey: work },
+            fromOwner: "personal",
+            toOwner: "org:acme",
+          },
+        ],
       },
     ],
   ]);
@@ -279,11 +288,13 @@ it("confirms a different owner's pool and sends only its target, without the old
     [
       {
         poolId: office,
-        crossing: {
-          target: { _tag: "pool", poolId: office },
-          fromOwner: "personal",
-          toOwner: "org:office",
-        },
+        crossings: [
+          {
+            target: { _tag: "pool", poolId: office },
+            fromOwner: "personal",
+            toOwner: "org:office",
+          },
+        ],
       },
     ],
   ]);
@@ -356,15 +367,27 @@ it("says the running order, how long a pick lasts and where each pool leads befo
     .toBeVisible();
 });
 
-it("says that picking an account at its kept amount uses the rest", async () => {
-  const { view } = setup();
+it("says that picking an account at its kept amount uses the rest, and sends that", async () => {
+  const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   await using _screen = await render(
-    view({ readings: [reading(home, 98), reading(spare, 20)], currentAccountKey: spare }),
+    <ThreadMenu
+      send={send}
+      facts={{ readings: [reading(home, 98), reading(spare, 20)], currentAccountKey: spare }}
+    />,
   );
   await button(/Spare/).click();
   await expect
     .element(page.getByText("Down to the amount it keeps. Pick it to use its last 2%."))
     .toBeVisible();
+  await button(/^Home/).click();
+  expect(send.mock.calls).toEqual([
+    [
+      {
+        environmentId,
+        input: { threadId, choice: { _tag: "picked", accountKey: home, spendKept: true } },
+      },
+    ],
+  ]);
 });
 
 it("keeps the last pick visible offline and prevents changing it", async () => {
@@ -404,18 +427,21 @@ it.each([390, 1080])("opens the same choices from overflow at %i", async (width)
 });
 
 const threadId = ThreadId.make("thread");
-function ThreadMenu({ send }: { send: Parameters<typeof saveThreadAccountChoice>[2] }) {
+function ThreadMenu({
+  send,
+  facts = { thread: { accountChoice: picked } },
+}: {
+  send: Parameters<typeof saveThreadAccountChoice>[2];
+  facts?: Partial<ComposerAccount["input"]>;
+}) {
   const [error, setError] = useState<string | null>(null);
   const { view } = setup();
-  return view(
-    { thread: { accountChoice: picked } },
-    {
-      error,
-      onChange: async (update) => {
-        setError(await saveThreadAccountChoice({ environmentId, threadId }, update, send));
-      },
+  return view(facts, {
+    error,
+    onChange: async (update) => {
+      setError(await saveThreadAccountChoice({ environmentId, threadId }, update, send));
     },
-  );
+  });
 }
 it.each([
   [
@@ -550,4 +576,144 @@ it("lets a local move pick the previous account or pin the destination", async (
     [{ choice: { _tag: "picked", accountKey: home } }],
     [{ choice: pinned }],
   ]);
+
+  onChange.mockClear();
+  await screen.rerender(
+    <AccountMoveMarker
+      record={record}
+      book={book}
+      account={props({ readings: [reading(home, 98), reading(spare, 20)] })}
+    />,
+  );
+  await button("Use Home").click();
+  expect(onChange.mock.calls).toEqual([
+    [{ choice: { _tag: "picked", accountKey: home, spendKept: true } }],
+  ]);
+});
+
+const draftId = DraftId.make("menu-draft");
+function DraftMenu({
+  provider,
+  launch,
+}: {
+  provider: "claudeAgent" | "codex";
+  launch: (account: DraftAccount | undefined) => void;
+}) {
+  const draft = useComposerDraftStore((state) => state.draftThreadsByThreadKey[draftId] ?? null);
+  const account = useComposerAccounts({
+    ref: { environmentId, threadId },
+    threadKey: draftId,
+    draftId,
+    draft,
+    shell: null,
+    provider,
+    entries: [],
+    model: null,
+    projectPools: undefined,
+    canOperate: true,
+    onManage: () => {},
+    onSettings: () => {},
+    onChooseModel: () => {},
+  });
+  // ChatView spreads this into thread.create.
+  launch(account?.draftAccount);
+  return account ? <ComposerAccountMenu account={account} /> : null;
+}
+
+it("launches a draft with both yeses, and with none of another provider's choices", async () => {
+  await page.viewport(1080, 844);
+  const codexPool = AccountPoolKey.make("3");
+  const codex = AccountKey.make("d");
+  const codexSpare = AccountKey.make("e");
+  const codexAccount = (key: AccountKey, name: string): PoolBookAccount => ({
+    ...account(key, name),
+    provider: "codex",
+  });
+  const personal = book.pools[0]!;
+  const full: AccountPoolBook = {
+    ...book,
+    accounts: [...book.accounts, codexAccount(codex, "Plus"), codexAccount(codexSpare, "Pro")],
+    pools: [
+      personal,
+      {
+        ...personal,
+        id: office,
+        settings: { ...personal.settings, name: "Office", owner: "org:acme" },
+      },
+      { ...personal, id: codexPool, provider: "codex" },
+    ],
+    memberships: [
+      ...book.memberships,
+      { ...member(work), poolId: office },
+      { ...member(codex), poolId: codexPool },
+      { ...member(codexSpare), poolId: codexPool },
+    ],
+    machineDefaults: [
+      ...book.machineDefaults,
+      { environmentId, provider: "codex", poolId: codexPool, stamp },
+    ],
+  };
+  const signIns = [home, spare, work, codex, codexSpare].map((key) => signIn(key));
+  // One connected machine, fed into the atoms the account hooks read.
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(environmentPresentations.presentationsAtom, "read").mockReturnValue(
+    new Map([
+      [
+        environmentId,
+        {
+          entry: {
+            enabled: true,
+            target: { _tag: "PrimaryConnectionTarget", label: "Laptop", httpBaseUrl: "" },
+          },
+          connection: { phase: "connected" },
+        },
+      ],
+    ]) as never,
+  );
+  vi.spyOn(accountEnvironment, "snapshot").mockReturnValue(
+    Atom.make(
+      AsyncResult.success({ environmentId, accounts: [], pools: [], signIns, machineScope: "any" }),
+    ) as never,
+  );
+  vi.spyOn(accountPools.fleetAtom, "read").mockReturnValue({
+    book: full,
+    machines: [{ environmentId, snapshot: { book: full } }],
+  } as never);
+  const registry = AtomRegistry.make();
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(environmentId, ProjectId.make("project")), draftId, {
+      threadId,
+    });
+
+  const launch = vi.fn();
+  const menu = (provider: "claudeAgent" | "codex") => (
+    <RegistryContext value={registry}>
+      <DraftMenu provider={provider} launch={launch} />
+    </RegistryContext>
+  );
+  const launched = () => launch.mock.lastCall?.[0];
+  await using screen = await render(menu("claudeAgent"));
+  await button(/Choose account/).click();
+  await button(/Pool.*Personal/).click();
+  await button("Office").click();
+  await button("Use Office").click();
+  await button(/^Home/).click();
+  await button("Use Home").click();
+  const chosen = {
+    poolId: office,
+    choice: { _tag: "picked", accountKey: home },
+    crossings: [
+      { target: { _tag: "pool", poolId: office }, fromOwner: "personal", toOwner: "org:acme" },
+      { target: { _tag: "account", accountKey: home }, fromOwner: "org:acme", toOwner: "personal" },
+    ],
+  };
+  await expect.poll(launched).toEqual(chosen);
+
+  await screen.rerender(menu("codex"));
+  await expect.poll(launched).toEqual({});
+  await button(/^Pro/).click();
+  await expect.poll(launched).toEqual({ choice: { _tag: "picked", accountKey: codexSpare } });
 });
