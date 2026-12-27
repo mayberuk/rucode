@@ -15,8 +15,10 @@ import {
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
@@ -88,7 +90,8 @@ const driver = ProviderDriverKind.make("claudeAgent");
 const defaultId = defaultInstanceIdForDriver(driver);
 const remoteMemory = "CLAUDE_CODE_REMOTE_MEMORY_DIR";
 const projectVariable = "CLAUDE_CODE_PROJECT_DIR_NAME";
-const memoryVariables = new Set(["CLAUDE_CONFIG_DIR", remoteMemory, projectVariable]);
+const memoryVariables = new Set(["HOME", "CLAUDE_CONFIG_DIR", remoteMemory, projectVariable]);
+const overlayDirectories = ["projects", "agent-memory"];
 const decodeInstances = Schema.decodeEffect(
   fromLenientJson(
     Schema.Struct({
@@ -131,12 +134,12 @@ function projectName(cwd: string) {
 }
 
 function candidates({ book, environmentId, poolId }: PrepareInput) {
-  const pool = book.pools.find(
-    (p) => p.id === poolId && p.provider === driver && !p.existence.removed,
-  );
+  const resolve = poolResolver(book);
+  const pool = resolve(poolId);
+  if (pool?.provider !== driver || pool.id !== poolId) return [];
   const members = new Set(
     book.memberships
-      .filter((m) => m.poolId === poolId && !m.existence.removed)
+      .filter((m) => !m.existence.removed && resolve(m.poolId) === pool)
       .map((m) => m.accountKey),
   );
   const keys = new Set(
@@ -146,7 +149,7 @@ function candidates({ book, environmentId, poolId }: PrepareInput) {
           a.provider === driver &&
           a.kind === "plan" &&
           !a.existence.removed &&
-          a.owner === pool?.settings.owner &&
+          a.owner === pool.settings.owner &&
           members.has(a.key),
       )
       .map((a) => a.key),
@@ -320,9 +323,10 @@ const make = Effect.gen(function* () {
       instance?.environment,
       yield* HostProcess.Environment,
     );
-    const home = yield* resolveClaudeHomePath(config, env).pipe(
-      Effect.provideService(Path.Path, path),
-    );
+    const home =
+      env.HOME && !config.homePath.trim() && !env.CLAUDE_CONFIG_DIR?.trim()
+        ? path.resolve(env.HOME, ".claude")
+        : yield* resolveClaudeHomePath(config, env).pipe(Effect.provideService(Path.Path, path));
     return { home, env, config, project: configuredProjectName(config, env) };
   });
 
@@ -373,6 +377,49 @@ const make = Effect.gen(function* () {
     return { root, memory, temporary, directories: ["projects", project, memory, "agent-memory"] };
   };
 
+  const usedByAnotherPool = Effect.fn("ClaudePoolMemory.usedByAnotherPool")(function* (
+    target: string,
+    owners: Readonly<Record<string, AccountPoolKey>>,
+    poolId: AccountPoolKey,
+  ) {
+    for (const [root, owner] of Object.entries(owners)) {
+      if (owner === poolId) continue;
+      if (isSameOrInsideProjectPath(root, target)) return true;
+      for (const name of overlayDirectories) {
+        const dir = path.join(root, name);
+        if ((yield* entry(dir)) !== "SymbolicLink") continue;
+        const linked = yield* projectPath(dir);
+        if (isSameOrInsideProjectPath(linked, target) || isSameOrInsideProjectPath(target, linked))
+          return true;
+      }
+    }
+    return false;
+  });
+
+  const checkOverlay = Effect.fn("ClaudePoolMemory.checkOverlay")(function* (
+    dir: string,
+    input: PrepareInput,
+    instances: ProviderInstanceConfigMap,
+    owners: Readonly<Record<string, AccountPoolKey>>,
+  ) {
+    const target = yield* fs.realPath(dir);
+    if (
+      (yield* fs.stat(target)).type !== "Directory" ||
+      (yield* usedByAnotherPool(target, owners, input.poolId))
+    )
+      return yield* new PoolMemoryUnavailable({ reason: "folder" });
+
+    // A different login's pool may not have launched and recorded its home yet.
+    const members = new Set(candidates(input).map((member) => member.instanceId));
+    for (const { environmentId, instanceId, sharesLoginOf } of input.book.instances) {
+      if (environmentId !== input.environmentId || members.has(sharesLoginOf ?? instanceId))
+        continue;
+      const instance = yield* instanceHome(instances, instanceId);
+      if (instance && isSameOrInsideProjectPath(yield* projectPath(instance.home), target))
+        return yield* new PoolMemoryUnavailable({ reason: "folder" });
+    }
+  });
+
   const choose = Effect.fn("ClaudePoolMemory.choose")(function* (
     input: PrepareInput,
     instances: ProviderInstanceConfigMap,
@@ -403,7 +450,7 @@ const make = Effect.gen(function* () {
       if (!instance) continue;
       yield* fs.makeDirectory(instance.home, { recursive: true, mode: 0o700 });
       const root = yield* fs.realPath(instance.home);
-      if (Object.hasOwn(owners, root)) continue;
+      if (yield* usedByAnotherPool(root, owners, input.poolId)) continue;
       const candidate = layout(root, instance.project ?? defaultName);
       let linked = false;
       for (const relative of candidate.directories) {
@@ -445,9 +492,11 @@ const make = Effect.gen(function* () {
           const create = fs.makeDirectory(dir, { mode: 0o700 });
           if (temporary) yield* Effect.acquireRelease(create.pipe(Effect.as(dir)), removeOnFailure);
           else yield* create;
+        } else if (saved && type === "SymbolicLink" && overlayDirectories.includes(relative)) {
+          yield* checkOverlay(dir, input, instances, owners);
         } else if (type !== "Directory")
           return yield* new PoolMemoryUnavailable({ reason: "folder" });
-        if (relative === memory || relative === "agent-memory")
+        if (type === "SymbolicLink" || relative === memory || relative === "agent-memory")
           yield* fs.access(dir, { writable: true });
       }
       return { projectMemoryDirectory: path.join(root, memory), agentMemoryRoot: root };
