@@ -590,6 +590,17 @@ describe("poolCandidates", () => {
     expect(orderOf({ book })).toStrictEqual([c]);
   });
 
+  it("applies its own settings over a deleted pool's, whichever row comes first", () => {
+    const rows = [
+      member(a, { backup: true, keep: percent(30) }),
+      member(a, { poolId: second, keep: percent(0) }),
+    ];
+    for (const memberships of [rows, rows.toReversed()]) {
+      const book = bookOf({ pools: [pool(home), pool(second, { replacedBy: home })], memberships });
+      expect(candidateOf(a, { book })).toMatchObject({ backup: true, keep: percent(30) });
+    }
+  });
+
   it("keeps API credit in Backup even when it is saved above it", () => {
     const book = bookOf({ accounts: [account(a, { kind: "apiCredit" })] });
     expect(candidateOf(a, { book })?.backup).toBe(true);
@@ -698,6 +709,14 @@ describe("planPoolTurn on Automatic", () => {
       waits("backgroundWork", a, hours(4)),
     ],
     [
+      "background work does not hold a removed account",
+      {
+        backgroundWork: true,
+        book: bookOf({ memberships: [member(a, { removedAt: 9 }), member(b)] }),
+      },
+      waits("backgroundWork", a),
+    ],
+    [
       "waits for the earliest return, and says what is kept",
       { readings: readingsWith(out(a, 20), low(b, 1, 40), out(c, 10)) },
       waits("limit", c, hours(10), true),
@@ -747,6 +766,14 @@ describe("planPoolTurn on Automatic", () => {
     ["switch off: stays after a pause", { book: off, ...idle(61) }, stay],
   ])("%s", (_name, input, expected) => {
     expect(planned(input)).toStrictEqual(expected);
+  });
+
+  it("switch off: does not keep running on a removed account", () => {
+    const book = bookOf({
+      pools: [pool(home, { switchAutomatically: false })],
+      memberships: [member(a, { removedAt: 9 }), member(b)],
+    });
+    expect(planned({ book })).toMatchObject({ _tag: "wait" });
   });
 
   it("after one move waits for the earliest return, not the later limit, then uses it", () => {
