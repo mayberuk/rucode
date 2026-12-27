@@ -214,6 +214,8 @@ components:
 
 # Design System: RuCode
 
+This file decides how RuCode looks. Whether a screen or mock is good enough to show is decided by the [UI bar](docs/internals/19_ui-bar.md); read it first.
+
 Every value below was read from the code or measured in the running dev app (port 5733, viewport 1440x900, T3 Chat theme) on 2026-11-26. Reference captures: `.claude/brainstorms/sketches/_app/refs/` (index in its `README.md`). Runtime variable dumps: `.claude/brainstorms/sketches/_app/theme-t3-chat-dark.css` and `theme-t3-chat-light.css`; link one of them after `rucode-app.css` and set `<html class="dark" data-theme-id="t3-chat">` (or no class for light) to render a static mock with the real values.
 
 ## Overview

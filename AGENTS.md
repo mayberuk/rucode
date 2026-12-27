@@ -66,6 +66,10 @@ The most common defect in this repo is a change that works on the path you teste
 - **Languages.** Translate user-facing copy in `apps/{web,mobile}/src/i18n/translations` (`vp run i18n:generate` / `vp run i18n:check`) and `apps/marketing/src/i18n`. See [14_i18n.md](docs/internals/14_i18n.md).
 - **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
 
+## UI bar
+
+Before you design, build, review or relay anything a person can see, mocks and sketches included, read [19_ui-bar.md](docs/internals/19_ui-bar.md) in full, then [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md). Nothing below that bar is shown to Biruk at any stage, and a pull request that changes the UI fails `Check` without the review it describes. When you hand UI work to another agent, put this paragraph in its brief.
+
 ## Dev servers and test data
 
 See [00_development.md](docs/operations/00_development.md) for setup, ports, seeding (`vp run migrate-dev-db`), and [reusable dev auth](docs/operations/00_development.md#reusable-dev-credential). Agent-specific rules:
@@ -93,7 +97,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 - `origin` is not always GitHub. Check `git remote get-url origin` before your first forge command and use that forge's CLI and skill. See [Forge mirror](docs/operations/00_development.md#forge-mirror-optional).
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
-- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
+- UI changes need the [UI review](docs/internals/19_ui-bar.md#what-a-pull-request-shows) section with before, after and phone images; motion or timing also needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
 - One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
 - When babysitting: call `watch_pull_request` and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
@@ -143,6 +147,7 @@ Read the matching doc before changing code in that area; code review enforces th
 | Writing & reviewing tests                  | [15_testing.md](docs/internals/15_testing.md)                                                                                                                                                     |
 | Wire budgets, server metrics & perf        | [16_performance-regressions.md](docs/internals/16_performance-regressions.md)                                                                                                                     |
 | Repo & package scripts                     | [17_scripts.md](docs/internals/17_scripts.md)                                                                                                                                                     |
+| UI bar: any screen, mock or sketch         | [19_ui-bar.md](docs/internals/19_ui-bar.md)                                                                                                                                                       |
 | Client parity across web and mobile        | [18_client-parity.md](docs/internals/18_client-parity.md)                                                                                                                                         |
 
 ## Taste
