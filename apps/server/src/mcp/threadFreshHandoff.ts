@@ -9,6 +9,7 @@ import {
   type ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { freshHandoffStartPrompt, HANDOFF_FILE_CHAR_LIMIT } from "@t3tools/shared/threadHandoff";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import {
@@ -168,6 +170,13 @@ const resolveRemoteProject = Effect.fn("ThreadFreshHandoff.resolveRemoteProject"
   );
 });
 
+const projectPools = Effect.fn("ThreadFreshHandoff.projectPools")(function* (projectId: ProjectId) {
+  const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(service)) return undefined;
+  const settings = yield* service.value.getSettings.pipe(Effect.mapError(unavailable));
+  return resolveProjectSettings(settings, projectId).settings.accountPools;
+});
+
 const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   scope: McpInvocationContext.McpInvocationScope,
   source: OrchestrationV2ThreadShell,
@@ -191,7 +200,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   const actor = choosing ? yield* accountChoiceActor(scope) : "agent";
   const account = choosing
     ? yield* resolveAccountChoice(input, source.modelSelection, {
-        parentPool: source.accountPool,
+        projectPools: yield* projectPools(source.projectId),
         person: actor === "user",
       })
     : {};

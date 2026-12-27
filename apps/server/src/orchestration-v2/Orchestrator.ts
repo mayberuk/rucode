@@ -54,6 +54,8 @@ import {
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
   type PullRequestWatchUntil,
+  type AccountPoolKey,
+  type OrchestrationV2Actor,
   type OrchestrationV2AppThread,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ContextSourcePoint,
@@ -102,6 +104,7 @@ import {
   ThreadId,
   TurnItemId,
   type AccountSwitchRecord,
+  personChoseThreadAccount,
   threadAccountChoice,
   TrimmedNonEmptyString,
   WORKSPACE_MISSING_ERROR_CODE,
@@ -1449,6 +1452,20 @@ function accountChoiceFields(accountChoice: ThreadAccountChoice) {
         ? { _tag: "pinned", accountKey: accountChoice.accountKey }
         : accountChoice;
   return { accountChoice, accountMode };
+}
+
+function agentAccountPick(
+  { createdBy }: { readonly createdBy?: OrchestrationV2Actor | undefined },
+  choice: ThreadAccountChoice | undefined,
+  poolId: AccountPoolKey | undefined,
+  previous?: OrchestrationV2AppThread["agentAccountPick"],
+): Pick<OrchestrationV2AppThread, "agentAccountPick"> {
+  if (createdBy !== "agent") return previous ? { agentAccountPick: undefined } : {};
+  const accountKey = choice?._tag === "picked" ? choice.accountKey : undefined;
+  if (!accountKey && !poolId) return {};
+  return {
+    agentAccountPick: { ...previous, ...(accountKey && { accountKey }), ...(poolId && { poolId }) },
+  };
 }
 
 function turnAccountUpdate(
@@ -5509,6 +5526,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.type === "thread.create" ? command.accountMode : undefined) ??
       (poolId === undefined ? undefined : { _tag: "automatic" as const });
     const previous = thread && threadAccountChoice(thread);
+    const personChose = thread !== undefined && personChoseThreadAccount(thread);
     const refuse = (cause: string) =>
       new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -5518,10 +5536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.createdBy !== undefined &&
       command.createdBy !== "user" &&
-      (crossing ||
-        (choice?._tag === "picked" && choice.spendKept) ||
-        (previous !== undefined && previous._tag !== "automatic") ||
-        thread?.accountPool?.from === "thread")
+      (crossing || (choice?._tag === "picked" && choice.spendKept) || personChose)
     ) {
       return yield* refuse("personRequired");
     }
@@ -5549,6 +5564,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const fields = choice && accountChoiceFields(choice);
     const fieldsForThread = {
       ...fields,
+      ...agentAccountPick(command, choice, poolId, thread?.agentAccountPick),
       ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
       ...(crossing && {
         acceptedCrossings: [...(thread?.acceptedCrossings ?? []), { ...crossing, at: now }],
@@ -13060,6 +13076,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource: command.creationSource,
         }),
         ...(accountChoice && accountChoiceFields(accountChoice)),
+        ...agentAccountPick(command, accountChoice, command.poolId, parentThread.agentAccountPick),
         ...(command.poolId && { accountPool: { poolId: command.poolId, from: "thread" as const } }),
         ...planned.account,
         launchInstanceId,

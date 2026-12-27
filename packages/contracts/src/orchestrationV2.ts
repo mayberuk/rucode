@@ -65,6 +65,7 @@ import {
   ThreadAccountMode,
   ThreadCrossingAcceptance,
   ThreadPoolChoice,
+  threadAccountChoice,
 } from "./accountSwitching.ts";
 import { AccountKey, AccountPoolKey } from "./accounts.ts";
 import {
@@ -753,6 +754,13 @@ export const OrchestrationV2AppThread = Schema.Struct({
   accountMode: Schema.optional(ThreadAccountMode),
   accountChoice: Schema.optional(ThreadAccountChoice),
   accountPool: Schema.optional(ThreadPoolChoice),
+  /** What an agent last chose here. A person's choice clears it. */
+  agentAccountPick: Schema.optional(
+    Schema.Struct({
+      accountKey: Schema.optional(AccountKey),
+      poolId: Schema.optional(AccountPoolKey),
+    }),
+  ),
   acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptance)),
   /**
    * The instance whose launch settings an account move carried here; the login is
@@ -3894,6 +3902,23 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
+
+/** Whether the thread's account or pool was chosen by a person, so an agent may not replace it. */
+export function personChoseThreadAccount(
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "accountChoice" | "accountMode" | "accountPool" | "agentAccountPick"
+  >,
+): boolean {
+  const choice = threadAccountChoice(thread);
+  const { accountPool, agentAccountPick: agent } = thread;
+  const agentPicked =
+    choice._tag === "picked" && !choice.spendKept && choice.accountKey === agent?.accountKey;
+  return (
+    (choice._tag !== "automatic" && !agentPicked) ||
+    (accountPool?.from === "thread" && accountPool.poolId !== agent?.poolId)
+  );
+}
 
 const accountChoiceFields = {
   choice: Schema.optional(ThreadAccountChoice),

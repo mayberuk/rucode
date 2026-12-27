@@ -4,7 +4,8 @@ import { graphemePrefix } from "@t3tools/shared/graphemes";
 import {
   AuthSessionId,
   CommandId,
-  threadAccountChoice,
+  personChoseThreadAccount,
+  type PoolBookPool,
   type ThreadPoolChoice,
   ProviderDriverKind,
   type RunId,
@@ -19,6 +20,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
@@ -1711,6 +1713,13 @@ function namedAccountTarget<T>(
   );
 }
 
+/** The names `poolDisplayName` shows in the web app; keep the two alike. */
+function poolLabel({ provider, settings: { name, owner } }: PoolBookPool) {
+  if (name) return name;
+  if (owner === null) return "Pool";
+  return `${owner === "personal" ? "Personal" : "Work"} ${provider === "claudeAgent" ? "Claude" : "Codex"}`;
+}
+
 export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAccountChoice")(
   function* (
     target: AccountTarget,
@@ -1718,9 +1727,10 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
     context: {
       readonly explicitInstance?: boolean;
       readonly thread?: Pick<
-        OrchestrationV2ThreadShell,
-        "accountPool" | "accountChoice" | "accountMode" | "acceptedCrossings"
+        OrchestrationV2AppThread,
+        "accountPool" | "accountChoice" | "accountMode" | "acceptedCrossings" | "agentAccountPick"
       >;
+      /** Only for a child that inherits this pool. */
       readonly parentPool?: ThreadPoolChoice | undefined;
       readonly projectPools?:
         | Partial<Record<"codex" | "claudeAgent", ThreadPoolChoice["poolId"]>>
@@ -1754,13 +1764,7 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
     const pool =
       target.pool === undefined
         ? undefined
-        : yield* namedAccountTarget(
-            "pool",
-            target.pool,
-            pools,
-            (row) => row.id,
-            (row) => row.settings.name,
-          );
+        : yield* namedAccountTarget("pool", target.pool, pools, (row) => row.id, poolLabel);
     const namedCopy = target.account === undefined ? undefined : instanceOf(target.account);
     const account =
       target.account !== undefined
@@ -1779,12 +1783,7 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
           ? bound
           : undefined;
     if (!account && !pool) return {};
-    if (
-      !context.person &&
-      context.thread &&
-      (threadAccountChoice(context.thread)._tag !== "automatic" ||
-        context.thread.accountPool?.from === "thread")
-    ) {
+    if (!context.person && context.thread && personChoseThreadAccount(context.thread)) {
       return yield* personMustChooseAccount();
     }
 
@@ -1800,18 +1799,24 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
       );
     }
     const primary = bound && primaryPools(book).get(bound.key);
+    const ofProvider = (choice: ThreadPoolChoice | undefined) =>
+      book.pools.find((row) => row.id === choice?.poolId)?.provider === provider
+        ? choice
+        : undefined;
+    const threadPool = ofProvider(context.thread?.accountPool);
+    const parentPool = ofProvider(context.parentPool);
     const baseline = resolveThreadPool({
       book,
       environmentId: registry.environmentId,
       provider,
       thread: {
         accountPool:
-          context.thread?.accountPool ??
-          (!context.person && !context.parentPool && instance?.poolId && !pool
+          threadPool ??
+          (!context.person && !parentPool && instance?.poolId && !pool
             ? { poolId: instance.poolId, from: "account" }
             : undefined),
       },
-      parentPoolId: context.parentPool?.poolId ?? null,
+      parentPoolId: parentPool?.poolId ?? null,
       projectPoolId: context.projectPools?.[provider] ?? null,
     });
     const source = baseline ? resolve(baseline.poolId) : primary;
@@ -1839,13 +1844,48 @@ export const resolveAccountChoice = Effect.fn("OrchestratorMcpService.resolveAcc
         { accountPool: accountPool(destination.id), acceptedCrossings },
         { _tag: "account", accountKey: account.key },
       );
+    const ownPool = instance?.poolId ? resolve(instance.poolId) : primary;
+    // Naming the instance is the person's yes: a terminal has nowhere else to ask for one.
+    if (
+      accountCrossing &&
+      context.person &&
+      !context.thread &&
+      target.account === undefined &&
+      !pool &&
+      ownPool &&
+      (!crossesOwner(book, account.key, ownPool.id) ||
+        crossingAccepted(
+          book,
+          { accountPool: accountPool(ownPool.id) },
+          { _tag: "account", accountKey: account.key },
+        ))
+    ) {
+      const fromOwner = destination.settings.owner;
+      const toOwner = ownPool.settings.owner;
+      return {
+        poolId: ownPool.id,
+        choice: { _tag: "picked" as const, accountKey: account.key },
+        ...(fromOwner &&
+          toOwner &&
+          fromOwner !== toOwner && {
+            crossing: {
+              target: { _tag: "pool" as const, poolId: ownPool.id },
+              fromOwner,
+              toOwner,
+            },
+          }),
+      };
+    }
     if (poolCrossing || accountCrossing) {
       return yield* context.person
         ? accountChoiceFailure(invalidAccountChoice("crossingNotAccepted"))
         : personMustChooseAccount();
     }
+    // A thread that changes provider leaves its old pool, which holds no account of the new one.
+    const poolId =
+      pool?.id ?? (context.thread?.accountPool && !threadPool ? source?.id : undefined);
     return {
-      ...(pool && { poolId: pool.id }),
+      ...(poolId && { poolId }),
       ...(account && { choice: { _tag: "picked" as const, accountKey: account.key } }),
     };
   },
@@ -4369,7 +4409,6 @@ const make = Effect.gen(function* () {
                 ? {}
                 : yield* resolveAccountChoice(request.target ?? {}, target.modelSelection, {
                     explicitInstance: request.target?.providerInstanceId !== undefined,
-                    parentPool: parent.thread.accountPool,
                   });
               const created = yield* threadManagement
                 .dispatch({

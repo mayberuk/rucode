@@ -8,7 +8,7 @@ import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import { freshHandoff } from "../../threadFreshHandoff.ts";
-import { readCaller } from "../../threadAccess.ts";
+import { readCaller, readThread } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
@@ -257,9 +257,11 @@ const handlers = {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const handoff = yield* ThreadHandoff.ThreadHandoff;
         const { caller } = yield* readCaller();
-        const account = caller
-          ? yield* OrchestratorMcpService.resolveAccountChoice(input, caller.modelSelection, {
-              thread: caller,
+        const naming = input.account !== undefined || input.pool !== undefined;
+        const thread = caller && naming ? (yield* readThread()).projection.thread : undefined;
+        const account = thread
+          ? yield* OrchestratorMcpService.resolveAccountChoice(input, thread.modelSelection, {
+              thread,
             })
           : {};
         // An agent only asks: the user confirms in the thread and picks the machine.
