@@ -1,4 +1,9 @@
-import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
+import {
+  accountStateText,
+  noRunForTwoDaysText,
+  poolStateText,
+  type AccountPoolStateText,
+} from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import {
   DndContext,
@@ -10,13 +15,12 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { poolForecast } from "@t3tools/client-runtime/state/accountPoolPage";
-import { signInsOutsideScope } from "@t3tools/shared/accountPools";
+import { poolCandidates, signInsOutsideScope } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  CheckIcon,
   GripVerticalIcon,
   MonitorIcon,
   PlusIcon,
@@ -29,6 +33,8 @@ import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
 import {
   hasUnknownSignIns,
+  machinesUsing,
+  machineStatus,
   providerName,
   reorder,
   type Display,
@@ -39,12 +45,12 @@ import { KeepAmount, SettingSwitch } from "./Controls";
 
 function Forecast({ display, pool }: { display: Display; pool: Pool }) {
   const m = useMessages();
-  const { model, machines } = display;
+  const { model, machines, words } = display;
   const { facts } = model;
   if (!facts) return null;
   const end = DateTime.add(facts.now, { days: 2 });
   const pooled = machines.filter((machine) => !hasNoPools(machine));
-  const followers = pooled.filter((machine) => machine.defaults.some((d) => d.poolId === pool.id));
+  const followers = machinesUsing(pooled, pool.id);
   const concerned = followers.length
     ? followers
     : pooled.filter(
@@ -59,37 +65,55 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
       );
   const notUpdated = concerned.filter(hasUnknownSignIns);
   const known = concerned.filter((machine) => !hasUnknownSignIns(machine));
-  const groups = new Map<string, { labels: string[]; runs: Runs }>();
+  const groups = new Map<string, { labels: string[]; state: AccountPoolStateText; runs: Runs }>();
   for (const machine of concerned.length ? known : [null]) {
     // A thread only moves to an account signed in on its own machine.
     const signIns = facts.signIns.filter((s) => s.environmentId === machine?.environmentId);
     const turnedOff = signInsOutsideScope(facts.book, machine?.scope ?? "any", signIns);
-    const forecast = poolForecast({ ...model, facts: { ...facts, signIns, turnedOff } }, pool.id);
-    if (forecast._tag !== "ready") return null;
-    const runs = forecast.runs.filter((run) => DateTime.isLessThan(run.from, end));
-    const key = JSON.stringify(
-      runs.map((run) => [run.accountKey, DateTime.toEpochMillis(run.from)]),
+    const candidates = poolCandidates({ ...facts, signIns, turnedOff, poolId: pool.id });
+    const running = poolStateText(
+      pool.settings.switchAutomatically ? candidates : candidates.filter((row) => !row.backup),
+      {
+        pool: display.poolLabel(pool),
+        machine: machine?.label ?? null,
+        accountName: (accountKey) =>
+          display.accountLabel(pool.rows.find((row) => row.accountKey === accountKey)!.account),
+        loading: model.state._tag === "loading",
+      },
+      words,
     );
-    const group = groups.get(key) ?? { labels: [], runs };
+    const forecast = poolForecast({ ...model, facts: { ...facts, signIns, turnedOff } }, pool.id);
+    const ahead =
+      forecast._tag === "ready"
+        ? forecast.runs.filter((run) => DateTime.isLessThan(run.from, end))
+        : null;
+    const waits = running.next.includes("wait") || running.next.includes("useLast");
+    const state = waits && ahead?.length === 0 ? noRunForTwoDaysText(words.resolve) : running;
+    const runs = state.short === null ? (ahead ?? []) : [];
+    const key = JSON.stringify([
+      state.long,
+      runs.map((run) => [run.accountKey, DateTime.toEpochMillis(run.from)]),
+    ]);
+    const group = groups.get(key) ?? { labels: [], state, runs };
     if (machine) group.labels.push(machine.label);
     groups.set(key, group);
   }
   return (
     <div className="grid gap-3">
-      {[...groups].map(([key, { labels, runs }]) => (
+      {[...groups].map(([key, { labels, state, runs }]) => (
         <div key={key}>
           {(groups.size > 1 || notUpdated.length > 0) && (
             <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
               {labels.join(", ")}
             </h4>
           )}
-          <ForecastBar
-            display={display}
-            pool={pool}
-            runs={runs}
-            now={DateTime.toEpochMillis(facts.now)}
-            end={end}
-          />
+          <p dir="auto">{state.long}</p>
+          {state.next.includes("retry") && (
+            <Button size="sm-touch" variant="outline" onClick={() => display.onRetry()}>
+              {m(copy.page.retry)}
+            </Button>
+          )}
+          <ForecastBar display={display} pool={pool} runs={runs} end={end} />
         </div>
       ))}
       {notUpdated.map((machine) => (
@@ -97,7 +121,18 @@ function Forecast({ display, pool }: { display: Display; pool: Pool }) {
           <h4 dir="auto" className="mb-1 text-xs font-medium text-foreground/80">
             {machine.label}
           </h4>
-          <p>{poolMachineText(machine, m) ?? m(copy.page.signInUnknown)}</p>
+          <p dir="auto">
+            {
+              (
+                machineStatus(display, machine) ??
+                accountStateText(
+                  "signInUnknown",
+                  { account: display.poolLabel(pool), machine: machine.label },
+                  words,
+                )
+              ).long
+            }
+          </p>
         </div>
       ))}
     </div>
@@ -110,41 +145,33 @@ function ForecastBar({
   display,
   pool,
   runs,
-  now,
   end,
 }: {
   display: Display;
   pool: Pool;
   runs: Runs;
-  now: number;
   end: DateTime.Utc;
 }) {
   const m = useMessages();
-  const { accountLabel, when } = display;
+  const { accountLabel } = display;
+  const when = display.words.time;
   const pieces = runs.map(({ accountKey, from }, index) => {
     const account = pool.rows.find((r) => r.accountKey === accountKey)!.account;
     const until = runs[index + 1]?.from ?? end;
     return { name: accountLabel(account), from, until, color: account.settings.color };
   });
   const first = pieces[0];
-  if (!first)
-    return (
-      <p className="font-medium">
-        {m(pool.rows.length ? copy.poolDetails.nothingForTwoDays : copy.poolDetails.noAccounts)}
-      </p>
-    );
-  const waiting = DateTime.toEpochMillis(first.from) > now;
-  const next = waiting ? first : pieces[1];
+  if (!first) return null;
+  const next = pieces[1];
   const labels = pieces.map(({ name, from }) => m(copy.poolDetails.forecastFrom(name, when(from))));
   return (
-    <details>
+    <details className="mt-2">
       <summary className="cursor-pointer list-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <span
           className="flex h-3 gap-px overflow-hidden rounded-sm bg-muted"
           role="img"
           aria-label={labels.join(", ")}
         >
-          {waiting && <span style={{ flexGrow: DateTime.toEpochMillis(first.from) - now }} />}
           {pieces.map(({ from, until, color }) => (
             <span
               key={DateTime.toEpochMillis(from)}
@@ -260,7 +287,9 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
   const move = (from: number, to: number) => reorder(pool, from, to, onEdit);
   const poolId = pool.id;
   const { owner } = pool.settings;
-  const rival = model.pools.some((p) => p.provider === pool.provider && p.id !== poolId);
+  const provider = providerName(pool.provider);
+  const colleague = pool.rows[0];
+  const users = machinesUsing(machines, poolId);
   const heir = model.pools.some(
     (p) => p.provider === pool.provider && p.id !== poolId && p.settings.owner === owner,
   );
@@ -278,6 +307,7 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
       <section>
         <SettingSwitch
           label={m(copy.poolDetails.switchAutomatically)}
+          description={m(copy.poolDetails.switchMeans)}
           checked={pool.settings.switchAutomatically}
           disabled={disabled}
           onChange={(switchAutomatically) =>
@@ -319,39 +349,20 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
           </DndContext>
         </section>
       )}
-      {rival && (
-        <section>
-          <h4 className="mb-1 text-xs font-medium text-foreground/80">
-            {m(copy.poolDetails.machines)}
-          </h4>
-          {machines
-            .filter((machine) => !hasNoPools(machine))
-            .map((machine) => {
-              const chosen = machine.defaults.some((d) => d.poolId === poolId);
-              return (
-                <button
-                  key={machine.environmentId}
-                  type="button"
-                  disabled={disabled || chosen || !machine.manageable}
-                  aria-pressed={chosen}
-                  className="flex min-h-11 w-full items-center gap-2 rounded-md text-start outline-none enabled:cursor-pointer enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-9"
-                  onClick={() =>
-                    onEdit({
-                      _tag: "setMachineDefault",
-                      poolId,
-                      environmentId: machine.environmentId,
-                      provider: pool.provider,
-                    })
-                  }
-                >
-                  <MonitorIcon aria-hidden className="size-4 shrink-0 text-foreground/80" />
-                  <span dir="auto">{machine.label}</span>
-                  {chosen && <CheckIcon aria-hidden className="ms-auto size-4 shrink-0" />}
-                </button>
-              );
-            })}
-        </section>
-      )}
+      <section>
+        <h4 className="mb-1 text-xs font-medium text-foreground/80">
+          {m(copy.poolDetails.machines)}
+        </h4>
+        {users.length === 0 && <p>{m(copy.poolDetails.noMachine)}</p>}
+        {users.map((machine) => (
+          <p key={machine.environmentId} className="flex min-h-9 items-center gap-2">
+            <MonitorIcon aria-hidden className="size-4 shrink-0 text-foreground/80" />
+            <span dir="auto" className="min-w-0 wrap-break-word">
+              {machine.label}
+            </span>
+          </p>
+        ))}
+      </section>
       <section className="flex flex-wrap items-center justify-between gap-2">
         <Menu>
           <MenuTrigger render={<Button size="sm-touch" variant="outline" disabled={disabled} />}>
@@ -386,9 +397,16 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
         {!heir && (
           <p className="w-full text-xs">
             {m(
-              copy.poolDetails.replaceFirst[
-                owner === null ? "empty" : owner === "personal" ? "personal" : "company"
-              ](providerName(pool.provider)),
+              owner === null
+                ? copy.poolDetails.replaceFirst.empty(provider)
+                : owner === "personal"
+                  ? copy.poolDetails.replaceFirst.personal(provider)
+                  : colleague
+                    ? copy.poolDetails.replaceFirst.company(
+                        provider,
+                        display.accountLabel(colleague.account),
+                      )
+                    : copy.poolDetails.replaceFirst.companyUnnamed(provider),
             )}
           </p>
         )}

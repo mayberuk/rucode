@@ -238,7 +238,7 @@ export function threadDetailsAccount(
         break;
       case "waitsAfterThis":
         // A pin already says it waits for that account.
-        following = pinned ? null : m(copy.waitsUntilBack);
+        following = pinned ? null : m(copy.waitsUntilBack(afterName));
         break;
     }
   }

@@ -351,7 +351,8 @@ const dialog = () =>
     name: /Add a Claude account|Sign in to My account|Different account|New pool|Weekend/,
   });
 const action = (name: string) => dialog().getByRole("button", { name, exact: true }).first();
-const codeField = () => dialog().getByRole("textbox", { name: "Paste the code", exact: true });
+const codeField = () =>
+  dialog().getByRole("textbox", { name: "Code from the browser", exact: true });
 const enterName = (name = "My account") =>
   userEvent.fill(dialog().getByRole("textbox", { name: "Name" }), name);
 async function start(machines: string[]) {
@@ -389,16 +390,10 @@ it.each(["retry", "skip"] as const)(
         <Harness />
       </AppAtomRegistryProvider>,
     );
-    await expect
-      .element(
-        dialog().getByText(
-          "On each machine, the account uses the Claude plugins, rules and settings already there.",
-        ),
-      )
-      .toBeVisible();
     expect(window.matchMedia("(pointer: coarse)").matches).toBe(true);
     await start(["Render scenarios", "Work box"]);
     await expect.element(codeField()).toBeVisible();
+    expect(codeField().element().getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
     expect(test.progress).toEqual([desktop]);
     await userEvent.fill(codeField(), inventedCode);
     const visual = window.visualViewport!;
@@ -432,7 +427,7 @@ it.each(["retry", "skip"] as const)(
       await expect.element(action("Done")).toBeVisible();
       expect(test.second.confirmations.map(({ key }) => key)).toEqual([personal]);
     } else {
-      await userEvent.click(action("Skip"));
+      await userEvent.click(action("Skip this machine"));
       await test.second.discarded;
       await expect.element(dialog().getByText("Skipped")).toBeVisible();
       await expect.element(action("Done")).toBeVisible();
@@ -442,7 +437,7 @@ it.each(["retry", "skip"] as const)(
   },
 );
 
-it.each(["Use as a new account", "Skip", "Finish later"] as const)(
+it.each(["Use as a new account", "Skip this machine", "Escape"] as const)(
   "handles a different login with %s",
   async (choice) => {
     await page.viewport(1280, 800);
@@ -461,7 +456,8 @@ it.each(["Use as a new account", "Skip", "Finish later"] as const)(
     await expect.element(dialog().getByText("Different account", { exact: true })).toBeVisible();
     await expect.element(dialog().getByText("Company login", { exact: true })).toBeVisible();
     expect(test.second.confirmations).toEqual([]);
-    await userEvent.click(action(choice));
+    if (choice === "Escape") await userEvent.keyboard("{Escape}");
+    else await userEvent.click(action(choice));
     if (choice === "Use as a new account") {
       await expect.element(action("Done")).toBeVisible();
       expect(test.second.confirmations.map(({ key, label }) => [key, label])).toEqual([
@@ -549,7 +545,7 @@ it("discards a login outside the machine's boundary when it is skipped", async (
   await start(["Render scenarios"]);
   await expect.element(codeField()).toBeVisible();
   await act(() => test.first.signedIn(personal, "outsideBoundary"));
-  await userEvent.click(action("Skip"));
+  await userEvent.click(action("Skip this machine"));
   await test.first.discarded;
   expect(test.first.confirmations).toEqual([]);
 });
@@ -570,14 +566,14 @@ it("remembers the first login when joining its pool fails and the machine is ski
   await act(() => test.first.signedIn(personal));
   await userEvent.click(action("Add anyway"));
   await expect.element(action("Retry")).toBeEnabled();
-  await userEvent.click(action("Skip"));
+  await userEvent.click(action("Skip this machine"));
   await expect.element(codeField()).toBeVisible();
   await act(() => test.second.signedIn(company));
   await expect.element(dialog().getByRole("heading", { name: "Different account" })).toBeVisible();
   await expect.element(dialog().getByText("Expected", { exact: true })).toBeVisible();
   expect(test.first.confirmations.map(({ key }) => key)).toEqual([personal]);
   expect(test.second.confirmations).toEqual([]);
-  await userEvent.click(action("Skip"));
+  await userEvent.click(action("Skip this machine"));
   await expect.element(action("Done")).toBeVisible();
 });
 
@@ -778,7 +774,7 @@ it("creates an empty pool and offers to add an account to it", async () => {
   );
   await enterName("Weekend");
   await userEvent.click(action("Create pool"));
-  await expect.element(dialog().getByText("No accounts in this pool yet")).toBeVisible();
+  await expect.element(dialog().getByText("This pool has no accounts yet.")).toBeVisible();
   expect(test.first.membership).toEqual([
     {
       _tag: "createPool",

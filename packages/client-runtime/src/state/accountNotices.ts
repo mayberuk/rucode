@@ -20,27 +20,10 @@ import {
   poolUnrecorded,
   type AccountViewInput,
 } from "./accountMenu.ts";
+import { candidateState, type AccountState } from "./accountPoolText.ts";
 import type { ContextWindowSnapshot } from "./contextWindow.ts";
 
 type WaitingThread = PoolThread & { readonly accountWait?: AccountRunWait | undefined };
-
-const waitBanners = {
-  limit: ["poolAtLimit", ["chooseAccount"]],
-  pinnedLimit: ["pinnedWait", ["unpin"]],
-  pinnedSignedOut: ["pinnedWait", ["signIn", "unpin"]],
-  signedOut: ["noSignIn", ["signIn"]],
-  emptyPool: ["emptyPool", ["addAccount"]],
-  removedFromPool: ["emptyPool", ["addAccount"]],
-  otherLogin: ["noSignIn", ["signIn"]],
-  checking: ["noSignIn", ["signIn"]],
-  notAllowedHere: ["noSignIn", ["signIn"]],
-  kindUnsupported: ["noSignIn", ["signIn"]],
-  modelMissing: ["modelMissing", ["chooseModel"]],
-  backgroundWork: ["backgroundWork", []],
-  memoryUnavailable: ["memoryUnavailable", ["retry"]],
-  crossingNeedsYes: ["crossingNeedsYes", ["chooseAccount"]],
-  spending: ["spending", []],
-} as const satisfies Record<AccountRunWait["reason"], readonly [string, readonly string[]]>;
 
 function useLast(input: PoolTurnInput, accountKey: AccountKey) {
   const percent = accountLeftPercent(input, accountKey);
@@ -69,45 +52,48 @@ function unpinTarget(input: PoolTurnInput, pinned: AccountKey | null) {
   return plan._tag === "move" && plan.to.accountKey !== pinned ? plan.to.accountKey : null;
 }
 
-/** The pinned account's candidate when the readings show the limit it waits on. */
-function pinnedBlock(input: PoolTurnInput, wait: AccountRunWait, poolId: AccountPoolKey | null) {
-  if (wait.reason !== "pinnedLimit" || poolId === null) return null;
-  const row = poolCandidates({ ...input, poolId, keep: { _tag: "percent", left: 0 } }).find(
-    (candidate) => candidate.accountKey === wait.accountKey,
+/** The accounts the wait is about, when the readings agree with the server that none can run. */
+function waitingRows(input: PoolTurnInput, wait: AccountRunWait, poolId: AccountPoolKey | null) {
+  if (poolId === null) return null;
+  if (wait.reason === "limit") {
+    const rows = orderPool(poolCandidates({ ...input, poolId }));
+    const stopped = rows.some((row) => row.block === "limited" || row.block === "keepReached");
+    return stopped && rows.every((row) => row.block !== null) ? rows : null;
+  }
+  if (wait.reason !== "pinnedLimit") return null;
+  // A pin runs past the amount the pool keeps, so only a real limit counts.
+  const rows = poolCandidates({ ...input, poolId, keep: { _tag: "percent", left: 0 } }).filter(
+    (row) => row.accountKey === wait.accountKey && row.limit && row.limit.state !== "open",
   );
-  return row?.limit && row.limit.state !== "open" ? row : null;
+  return rows.length ? rows : null;
 }
 
 function waitingNotice(input: PoolTurnInput, wait: AccountRunWait) {
-  const [tag, actions] = waitBanners[wait.reason];
   const poolId = resolveThreadPool(input)?.poolId ?? null;
-  const signIn = wait.reason === "signedOut" || wait.reason === "pinnedSignedOut";
+  const pinned = input.thread.accountChoice?._tag === "pinned";
   return {
     _tag: "ready",
     banner: {
-      _tag: tag,
+      _tag: "waits",
       poolId,
-      environmentId: input.environmentId,
       wait,
-      actions,
+      pinned,
+      rows: waitingRows(input, wait, poolId),
       useLast: waitReserve(input, wait, poolId),
-      ...(tag === "pinnedWait" && {
-        unpinTo: unpinTarget(input, wait.accountKey),
-        blocked: pinnedBlock(input, wait, poolId),
-      }),
-    },
-    waitingBox: {
-      action: "queue",
-      line: signIn
-        ? "sendsAfterSignIn"
-        : (wait.reason === "limit" || wait.reason === "pinnedLimit") &&
-            wait.accountKey !== null &&
-            wait.until !== null
-          ? "sendsWhenBack"
-          : "reason",
-      wait,
+      unpinTo: pinned ? unpinTarget(input, wait.accountKey) : null,
     },
   } as const;
+}
+
+/** Why the current account can't take the next turn; null when nothing is wrong with it. */
+function leavingState(input: PoolTurnInput, from: AccountKey): AccountState | null {
+  const poolId = resolveThreadPool(input)?.poolId;
+  const row =
+    poolId &&
+    poolCandidates({ ...input, poolId }).find((candidate) => candidate.accountKey === from);
+  // The readings can still show some left after the provider stopped the turn.
+  if (input.midTurnLimit && row?.block !== "limited") return "limited";
+  return row && row.block !== null ? candidateState(row) : null;
 }
 
 export function threadAccountNotice(
@@ -122,12 +108,12 @@ export function threadAccountNotice(
   const issue = accountViewIssue(input);
   if (issue) return issue;
   if (input.thread.accountWait) return waitingNotice(input, input.thread.accountWait);
-  if (poolUnrecorded(input)) return { _tag: "ready", banner: null, waitingBox: null } as const;
+  if (poolUnrecorded(input)) return { _tag: "ready", banner: null } as const;
   const plan = planPoolTurn(input);
   if (plan._tag === "wait") return waitingNotice(input, plan.wait);
   const from = input.currentAccountKey;
   if (plan._tag === "stay" || from === null) {
-    return { _tag: "ready", banner: null, waitingBox: null } as const;
+    return { _tag: "ready", banner: null } as const;
   }
 
   const estimatedTokens = input.conversation?.usedTokens ?? null;
@@ -148,24 +134,16 @@ export function threadAccountNotice(
       from,
       to: plan.to.accountKey,
       cause: plan.cause,
-      percent: accountLeftPercent(input, from),
+      state: leavingState(input, from),
       useLast: plan.cause === "keepReached" ? useLast(input, from) : null,
       shorten,
     },
-    waitingBox: null,
   } as const;
 }
 
 function accountName(book: AccountPoolBook, key: AccountKey | null) {
   return book.accounts.find((account) => account.key === key)?.settings.name ?? null;
 }
-
-const WAITS_ON_AN_ACCOUNT: ReadonlySet<AccountRunWait["reason"]> = new Set([
-  "limit",
-  "pinnedLimit",
-  "signedOut",
-  "pinnedSignedOut",
-]);
 
 export function accountWaitRow(
   input: AccountViewInput & {
@@ -177,17 +155,14 @@ export function accountWaitRow(
   if (issue) return issue;
   const wait = input.thread.accountWait;
   if (!wait) return { _tag: "ready", row: null } as const;
-  // The other waits record the bound account, which is not what the thread is waiting for.
-  const { accountKey, until } = WAITS_ON_AN_ACCOUNT.has(wait.reason)
-    ? wait
-    : { accountKey: null, until: null };
+  const { accountChoice, accountPool } = input.thread;
   return {
     _tag: "ready",
     row: {
-      _tag: accountKey === null ? "waiting" : until === null ? "waitsFor" : "waitsUntil",
-      accountKey,
-      name: accountName(input.book, accountKey),
-      until,
+      wait,
+      pinned: accountChoice?._tag === "pinned",
+      poolId: accountPool?.poolId ?? null,
+      name: accountName(input.book, wait.accountKey),
     },
   } as const;
 }

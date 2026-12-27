@@ -1,12 +1,19 @@
-import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
+import { accountStateText } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
 import type { AccountPoolError } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronDownIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, PlusIcon, TriangleAlertIcon, UsersRoundIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
-import { Empty, EmptyTitle } from "~/components/ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -23,7 +30,7 @@ import { PoolsList } from "./PoolRows";
 import {
   canSignIn,
   hasUnknownSignIns,
-  isNotUpdated,
+  machinesUsing,
   providerName,
   usePageMachines,
   type Display,
@@ -36,12 +43,10 @@ function PageStatus({ model, editState, onRetry }: PageProps) {
   const m = useMessages();
   const gt = useGT();
   const { state } = model;
-  const loading = editState?._tag === "loading" || state._tag === "loading";
-  // Accounts already on screen say for themselves which of them are still loading.
-  if (editState?._tag === "pending" || (loading && !model.accounts.length))
+  if (editState?._tag === "pending")
     return (
       <p role="status" className="px-3 text-sm text-muted-foreground sm:px-4">
-        {editState?._tag === "pending" ? gt`Saving…` : m(copy.page.loading)}
+        {gt`Saving…`}
       </p>
     );
   const error =
@@ -53,10 +58,11 @@ function PageStatus({ model, editState, onRetry }: PageProps) {
           : m(copy.errors.editFailed)
         : state._tag === "failed" || state._tag === "unknown"
           ? // A read-only copy still has its pools, so what failed there is the usage readings.
-            model.readOnly &&
-            !model.machines.some(
-              ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "readOnly",
-            )
+            !model.accounts.length ||
+            (model.readOnly &&
+              !model.machines.some(
+                ({ snapshot }) => typeof snapshot !== "string" && snapshot.state === "readOnly",
+              ))
             ? m(copy.page.failed)
             : gt`Usage unavailable`
           : null;
@@ -141,18 +147,19 @@ function Attention({ display }: { display: Display }) {
                 {name}
               </span>
               <span dir="auto" className="block text-xs text-foreground/80">
-                {machine.label}
+                {
+                  accountStateText(
+                    mismatch
+                      ? "otherLogin"
+                      : signIn.status === "expiring"
+                        ? "expiring"
+                        : "signedOut",
+                    { account: name, machine: machine.label },
+                    display.words,
+                  ).long
+                }
               </span>
             </span>
-            {mismatch && (
-              <p dir="auto" className="order-last w-full text-xs text-foreground/80">
-                {m(
-                  (signIn.mismatchKind === "otherOrganization"
-                    ? copy.accountDetails.otherOrganizationOn
-                    : copy.accountDetails.otherAccountOn)(machine.label, name),
-                )}
-              </p>
-            )}
             <Button
               size="sm-touch"
               variant="outline"
@@ -232,7 +239,7 @@ export function AccountPoolsPage(props: PageProps) {
     if (gone) closeSheet();
   }, [gone]);
   const someSignInsUnknown = machines.some(hasUnknownSignIns);
-  const pools = model.pools.map((pool) => {
+  const shown = model.pools.map((pool) => {
     // A machine with unknown sign-ins may hold this one, so its absence proves nothing.
     const rows = pool.rows.map((row) =>
       someSignInsUnknown && row.block === "signedOut"
@@ -248,6 +255,10 @@ export function AccountPoolsPage(props: PageProps) {
       ],
     };
   });
+  const [used, unused] = [true, false].map((wanted) =>
+    shown.filter((pool) => machinesUsing(machines, pool.id).length > 0 === wanted),
+  );
+  const pools = [...used!, ...unused!];
   const unsettled =
     editState?._tag === "pending" || editState?._tag === "loading" || editState?._tag === "unknown";
   const busy = unsettled || model.state._tag === "loading";
@@ -267,8 +278,9 @@ export function AccountPoolsPage(props: PageProps) {
     poolLabel: (p) =>
       p.settings.name ??
       props.poolName?.(p.id) ??
-      `${providerName(p.provider)} ${pools.indexOf(p) + 1}`,
+      `${providerName(p.provider)} ${model.pools.findIndex((pool) => pool.id === p.id) + 1}`,
   };
+  const loading = editState?._tag === "loading" || model.state._tag === "loading";
   const status = <PageStatus {...props} />;
   const empty = model.state._tag === "empty";
   const hasData = model.accounts.length > 0;
@@ -314,80 +326,81 @@ export function AccountPoolsPage(props: PageProps) {
         <WorkspacePageContainer className="max-sm:px-3">
           {hasData && <Attention display={display} />}
           {hasData && <Notice display={display} />}
-          {!hasData && converting ? (
-            <p role="status" className="px-3 text-sm sm:px-4">
-              {m(copy.firstOpen.converting)}
-            </p>
-          ) : (
-            !nothingPooled && status
-          )}
-          {!hasData && (model.state._tag === "failed" || model.state._tag === "unknown") && (
-            <SettingsGroup className="text-sm">
-              {machines
-                .filter((machine) => isNotUpdated(machine) && !hasNoPools(machine))
-                .map((machine) => (
-                  <div
-                    key={machine.environmentId}
-                    className="flex flex-wrap items-center justify-between gap-x-2 px-3 py-2 sm:px-4"
-                  >
-                    <span dir="auto">{machine.label}</span>
-                    <span className="text-xs font-medium">{poolMachineText(machine, m)}</span>
-                  </div>
-                ))}
-            </SettingsGroup>
-          )}
-          {empty && (
-            <Empty>
-              <EmptyTitle>{m(copy.page.empty)}</EmptyTitle>
-              {model.state._tag === "empty" && model.state.action === "addAccount" && (
-                <Button disabled={disabled} onClick={() => onAddAccount({})}>
-                  <PlusIcon />
-                  {m(copy.poolDetails.addAccount)}
-                </Button>
-              )}
-            </Empty>
-          )}
-          {hasData && (
+          {(hasData || empty) && !nothingPooled && status}
+          {!nothingPooled && (
             <SettingsSection
               title={m(copy.page.title)}
-              variant={map ? "grouped" : "plain"}
-              titleAction={
-                narrow ? null : (
-                  <ToggleGroup
-                    aria-label={m(copy.page.view)}
-                    value={[view]}
-                    onValueChange={(values) => {
-                      const v = values[0];
-                      if (v === "list" || v === "map") setView(v);
-                    }}
-                  >
-                    <Toggle value="map">{m(copy.page.map)}</Toggle>
-                    <Toggle value="list">{m(copy.page.list)}</Toggle>
-                  </ToggleGroup>
+              variant={hasData && map ? "grouped" : "plain"}
+              headerAction={
+                hasData && (
+                  <div className="flex items-center gap-2">
+                    {!narrow && (
+                      <ToggleGroup
+                        aria-label={m(copy.page.view)}
+                        value={[view]}
+                        onValueChange={(values) => {
+                          const v = values[0];
+                          if (v === "list" || v === "map") setView(v);
+                        }}
+                      >
+                        <Toggle value="map">{m(copy.page.map)}</Toggle>
+                        <Toggle value="list">{m(copy.page.list)}</Toggle>
+                      </ToggleGroup>
+                    )}
+                    <Menu>
+                      <MenuTrigger
+                        render={<Button size="xs" variant="outline" disabled={disabled} />}
+                      >
+                        <PlusIcon />
+                        {m(copy.page.add)}
+                      </MenuTrigger>
+                      <MenuPopup align="end">
+                        <MenuItem onClick={() => onAddAccount({})}>
+                          {m(copy.page.newAccount)}
+                        </MenuItem>
+                        <MenuItem onClick={() => onNewPool()}>{m(copy.page.newPool)}</MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  </div>
                 )
               }
-              headerAction={
-                <Menu>
-                  <MenuTrigger
-                    render={<Button size="sm-touch" variant="ghost-muted" disabled={disabled} />}
-                  >
-                    <PlusIcon />
-                    {m(copy.page.add)}
-                    <ChevronDownIcon aria-hidden />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    <MenuItem onClick={() => onAddAccount({})}>{m(copy.page.account)}</MenuItem>
-                    <MenuItem onClick={() => onNewPool()}>{m(copy.page.newPool)}</MenuItem>
-                  </MenuPopup>
-                </Menu>
-              }
               description={
-                map
+                hasData && map
                   ? `${m(copy.page.lines)}${draggable ? ` ${m(copy.page.dragCircle)}` : ""}`
                   : null
               }
             >
-              {map ? <PoolCanvas display={display} /> : <PoolsList display={display} />}
+              {hasData ? (
+                map ? (
+                  <PoolCanvas display={display} />
+                ) : (
+                  <PoolsList display={display} />
+                )
+              ) : converting || loading ? (
+                <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+                  {m(converting ? copy.firstOpen.converting : copy.page.loading)}
+                </p>
+              ) : empty ? (
+                <Empty>
+                  <EmptyMedia variant="icon">
+                    <UsersRoundIcon />
+                  </EmptyMedia>
+                  <EmptyHeader>
+                    <EmptyTitle>{m(copy.page.empty)}</EmptyTitle>
+                    <EmptyDescription>{m(copy.page.emptyMeans)}</EmptyDescription>
+                  </EmptyHeader>
+                  {model.state._tag === "empty" && model.state.action === "addAccount" && (
+                    <EmptyContent>
+                      <Button disabled={disabled} onClick={() => onAddAccount({})}>
+                        <PlusIcon />
+                        {m(copy.poolDetails.addAccount)}
+                      </Button>
+                    </EmptyContent>
+                  )}
+                </Empty>
+              ) : (
+                status
+              )}
             </SettingsSection>
           )}
           {noPools.length > 0 && (
@@ -399,8 +412,9 @@ export function AccountPoolsPage(props: PageProps) {
                   aria-label={machine.label}
                   className="grid gap-2 px-3 py-3 text-sm sm:px-4"
                 >
-                  <NoPools machine={machine} display={display} />
-                  <SignOutRows machine={machine} display={display} />
+                  <NoPools machine={machine} display={display}>
+                    <SignOutRows machine={machine} display={display} />
+                  </NoPools>
                 </div>
               ))}
             </SettingsSection>

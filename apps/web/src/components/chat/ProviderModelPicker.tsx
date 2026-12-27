@@ -129,6 +129,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   accountInput?: import("./ComposerAccountMenu").ComposerAccount["input"] | undefined;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  /** The account is named beside the trigger, or the thread has none. */
+  hideAccountBadge?: boolean;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -196,7 +198,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
   const showInstanceBadge =
-    activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+    activeEntry !== null &&
+    !props.hideAccountBadge &&
+    shouldShowInstanceBadge(activeEntry, props.instanceEntries);
   const instanceBadgeText =
     activeEntry !== null && showInstanceBadge
       ? resolveProviderInstanceInitials(activeEntry, props.instanceEntries)

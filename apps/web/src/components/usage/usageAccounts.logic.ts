@@ -293,6 +293,7 @@ export function readingStatusText(
 ): string {
   const nextText = resolve(msg({ context: "the account new threads start on" })`Next`);
   if (state.kind === "stale") {
+    if (showSessionUnit) return next ? nextText : "";
     const when = whenText(state.window.observedAt, now, context, resolve);
     const stale = showUsed
       ? resolve(msg`Last ${{ percent: roundPercent(state.window.usedPercent) }}% used, ${{ when }}`)

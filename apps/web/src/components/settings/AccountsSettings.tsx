@@ -19,7 +19,7 @@ import { useMessages } from "gt-react";
 import { useContext, useState, type ComponentProps } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useClientSettings } from "../../hooks/useSettings";
+import { useAccountPoolWords } from "../../hooks/useAccountPoolWords";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { accountPools } from "../../state/accountPools";
 import { accountEnvironment, useAccountFleet } from "../../state/accounts";
@@ -28,7 +28,6 @@ import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { refreshUsageRead } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Empty, EmptyTitle } from "../ui/empty";
 import { useReadTimedOut } from "../usage/UsageSpendView";
 import { AddToAccountsDialog } from "./accountPools/add/AddToAccountsDialog";
@@ -169,7 +168,7 @@ export function AccountsSettings() {
   const m = useMessages();
   const registry = useContext(RegistryContext);
   const minute = useNowMinute();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const words = useAccountPoolWords(Date.parse(`${minute}:00.000Z`));
   const { isReady, environments } = useEnvironments();
   const { fleet, load, manageable, labelOf } = useAccountFleet();
   const { model, environmentIds } = usePoolsPageModel();
@@ -218,8 +217,6 @@ export function AccountsSettings() {
           onSelect={setSelection}
           machineInfo={(id) => ({
             label: labelOf(id),
-            threads: shells.filter((row) => row.environmentId === id && row.archivedAt === null)
-              .length,
             scope: fleet.machines.find((row) => row.environmentId === id)?.machineScope ?? null,
             manageable: manageable.has(id),
           })}
@@ -233,15 +230,7 @@ export function AccountsSettings() {
           }}
           poolImpact={use.ofPool}
           accountThreads={use.threadsOfAccount}
-          when={(at) =>
-            formatUpcomingTimestamp(
-              DateTime.formatIso(at),
-              timestampFormat,
-              Date.parse(`${minute}:00.000Z`),
-              undefined,
-              m,
-            )
-          }
+          words={words}
           editState={attempt?.state}
           onEdit={onEdit}
           onConversion={onConversion}

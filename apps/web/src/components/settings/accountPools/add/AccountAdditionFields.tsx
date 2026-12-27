@@ -134,9 +134,6 @@ export function AccountAdditionFields({
               </SelectPopup>
             </Select>
           </div>
-          {provider === "claudeAgent" ? (
-            <p className="text-sm text-muted-foreground">{m(copy.addAccount.claudeSetup)}</p>
-          ) : null}
           {draftWarning ? <Warning>{draftWarning}</Warning> : null}
           <fieldset className="grid min-w-0">
             <legend className="text-sm font-medium">{m(copy.addAccount.signInOn)}</legend>

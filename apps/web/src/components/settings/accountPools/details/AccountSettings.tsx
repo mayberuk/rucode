@@ -1,9 +1,10 @@
-import { accountLimitText, poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
+import { accountStateText, type AccountState } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
-import { msg, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { MonitorIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { cn } from "~/lib/utils";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
 import { AccountSwatch } from "../../AccountAppearancePicker";
 import { CheckSignInButton, SignOutControls } from "../../SignInInspectorPanel";
@@ -14,6 +15,9 @@ import { Meter } from "../page/PoolRows";
 import {
   canSignIn,
   hasUnknownSignIns,
+  machineStatus,
+  machineUse,
+  memberState,
   type Account,
   type Display,
   type Machine,
@@ -35,14 +39,16 @@ function SignInRow({
 }) {
   const m = useMessages();
   const { environmentId, label, manageable } = machine;
-  const { model, busy, accountLabel, onAddAccount } = display;
+  const { model, busy, accountLabel, onAddAccount, words } = display;
   const signIns =
     model.facts?.signIns.filter(
       (s) => s.accountKey === account.key && s.environmentId === environmentId,
     ) ?? [];
   const name = accountLabel(account);
   const canManage = !busy && manageable;
-  const heading = (state: string | null) => (
+  const say = (state: AccountState) =>
+    accountStateText(state, { account: name, machine: label }, words).long;
+  const heading = (state: string) => (
     <span className="flex min-w-32 flex-1 items-center gap-2">
       {byMachine ? (
         <AccountSwatch {...account.settings} />
@@ -53,7 +59,9 @@ function SignInRow({
         <span dir="auto" className="block">
           {byMachine ? name : label}
         </span>
-        <span className="block text-xs text-foreground/80">{state}</span>
+        <span dir="auto" className="block text-xs text-foreground/80 wrap-break-word">
+          {state}
+        </span>
       </span>
     </span>
   );
@@ -62,7 +70,7 @@ function SignInRow({
   if (hasUnknownSignIns(machine))
     return (
       <div className={rowClass}>
-        {heading(poolMachineText(machine, m) ?? m(copy.page.signInUnknown))}
+        {heading(machineStatus(display, machine)?.long ?? say("signInUnknown"))}
       </div>
     );
   const action = (instanceId?: (typeof signIns)[number]["instanceId"]) => (
@@ -87,7 +95,7 @@ function SignInRow({
   if (!signIns.length)
     return (
       <div className={rowClass}>
-        {heading(m(copy.accountDetails.notSignedIn))}
+        {heading(say("signedOut"))}
         {action()}
       </div>
     );
@@ -99,16 +107,21 @@ function SignInRow({
     ) : (
       action(s.instanceId)
     );
-    const state = signedIn
-      ? copy.accountDetails.signedIn
-      : s.status === "unknown"
-        ? copy.page.signInUnknown
-        : s.status === "mismatch"
-          ? msg("Different account")
-          : copy.accountDetails.notSignedIn;
+    const state =
+      s.status === "signedIn"
+        ? m(copy.accountDetails.signedIn)
+        : say(
+            s.status === "expiring"
+              ? "expiring"
+              : s.status === "unknown"
+                ? "signInUnknown"
+                : s.status === "mismatch"
+                  ? "otherLogin"
+                  : "signedOut",
+          );
     return (
       <div key={s.instanceId} className={rowClass}>
-        {heading(m(state))}
+        {heading(state)}
         {byMachine ? (
           fix
         ) : (
@@ -129,13 +142,14 @@ export function MachineSettings({ display, machine }: { display: Display; machin
   const m = useMessages();
   const { environmentId, scope, snapshot } = machine;
   const disabled = display.disabled || !machine.manageable;
+  const status = machineStatus(display, machine);
   return (
     <>
       <section className="grid gap-2">
         {hasNoPools(machine) ? (
           <NoPools machine={machine} display={display} />
         ) : (
-          poolMachineText(machine) && <p className="font-medium">{poolMachineText(machine, m)}</p>
+          status && <p dir="auto">{status.long}</p>
         )}
         {(["claudeAgent", "codex"] as const).map((provider) => {
           const pools = hasNoPools(machine)
@@ -145,19 +159,29 @@ export function MachineSettings({ display, machine }: { display: Display; machin
           const label = m(
             provider === "codex" ? copy.projectSettings.codexPool : copy.projectSettings.claudePool,
           );
+          const use = machineUse(display, machine, provider);
           return (
             <div key={provider} className="grid gap-1">
               <span className="text-xs font-medium text-foreground/80">{label}</span>
               <Choice
                 label={label}
-                placeholder={m(copy.machineDetails.noPool)}
+                placeholder={use.text.short ?? label}
                 disabled={disabled}
                 items={pools.map((p) => ({ value: p.id, label: display.poolLabel(p) }))}
-                value={machine.defaults.find((d) => d.provider === provider)?.poolId ?? null}
+                value={use.pool?.id ?? null}
                 onChange={(poolId) =>
                   display.onEdit({ _tag: "setMachineDefault", environmentId, provider, poolId })
                 }
               />
+              <p
+                dir="auto"
+                className={cn(
+                  "text-xs wrap-break-word",
+                  use.line === "stuck" ? "text-warning-foreground" : "text-foreground/80",
+                )}
+              >
+                {use.text.long}
+              </p>
             </div>
           );
         })}
@@ -212,8 +236,8 @@ function InPool({ display, pool, row }: { display: Display; pool: Pool; row: Mem
       entry.poolId === poolId && entry.accountKey === accountKey && entry.settings.keep !== null,
   );
   return (
-    <section>
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <section className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 dir="auto" className="text-xs font-medium text-foreground/80">
           {m(copy.accountDetails.inPool(poolLabel(pool)))}
         </h4>
@@ -221,10 +245,9 @@ function InPool({ display, pool, row }: { display: Display; pool: Pool; row: Mem
           size="sm-touch"
           variant="ghost-muted"
           disabled={disabled}
-          aria-label={m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
           onClick={() => onEdit({ _tag: "removeMember", poolId, accountKey })}
         >
-          {m(copy.accountDetails.remove)}
+          {m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
         </Button>
       </div>
       <SettingSwitch
@@ -267,15 +290,15 @@ export function AccountSettings({
   row: Member;
 }) {
   const m = useMessages();
-  const { disabled, model, poolLabel, when } = display;
+  const { disabled, model, poolLabel, words } = display;
   const { account, accountKey } = row;
   const readable = model.state._tag === "ready" ? model.facts : null;
   const session = readable ? fiveHourMeter(row.reading, readable.now) : null;
   const windows = [
-    { label: copy.accountDetails.fiveHours, left: session?.leftPercent, at: session?.resetsAt },
-    { label: copy.accountDetails.week, left: row.leftPercent, at: row.resetsAt },
-  ];
-  const limited = row.block === "limited" || row.block === "keepReached";
+    { kind: "session", leftPercent: session?.leftPercent, resetsAt: session?.resetsAt ?? null },
+    { kind: "weekly", leftPercent: row.leftPercent, resetsAt: row.resetsAt },
+  ] as const;
+  const { problem, usage } = memberState(display, row);
   const targets = model.pools.filter(
     (p) => p.provider === pool.provider && !p.rows.some((r) => r.accountKey === accountKey),
   );
@@ -286,34 +309,43 @@ export function AccountSettings({
   return (
     <>
       <section className="grid gap-2">
-        {row.block && (
-          <p className="font-medium">
-            {limited && readable
-              ? accountLimitText(row, when, m)
-              : m(copy.accountDetails.blocks[row.block])}
-          </p>
+        {[problem, usage].map(
+          (state) =>
+            state && (
+              <p key={state.long} dir="auto" className="wrap-break-word">
+                {state.long}
+              </p>
+            ),
         )}
-        {readable && row.limit ? (
-          windows.map(
-            ({ label, left, at }) =>
-              typeof left === "number" && (
-                <div key={label} className="grid gap-0.5 text-xs tabular-nums">
-                  <div className="flex items-center gap-2">
-                    <span className="w-14 text-foreground/80">{m(label)}</span>
-                    <Meter percent={left} />
-                    <span>{m(copy.accountDetails.left(Math.round(left)))}</span>
-                  </div>
-                  {at && (
-                    <span className="ms-16 text-foreground/80">
-                      {m(copy.accountDetails.resets(when(at)))}
-                    </span>
-                  )}
-                </div>
-              ),
-          )
-        ) : (
-          <p className="text-xs">{accountLimitText({ limit: null, backAt: null }, when, m)}</p>
+        {usage?.next.includes("retry") && (
+          <Button
+            size="sm-touch"
+            variant="outline"
+            className="justify-self-start"
+            onClick={() => display.onRetry()}
+          >
+            {m(copy.page.retry)}
+          </Button>
         )}
+        {readable &&
+          row.limit &&
+          windows.map(({ kind, leftPercent, resetsAt }) => {
+            if (typeof leftPercent !== "number") return null;
+            const { short, when } = accountStateText(
+              { limit: { kind, leftPercent, resetsAt, state: "open" }, backAt: null },
+              { account: display.accountLabel(account), machine: null },
+              words,
+            );
+            return (
+              <div key={kind} className="grid gap-1 text-xs tabular-nums">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span>{short}</span>
+                  <span className="text-foreground/80 whitespace-nowrap">{when}</span>
+                </span>
+                <Meter leftPercent={leftPercent} color={account.settings.color} words={words} />
+              </div>
+            );
+          })}
       </section>
       {[{ pool, row }, ...others].map((entry) => (
         <InPool key={entry.pool.id} display={display} {...entry} />

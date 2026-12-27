@@ -17,7 +17,13 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { accountPoolCopy as copy } from "~/state/accountPoolCopy";
-import type { Account, DialogTarget, Display, Pool } from "../page/presentation";
+import {
+  machinesUsing,
+  type Account,
+  type DialogTarget,
+  type Display,
+  type Pool,
+} from "../page/presentation";
 import { Choice, KeepAmount, SettingSwitch, useKeyboardInset } from "./Controls";
 
 type Actions = { disabled: boolean; onEdit: (edit: AccountPoolEdit) => void; onClose: () => void };
@@ -185,7 +191,8 @@ function DeletePoolDialog({
       other.settings.owner === pool.settings.owner,
   );
   const replacement = options.find((other) => other.id === id);
-  const { threads, projects, machines } = display.poolImpact(pool.id);
+  const { threads, projects } = display.poolImpact(pool.id);
+  const machines = machinesUsing(display.machines, pool.id).length;
   return (
     <Confirmation
       destructive

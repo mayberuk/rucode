@@ -578,16 +578,6 @@ function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
         />
       </div>
       <div className="flex min-w-0 flex-col gap-6">
-        {userPools === null ? null : (
-          <p className="px-2 text-xs text-muted-foreground empty:hidden">
-            {groups.some(
-              (group) =>
-                group.accounts.length > 1 && book?.pools.some(({ id }) => id === group.key),
-            )
-              ? m(accountPoolCopy.usage.order)
-              : null}
-          </p>
-        )}
         {pools.map(({ group, coverage, state: switchingState, next, moves }) => {
           const candidate = candidateOf(coverage, activity, m);
           const waiting = forecastsUnavailable

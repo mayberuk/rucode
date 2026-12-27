@@ -11,7 +11,7 @@ import {
   type UsageMachine,
   type UsageWindowForecast,
 } from "@t3tools/contracts";
-import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
+import { accountStateText, type AccountState } from "@t3tools/client-runtime/state/accountPoolText";
 import type { PoolCandidate } from "@t3tools/shared/accountPools";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import {
@@ -27,10 +27,11 @@ import { BarChart3Icon, ChevronRightIcon, MonitorIcon, TriangleAlertIcon } from 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { useAccountPoolWords } from "../../hooks/useAccountPoolWords";
 import { cn } from "../../lib/utils";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { accountEnvironment } from "../../state/accounts";
+import { AccountStateText } from "../AccountStateText";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { accountRowStatus } from "../settings/accountsSettings.logic";
 import { Button } from "../ui/button";
@@ -155,6 +156,27 @@ function percentText(window: UsageWindowForecast, showUsed: boolean, gt: ReturnT
     : gt`${{ remaining }}% left`;
 }
 
+/** What is wrong with a pooled account's sign-in, and where; null when nothing known is. */
+function signInTrouble(
+  account: AccountFleetAccount,
+  state: AccountRowState,
+  { labelOfEnvironment, readMachines }: AccountRowContext,
+): { readonly state: AccountState; readonly machine: string | null } | null {
+  const { signIns } = account;
+  if (state.kind === "signInAgain") {
+    const only = signIns.length === 1 ? signIns[0] : undefined;
+    return { state: "signedOut", machine: only ? labelOfEnvironment(only.environmentId) : null };
+  }
+  if (state.kind !== "signInProblem") return null;
+  if (signIns.length === 0) {
+    return readMachines === "" ? null : { state: "signedOut", machine: readMachines };
+  }
+  const other = signIns.find(({ status }) => status === "mismatch");
+  return other === undefined
+    ? null
+    : { state: "otherLogin", machine: labelOfEnvironment(other.environmentId) };
+}
+
 /** One account: its identity, one meter for the window with the least left, and a short status. */
 export function UsageAccountRow({
   account,
@@ -206,35 +228,38 @@ export function UsageAccountRow({
   const inPools = pooled !== undefined;
   const tightest = "window" in state ? state.window : null;
   const tightestLeft = tightest === null ? 0 : remainingPercent(toServerWindow(tightest));
+  // What a pool keeps back is still left to use, so it counts as left here.
   const { limit, backAt } =
-    pooled ??
-    (tightest === null
-      ? { limit: null, backAt: null }
-      : {
-          limit: {
-            kind: tightest.kind,
-            leftPercent: tightestLeft,
-            resetsAt: tightest.resetsAt,
-            state: tightestLeft > 0 ? ("open" as const) : ("reached" as const),
-          },
-          backAt: tightestLeft > 0 ? null : tightest.resetsAt,
-        });
+    pooled?.limit && pooled.limit.state !== "kept"
+      ? pooled
+      : tightest === null
+        ? { limit: null, backAt: null }
+        : {
+            limit: {
+              kind: tightest.kind,
+              leftPercent: tightestLeft,
+              resetsAt: tightest.resetsAt,
+              state: tightestLeft > 0 ? ("open" as const) : ("reached" as const),
+            },
+            backAt: tightestLeft > 0 ? null : tightest.resetsAt,
+          };
   const meterWindow =
     inPools && tightest !== null
-      ? (reading?.windows.find(({ kind }) => kind === limit?.kind) ?? tightest)
+      ? (reading?.windows.find(
+          (window) =>
+            window.kind === limit?.kind &&
+            remainingPercent(toServerWindow(window)) === Math.round(limit.leftPercent),
+        ) ?? tightest)
       : tightest;
-  const time = (at: DateTime.Utc) =>
-    formatUpcomingTimestamp(
-      DateTime.formatIso(at),
-      clock.hour12 ? "12-hour" : "24-hour",
-      nowMs,
-      clock.timeZone,
-      m,
-    );
-  const limitSentence =
-    showUsed && limit?.state === "open" && meterWindow
-      ? `${meterWindow.label} · ${percentText(meterWindow, true, gt)}`
-      : accountLimitText({ limit, backAt }, time, m);
+  const words = useAccountPoolWords(nowMs);
+  const limitText = accountStateText(
+    { limit, backAt, readAt: tightest?.stale ? tightest.observedAt : null },
+    { account: name, machine: null },
+    words,
+  );
+  const trouble = inPools ? signInTrouble(account, state, context) : null;
+  const troubleText =
+    trouble && accountStateText(trouble.state, { account: name, machine: trouble.machine }, words);
   const signInStatus =
     state.kind === "signInAgain" || state.kind === "signInProblem"
       ? accountRowStatus(account, context.now, m, context.readMachines)
@@ -263,18 +288,21 @@ export function UsageAccountRow({
         trigger={
           <button
             type="button"
-            aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: inPools ? limitSentence : percentText(meterWindow, showUsed, gt) }}`}
+            aria-label={gt`What used ${{ account: name }}'s ${{ window: meterWindow.label }} window? ${{ percent: inPools ? limitText.long : percentText(meterWindow, showUsed, gt) }}`}
             className="relative z-10 -m-1 flex min-w-0 cursor-pointer flex-col rounded-md p-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
       >
         {inPools ? (
           <span className="text-xs text-foreground tabular-nums">
-            <span className={cn(limit?.state !== "open" && "font-medium")}>{limitSentence}</span>
-            {limit?.state === "open" && limit.resetsAt ? (
+            <AccountStateText
+              text={limitText}
+              className={cn(limit?.state !== "open" && "font-medium")}
+            />
+            {limitText.when ? (
               <span className="text-muted-foreground">
                 {" · "}
-                {m(accountPoolCopy.accountDetails.resets(time(limit.resetsAt)))}
+                <span className="whitespace-nowrap">{limitText.when}</span>
               </span>
             ) : null}
           </span>
@@ -304,17 +332,53 @@ export function UsageAccountRow({
       </UsageWindowContributors>
     );
 
-  let middle = meter ?? <span className="text-xs text-muted-foreground">{gt`No reading yet`}</span>;
+  const review = (
+    <Link
+      to="/settings/accounts"
+      aria-label={gt`Review ${{ account: name }} in Settings`}
+      className="relative z-10 -mx-1 inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 text-xs font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <T>Review</T>
+      <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
+    </Link>
+  );
+  const troubleLabel = troubleText ? (
+    <AccountStateText
+      text={troubleText}
+      className="relative z-10 w-fit text-xs text-warning-foreground"
+    />
+  ) : null;
+  let middle =
+    meter ??
+    (inPools ? (
+      (troubleLabel ?? (
+        <AccountStateText
+          text={limitText}
+          className="relative z-10 w-fit text-xs text-muted-foreground"
+        />
+      ))
+    ) : (
+      <span className="text-xs text-muted-foreground">{gt`No reading yet`}</span>
+    ));
   let status: ReactNode = null;
   switch (state.kind) {
     case "signInAgain":
-      middle = <span className="text-xs text-muted-foreground">{signInStatus?.text}</span>;
+      middle = troubleLabel ?? (
+        <span className="text-xs text-muted-foreground">{signInStatus?.text}</span>
+      );
       status = (
         <SignInAgainButton target={state} accountName={name} onSignInAgain={onSignInAgain} />
       );
       break;
     case "signInProblem":
-      status = (
+      status = inPools ? (
+        troubleLabel === null ? null : (
+          <span className="inline-flex min-w-0 items-center justify-end gap-1.5">
+            {meter === null ? null : troubleLabel}
+            {review}
+          </span>
+        )
+      ) : (
         <span className="inline-flex min-w-0 items-center justify-end gap-1.5 text-xs">
           {signInStatus?.attention ? (
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
@@ -338,14 +402,7 @@ export function UsageAccountRow({
               )}
             </span>
           ) : null}
-          <Link
-            to="/settings/accounts"
-            aria-label={gt`Review ${{ account: name }} in Settings`}
-            className="relative z-10 -mx-1 inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            <T>Review</T>
-            <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
-          </Link>
+          {review}
         </span>
       );
       break;
@@ -405,18 +462,22 @@ export function UsageAccountRow({
             )}
           />
           <AccountSwatch icon={account.icon} color={account.color} />
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span
+            className={cn(
+              "flex min-w-0",
+              inPools ? "flex-col" : "flex-wrap items-baseline gap-x-1.5",
+            )}
+          >
             <span dir="auto" className="min-w-0 text-sm text-foreground wrap-break-word">
               {name}
             </span>
-            {plan === null ? null : (
-              <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">{plan}</span>
-            )}
-            {backup ? (
-              <span className="text-xs text-muted-foreground">
-                {m(accountPoolCopy.poolDetails.backup)}
+            {plan === null && !backup ? null : (
+              <span className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
+                {[plan, backup ? m(accountPoolCopy.poolDetails.backup) : null]
+                  .filter((part) => part !== null)
+                  .join(" · ")}
               </span>
-            ) : null}
+            )}
           </span>
         </button>
         <span className={cn("contents", inPools && "max-md:grid max-md:ps-5.5")}>{middle}</span>

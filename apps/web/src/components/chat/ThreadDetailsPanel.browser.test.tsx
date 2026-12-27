@@ -619,7 +619,7 @@ it.each(["focus", "hover", "click"] as const)(
       <Panel fixture={fixture} usage={usageReading(liveReading)} />,
     );
     const trigger = usageTrigger();
-    for (const text of ["5h", "42%", "2h", "7d", "18%", "Tue"]) {
+    for (const text of ["5h", "58% left", "2h", "7d", "82% left", "Tue"]) {
       await expect.element(trigger.getByText(text, { exact: true })).toBeVisible();
     }
     const rail = trigger.getByTestId("usage-meter-fill").elements()[0]?.parentElement;
@@ -630,14 +630,14 @@ it.each(["focus", "hover", "click"] as const)(
     expect(rail?.style.clipPath).toMatch(/^polygon\(/);
     expect(tick?.getBoundingClientRect().width).toBe(1.5);
     expect(tick!.getBoundingClientRect().left - track!.getBoundingClientRect().left).toBeCloseTo(
-      16.95,
+      13.55,
       1,
     );
-    await expect.element(trigger.getByText("100%", { exact: true })).not.toBeInTheDocument();
+    await expect.element(trigger.getByText("0% left", { exact: true })).not.toBeInTheDocument();
     await expect
       .element(trigger)
       .toHaveAccessibleName(
-        /Work account.*Max.*42% used.*Under pace.*14:14.*18% used.*Under pace.*9:00/i,
+        /Work account.*Max.*58% left.*Under pace.*14:14.*82% left.*Under pace.*9:00/i,
       );
     await expect.element(usagePopover()).not.toBeInTheDocument();
 
@@ -649,12 +649,11 @@ it.each(["focus", "hover", "click"] as const)(
     for (const text of [
       "Remote devbox · Claude · Work account · Max",
       "Session · 5 hours",
-      "42% used",
+      "58% left",
       "Resets 14:14 · in 2h 14m",
       "Weekly · 7 days",
-      "18% used",
+      "82% left",
       "Weekly · Opus",
-      "100% used",
       "0% left",
       "The line is where even spending would be.",
     ]) {
@@ -687,7 +686,7 @@ it.each([
       .element(page.getByRole("region", { name: "Thread details" }))
       .toHaveAttribute("data-density", density);
     const trigger = usageTrigger();
-    await expect.element(trigger.getByText("42%", { exact: true })).toBeVisible();
+    await expect.element(trigger.getByText("58% left", { exact: true })).toBeVisible();
   },
 );
 
@@ -755,7 +754,7 @@ it("uses the model-filtered account selection in the usage meter", async () => {
   await expect
     .element(popup.getByText("Remote devbox · Work account · Max", { exact: true }))
     .toBeVisible();
-  await expect.element(usageTrigger().getByText("42%", { exact: true })).toBeVisible();
+  await expect.element(usageTrigger().getByText("58% left", { exact: true })).toBeVisible();
 });
 
 it("keeps the usage fill and pace tick aligned in a right-to-left panel", async () => {
@@ -766,11 +765,11 @@ it("keeps the usage fill and pace tick aligned in a right-to-left panel", async 
     </div>,
   );
   const trigger = usageTrigger();
-  await expect.element(trigger.getByText("42%", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText("58% left", { exact: true })).toBeVisible();
   const [fill] = trigger.getByTestId("usage-meter-fill").elements();
   const rail = fill!.parentElement!;
   expect(fill!.getBoundingClientRect().left).toBe(rail.getBoundingClientRect().left);
-  expect(fill!.getBoundingClientRect().width).toBeCloseTo(13.44, 1);
+  expect(fill!.getBoundingClientRect().width).toBeCloseTo(18.56, 1);
 });
 
 it("shows one monthly chip and names the default account by its provider label", async () => {
@@ -806,11 +805,26 @@ it("shows one monthly chip and names the default account by its provider label",
   );
   const trigger = usageTrigger();
   await expect.element(trigger.getByText("30d", { exact: true })).toBeVisible();
-  await expect.element(trigger.getByText("7%", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText("93% left", { exact: true })).toBeVisible();
   expect(trigger.getByTestId("usage-meter-fill").elements()).toHaveLength(1);
   expect(trigger.element()).toHaveAccessibleName(
-    "Claude usage. Claude · Max. Monthly · 30 days, 7% used, Pace unavailable, Reset time unavailable",
+    "Claude usage. Claude · Max. Monthly · 30 days, 93% left, Pace unavailable, Reset time unavailable",
   );
+});
+
+it("shows amounts, fills and the pace line as used when usage consumed is on", async () => {
+  using fixture = setupUsage({ usageLimitsShowUsed: true });
+  await using _screen = await render(<Panel fixture={fixture} usage={usageReading(liveReading)} />);
+  const trigger = usageTrigger();
+  await expect.element(trigger.getByText("42% used", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText(/left/)).not.toBeInTheDocument();
+  const fill = trigger.getByTestId("usage-meter-fill").elements()[0] as HTMLElement;
+  expect(fill.style.width).toBe("42%");
+  const track = fill.parentElement!.parentElement!;
+  expect(
+    fill.parentElement!.nextElementSibling!.getBoundingClientRect().left -
+      track.getBoundingClientRect().left,
+  ).toBeCloseTo(16.95, 1);
 });
 
 it.each([
@@ -825,10 +839,12 @@ it.each([
   const limits = { ...liveReading, windows: [{ ...liveReading.windows[0]!, usedPercent }] };
   await using _screen = await render(<Panel fixture={fixture} usage={usageReading(limits)} />);
   const trigger = usageTrigger();
-  await expect.element(trigger.getByText(`${usedPercent}%`, { exact: true })).toBeVisible();
+  await expect
+    .element(trigger.getByText(`${100 - usedPercent}% left`, { exact: true }))
+    .toBeVisible();
   await expect.element(trigger.getByTestId("usage-meter-fill")).toHaveClass(color);
   expect((trigger.getByTestId("usage-meter-fill").element() as HTMLElement).style.width).toBe(
-    `${usedPercent}%`,
+    `${100 - usedPercent}%`,
   );
   await expect.element(trigger.getByText("7d", { exact: true })).not.toBeInTheDocument();
 });
@@ -846,7 +862,7 @@ it("shows no meter during provider loading or for a provider with no limits", as
   await expect.element(usageTrigger()).not.toBeInTheDocument();
 
   await screen.rerender(<Panel fixture={fixture} usage={usageReading(liveReading)} />);
-  await expect.element(usageTrigger().getByText("42%", { exact: true })).toBeVisible();
+  await expect.element(usageTrigger().getByText("58% left", { exact: true })).toBeVisible();
 });
 
 it.each([
@@ -862,11 +878,11 @@ it.each([
     await using screen = await render(<Panel fixture={fixture} usage={usageReading(limits)} />);
     const trigger = usageTrigger();
     await expect.element(trigger.getByText("Usage unavailable", { exact: true })).toBeVisible();
-    await expect.element(trigger.getByText("42%", { exact: true })).not.toBeInTheDocument();
+    await expect.element(trigger.getByText("58% left", { exact: true })).not.toBeInTheDocument();
     await tabToUsageTrigger();
     await expect.element(usagePopover().getByText(notice, { exact: true })).toBeVisible();
     await screen.rerender(<Panel fixture={fixture} usage={usageReading(liveReading)} />);
-    await expect.element(trigger.getByText("42%", { exact: true })).toBeVisible();
+    await expect.element(trigger.getByText("58% left", { exact: true })).toBeVisible();
     await expect.element(usagePopover().getByText(notice, { exact: true })).not.toBeInTheDocument();
   },
 );
@@ -898,7 +914,7 @@ it.each([
       state.usageNow = new Date(2026, 10, 20, 14, 15).toISOString().slice(0, 16);
     state.publish();
   });
-  await expect.element(trigger.getByText("90%", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText("10% left", { exact: true })).toBeVisible();
   await expect.element(fill).toHaveClass("bg-muted-foreground");
   await expect.element(fill).not.toHaveClass("bg-error");
   await tabToUsageTrigger();
@@ -973,7 +989,7 @@ it("hides the usage meter from thread details and restores it from Settings", as
   (settings.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   await item.click();
-  await expect.element(trigger.getByText("42%", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText("58% left", { exact: true })).toBeVisible();
 });
 
 const alpha: PluginLiveInitiative = {

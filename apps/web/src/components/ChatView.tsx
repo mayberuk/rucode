@@ -48,8 +48,7 @@ import { useRightPanelActions } from "./chat/useRightPanelActions";
 import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { MoveAccountContext } from "./chat/AccountMoveMarker";
-import { useAccountPoolNotice } from "./chat/accountPoolNotices";
-import { accountPoolCopy } from "../state/accountPoolCopy";
+import { accountWaitNames, useAccountPoolNotice } from "./chat/accountPoolNotices";
 import { useAccountFleet } from "../state/accounts";
 import { AddAccountDialog, type AddAccountMode } from "./settings/AddAccountDialog";
 import { AddToAccountsDialog } from "./settings/accountPools/add/AddToAccountsDialog";
@@ -1714,9 +1713,6 @@ export default function ChatView(props: ChatViewProps) {
     onSettings: openAccountSettings,
     onChooseModel: openAccountModel,
   });
-  const accountName = (key: AccountKey) =>
-    poolAccount?.input.book.accounts.find((row) => row.key === key)?.settings.name ??
-    messages(accountPoolCopy.page.account);
   const accountChipTarget: AccountChipTarget | null = isServerThread
     ? { kind: "thread", threadRef: routeThreadRef }
     : draftThread !== null && multipleModelSelections === null
@@ -4038,7 +4034,7 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread && activeThread ? (
       <>
         <QueuedRunsControl
-          accountName={accountName}
+          accountNames={poolAccount ? accountWaitNames(poolAccount, messages) : undefined}
           ref={queuedRunsControlRef}
           canOperateThread={canOperateThread}
           steerShortcut={steerShortcut}

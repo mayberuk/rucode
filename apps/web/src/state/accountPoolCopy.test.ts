@@ -1,20 +1,8 @@
-import { AccountPoolError, AccountRunWait, AccountSwitchCause } from "@t3tools/contracts";
+import { AccountPoolError, AccountSwitchCause } from "@t3tools/contracts";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { accountPoolCopy } from "./accountPoolCopy";
-
-const blocks = {
-  signedOut: "This account is signed out on this machine.",
-  otherLogin: "This machine is signed in to a different account.",
-  checking: "RuCode is checking this account.",
-  notAllowedHere: "This account cannot run on this machine.",
-  modelMissing: "This account cannot use this model.",
-  limited: "This account is at its limit.",
-  keepReached: "This account has reached the amount you chose to keep.",
-  memoryUnavailable: "The pool's memory folder could not be used.",
-  kindUnsupported: "This type of account cannot run a turn yet.",
-};
 
 const moves = {
   keepReached: "The previous account reached the amount you chose to keep.",
@@ -33,24 +21,6 @@ const moves = {
   memoryUnavailable: "The pool's memory folder could not be used.",
 };
 
-const waits = {
-  limit: "Every account that can run here is at its limit.",
-  pinnedLimit: "The pinned account is at its limit.",
-  pinnedSignedOut: "The pinned account is signed out on this machine.",
-  signedOut: "No account in this pool is signed in on this machine.",
-  emptyPool: "This pool has no accounts.",
-  removedFromPool: "This pool has no accounts.",
-  otherLogin: "No account in this pool is signed in on this machine.",
-  checking: "No account in this pool is signed in on this machine.",
-  notAllowedHere: "No account in this pool is signed in on this machine.",
-  kindUnsupported: "No account in this pool is signed in on this machine.",
-  modelMissing: "No account in this pool can use this model.",
-  backgroundWork: "This thread is waiting for background work to finish.",
-  memoryUnavailable: "The pool's memory folder could not be used.",
-  crossingNeedsYes: "You need to say yes in this thread before it can use that account or pool.",
-  spending: "This turn is waiting for spending to be allowed.",
-};
-
 const refusals = {
   crossingNotAccepted: "Review the warning and confirm again.",
   poolNotFound: "This pool could not be found.",
@@ -65,30 +35,16 @@ const refusals = {
 
 describe("account pool reason copy", () => {
   it("covers the full set of reasons by name", () => {
-    expect(Object.keys(accountPoolCopy.accountDetails.blocks).sort()).toEqual(
-      Object.keys(blocks).sort(),
-    );
     expect(Object.keys(accountPoolCopy.markers.causes).sort()).toEqual(
       [...AccountSwitchCause.literals].sort(),
-    );
-    expect(Object.keys(accountPoolCopy.waitingBox.reasons).sort()).toEqual(
-      [...AccountRunWait.fields.reason.literals].sort(),
     );
     expect(Object.keys(accountPoolCopy.errors.reasons).sort()).toEqual(
       [...AccountPoolError.fields.reason.literals].sort(),
     );
   });
 
-  it.each(Object.entries(blocks) as [keyof typeof blocks, string][])("block %s", (reason, text) => {
-    expect(mSource(accountPoolCopy.accountDetails.blocks[reason])).toBe(text);
-  });
-
   it.each(AccountSwitchCause.literals)("move %s", (reason) => {
     expect(mSource(accountPoolCopy.markers.causes[reason])).toBe(moves[reason]);
-  });
-
-  it.each(AccountRunWait.fields.reason.literals)("wait %s", (reason) => {
-    expect(mSource(accountPoolCopy.waitingBox.reasons[reason])).toBe(waits[reason]);
   });
 
   it.each(AccountPoolError.fields.reason.literals)("refusal %s", (reason) => {
@@ -112,9 +68,9 @@ describe("account pool messages", () => {
   it("gives loading, empty, failed and retry states their own copy", () => {
     const { loading, empty, failed, retry } = accountPoolCopy.page;
     expect([loading, empty, failed, retry].map((message) => mSource(message))).toEqual([
-      "Loading account pools…",
-      "No pools yet",
-      "Could not load account pools.",
+      "Loading accounts…",
+      "No accounts yet",
+      "Could not load accounts.",
       "Retry",
     ]);
   });
@@ -134,20 +90,5 @@ describe("account pool messages", () => {
 
   it("offers to shorten a conversation before moving it", () => {
     expect(mSource(accountPoolCopy.dialogs.shortenFirst)).toBe("Shorten this conversation first?");
-  });
-
-  it("explains what a new Claude account shares on each machine", () => {
-    expect(mSource(accountPoolCopy.addAccount.claudeSetup)).toBe(
-      "On each machine, the account uses the Claude plugins, rules and settings already there.",
-    );
-  });
-
-  it("uses the reset time as supplied and keeps the accounts and amount in the right positions", () => {
-    expect(mSource(accountPoolCopy.waitingBox.sendsWhenBack("Home", "Sun 4 PM"))).toBe(
-      "Sends when Home is back, Sun 4 PM",
-    );
-    expect(mSource(accountPoolCopy.banners.nextTurnMoves("Home", 2, "Forge"))).toBe(
-      "Home is down to 2% · next turn runs on Forge",
-    );
   });
 });

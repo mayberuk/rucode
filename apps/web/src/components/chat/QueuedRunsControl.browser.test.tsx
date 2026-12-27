@@ -133,12 +133,12 @@ async function renderQueue(props: Partial<ComponentProps<typeof QueuedRunsContro
 }
 
 it.each([
-  ["limit", "Sends when Spare is back, 16:25", 16],
-  ["limit", "Sends when Spare is back", 13],
-  ["pinnedLimit", "Sends when Spare is back", null],
-  ["signedOut", "Sends after you sign in", null],
-  ["backgroundWork", "Sends by itself when the background work ends", null],
-  ["emptyPool", "Sends by itself once the pool has an account", null],
+  ["limit", "Waits until 4:25 PM", 16],
+  ["limit", "Waits for usage", 13],
+  ["pinnedLimit", "Waits for usage", null],
+  ["signedOut", "Sign-in needed", null],
+  ["backgroundWork", "Finishing work", null],
+  ["emptyPool", "No account", null],
 ] as const)(
   "shows the queued %s until the server reports the run started",
   async (reason, expected, hour) => {
@@ -164,10 +164,14 @@ it.each([
     };
     const props = {
       ...baseProps,
-      timestampFormat: "24-hour",
-      accountName: (key: AccountKey) => {
-        expect(key).toBe("spare");
-        return "Spare";
+      accountNames: {
+        accountName: (key: AccountKey) => {
+          expect(key).toBe("spare");
+          return "Spare";
+        },
+        pool: "Personal",
+        machine: "Laptop",
+        pinned: false,
       },
     } as const;
     await using screen = await renderUi(<QueuedRunsControl {...props} />);

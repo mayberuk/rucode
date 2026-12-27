@@ -43,8 +43,8 @@ it("counts threads by the pool they resolve to: their own, else the project's, e
       thread(studio, office),
     ],
   });
-  expect(use.ofPool(personal)).toEqual({ threads: 2, projects: 0, machines: 1 });
-  expect(use.ofPool(team)).toEqual({ threads: 2, projects: 1, machines: 1 });
+  expect(use.ofPool(personal)).toEqual({ threads: 2, projects: 0 });
+  expect(use.ofPool(team)).toEqual({ threads: 2, projects: 1 });
 });
 
 it("counts an account's threads by where they run and by what they are pinned to", () => {

@@ -292,7 +292,7 @@ describe("accountMenuModel", () => {
     ["limited", { readings: [reading(spare, 100)] }],
     ["accountNotFound", { book: { ...book, accounts: book.accounts.slice(0, 1) } }],
   ] as const)("never promises a pick that is unavailable due to %s", (reason, change) => {
-    expect(menu({ ...change, preview: picked }).bottomLine).toEqual({
+    expect(menu({ ...change, preview: picked }).bottomLine).toMatchObject({
       _tag: "unavailable",
       accountKey: spare,
       reason,
@@ -499,6 +499,22 @@ describe("accountMenuModel", () => {
   });
 });
 
+it("offers a pinned thread only the pools that hold its account", () => {
+  const pools = [book.pools[0]!, { ...book.pools[0]!, id: office }];
+  const offered = (accountKey: AccountKey, accountChoice?: ThreadAccountChoice) => {
+    const memberships = [...book.memberships, { ...member(accountKey), poolId: office }];
+    const model = accountMenuModel({
+      ...input,
+      book: { ...book, pools, memberships },
+      thread: { ...input.thread, accountChoice },
+    });
+    return model._tag === "ready" ? model.pools.map((pool) => pool.poolId) : null;
+  };
+  expect(offered(home, pinned)).toEqual([poolId]);
+  expect(offered(spare, pinned)).toEqual([poolId, office]);
+  expect(offered(home)).toEqual([poolId, office]);
+});
+
 describe("modelAccountLine", () => {
   it("names no move for a started thread with no recorded pool", () => {
     const signedOut = {
@@ -508,7 +524,7 @@ describe("modelAccountLine", () => {
     };
     const facts = { ...signedOut, conversation: null, shortenedSinceLastTurn: false };
     expect(modelAccountLine(signedOut)).toEqual({ _tag: "current", accountKey: home });
-    expect(threadAccountNotice(facts)).toEqual({ _tag: "ready", banner: null, waitingBox: null });
+    expect(threadAccountNotice(facts)).toEqual({ _tag: "ready", banner: null });
     const recorded = { thread: { accountPool: { poolId, from: "thread" as const } } };
     expect(modelAccountLine({ ...signedOut, ...recorded })).toMatchObject({ accountKey: spare });
     expect(threadAccountNotice({ ...facts, ...recorded })).toMatchObject({
@@ -528,10 +544,10 @@ describe("modelAccountLine", () => {
 
   it("does not send a pinned model to a capable spare", () => {
     const thread = { accountMode: { _tag: "pinned", accountKey: home } } as const;
-    expect(modelAccountLine({ ...input, thread, withoutModel })).toEqual({
+    expect(modelAccountLine({ ...input, thread, withoutModel })).toMatchObject({
       _tag: "unavailable",
-      reason: "pinnedModelMissing",
-      accountKey: home,
+      wait: { reason: "modelMissing", accountKey: home },
+      pinned: true,
       name: "Home",
       model: "opus",
     });
@@ -544,10 +560,10 @@ describe("modelAccountLine", () => {
         thread: { accountChoice: pinned, accountMode: { _tag: "automatic" } },
         withoutModel: new Set([instance(spare)]),
       }),
-    ).toEqual({
+    ).toMatchObject({
       _tag: "unavailable",
-      reason: "pinnedModelMissing",
-      accountKey: spare,
+      wait: { reason: "modelMissing", accountKey: spare },
+      pinned: true,
       name: "Spare",
       model: "opus",
     });
@@ -556,10 +572,10 @@ describe("modelAccountLine", () => {
   it("distinguishes a missing model across the pool from a pin", () => {
     expect(
       modelAccountLine({ ...input, withoutModel: new Set([instance(home), instance(spare)]) }),
-    ).toEqual({
+    ).toMatchObject({
       _tag: "unavailable",
-      reason: "modelMissing",
-      accountKey: null,
+      wait: { reason: "modelMissing", accountKey: null },
+      pinned: false,
       name: null,
       model: "opus",
     });

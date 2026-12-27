@@ -13,6 +13,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { isWebUrl } from "@t3tools/shared/url";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { ensureLocalApi } from "../../localApi";
@@ -84,6 +85,7 @@ export function AccountSignInPanel({
 }) {
   const gt = useGT();
   const callbackId = useId();
+  const small = useMediaQuery("max-sm");
   const ownerDocument = useOwnerWindow().document;
   const m = useMessages();
   const query = useEnvironmentQuery(
@@ -439,9 +441,7 @@ export function AccountSignInPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm-touch"
-              variant={
-                inSequence && !opened && !draft.trim() && !submitted ? "secondary" : "outline"
-              }
+              variant={inSequence && !opened && !draft.trim() && !submitted ? "default" : "outline"}
               onClick={() => void openLink(browserUrl)}
             >
               <ExternalLinkIcon aria-hidden />
@@ -472,18 +472,22 @@ export function AccountSignInPanel({
               }}
             >
               <label htmlFor={callbackId}>
-                {provider === "claudeAgent" && !pasteInstead
+                {inSequence
                   ? acceptsAddress
-                    ? gt`Paste the code, or the address the browser ended on`
-                    : gt`Paste the code`
-                  : gt`Address the browser ended on`}
+                    ? gt`Address from the browser`
+                    : gt`Code from the browser`
+                  : provider === "claudeAgent" && !pasteInstead
+                    ? acceptsAddress
+                      ? gt`Paste the code, or the address the browser ended on`
+                      : gt`Paste the code`
+                    : gt`Address the browser ended on`}
               </label>
               <div className="flex min-w-0 items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <Input
                     variant={inSequence ? "contrast" : "default"}
                     id={callbackId}
-                    size="sm"
+                    size={inSequence && small ? "lg" : "sm"}
                     type="text"
                     autoComplete="off"
                     spellCheck={false}
@@ -504,7 +508,7 @@ export function AccountSignInPanel({
                   <Button
                     type="submit"
                     size={inSequence ? "sm-touch" : "sm"}
-                    variant={inSequence && draft.trim() ? "secondary" : "outline"}
+                    variant={inSequence && draft.trim() ? "default" : "outline"}
                     disabled={pending || !draft.trim()}
                   >
                     <T>Continue</T>
@@ -536,16 +540,12 @@ export function AccountSignInPanel({
           {allowStart && provider === "claudeAgent" && !acceptsAddress && !pasteInstead ? (
             <Button
               size="xs-multiline"
-              variant={inSequence ? "outline" : "ghost-muted"}
+              variant="ghost-muted"
               className="w-fit max-w-full"
               disabled={pending}
               onClick={() => void pasteAddressInstead()}
             >
-              {inSequence ? (
-                gt`Paste the URL from the sign-in tab`
-              ) : (
-                <T>Browser ended on localhost? Paste the address instead</T>
-              )}
+              <T>Browser ended on localhost? Paste the address instead</T>
             </Button>
           ) : null}
         </div>

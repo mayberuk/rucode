@@ -264,12 +264,12 @@ it("opens on the pools page, with details beside it for whatever is selected", a
   await expect
     .element(
       button("Home in Personal")
-        .getByText(/resets .*22/)
+        .getByText(/resets Tue/)
         .first(),
     )
     .toBeVisible();
   await expect
-    .element(button("Spare in Personal").getByText("No reading yet", { exact: true }))
+    .element(button("Spare in Personal").getByText("Usage unknown", { exact: true }))
     .toBeInTheDocument();
   await expect.element(panel()).not.toBeInTheDocument();
   await button("Home in Personal").click();
@@ -348,12 +348,10 @@ it("undoes the conversion only on the machine whose first-open line is still up"
 it("stops loading after 30 seconds without an answer, and opens once pools arrive", async () => {
   using _timers = fakeTimers({ shouldAdvanceTime: true });
   await using live = await openAccounts({ withoutLaptop: true });
-  await expect.element(page.getByText("Loading account pools…")).toBeVisible();
+  await expect.element(page.getByText("Loading accounts…")).toBeVisible();
   await act(() => vi.advanceTimersByTimeAsync(30_000));
-  await expect
-    .element(page.getByRole("alert").getByText("Could not load account pools."))
-    .toBeVisible();
-  await expect.element(page.getByText("Loading account pools…")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("alert").getByText("Could not load accounts.")).toBeVisible();
+  await expect.element(page.getByText("Loading accounts…")).not.toBeInTheDocument();
   await expect.element(button("Retry")).toBeEnabled();
   live.studio.sendPools(readyPools());
   await expect.element(button("Home in Personal")).toBeVisible();
@@ -375,9 +373,7 @@ it("offers Retry when the pools cannot be read, and opens on them after it", asy
         ),
     },
   });
-  await expect
-    .element(page.getByRole("alert").getByText("Could not load account pools."))
-    .toBeVisible();
+  await expect.element(page.getByRole("alert").getByText("Could not load accounts.")).toBeVisible();
   fails = false;
   await button("Retry").click();
   await expect.element(button("Home in Personal")).toBeVisible();
@@ -387,7 +383,7 @@ it("offers Retry when the pools cannot be read, and opens on them after it", asy
 it("shows Add account when there are none, and opens the dialog that adds one", async () => {
   await using live = await openAccounts({ withoutLaptop: true, readings: [] });
   live.studio.sendPools(readyPools(emptyPoolBook()));
-  await expect.element(page.getByText("No pools yet")).toBeVisible();
+  await expect.element(page.getByText("No accounts yet")).toBeVisible();
   await button("Add account").click();
   await expect
     .element(page.getByRole("dialog", { name: "Add a Claude account", exact: true }))
@@ -527,11 +523,7 @@ it("explains a sign-in to a different account, and can keep it as a new one", as
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await expect
-    .element(
-      page.getByText(
-        "Laptop is signed in to a different account, so threads there can't use Home.",
-      ),
-    )
+    .element(page.getByText("Laptop is signed in to a different account than Home."))
     .toBeVisible();
   await expect
     .element(button("Home in Personal").getByText("Different account", { exact: true }))
@@ -661,7 +653,7 @@ it("fits the page, its details and the Add dialog on a phone", async () => {
   await expect.element(details).not.toBeInTheDocument();
   expect(wide()).toBe(390);
   await tap(button("Add"));
-  await tap(page.getByRole("menuitem", { name: "Account" }));
+  await tap(page.getByRole("menuitem", { name: "New account" }));
   const dialog = page.getByRole("dialog", { name: "Add a Claude account" });
   await expect.element(dialog).toBeVisible();
   await vi.waitFor(() => fits(dialog.element()));
@@ -694,7 +686,7 @@ it("keeps the last line and machine pool offline even if another machine reports
 
 it("shows an offline machine its book pools and unknown sign-ins when opened before any snapshot", async () => {
   await using live = await openAccounts();
-  await expect.element(page.getByText("Loading account pools…")).toBeVisible();
+  await expect.element(page.getByText("Loading accounts…")).toBeVisible();
   live.dropLaptop();
   live.studio.sendPools(readyPools());
   await button("Laptop").click();
@@ -709,12 +701,19 @@ it("shows an offline machine its book pools and unknown sign-ins when opened bef
     .toBeVisible();
   await expect.element(page.getByText("Not signed in")).not.toBeInTheDocument();
   await button("Personal").click();
-  await expect.element(panel().getByText("Offline", { exact: true })).toBeVisible();
+  await expect
+    .element(
+      panel()
+        .getByText(/^Laptop is offline/)
+        .first(),
+    )
+    .toBeVisible();
   await expect
     .element(panel().getByText("No account here can run in the next two days."))
     .not.toBeInTheDocument();
   await button("Work").click();
-  await expect.element(panel().getByRole("button", { name: "Laptop" })).toBeDisabled();
+  await expect.element(panel().getByRole("heading", { name: "Work" })).toBeVisible();
+  await expect.element(panel().getByText("Laptop", { exact: true })).not.toBeInTheDocument();
 });
 
 it("shows a pending and then a lost answer to converting again, with no second attempt", async () => {
@@ -744,7 +743,9 @@ it("calls sign-ins unknown while pools have arrived and accounts have not", asyn
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await button("Personal").click();
-  await expect.element(panel().getByText("Sign-in not checked", { exact: true })).toBeVisible();
+  await expect
+    .element(panel().getByText("Laptop has not said if Personal is signed in."))
+    .toBeVisible();
   await expect
     .element(panel().getByText("No account here can run in the next two days."))
     .not.toBeInTheDocument();
@@ -772,7 +773,9 @@ it("offers sign out and another check for a sign-in that is not checked yet", as
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
   await button("Home in Personal").click();
-  await expect.element(panel().getByText("RuCode is checking this account.")).toBeVisible();
+  await expect
+    .element(panel().getByText("Laptop has not said if Home is signed in."))
+    .toBeVisible();
   await expect.element(panel().getByRole("button", { name: "Sign out" })).toBeEnabled();
   await expect
     .element(panel().getByRole("button", { name: "Sign in again on Laptop" }))
@@ -784,7 +787,9 @@ it("offers sign out and another check for a sign-in that is not checked yet", as
     .element(button("Home in Personal").getByText("Not signed in"))
     .not.toBeInTheDocument();
   await button("Laptop").click();
-  await expect.element(panel().getByText("Sign-in not checked", { exact: true })).toBeVisible();
+  await expect
+    .element(panel().getByText("Laptop has not said if Home is signed in."))
+    .toBeVisible();
   await panel().getByRole("button", { name: "Check again" }).click();
   await expect.poll(() => checked).toContainEqual({ instanceId: main });
   await expect
@@ -799,13 +804,13 @@ it("says usage is unavailable when a read-only copy has its pools but no reading
   live.studio.sendPools(readOnly);
   await expect.element(page.getByRole("alert").getByText("Usage unavailable")).toBeVisible();
   await expect
-    .element(button("Home in Personal").getByText("No reading yet", { exact: true }))
+    .element(button("Home in Personal").getByText("Usage unknown", { exact: true }))
     .toBeInTheDocument();
   await expect.element(button("Retry")).toBeEnabled();
   await expect.element(button("Add")).toBeDisabled();
 });
 
-it("keeps the list and masks stale readings until retry succeeds", async () => {
+it("keeps the list and says when its readings were taken until retry succeeds", async () => {
   await using live = await openAccounts({ onPhone: true });
   live.laptop.sendPools(readyPools());
   live.studio.sendPools(readyPools());
@@ -823,12 +828,13 @@ it("keeps the list and masks stale readings until retry succeeds", async () => {
     "Blue in Personal",
     "Green in Personal",
   ]);
-  await expect
-    .element(button("Home in Personal").getByText("No reading yet", { exact: true }))
-    .toBeInTheDocument();
-  expect(button("Home in Personal").element().textContent).not.toContain("36%");
+  const lastRead = () =>
+    button("Home in Personal").getByText(/^Last read .*: 36% of the week left/);
+  await expect.element(lastRead()).toBeInTheDocument();
+  await expect.element(left()).toBeVisible();
   live.usage.fails = false;
   await button("Retry").click();
   await expect.element(left()).toBeVisible();
+  await expect.element(lastRead()).not.toBeInTheDocument();
   await expect.element(button("Retry")).not.toBeInTheDocument();
 });

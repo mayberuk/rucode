@@ -1,6 +1,7 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
+import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import { AsyncResult } from "effect/reactivity";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
@@ -108,8 +109,10 @@ import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time
 import { accountEnvironment } from "../../state/accounts";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
 import { accountPools } from "../../state/accountPools";
-import { accountPoolCopy } from "../../state/accountPoolCopy";
-import { formatUpcomingTimestamp, parseTimestampDate } from "../../timestampFormat";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
+import { AccountStateText } from "../AccountStateText";
+import { formatAccountTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -319,10 +322,9 @@ export function SidebarProviderStack(props: {
   const currentInstanceId = stack[stack.length - 1]!;
   const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId) ?? null;
   if (currentEntry === null) return null;
-  const showInstanceBadge = shouldShowInstanceBadge(
-    currentEntry,
-    props.providerEntryByInstanceId.values(),
-  );
+  const showInstanceBadge =
+    props.thread.accountWait?.reason !== "emptyPool" &&
+    shouldShowInstanceBadge(currentEntry, props.providerEntryByInstanceId.values());
   const current = (
     <ProviderInstanceIcon
       driverKind={currentEntry.driverKind}
@@ -833,43 +835,38 @@ function ThreadAccountWaitLabel({
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const book = useAtomValue(accountPools.fleetAtom, ({ book }) => book);
   const registry = useAtomValue(accountEnvironment.snapshot(thread.environmentId));
+  const machine =
+    useEnvironmentIdentities().find((row) => row.environmentId === thread.environmentId)?.label ??
+    "";
   const result = accountWaitRow({ thread, book: book ?? NO_WAIT_BOOK });
   if (result._tag !== "ready" || result.row === null) return null;
-  const { name, until, accountKey } = result.row;
+  const { wait, pinned, poolId, name } = result.row;
+  const { accountKey } = wait;
   let account = name;
   if (account === null && accountKey !== null) {
     const fleet = mergeAccountFleet(AsyncResult.isSuccess(registry) ? [registry.value] : []);
     const entry = fleetAccount(fleet, accountKey);
     account = entry === null ? m(msg("Unknown account")) : accountDisplayLabel(entry, fleet, m);
   }
+  const pool = book?.pools.find((row) => row.id === poolId);
+  const text = threadWaitText(
+    wait,
+    {
+      account,
+      pool: book && pool ? accountPoolLabel(book, pool.id, pool.provider) : null,
+      machine,
+      now: DateTime.makeUnsafe(now),
+      pinned,
+    },
+    { time: (at) => formatAccountTime(at, timestampFormat, now), resolve: m },
+  );
   return (
     <span
       id={id}
-      className="inline-flex min-w-0 items-start gap-1 py-0.5 font-medium text-muted-foreground"
+      className="inline-flex min-w-0 items-center gap-1 font-medium text-muted-foreground"
     >
-      <ClockIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-      <span dir="auto" className="min-w-0 text-pretty whitespace-normal wrap-break-word">
-        {account === null
-          ? m(
-              thread.accountWait?.reason === "signedOut"
-                ? accountPoolCopy.waitingBox.sendsAfterSignIn
-                : accountPoolCopy.sidebar.waiting,
-            )
-          : until === null || DateTime.toEpochMillis(until) <= now
-            ? m(accountPoolCopy.sidebar.waitsFor(account))
-            : m(
-                accountPoolCopy.waitingBox.sendsWhenBack(
-                  account,
-                  formatUpcomingTimestamp(
-                    DateTime.formatIso(until),
-                    timestampFormat,
-                    now,
-                    undefined,
-                    m,
-                  ),
-                ),
-              )}
-      </span>
+      <ClockIcon aria-hidden className="size-3 shrink-0" />
+      <AccountStateText text={text} className="min-w-0 truncate" />
     </span>
   );
 }
@@ -1208,6 +1205,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const providerEntry = props.providerEntryByInstanceId.get(modelInstanceId) ?? null;
   const showInstanceBadge =
     providerEntry !== null &&
+    thread.accountWait?.reason !== "emptyPool" &&
     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
   const selectedModel = providerEntry?.models.find(
     (model) => model.slug === thread.modelSelection.model,
@@ -1907,7 +1905,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           <span
             className={cn(
               "min-w-0 text-secondary-label text-xs tabular-nums [&_svg]:size-3.5",
-              accountWaitStatus ? "shrink" : "shrink-[0.01] truncate",
+              accountWaitStatus ? "shrink truncate" : "shrink-[0.01] truncate",
             )}
           >
             {inTerminalTag}
@@ -2052,7 +2050,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         "mt-0.5 flex min-h-4 min-w-0 items-center gap-1.5 overflow-x-clip text-secondary-label text-xs",
         // Clipped across only: the line can be shorter than the badge's reach below the icon.
         LINE_BADGE_ROOM_CLASS_NAME,
-        accountWaitStatus && tokensFor("bottom").some(({ id }) => id === "time") && "h-auto",
         titleLine === "bottom" &&
           !inFolderVariant &&
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
@@ -2191,13 +2188,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div
-            className={
-              stacked
-                ? cn("flex min-w-0 items-center gap-2.5", accountWaitStatus ? "min-h-6" : "h-6")
-                : "contents"
-            }
-          >
+          <div className={stacked ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -2244,8 +2235,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "relative flex items-center justify-end",
-                  accountWaitStatus ? "min-h-6 min-w-0 max-w-[60%]" : "h-6 shrink-0",
+                  "relative flex h-6 items-center justify-end",
+                  accountWaitStatus ? "min-w-0 shrink" : "shrink-0",
                   outline ? "-ml-2.5 *:not-empty:ml-2.5" : "ml-auto min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
@@ -2459,20 +2450,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            titleGrows || accountWaitStatus
-              ? "min-h-(--sidebar-card-height)"
-              : "h-(--sidebar-card-height)",
+            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
           <div
             className={cn(
               "flex min-w-0 gap-1.5",
-              accountWaitStatus
-                ? "min-h-5 items-start"
-                : titleWraps && titleLine === "top"
-                  ? "h-10 items-start"
-                  : "h-5 items-center",
+              titleWraps && titleLine === "top" ? "h-10 items-start" : "h-5 items-center",
             )}
           >
             {/* Clipped, so a crowded line cannot push the status slot and its hover controls out of
@@ -2480,8 +2465,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             <div
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip",
-                // As tall as the status slot's first line, so the two read as one line.
-                accountWaitStatus && "min-h-5",
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
@@ -2500,8 +2483,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             ) : (
               <span
                 className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex items-stretch justify-end text-xs",
-                  accountWaitStatus ? "min-h-5 min-w-0 max-w-[72%]" : "h-5 shrink-0",
+                  "group/sidebar-status-slot relative ml-auto flex h-5 items-stretch justify-end text-xs",
+                  accountWaitStatus ? "min-w-0 shrink" : "shrink-0",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2600,13 +2583,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
               className={cn(
                 "mt-1 flex min-w-0 gap-1.5 overflow-x-clip",
                 LINE_BADGE_ROOM_CLASS_NAME,
-                accountWaitStatus && tokensFor("middle").some(({ id }) => id === "time")
-                  ? "min-h-5 items-start"
-                  : titleWraps && titleLine === "middle"
-                    ? titleGrows
-                      ? "min-h-5 items-start"
-                      : "h-10 items-start"
-                    : "h-5 items-center",
+                titleWraps && titleLine === "middle"
+                  ? titleGrows
+                    ? "min-h-5 items-start"
+                    : "h-10 items-start"
+                  : "h-5 items-center",
               )}
             >
               {titleLineItems}
@@ -2709,6 +2690,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const providerEntry = props.providerEntryByInstanceId.get(modelInstanceId) ?? null;
   const showInstanceBadge =
     providerEntry !== null &&
+    thread.accountWait?.reason !== "emptyPool" &&
     shouldShowInstanceBadge(providerEntry, props.providerEntryByInstanceId.values());
   const selectedModel = providerEntry?.models.find(
     (model) => model.slug === thread.modelSelection.model,

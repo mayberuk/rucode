@@ -7,7 +7,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
-import { signInsOutsideScope, type PoolTurnInput } from "@t3tools/shared/accountPools";
+import {
+  activeMembership,
+  signInsOutsideScope,
+  type PoolTurnInput,
+} from "@t3tools/shared/accountPools";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ComposerAccount } from "../components/chat/ComposerAccountMenu";
 import type { ProviderInstanceEntry } from "../providerInstances";
@@ -51,6 +55,7 @@ import {
   typicalTurnMinutes,
   type AccountChip,
 } from "../components/chat/composerAccountChip.logic";
+import { poolDisplayName } from "../components/settings/accountPools/add/addToAccountsDialog.logic";
 import { accountDisplayLabel } from "../components/settings/addAccountDialog.logic";
 import { useUpdateEveryEnvironmentSettings } from "../components/settings/useScopedSettings";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -345,6 +350,21 @@ export function missingModelInstances(
   );
 }
 
+/** The server words this refusal in English only. */
+export function pinRefusal(
+  { book, thread }: Pick<PoolTurnInput, "book" | "thread">,
+  { choice, poolId }: DraftAccount,
+  m: MessageResolver = mSource,
+) {
+  const pin = thread.accountChoice;
+  const pool = book.pools.find((row) => row.id === poolId);
+  if (choice || !pool || pin?._tag !== "pinned") return null;
+  if (activeMembership(book, pool.id, pin.accountKey)) return null;
+  const account = book.accounts.find((row) => row.key === pin.accountKey)?.settings.name;
+  const name = poolDisplayName(pool, m);
+  return m(account ? copy.errors.unpinFirst(account, name) : copy.errors.unpinUnknownFirst(name));
+}
+
 export async function saveThreadAccountChoice(
   { environmentId, threadId }: ScopedThreadRef,
   update: DraftAccount,
@@ -353,12 +373,15 @@ export async function saveThreadAccountChoice(
     input: DraftAccount & Pick<ScopedThreadRef, "threadId">;
   }) => Promise<AtomCommandResult<unknown, unknown>>,
   m: MessageResolver = mSource,
+  refusal: string | null = null,
 ) {
   const result = await command({ environmentId, input: { threadId, ...update } });
   if (result._tag !== "Failure") return null;
   return isAtomCommandOutcomeUnknown(result)
     ? m(copy.errors.editOutcomeUnknown)
-    : (thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(copy.errors.editFailed));
+    : (refusal ??
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        m(copy.errors.editFailed));
 }
 
 /** A draft keeps what was chosen under another provider, for switching back, but never sends it. */
@@ -520,7 +543,13 @@ export function useComposerAccounts(options: {
       return;
     }
     setSave({ threadKey, pending: true, error: null });
-    const error = await saveThreadAccountChoice(options.ref, update, command, m);
+    const error = await saveThreadAccountChoice(
+      options.ref,
+      update,
+      command,
+      m,
+      pinRefusal(facts, update, m),
+    );
     setSave({ threadKey, pending: false, error });
   };
   const current = fleet.accounts.find((row) => row.key === key);

@@ -162,7 +162,7 @@ it("saves just this project's provider override and removes it through Same as m
   expect(writes).toEqual(expected);
 });
 
-it("names the machine's pool when a project has none of its own", async () => {
+it("describes both pool rows the same way, with or without a pool of their own", async () => {
   using _environment = installFakeEnvironment([], {
     settings: {
       projectSettingsOverrides: { [project]: { accountPools: { claudeAgent: claude } } },
@@ -174,8 +174,10 @@ it("names the machine's pool when a project has none of its own", async () => {
     .element(app.getByRole("combobox", { name: "Codex pool" }))
     .toHaveTextContent("Same as machine");
   await expect
-    .element(app.getByText("New threads in this project use the machine’s pool, Codex team."))
-    .toBeVisible();
+    .poll(
+      () => app.getByText("The accounts new threads in this project can use.").elements().length,
+    )
+    .toBe(2);
 });
 
 it.each(["refused", "unanswered", "dropped"])(
@@ -222,7 +224,7 @@ it("settles a loading value into an error with Retry, then shows the confirmed p
   await using app = await openApp(projectPath);
   await expect
     .element(app.getByRole("combobox", { name: "Claude pool" }))
-    .toHaveTextContent("Loading account pools…");
+    .toHaveTextContent("Loading accounts…");
   Deferred.doneUnsafe(
     failure,
     Effect.fail(
@@ -231,7 +233,7 @@ it("settles a loading value into an error with Retry, then shows the confirmed p
   );
   await expect
     .element(app.getByRole("combobox", { name: "Claude pool" }))
-    .toHaveTextContent("Could not load account pools.");
+    .toHaveTextContent("Could not load accounts.");
   await app.getByRole("button", { name: "Retry", exact: true }).first().click();
   await expect
     .element(app.getByRole("combobox", { name: "Claude pool" }))

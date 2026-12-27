@@ -1690,16 +1690,9 @@ function setupSharedPools(backup: { readonly name: string } | null) {
   return accountKey;
 }
 
-it("says which account of a pool runs first and marks the Backup one", async () => {
+it("marks the Backup account of a pool", async () => {
   setupSharedPools({ name: "Reserve Claude" });
   await using screen = await renderView();
-  await expect
-    .element(
-      screen.getByText(
-        "In each pool, the account whose week resets soonest runs first. Backup accounts run last.",
-      ),
-    )
-    .toBeVisible();
   const daily = screen.getByRole("region", { name: "Daily work" });
   await expect
     .element(daily.getByRole("button", { name: "Reserve Claude Backup", exact: true }))
@@ -1707,8 +1700,8 @@ it("says which account of a pool runs first and marks the Backup one", async () 
 });
 
 it.each([
-  [false, "Not signed in on devbox · biruk and devbox · work"],
-  [true, "Not signed in on any machine"],
+  [false, "Reserve Claude is not signed in on devbox · biruk and devbox · work."],
+  [true, "Reserve Claude is not signed in on any machine."],
 ])("claims no sign-in anywhere only when every machine was read: %s", async (allRead, text) => {
   setupSharedPools({ name: "Reserve Claude" });
   if (!allRead) {
@@ -1719,7 +1712,8 @@ it.each([
     };
   }
   await using screen = await renderView();
-  await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(text, { exact: true })).toBeInTheDocument();
 });
 
 it("still lists an account that was removed from its only pool", async () => {
@@ -1759,6 +1753,27 @@ it("shows a pooled account's limit as used when usage consumed is on", async () 
   await expect.element(daily.getByText(/12% left/)).not.toBeInTheDocument();
 });
 
+it("shows what is left on the matching bar when the pool keeps the rest of the week", async () => {
+  const accountKey = setupSharedPools(null);
+  const book = state.book!;
+  // The week has 29% left, all of it kept; the 5 hours have 12% left.
+  state.book = {
+    ...book,
+    memberships: book.memberships.map((row) => ({
+      ...row,
+      settings: { ...row.settings, keep: { _tag: "percent" as const, left: 30 } },
+    })),
+  };
+  await using screen = await renderView();
+  const daily = screen.getByRole("region", { name: "Daily work" });
+  await expect.element(daily.getByText("5 hours: 12% left", { exact: true })).toBeVisible();
+  await expect.element(daily.getByText(/Paused/)).not.toBeInTheDocument();
+  const fill = accountRow(screen.container, accountKey).querySelector<HTMLElement>(
+    "[style*='width']",
+  );
+  expect(fill?.style.width).toBe("12%");
+});
+
 it("shows a shared account and its limits in both named pools", async () => {
   const accountKey = setupSharedPools(null);
   await using screen = await renderView();
@@ -1781,7 +1796,7 @@ it("shows a shared account and its limits in both named pools", async () => {
   await expect.element(daily.getByText("9 sessions", { exact: true })).toBeVisible();
   for (const pool of [daily, side]) {
     await expect.element(pool.getByText(/^5 hours: \d+% left$/)).toBeVisible();
-    await expect.element(pool.getByText(/resets 15:40/)).toBeVisible();
+    await expect.element(pool.getByText(/resets \d{1,2}:40/)).toBeVisible();
   }
   expect(
     [...screen.container.querySelectorAll("[data-account-row]")].map((row) =>

@@ -2,7 +2,14 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
-import { AccountKey, EnvironmentId, RunId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import {
+  AccountKey,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  type ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
@@ -10,6 +17,7 @@ import { AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { accountPools } from "../../state/accountPools";
+import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { makeThreadFixture } from "../../test-fixtures";
 import { act, fakeTimers, render } from "../../../test/render";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -53,7 +61,10 @@ const run = (completedAt: string | null) => ({
 
 const noop = () => {};
 
-function row(thread: ReturnType<typeof makeThreadFixture>) {
+function row(
+  thread: ReturnType<typeof makeThreadFixture>,
+  providers: ReturnType<typeof deriveProviderInstanceEntries> = [],
+) {
   return (
     <SharedTooltipProvider>
       <ul className="w-72">
@@ -81,7 +92,7 @@ function row(thread: ReturnType<typeof makeThreadFixture>) {
           environmentMachine="server"
           project={null}
           projectDisplayName={null}
-          providerEntryByInstanceId={new Map()}
+          providerEntryByInstanceId={new Map(providers.map((entry) => [entry.instanceId, entry]))}
           timestampFormat="24-hour"
           onThreadClick={noop}
           onThreadActivate={noop}
@@ -196,11 +207,13 @@ it("uses the status slot for the waiting account and reset, then clears it on re
     },
   });
   await using screen = await render(withPools(waiting));
-  const label = "Sends when Spare Claude is back, 11:15";
-  await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+  const label = /^Waits until 11:15/;
+  await expect.element(screen.getByText(label)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Retry the export, Waiting", exact: true }))
-    .toHaveAccessibleDescription(label);
+    .toHaveAccessibleDescription(
+      /^Spare Claude is at its limit\. Sends when Spare Claude is back, 11:15/,
+    );
 
   await screen.rerender(
     withPools({
@@ -208,17 +221,52 @@ it("uses the status slot for the waiting account and reset, then clears it on re
       accountWait: { ...waiting.accountWait!, until: DateTime.makeUnsafe(atLocal(10, 15)) },
     }),
   );
-  await expect.element(screen.getByText("Waits for Spare Claude", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Waits for usage", { exact: true })).toBeVisible();
   await screen.rerender(
     withPools({
       ...waiting,
       accountWait: { reason: "signedOut", accountKey: null, until: null, canSpendKept: false },
     }),
   );
-  await expect.element(screen.getByText("Sends after you sign in", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Sign-in needed", { exact: true })).toBeVisible();
 
   await screen.rerender(
     withPools(makeThreadFixture({ title: waiting.title, latestRun: run(null) })),
   );
-  await expect.element(screen.getByText(/Spare Claude/)).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Sign-in needed")).not.toBeInTheDocument();
+});
+
+it("shows an account's letter badge only while the thread has an account", async () => {
+  const providers = deriveProviderInstanceEntries(
+    ["Quiet", "Zebra"].map((name) => ({
+      instanceId: ProviderInstanceId.make(name.toLowerCase()),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      displayName: name,
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: at(0),
+      models: [],
+      slashCommands: [],
+      skills: [],
+    })),
+  );
+  const thread = makeThreadFixture({
+    title: "Tidy up",
+    modelSelection: { instanceId: providers[1]!.instanceId, model: "sonnet" },
+  });
+  await using screen = await render(row(thread, providers));
+  await expect.element(screen.getByText("ZE", { exact: true })).toBeInTheDocument();
+  await screen.rerender(
+    row(
+      {
+        ...thread,
+        accountWait: { reason: "emptyPool", accountKey: null, until: null, canSpendKept: false },
+      },
+      providers,
+    ),
+  );
+  await expect.element(screen.getByText("ZE", { exact: true })).not.toBeInTheDocument();
 });

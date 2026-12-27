@@ -773,7 +773,7 @@ function ProjectPoolRow({
   const optionLabel = (option: (typeof options)[number]) =>
     option.label ?? accountPoolLabel(book, option.value, provider);
   const machinePool =
-    value === null
+    offline && value === null
       ? projectPoolOptions(
           book,
           provider,
@@ -785,15 +785,12 @@ function ProjectPoolRow({
           ),
         ).value
       : null;
-  const selected = options.find(
-    (option) => option.value === (value ?? (offline ? machinePool : null)),
-  );
+  const selected = options.find((option) => option.value === (value ?? machinePool));
   // Offline and never read: "Same as machine" would claim a saved pool away.
   const unread =
     offline &&
     value === null &&
     (saved.length === 0 || (book === NO_POOL_BOOK && saved.some((id) => id !== undefined)));
-  const known = !offline && !loading && !failed && environmentIds.length > 0 && options.length > 0;
   const selectedLabel = selected
     ? optionLabel(selected)
     : unread
@@ -814,15 +811,7 @@ function ProjectPoolRow({
         update({ accountPools: { [provider]: null } }, { onFailed: () => setFailedToSave(true) });
       }}
       title={title}
-      description={
-        machinePool
-          ? m(copy.usesMachinePool(accountPoolLabel(book, machinePool, provider)))
-          : m(
-              machinePool === null && value === null && known
-                ? copy.noMachinePool
-                : copy.accountsForNewThreads,
-            )
-      }
+      description={m(copy.accountsForNewThreads)}
       status={
         failedToSave ? (
           <span role="alert">{m(accountPoolCopy.errors.editOutcomeUnknown)}</span>
@@ -848,8 +837,8 @@ function ProjectPoolRow({
             }}
           >
             <SelectTrigger size="sm" aria-label={title} className="after:inset-0">
-              <SelectValue className="min-w-0 whitespace-normal wrap-anywhere">
-                <span dir="auto" className="block min-w-0 whitespace-normal wrap-anywhere">
+              <SelectValue className="min-w-0">
+                <span dir="auto" className="block min-w-0 truncate">
                   {loading && !selected
                     ? m(accountPoolCopy.page.loading)
                     : failed && !selected

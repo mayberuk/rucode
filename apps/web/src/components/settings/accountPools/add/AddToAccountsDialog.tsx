@@ -5,7 +5,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { poolMachineText } from "@t3tools/client-runtime/state/accountPoolText";
+import { machineStateText } from "@t3tools/client-runtime/state/accountPoolText";
 import { nextSignInStep } from "@t3tools/client-runtime/state/accountSignInSequence";
 import {
   AccountPoolKey,
@@ -177,7 +177,7 @@ function AddToAccountsWizard({
       const state = !available.has(environmentId)
         ? m(copy.addAccount.offline)
         : pooled
-          ? poolMachineText(pooled, m)
+          ? (machineStateText(pooled, label, m)?.short ?? null)
           : null;
       return { environmentId, label, state };
     });
@@ -791,7 +791,7 @@ function AddToAccountsWizard({
                           </dl>
                           <div className="flex flex-wrap gap-2">
                             <Button variant="outline" size="sm-touch" onClick={() => skip(run)}>
-                              {m(msg("Skip"))}
+                              {m(copy.addAccount.skipMachine)}
                             </Button>
                             {!outside ? (
                               <Button
@@ -878,7 +878,7 @@ function AddToAccountsWizard({
                           ) : run.sequence.skipped.includes(environmentId) ? (
                             <T>Skipped</T>
                           ) : (
-                            m(copy.accountDetails.notSignedIn)
+                            m(msg("Not signed in"))
                           )}
                         </span>
                       </li>
@@ -944,9 +944,6 @@ function AddToAccountsWizard({
               </Button>
             ) : (
               <>
-                <Button variant="ghost" onClick={close}>
-                  {m(copy.addAccount.finishLater)}
-                </Button>
                 {!mismatch &&
                 (review ||
                   run.view.kind === "failed" ||
@@ -954,7 +951,7 @@ function AddToAccountsWizard({
                   signingIn ||
                   !available.has(currentId)) ? (
                   <Button variant="outline" onClick={() => skip(run)}>
-                    {m(msg("Skip"))}
+                    {m(copy.addAccount.skipMachine)}
                   </Button>
                 ) : null}
                 {review && target && !mismatch ? (

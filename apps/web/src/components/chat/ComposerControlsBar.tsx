@@ -160,6 +160,9 @@ export function ComposerControlsBar(props: {
     hasAccountBlock: account !== null,
     measuredHiddenBlockCount,
   });
+  const noAccount = pooled?.menu._tag === "ready" && pooled.menu.details.account === null;
+  const accountShown =
+    pooled !== null && account !== null && !composerControlsHidden && !overflowShowsAccount;
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
   const gt = useGT();
   const m = useMessages();
@@ -240,6 +243,7 @@ export function ComposerControlsBar(props: {
       instanceEntries={providerInstanceEntries}
       keybindings={keybindings}
       accountInput={pooled?.input}
+      hideAccountBadge={noAccount || accountShown}
       modelOptionsByInstance={modelOptionsByInstance}
       size={controlSize}
       triggerClassName={cn(

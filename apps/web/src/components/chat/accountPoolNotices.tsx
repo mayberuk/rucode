@@ -1,108 +1,120 @@
 import { threadAccountNotice } from "@t3tools/client-runtime/state/accountNotices";
-import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
+import {
+  accountStateText,
+  candidateState,
+  poolStateText,
+  threadWaitText,
+  type AccountPoolStep,
+  type AccountPoolWords,
+} from "@t3tools/client-runtime/state/accountPoolText";
 import type { AccountKey, AccountRunWait } from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { mSource, useMessages, useGT } from "gt-react";
 import { Clock3Icon, ArrowRightLeftIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { DraftAccount } from "../../composerDraftStore";
 import type { MessageResolver } from "../../i18n/messages";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
-import { usePrimarySettings } from "../../hooks/useSettings";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { useAccountPoolWords } from "../../hooks/useAccountPoolWords";
 import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
+import { AccountStateText } from "../AccountStateText";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
 
 const spendLabel = copy.banners.useLast;
 type Banner = Extract<ReturnType<typeof threadAccountNotice>, { _tag: "ready" }>["banner"];
-type Options = {
+type WaitBanner = Extract<Banner, { _tag: "waits" }>;
+type MoveBanner = Extract<Banner, { _tag: "nextTurnMoves" }>;
+export interface AccountWaitNames {
   accountName: (key: AccountKey) => string;
   pool: string;
   machine: string;
+  pinned: boolean;
+}
+type Options = Omit<AccountWaitNames, "pinned"> & {
+  now: DateTime.Utc;
   disabled: boolean;
-  time: (at: DateTime.Utc) => string;
   chooseAccount: ReactNode;
   chooseModel?: ReactNode;
   onChange: (update: DraftAccount) => void;
   onCompact: ((message: "/compact") => void) | null;
   onManage: (key: AccountKey | null) => void;
+  onSettings: () => void;
   onRetry: () => void;
 };
+
+const sentences = (...parts: ReadonlyArray<string | null>) =>
+  parts.filter((part) => part !== null).join(" ");
+
+function waitingText(banner: WaitBanner, options: Options, words: AccountPoolWords) {
+  const { wait, pinned, rows } = banner;
+  const { accountName, pool, machine, now } = options;
+  const row = rows?.[0];
+  const text = threadWaitText(
+    wait,
+    {
+      account: wait.accountKey && accountName(wait.accountKey),
+      pool,
+      machine,
+      now,
+      pinned,
+      state: !row
+        ? null
+        : wait.reason === "pinnedLimit"
+          ? accountStateText(
+              candidateState(row),
+              { account: accountName(row.accountKey), machine },
+              words,
+            ).long
+          : poolStateText(rows, { pool, machine, accountName }, words).long,
+    },
+    words,
+  );
+  return { title: text.cause, description: text.sends, next: text.next };
+}
+
+function movingText(
+  { from, to, state, cause, shorten }: MoveBanner,
+  { accountName, machine }: Options,
+  words: AccountPoolWords,
+  canShorten: boolean,
+) {
+  const { resolve: m = mSource } = words;
+  const next = m(copy.banners.nextTurnOn(accountName(to)));
+  const why = state && accountStateText(state, { account: accountName(from), machine }, words).long;
+  const note =
+    shorten && canShorten
+      ? m(copy.banners.shortenWhy(accountName(to)))
+      : cause === "cacheExpired" || cause === "leftBackup"
+        ? m(copy.menu.orderWithBackup)
+        : null;
+  return { title: why ?? next, description: sentences(why && next, note) || null, next: [] };
+}
 
 export function accountPoolBannerItem(
   banner: Banner,
   options: Options,
-  m: MessageResolver = mSource,
+  words: AccountPoolWords,
 ): ComposerBannerStackItem | null {
   if (!banner) return null;
-  const { accountName: name, pool, machine, disabled, onManage, onChange, onCompact } = options;
+  const { resolve: m = mSource } = words;
+  const { accountName: name, disabled, onManage, onChange, onCompact } = options;
   const last = banner.useLast;
   const moving = banner._tag === "nextTurnMoves";
-  const title = () => {
-    switch (banner._tag) {
-      case "nextTurnMoves":
-        switch (banner.cause) {
-          case "keepReached":
-            return banner.percent === null
-              ? m(copy.menu.nextTurnOn(name(banner.to)))
-              : m(
-                  copy.banners.nextTurnMoves(
-                    name(banner.from),
-                    Math.round(banner.percent),
-                    name(banner.to),
-                  ),
-                );
-          case "limited":
-          case "limitedMidTurn":
-            return m(copy.banners.atLimitMoves(name(banner.from), name(banner.to)));
-          case "signInLost":
-            return m(copy.banners.signedOutMoves(name(banner.from), name(banner.to)));
-          default:
-            return m(copy.menu.nextTurnOn(name(banner.to)));
-        }
-      case "poolAtLimit":
-        return m(last ? copy.banners.poolAtKeep(pool) : copy.banners.poolAtLimit(pool));
-      case "pinnedWait":
-        return m(
-          copy.banners.pinnedWait(
-            banner.wait.accountKey ? name(banner.wait.accountKey) : m(copy.page.account),
-          ),
-        );
-      case "noSignIn":
-        return m(copy.banners.noSignIn(pool, machine));
-      case "crossingNeedsYes":
-        return banner.wait.accountKey
-          ? m(copy.banners.needsYes(name(banner.wait.accountKey)))
-          : m(copy.waitingBox.reasons.crossingNeedsYes);
-      default:
-        return m(copy.waitingBox.reasons[banner.wait.reason]);
-    }
-  };
-  const description = () => {
-    if (banner._tag === "pinnedWait")
-      return banner.blocked
-        ? accountLimitText(banner.blocked, options.time, m)
-        : m(copy.waitingBox.reasons[banner.wait.reason]);
-    if (banner._tag !== "nextTurnMoves") return null;
-    if (banner.shorten && onCompact && !disabled)
-      return m(copy.banners.shortenWhy(name(banner.to)));
-    return banner.cause === "cacheExpired" || banner.cause === "leftBackup"
-      ? m(copy.menu.orderWithBackup)
-      : null;
-  };
+  const text = moving
+    ? movingText(banner, options, words, onCompact !== null && !disabled)
+    : waitingText(banner, options, words);
   return {
     id: "account-pool",
     wrap: true,
     variant: moving ? "info" : "warning",
     icon: moving ? <ArrowRightLeftIcon /> : <Clock3Icon />,
-    title: title(),
-    description: description(),
+    title: text.title,
+    description: text.description,
     actions: disabled ? null : (
-      <>
+      <div className="contents max-sm:flex max-sm:w-full max-sm:flex-col max-sm:gap-1.5">
         {moving ? (
           <>
             {!last ? options.chooseAccount : null}
@@ -117,12 +129,12 @@ export function accountPoolBannerItem(
             ) : null}
           </>
         ) : (
-          banner.actions.map((action) => {
+          text.next.map((action: AccountPoolStep) => {
             switch (action) {
               case "chooseAccount":
-                return <span key={action}>{options.chooseAccount}</span>;
+                return <Fragment key={action}>{options.chooseAccount}</Fragment>;
               case "chooseModel":
-                return <span key={action}>{options.chooseModel}</span>;
+                return <Fragment key={action}>{options.chooseModel}</Fragment>;
               case "signIn":
                 return (
                   <Button
@@ -138,6 +150,17 @@ export function accountPoolBannerItem(
                 return (
                   <Button key={action} size="xs" variant="outline" onClick={() => onManage(null)}>
                     {m(copy.poolDetails.addAccount)}
+                  </Button>
+                );
+              case "openAccounts":
+                return (
+                  <Button
+                    key={action}
+                    size="xs"
+                    variant="outline"
+                    onClick={() => options.onSettings()}
+                  >
+                    {m(copy.menu.openAccounts)}
                   </Button>
                 );
               case "retry":
@@ -159,7 +182,7 @@ export function accountPoolBannerItem(
                     variant="outline"
                     onClick={() => onChange({ choice: { _tag: "automatic" } })}
                   >
-                    {banner._tag === "pinnedWait" && banner.unpinTo
+                    {banner.unpinTo
                       ? m(copy.menu.unpinAndUse(name(banner.unpinTo)))
                       : m(copy.menu.unpin)}
                   </Button>
@@ -168,24 +191,36 @@ export function accountPoolBannerItem(
           })
         )}
         {last ? (
-          <span className="flex max-w-full flex-col">
-            <Button
-              size="xs-multiline"
-              variant={moving ? "outline" : "ghost"}
-              onClick={() =>
-                onChange({
-                  choice: { _tag: "picked", accountKey: last.accountKey, spendKept: true },
-                })
-              }
-            >
-              <span dir="auto" className="min-w-0 wrap-break-word">
-                {m(spendLabel(name(last.accountKey), Math.round(last.percent)))}
-              </span>
-            </Button>
-          </span>
+          <Button
+            size="xs-multiline"
+            variant="outline"
+            onClick={() =>
+              onChange({
+                choice: { _tag: "picked", accountKey: last.accountKey, spendKept: true },
+              })
+            }
+          >
+            <span dir="auto" className="min-w-0 wrap-break-word">
+              {m(spendLabel(name(last.accountKey), Math.round(last.percent)))}
+            </span>
+          </Button>
         ) : null}
-      </>
+      </div>
     ),
+  };
+}
+
+export function accountWaitNames(
+  { input, menu, machine }: Pick<ComposerAccount, "input" | "menu" | "machine">,
+  m: MessageResolver,
+): AccountWaitNames {
+  const pool = menu._tag === "ready" ? menu.details.pool : null;
+  return {
+    accountName: (key) =>
+      input.book.accounts.find((row) => row.key === key)?.settings.name ?? m(copy.page.account),
+    pool: pool ? accountPoolLabel(input.book, pool.poolId, input.provider) : m(copy.menu.pool),
+    machine,
+    pinned: input.thread.accountChoice?._tag === "pinned",
   };
 }
 
@@ -197,7 +232,9 @@ export function useAccountPoolNotice(
 ) {
   const m = useMessages();
   const gt = useGT();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const words = useAccountPoolWords(
+    account ? DateTime.toEpochMillis(account.input.now) : undefined,
+  );
   if (!account) return null;
   const { input, menu, error } = account;
   if (error)
@@ -228,29 +265,18 @@ export function useAccountPoolNotice(
     notice.banner,
     {
       ...account,
-      time: (at) =>
-        formatUpcomingTimestamp(
-          DateTime.formatIso(at),
-          timestampFormat,
-          DateTime.toEpochMillis(input.now),
-          undefined,
-          m,
-        ),
+      ...accountWaitNames(account, m),
+      now: input.now,
       onManage: (key) =>
         account.onManage(
           key ??
-            (notice.banner?._tag === "noSignIn"
+            (notice.banner?._tag === "waits" && notice.banner.wait.reason === "signedOut"
               ? (menu.sections
                   .filter((section) => section._tag !== "outside")
                   .flatMap((section) => section.rows)
                   .find((row) => row.fix === "signIn")?.accountKey ?? null)
               : null),
         ),
-      accountName: (key) =>
-        input.book.accounts.find((row) => row.key === key)?.settings.name ?? m(copy.page.account),
-      pool: menu.details.pool
-        ? accountPoolLabel(input.book, menu.details.pool.poolId, input.provider)
-        : m(copy.menu.pool),
       onCompact,
       chooseAccount: <ComposerAccountMenu account={account} banner />,
       chooseModel: (
@@ -261,64 +287,37 @@ export function useAccountPoolNotice(
         >{gt`Choose model`}</Button>
       ),
     },
-    m,
+    words,
   );
 }
 
+/** The banner above says why in full; this line only names the state. */
 export function AccountWaitingLine({
   wait,
-  accountName,
-  timestampFormat,
+  names,
 }: {
   wait: AccountRunWait;
-  accountName: ((key: AccountKey) => string) | undefined;
-  timestampFormat: TimestampFormat;
+  names: AccountWaitNames;
 }) {
-  const m = useMessages();
-  const passed = useDeadlinePassed(wait.until ? DateTime.toEpochMillis(wait.until) : null);
-  const name = wait.accountKey && accountName?.(wait.accountKey);
-  // The banner says why; this line says whether the message sends by itself.
-  const line =
-    wait.reason === "signedOut" || wait.reason === "pinnedSignedOut"
-      ? m(copy.waitingBox.sendsAfterSignIn)
-      : wait.reason === "emptyPool"
-        ? m(copy.waitingBox.sendsWhenPoolHasAccount)
-        : wait.reason === "backgroundWork"
-          ? m(copy.waitingBox.sendsAfterBackgroundWork)
-          : wait.reason === "crossingNeedsYes"
-            ? m(copy.waitingBox.sendsAfterYes)
-            : (wait.reason === "limit" || wait.reason === "pinnedLimit") &&
-                name &&
-                wait.until &&
-                !passed
-              ? m(
-                  copy.waitingBox.sendsWhenBack(
-                    name,
-                    formatUpcomingTimestamp(
-                      DateTime.formatIso(wait.until),
-                      timestampFormat,
-                      undefined,
-                      undefined,
-                      m,
-                    ),
-                  ),
-                )
-              : wait.reason === "limit" || wait.reason === "pinnedLimit"
-                ? m(
-                    name
-                      ? copy.waitingBox.sendsWhenAccountBack(name)
-                      : copy.waitingBox.sendsWhenAnyBack,
-                  )
-                : m(copy.sidebar.waiting);
+  const words = useAccountPoolWords();
+  const until = wait.until ? DateTime.toEpochMillis(wait.until) : null;
+  const passed = useDeadlinePassed(until);
+  const text = threadWaitText(
+    passed ? { ...wait, until: null } : wait,
+    {
+      ...names,
+      account: wait.accountKey && names.accountName(wait.accountKey),
+      now: DateTime.makeUnsafe(0),
+    },
+    words,
+  );
   return (
     <div
       role="status"
       className="flex max-w-full items-start gap-1.5 text-xs text-muted-foreground"
     >
       <Clock3Icon aria-hidden className="size-3.5 shrink-0" />
-      <span dir="auto" className="min-w-0 whitespace-normal wrap-break-word">
-        {line}
-      </span>
+      <AccountStateText text={text} className="min-w-0 whitespace-normal wrap-break-word" />
     </div>
   );
 }

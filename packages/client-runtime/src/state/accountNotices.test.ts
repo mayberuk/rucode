@@ -112,12 +112,16 @@ const input: PoolTurnInput = {
 };
 const long = { ...input, conversation: { usedTokens: 210_000 }, shortenedSinceLastTurn: false };
 const useLast = { _tag: "useLast", accountKey: home, percent: 2 } as const;
+const sessionLimit = (state: "kept" | "reached", leftPercent: number) => ({
+  limit: { kind: "session", state, leftPercent, resetsAt: until },
+  backAt: until,
+});
 const move = {
   _tag: "nextTurnMoves",
   from: home,
   to: spare,
   cause: "keepReached",
-  percent: 2,
+  state: { ...sessionLimit("kept", 2), readAt: null },
   useLast,
 };
 const pinnedWait: AccountRunWait = {
@@ -167,7 +171,6 @@ describe("threadAccountNotice", () => {
       expect(threadAccountNotice({ ...input, conversation, shortenedSinceLastTurn })).toEqual({
         _tag: "ready",
         banner: { ...move, shorten },
-        waitingBox: null,
       });
     },
   );
@@ -175,6 +178,7 @@ describe("threadAccountNotice", () => {
   it.each([
     [
       "limited",
+      { limit: { kind: null, state: "reached", leftPercent: 0 }, backAt: until },
       {
         readings: [
           {
@@ -186,18 +190,20 @@ describe("threadAccountNotice", () => {
         ],
       },
     ],
-    ["signInLost", { signIns: input.signIns.slice(1) }],
-    ["memoryUnavailable", { withoutMemory: new Set([home]) }],
-    ["modelMissing", { withoutModel: new Set([fromInstanceId]) }],
-    ["notAllowedHere", { turnedOff: new Set([fromInstanceId]) }],
-    ["limitedMidTurn", { midTurnLimit: { alreadyMoved: false, until } }],
-  ] as const)("does not offer shortening or held usage when blocked by %s", (cause, change) => {
-    expect(threadAccountNotice({ ...long, ...change })).toEqual({
-      _tag: "ready",
-      banner: { ...move, cause, useLast: null, shorten: null },
-      waitingBox: null,
-    });
-  });
+    ["signInLost", "signedOut", { signIns: input.signIns.slice(1) }],
+    ["memoryUnavailable", "memoryUnavailable", { withoutMemory: new Set([home]) }],
+    ["modelMissing", "modelMissing", { withoutModel: new Set([fromInstanceId]) }],
+    ["notAllowedHere", "notAllowedHere", { turnedOff: new Set([fromInstanceId]) }],
+    ["limitedMidTurn", "limited", { midTurnLimit: { alreadyMoved: false, until } }],
+  ] as const)(
+    "does not offer shortening or held usage when blocked by %s",
+    (cause, state, change) => {
+      expect(threadAccountNotice({ ...long, ...change })).toMatchObject({
+        _tag: "ready",
+        banner: { ...move, cause, state, useLast: null, shorten: null },
+      });
+    },
+  );
 
   it("offers shortening for a manual move even with plenty left", () => {
     expect(
@@ -211,11 +217,10 @@ describe("threadAccountNotice", () => {
       banner: {
         ...move,
         cause: "picked",
-        percent: null,
+        state: null,
         useLast: null,
         shorten: { message: "/compact", estimatedTokens: 210_000 },
       },
-      waitingBox: null,
     });
   });
 
@@ -227,7 +232,6 @@ describe("threadAccountNotice", () => {
     expect(threadAccountNotice({ ...long, ...change })).toEqual({
       _tag: "ready",
       banner: null,
-      waitingBox: null,
     });
   });
 
@@ -235,18 +239,16 @@ describe("threadAccountNotice", () => {
     expect(threadAccountNotice({ ...long, thread })).toEqual({
       _tag: "ready",
       banner: {
-        _tag: "pinnedWait",
+        _tag: "waits",
         poolId,
-        environmentId,
         wait: pinnedWait,
-        actions: ["unpin"],
+        pinned: true,
         useLast: null,
         // The readings show room, so there is no limit to name.
-        blocked: null,
+        rows: null,
         // Unpinning would only land on the account already being waited for.
         unpinTo: null,
       },
-      waitingBox: { action: "queue", line: "sendsWhenBack", wait: pinnedWait },
     });
   });
 
@@ -272,7 +274,7 @@ describe("threadAccountNotice", () => {
     expect(
       threadAccountNotice({ ...long, readings: [reading, pinnedReading], thread }),
     ).toMatchObject({
-      banner: { blocked: { backAt: until, limit: { kind: "session" } } },
+      banner: { rows: [{ accountKey: spare, ...sessionLimit("reached", 0) }] },
     });
   });
 
@@ -281,14 +283,17 @@ describe("threadAccountNotice", () => {
     expect(threadAccountNotice({ ...long, signIns: input.signIns.slice(0, 1) })).toEqual({
       _tag: "ready",
       banner: {
-        _tag: "poolAtLimit",
+        _tag: "waits",
         poolId,
-        environmentId,
         wait,
-        actions: ["chooseAccount"],
+        pinned: false,
         useLast,
+        unpinTo: null,
+        rows: [
+          expect.objectContaining({ accountKey: home, block: "keepReached" }),
+          expect.objectContaining({ accountKey: spare, block: "signedOut" }),
+        ],
       },
-      waitingBox: { action: "queue", line: "sendsWhenBack", wait },
     });
   });
 
@@ -304,14 +309,17 @@ describe("threadAccountNotice", () => {
     expect(threadAccountNotice({ ...long, readings: [reading, empty] })).toEqual({
       _tag: "ready",
       banner: {
-        _tag: "poolAtLimit",
+        _tag: "waits",
         poolId,
-        environmentId,
         wait,
-        actions: ["chooseAccount"],
+        pinned: false,
         useLast,
+        unpinTo: null,
+        rows: [
+          expect.objectContaining({ accountKey: home, block: "keepReached" }),
+          expect.objectContaining({ accountKey: spare, block: "limited" }),
+        ],
       },
-      waitingBox: { action: "queue", line: "sendsWhenBack", wait },
     });
   });
 
@@ -326,12 +334,7 @@ describe("threadAccountNotice", () => {
     expect(
       threadAccountNotice({ ...long, readings: [limited], backgroundWork: true }),
     ).toMatchObject({
-      banner: { _tag: "backgroundWork" },
-      waitingBox: { line: "reason", wait },
-    });
-    expect(accountWaitRow({ ...input, thread: { accountWait: wait } })).toEqual({
-      _tag: "ready",
-      row: { _tag: "waiting", accountKey: null, name: null, until: null },
+      banner: { _tag: "waits", wait, rows: null },
     });
   });
 
@@ -339,36 +342,27 @@ describe("threadAccountNotice", () => {
     const wait = { reason: "signedOut", accountKey: null, until: null, canSpendKept: false };
     expect(threadAccountNotice({ ...long, signIns: [] })).toEqual({
       _tag: "ready",
-      banner: { _tag: "noSignIn", poolId, environmentId, wait, actions: ["signIn"], useLast: null },
-      waitingBox: { action: "queue", line: "sendsAfterSignIn", wait },
+      banner: {
+        _tag: "waits",
+        poolId,
+        wait,
+        pinned: false,
+        rows: null,
+        useLast: null,
+        unpinTo: null,
+      },
     });
   });
 
-  it.each([
-    ["pinnedSignedOut", "pinnedWait", ["signIn", "unpin"], "sendsAfterSignIn"],
-    ["modelMissing", "modelMissing", ["chooseModel"], "reason"],
-    ["emptyPool", "emptyPool", ["addAccount"], "reason"],
-    ["memoryUnavailable", "memoryUnavailable", ["retry"], "reason"],
-    ["crossingNeedsYes", "crossingNeedsYes", ["chooseAccount"], "reason"],
-    ["spending", "spending", [], "reason"],
-  ] as const)("keeps the specific %s wait and recovery", (reason, tag, actions, line) => {
-    const wait = { ...pinnedWait, reason, until: null };
-    expect(
-      threadAccountNotice({ ...long, thread: { ...input.thread, accountWait: wait } }),
-    ).toEqual({
-      _tag: "ready",
-      banner: {
-        _tag: tag,
-        poolId,
-        environmentId,
-        wait,
-        actions,
-        useLast: null,
-        ...(tag === "pinnedWait" && { unpinTo: null, blocked: null }),
-      },
-      waitingBox: { action: "queue", line, wait },
-    });
-  });
+  it.each(["modelMissing", "emptyPool", "crossingNeedsYes", "removedFromPool"] as const)(
+    "keeps the server's own %s reason",
+    (reason) => {
+      const wait = { ...pinnedWait, reason, until: null };
+      expect(
+        threadAccountNotice({ ...long, thread: { ...input.thread, accountWait: wait } }),
+      ).toMatchObject({ banner: { _tag: "waits", wait, rows: null, useLast: null } });
+    },
+  );
 
   it("names the account unpinning would move to", () => {
     const readings = [
@@ -383,44 +377,24 @@ describe("threadAccountNotice", () => {
     const notice = threadAccountNotice({ ...long, currentAccountKey: spare, readings, thread });
     expect(notice).toMatchObject({
       banner: {
-        _tag: "pinnedWait",
+        _tag: "waits",
         unpinTo: home,
-        blocked: { limit: { kind: "session", leftPercent: 0, state: "reached" }, backAt: until },
+        rows: [{ accountKey: spare, ...sessionLimit("reached", 0) }],
       },
     });
   });
 });
 
 describe("accountWaitRow", () => {
-  it("names the account the thread is waiting for, even when another is current", () => {
+  it("carries the reason, the pin and the account's name", () => {
     expect(accountWaitRow({ ...input, thread })).toEqual({
       _tag: "ready",
-      row: { _tag: "waitsUntil", accountKey: spare, name: "Spare", until },
+      row: { wait: pinnedWait, pinned: true, poolId, name: "Spare" },
     });
-    expect(
-      accountWaitRow({ ...input, thread: { accountWait: { ...pinnedWait, until: null } } }),
-    ).toEqual({
+    const wait = { ...pinnedWait, reason: "emptyPool", accountKey: null, until: null } as const;
+    expect(accountWaitRow({ ...input, thread: { accountWait: wait } })).toEqual({
       _tag: "ready",
-      row: { _tag: "waitsFor", accountKey: spare, name: "Spare", until: null },
-    });
-    expect(
-      accountWaitRow({
-        ...input,
-        thread: { accountWait: { ...pinnedWait, accountKey: null, until: null } },
-      }),
-    ).toEqual({
-      _tag: "ready",
-      row: { _tag: "waiting", accountKey: null, name: null, until: null },
-    });
-    // An empty pool's wait records the bound account, which the thread is not waiting for.
-    expect(
-      accountWaitRow({
-        ...input,
-        thread: { accountWait: { ...pinnedWait, reason: "emptyPool", until: null } },
-      }),
-    ).toEqual({
-      _tag: "ready",
-      row: { _tag: "waiting", accountKey: null, name: null, until: null },
+      row: { wait, pinned: false, poolId: null, name: null },
     });
     expect(accountWaitRow(input)).toEqual({ _tag: "ready", row: null });
   });

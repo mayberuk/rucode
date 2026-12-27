@@ -9,6 +9,7 @@ import {
   type ThreadAccountChoice,
 } from "@t3tools/contracts";
 import {
+  activeMembership,
   crossingAccepted,
   orderPool,
   planPoolTurn,
@@ -273,6 +274,8 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
             _tag: "unavailable",
             accountKey,
             reason: row?.reason ?? "accountNotFound",
+            limit: row?.limit ?? null,
+            backAt: row?.backAt ?? null,
           } as const;
         if ((preview && row.reason === "keepReached") || line.spendKept) {
           return { _tag: "spendKept", accountKey, percent: row.percent } as const;
@@ -295,12 +298,20 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
       rows.filter((row) => row.selectable).length !== 1,
     automaticChecked: explicit === null,
     sections: sections.filter((section) => section.rows.length > 0),
-    pools: (unrecorded ? [] : pools).map(({ id, settings }) => ({
-      poolId: id,
-      name: settings.name,
-      selected: id === pool?.id,
-      crossing: crossing({ _tag: "pool", poolId: id }, settings.owner),
-    })),
+    // The server refuses to move a pinned thread to a pool without its account.
+    pools: (unrecorded ? [] : pools)
+      .filter(
+        ({ id }) =>
+          id === pool?.id ||
+          choice._tag !== "pinned" ||
+          activeMembership(book, id, choice.accountKey) !== undefined,
+      )
+      .map(({ id, settings }) => ({
+        poolId: id,
+        name: settings.name,
+        selected: id === pool?.id,
+        crossing: crossing({ _tag: "pool", poolId: id }, settings.owner),
+      })),
     pin: explicit && {
       accountKey: explicit.accountKey,
       checked: explicit._tag === "pinned",
@@ -330,15 +341,12 @@ export function modelAccountLine(input: MenuInput) {
     const { accountKey } = plan.to;
     return { _tag: "runsOn", accountKey, name: nameOf(accountKey) } as const;
   }
-  const { reason, accountKey } = plan.wait;
+  const { wait } = plan;
   return {
     _tag: "unavailable",
-    reason:
-      reason === "modelMissing" && threadAccountChoice(input.thread)._tag === "pinned"
-        ? "pinnedModelMissing"
-        : reason,
-    accountKey,
-    name: nameOf(accountKey),
+    wait,
+    pinned: threadAccountChoice(input.thread)._tag === "pinned",
+    name: nameOf(wait.accountKey),
     model: input.model,
   } as const;
 }

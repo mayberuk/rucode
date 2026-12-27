@@ -37,7 +37,11 @@ import { applyThemePalette } from "~/themePalette";
 import { accountPools } from "../../state/accountPools";
 import { environmentThreadShells } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
-import { ThreadDetailsUsage, ThreadDetailsUsageMeter } from "./ThreadDetailsUsage";
+import {
+  ThreadDetailsThreadUsageMeter,
+  ThreadDetailsUsage,
+  ThreadDetailsUsageMeter,
+} from "./ThreadDetailsUsage";
 
 const state = vi.hoisted(() => ({
   query: vi.fn<typeof import("~/state/server").serverEnvironment.usageSummary>(),
@@ -60,6 +64,7 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      providersValueAtom: () => providersAtom,
       usageSummary: (request) => state.query(request),
       refreshProviders: {
         ...actual.serverEnvironment.refreshProviders,
@@ -116,6 +121,7 @@ const claude: ServerProvider = {
   skills: [],
   usageLimits: limits,
 };
+const providersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>([claude]);
 const alpha: PluginLiveInitiative = {
   slug: "alpha",
   title: "Alpha",
@@ -246,9 +252,9 @@ async function expectOriginalCard() {
     .element(popup().getByText("The line is where even spending would be."))
     .toBeVisible();
   expect(fills().map((fill) => [fill.style.width, fill.children.length])).toEqual([
-    ["42%", 0],
-    ["18%", 0],
-    ["100%", 0],
+    ["58%", 0],
+    ["82%", 0],
+    ["0%", 0],
   ]);
   for (const text of [estimated, wholeAccount, "At API prices", /Last reading/]) {
     await expect.element(popup().getByText(text, { exact: true })).not.toBeInTheDocument();
@@ -278,7 +284,7 @@ it.each([
     await trigger().hover();
     await expect.element(popup().getByText(estimated)).toBeVisible();
 
-    expect(fills().map((fill) => fill.style.width)).toEqual(["42%", "18%", "100%"]);
+    expect(fills().map((fill) => fill.style.width)).toEqual(["42%", "18%", "0%"]);
     expect(
       fills().map((fill) =>
         [...fill.children].map((segment) => (segment as HTMLElement).style.flexGrow),
@@ -291,6 +297,7 @@ it.each([
       expect(rail.style.clipPath).toMatch(/^polygon\(/);
       expect(getComputedStyle(tick).width).toBe("1.5px");
       const segments = [...fill.children].map((segment) => segment.getBoundingClientRect());
+      expect(fill.getBoundingClientRect().right).toBeCloseTo(rail.getBoundingClientRect().right, 1);
       expect(segments[0]!.left).toBeCloseTo(fill.getBoundingClientRect().left, 1);
       expect(segments[2]!.right).toBeCloseTo(fill.getBoundingClientRect().right, 1);
     }
@@ -334,9 +341,9 @@ it.each([
   await trigger().click();
 
   expect(fills().map((fill) => [fill.style.width, fill.children.length])).toEqual([
-    ["42%", 0],
-    ["18%", 0],
-    ["100%", 0],
+    ["58%", 0],
+    ["82%", 0],
+    ["0%", 0],
   ]);
   expect(
     popup()
@@ -352,7 +359,7 @@ it("reads only on open and replaces a loading card without moving the header chi
   using fixture = setup(AsyncResult.initial(true));
   await using _screen = await render(fixture.meter());
   expect(fixture.read).toHaveBeenCalledTimes(0);
-  const chip = trigger().getByText("42%", { exact: true }).element();
+  const chip = trigger().getByText("58% left", { exact: true }).element();
   const before = chip.getBoundingClientRect().toJSON();
 
   await trigger().click();
@@ -379,7 +386,7 @@ it("reads only on open and replaces a loading card without moving the header chi
   await expect.element(popup().getByText(estimated)).toBeVisible();
   expect(fills().map((fill) => fill.children.length)).toEqual([3, 3, 0]);
   expect(
-    trigger().getByText("42%", { exact: true }).element().getBoundingClientRect().toJSON(),
+    trigger().getByText("58% left", { exact: true }).element().getBoundingClientRect().toJSON(),
   ).toEqual(before);
   expect(
     trigger()
@@ -723,3 +730,70 @@ it.each(["ready", "readOnly", "offline"] as const)(
     for (const row of rows) expect(row.scrollWidth).toBe(row.clientWidth);
   },
 );
+
+it("shows the thread's meters only while it has an account", async () => {
+  const stamp = { at: 1, by: environmentId };
+  const book = {
+    ...emptyPoolBook(),
+    pools: [
+      {
+        id: detailsPool,
+        provider: "claudeAgent",
+        existence: { removed: false, stamp, replacedBy: null },
+        settings: {
+          name: detailsPoolName,
+          owner: "personal",
+          keep: DEFAULT_KEEP,
+          switchAutomatically: true,
+          stamp,
+        },
+      },
+    ],
+  } as const;
+  const shell = environmentThreadShells.quietThreadShellAtom({ environmentId, threadId });
+  const meter = (withBook: boolean) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          accountPools.fleetAtom,
+          syncPoolBooks(
+            withBook
+              ? [{ environmentId, snapshot: { state: "ready", book, conversion: null } }]
+              : [],
+          ),
+          { skipInitialRun: true },
+        ],
+        [
+          shell,
+          makeThreadFixture({
+            environmentId,
+            id: threadId,
+            accountPool: { poolId: detailsPool, from: "project" },
+          }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+    registry.mount(shell);
+    registry.mount(accountPools.fleetAtom);
+    return (
+      <RegistryContext.Provider value={registry}>
+        <p>Thread</p>
+        <ThreadDetailsThreadUsageMeter
+          {...{ threadId, environmentId }}
+          cwd={null}
+          providerInstanceId={claude.instanceId}
+          model={null}
+          sources={[]}
+        />
+      </RegistryContext.Provider>
+    );
+  };
+  {
+    await using _screen = await render(meter(false));
+    await expect.element(trigger()).toBeVisible();
+  }
+  await using screen = await render(meter(true));
+  await expect.element(screen.getByText("Thread")).toBeVisible();
+  await expect.element(trigger()).not.toBeInTheDocument();
+});

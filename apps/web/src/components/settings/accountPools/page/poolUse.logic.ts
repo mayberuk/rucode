@@ -71,11 +71,6 @@ export function poolUse(input: {
       projects: projects.filter(({ pools }) =>
         Object.values(pools).some((poolId) => resolve(poolId)?.id === id),
       ).length,
-      machines: new Set(
-        book.machineDefaults
-          .filter((row) => resolve(row.poolId)?.id === id)
-          .map((row) => row.environmentId),
-      ).size,
     }),
     threadsOfAccount: (key: AccountKey) =>
       threads.filter((thread) => thread.accountKey === key || thread.chosenKey === key).length,

@@ -85,27 +85,27 @@ function Harness({
         onSelect={setSelection}
         machineInfo={(id) => ({
           label: id === laptop ? "Laptop" : "Studio",
-          threads: 4,
           scope: "any",
           manageable: true,
         })}
         poolImpact={(id) => {
           expect(id).toBe(personal);
-          return { threads: 3, projects: 2, machines: 1 };
+          return { threads: 3, projects: 2 };
         }}
         accountThreads={(key) => {
           expect(key).toBe(main);
           return 7;
         }}
-        when={(at) =>
-          new Intl.DateTimeFormat("en-GB", {
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-            timeZone: "UTC",
-          }).format(DateTime.toEpochMillis(at))
-        }
+        words={{
+          time: (at) =>
+            new Intl.DateTimeFormat("en-GB", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+              timeZone: "UTC",
+            }).format(DateTime.toEpochMillis(at)),
+        }}
         onEdit={unexpected}
         onRetry={unexpected}
         onAddAccount={unexpected}
@@ -192,10 +192,10 @@ it("follows the machine's next usable account, including when the other login ha
   expect(order()).toEqual(homeOrder);
   await expect.element(button("Spare in Personal")).toHaveAttribute("aria-current", "true");
   await expect
-    .element(button("Home in Personal").getByText("Week: 36% left", { exact: false }))
+    .element(button("Home in Personal").getByText("Week: 36% left", { exact: true }))
     .toBeVisible();
   await expect
-    .element(button("Home in Personal").getByText("resets 22 Dec, 12:00", { exact: false }))
+    .element(button("Home in Personal").getByText("resets 22 Dec, 12:00", { exact: true }))
     .toBeVisible();
 });
 
@@ -336,8 +336,8 @@ it("opens all three details from a phone list, moves Backup by tap, closes with 
   await expect.element(page.getByRole("dialog", { name: "Home" })).toBeVisible();
   fits(sheet().element());
   await expect.element(sheet().getByRole("heading", { name: "Machines" })).toBeVisible();
-  await expect.element(sheet().getByText("86% left")).toBeVisible();
-  await expect.element(sheet().getByText("36% left")).toBeVisible();
+  await expect.element(sheet().getByText("5 hours: 86% left", { exact: true })).toBeVisible();
+  await expect.element(sheet().getByText("Week: 36% left", { exact: true })).toBeVisible();
   await tap(button("Close"));
   await tap(button("Laptop"));
   await expect.element(page.getByRole("dialog", { name: "Laptop" })).toBeVisible();
@@ -455,7 +455,7 @@ it.each([false, true])(
 it.each([
   [tools, "First make another Codex pool with a personal account in it."],
   [personal, "First make another Claude pool with a personal account in it."],
-  [team, "First make another Claude pool with an account from the same company in it."],
+  [team, "First make another Claude pool with an account from the same company as Acme in it."],
 ])("says which pool %s needs before it can be deleted", async (poolId, step) => {
   await page.viewport(1280, 800);
   await using screen = await render(<Harness initial={{ _tag: "pool", poolId }} />);
@@ -486,9 +486,9 @@ it("shows loading, retry on a missing book and a single way to add the first acc
   const model = (snapshot: "loading" | "failed") =>
     accountPoolPageModel({ ...input, sync: syncPoolBooks([{ environmentId: laptop, snapshot }]) });
   await using screen = await render(<Harness model={model("loading")} />);
-  await expect.element(screen.getByText("Loading account pools…")).toBeVisible();
+  await expect.element(screen.getByText("Loading accounts…")).toBeVisible();
   await screen.rerender(<Harness model={model("failed")} onRetry={retry} />);
-  await expect.element(screen.getByText("Could not load account pools.")).toBeVisible();
+  await expect.element(screen.getByText("Could not load accounts.")).toBeVisible();
   await button("Retry").click();
   expect(retry.mock.calls).toEqual([[]]);
   const empty = accountPoolPageModel({
@@ -650,7 +650,7 @@ it("offers new pools and accounts, and edits just the active membership separate
   await page.getByRole("menuitem", { name: "New pool" }).click();
   expect(createPool.mock.calls).toEqual([[]]);
   await button("Add").click();
-  await page.getByRole("menuitem", { name: "Account" }).click();
+  await page.getByRole("menuitem", { name: "New account" }).click();
   expect(createAccount.mock.calls).toEqual([[{}]]);
   await button("Personal").click();
   await button("More").click();
@@ -895,9 +895,8 @@ it("keeps long pool and account names distinguishable in the phone list", async 
     ]),
   });
   await using screen = await render(<Harness model={model} />);
-  for (const text of [label, name, "All machines"]) {
-    const el = screen.getByText(text, { exact: true }).element();
-    fits(el);
+  for (const text of [label, name, "Used by Laptop"]) {
+    fits(screen.getByText(text, { exact: true }).last().element());
   }
 });
 
@@ -958,7 +957,6 @@ it("keeps accounts a machine may not use out of its next account and its forecas
       model={model}
       machineInfo={(id) => ({
         label: id === laptop ? "Laptop" : "Studio",
-        threads: 4,
         scope: "work",
         manageable: true,
       })}
@@ -1113,10 +1111,13 @@ it.each(["Map", "List"])(
     });
     await using _screen = await render(<Harness model={model} />);
     await button(view).click();
-    const sentence = "5-hour limit reached, back 20 Dec, 16:00";
-    await expect.element(button("Home in Personal").getByText(sentence)).toBeVisible();
-    await button("Home in Personal").click();
-    await expect.element(panel().getByText(sentence)).toBeVisible();
+    const row = button("Home in Personal");
+    await expect.element(row.getByText("At 5-hour limit", { exact: true })).toBeVisible();
+    await expect.element(row.getByText("back 20 Dec, 16:00", { exact: true })).toBeVisible();
+    await row.click();
+    await expect
+      .element(panel().getByText("5-hour limit reached. Back 20 Dec, 16:00."))
+      .toBeVisible();
   },
 );
 
@@ -1127,7 +1128,7 @@ it("keeps the line to a used-up pool, and says when a machine has no pool", asyn
     readings: { _tag: "ready", values: withSession(pro, 100) },
   });
   await using screen = await render(<Harness model={usedUp} />);
-  await expect.element(group("Map").getByText("No account can run now")).toBeVisible();
+  await expect.element(group("Map").getByText("No account can run", { exact: true })).toBeVisible();
   expect(line("codex")?.getAttribute("data-state")).toBe("stuck");
   const unchosen = accountPoolPageModel({
     ...input,
@@ -1197,7 +1198,6 @@ it("fits the longest names and their actions on a phone", async () => {
       model={model}
       machineInfo={() => ({
         label: "Northwind managed laptop in the Lisbon office",
-        threads: 4,
         scope: "any",
         manageable: true,
       })}
@@ -1210,4 +1210,92 @@ it("fits the longest names and their actions on a phone", async () => {
     const rect = element.getBoundingClientRect();
     expect(rect.right, element.outerHTML.slice(0, 500)).toBeLessThanOrEqual(window.innerWidth);
   }
+});
+
+const without = (provider: string): AccountPoolBook => ({
+  ...book,
+  machineDefaults: book.machineDefaults.filter((row) => row.provider !== provider),
+});
+const machineRow = (name: string) => page.getByRole("button", { name, exact: true });
+
+it("says in the List what each machine's new Claude and Codex threads start on", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      {
+        environmentId: laptop,
+        snapshot: { state: "ready", book: without("codex"), conversion: null },
+      },
+      { environmentId: studio, snapshot: "offline" },
+    ]),
+  });
+  await using _screen = await render(<Harness model={model} />);
+  await button("List").click();
+  await expect.element(page.getByRole("heading", { name: "Machines" })).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: "Pools" })).toBeVisible();
+  await expect
+    .element(machineRow("Laptop"))
+    .toHaveAccessibleDescription(/New Claude threads on Laptop start on Home, in Personal\./);
+  await expect.element(page.getByText("No pool chosen", { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByText("Offline", { exact: true })).toBeVisible();
+});
+
+it("does not claim an offline machine has no pool when it never said which it uses", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks([
+      {
+        environmentId: laptop,
+        snapshot: { state: "ready", book: { ...book, machineDefaults: [] }, conversion: null },
+      },
+      { environmentId: studio, snapshot: "offline" },
+    ]),
+  });
+  await using _screen = await render(
+    <Harness model={model} initial={{ _tag: "machine", environmentId: studio }} />,
+  );
+  await expect.element(panel().getByText("Studio is offline.", { exact: false })).toBeVisible();
+  await expect.element(panel().getByText("No pool chosen")).not.toBeInTheDocument();
+});
+
+it("gives a used-up pool's reason in place of its forecast", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    readings: { _tag: "ready", values: withSession(pro, 100) },
+  });
+  await using _screen = await render(
+    <Harness model={model} initial={{ _tag: "pool", poolId: tools }} />,
+  );
+  await expect
+    .element(
+      panel().getByText(
+        "Every account in Studio tools is at its limit. Pro is back 20 Dec, 16:00.",
+      ),
+    )
+    .toBeVisible();
+  expect(panel().getByRole("img").all()).toHaveLength(0);
+});
+
+it("lists only the machines that use a pool, and says when none does", async () => {
+  await page.viewport(1280, 800);
+  const model = accountPoolPageModel({
+    ...input,
+    sync: syncPoolBooks(
+      [laptop, studio].map((environmentId) => ({
+        environmentId,
+        snapshot: { state: "ready", book: without("codex"), conversion: null },
+      })),
+    ),
+  });
+  await using _screen = await render(
+    <Harness model={model} initial={{ _tag: "pool", poolId: team }} />,
+  );
+  await expect.element(panel().getByText("Studio", { exact: true })).toBeVisible();
+  await expect.element(panel().getByText("Laptop", { exact: true })).not.toBeInTheDocument();
+  expect(panel().getByRole("combobox").all()).toHaveLength(0);
+  await button("Studio tools").click();
+  await expect.element(panel().getByText("No machine uses this pool.")).toBeVisible();
 });

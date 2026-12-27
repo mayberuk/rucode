@@ -1,5 +1,11 @@
 import { accountMenuModel } from "@t3tools/client-runtime/state/accountMenu";
-import { accountLimitText } from "@t3tools/client-runtime/state/accountPoolText";
+import {
+  accountStateText,
+  candidateState,
+  threadWaitText,
+  type AccountPoolWords,
+  type ThreadWaitText,
+} from "@t3tools/client-runtime/state/accountPoolText";
 import type {
   AccountKey,
   AccountPoolKey,
@@ -20,10 +26,10 @@ import {
 import { useId, useState, type RefObject, type KeyboardEvent } from "react";
 import type { DraftAccount } from "../../composerDraftStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useAccountPoolWords } from "../../hooks/useAccountPoolWords";
 import type { MessageResolver } from "../../i18n/messages";
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
-import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { AccountStateText } from "../AccountStateText";
 import { AccountSwatch } from "../settings/AccountAppearancePicker";
 import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { Button } from "../ui/button";
@@ -59,21 +65,25 @@ export interface ComposerAccount {
 
 function bottomText(
   menu: Ready,
+  pool: string,
+  machine: string,
   name: (key: AccountKey | null) => string,
-  time: (at: DateTime.Utc) => string,
-  m: MessageResolver,
+  waitText: (wait: AccountRunWait) => ThreadWaitText,
+  words: AccountPoolWords & { readonly resolve: MessageResolver },
 ) {
+  const { time, resolve: m } = words;
   const line = menu.bottomLine;
   if (!line) return null;
-  if (line._tag === "wait") return m(copy.waitingBox.reasons[line.wait.reason]);
+  if (line._tag === "wait") return waitText(line.wait).long;
   const account = name(line.accountKey);
   switch (line._tag) {
     case "unavailable":
-      return m(
-        line.reason === "accountNotFound"
-          ? copy.errors.reasons.accountNotFound
-          : copy.accountDetails.blocks[line.reason],
-      );
+      if (line.reason === "accountNotFound") return m(copy.errors.reasons.accountNotFound);
+      return accountStateText(
+        candidateState({ ...line, block: line.reason }),
+        { account, machine },
+        words,
+      ).long;
     case "runsNow":
       return m(copy.menu.runsNow(account));
     case "next": {
@@ -93,7 +103,7 @@ function bottomText(
     case "spendKept":
       return line.percent === null
         ? m(copy.menu.runsNow(account))
-        : m(copy.menu.spendKept(account, Math.round(line.percent)));
+        : m(copy.menu.spendKept(pool, Math.round(line.percent)));
     case "pinned":
       return m(copy.menu.pinned(account));
     case "backTo":
@@ -128,15 +138,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   const disabled = account.disabled || offline;
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const time = (at: DateTime.Utc) =>
-    formatUpcomingTimestamp(
-      DateTime.formatIso(at),
-      timestampFormat,
-      DateTime.toEpochMillis(input.now),
-      undefined,
-      m,
-    );
+  const words = useAccountPoolWords(DateTime.toEpochMillis(input.now));
   const [expanded, setExpanded] = useState(false);
   const noteId = useId();
   const [preview, setPreview] = useState<ThreadAccountChoice>();
@@ -187,8 +189,18 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
   const poolLabel = (id: AccountPoolKey) => accountPoolLabel(input.book, id, input.provider);
   const poolId = menu.details.pool?.poolId;
   const pool = poolId ? poolLabel(poolId) : m(copy.menu.pool);
-  const switches =
-    input.book.pools.find((row) => row.id === poolId)?.settings.switchAutomatically ?? true;
+  const waitText = (wait: AccountRunWait, waitPool = pool) =>
+    threadWaitText(
+      wait,
+      {
+        account: wait.accountKey && name(wait.accountKey),
+        pool: waitPool,
+        machine: account.machine,
+        now: input.now,
+        pinned: menu.pin?.checked ?? false,
+      },
+      words,
+    );
   const destination = ({ poolId, crossing }: Ready["pools"][number]) => {
     const { thread } = input;
     const plan = planPoolTurn({
@@ -204,7 +216,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       },
     });
     return plan._tag === "wait"
-      ? m(copy.waitingBox.reasons[plan.wait.reason])
+      ? waitText(plan.wait, poolLabel(poolId)).short
       : m(
           copy.menu.nextTurnOn(
             name(plan._tag === "move" ? plan.to.accountKey : (input.currentAccountKey ?? null)),
@@ -277,8 +289,6 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         size="sm-multiline"
         disabled={disabled}
         aria-pressed={menu.automaticChecked}
-        aria-label={m(copy.menu.automatic)}
-        aria-describedby={noteId}
         onClick={() => select({ choice: automatic }, null, "")}
         onPointerMove={(event) => {
           if (event.pointerType === "mouse") setPreview(automatic);
@@ -294,18 +304,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
       >
         <span className={rowClass}>
           <ShuffleIcon />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span>{m(copy.menu.automatic)}</span>
-            <span id={noteId} className="text-xs font-normal text-foreground/85">
-              {m(
-                !switches
-                  ? copy.menu.switchingOff
-                  : menu.sections.some((section) => section._tag === "backup")
-                    ? copy.menu.orderWithBackup
-                    : copy.menu.order,
-              )}
-            </span>
-          </span>
+          <span className="min-w-0 flex-1">{m(copy.menu.automatic)}</span>
           {menu.automaticChecked ? <CheckIcon /> : null}
         </span>
       </Button>
@@ -344,62 +343,61 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                           },
                         }
                       : null;
-            const note =
-              row.reason === null || row.reason === "limited" || row.reason === "keepReached"
-                ? accountLimitText(row, time, m)
-                : m(copy.accountDetails.blocks[row.reason]);
-            const spends =
-              !selected && row.reason === "keepReached" && Math.round(row.percent ?? 0);
+            const text = accountStateText(
+              candidateState({ block: row.reason, limit: row.limit, backAt: row.backAt }),
+              { account: label, machine: account.machine },
+              words,
+            );
+            const next = row.mark === "nextTurn" && row.accountKey !== menu.currentAccountKey;
+            const contents = (
+              <span className={rowClass}>
+                <AccountSwatch icon={row.icon} color={row.color} />
+                <span dir="auto" className="min-w-0 flex-1">
+                  {label}
+                </span>
+                <AccountStateText
+                  text={{ short: (row.reason && text.when) || text.short, long: text.long }}
+                  className="shrink-0 text-xs font-normal whitespace-nowrap text-foreground/85 tabular-nums"
+                />
+                <span className="grid size-4 shrink-0 place-items-center">
+                  {row.mark === "picked" ? (
+                    <CheckIcon />
+                  ) : row.mark === "pinned" ? (
+                    <PinIcon />
+                  ) : next ? (
+                    <span className="size-1.5 rounded-full bg-primary">
+                      <span className="sr-only">{m(copy.menu.nextTurn)}</span>
+                    </span>
+                  ) : null}
+                </span>
+              </span>
+            );
             return (
               <div key={row.accountKey} className="flex items-center gap-1">
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <Button
-                    variant="ghost"
-                    size="sm-multiline"
-                    disabled={disabled || !row.selectable}
-                    aria-pressed={selected}
-                    onPointerMove={(event) => {
-                      if (event.pointerType === "mouse") setPreview(selected ? undefined : choice);
-                    }}
-                    onFocus={(event) => {
-                      if (event.currentTarget.matches(":focus-visible"))
-                        setPreview(selected ? undefined : choice);
-                    }}
-                    onBlur={() => setPreview(undefined)}
-                    onClick={() => {
-                      if (!selected || row.crossing) select({ choice }, row.crossing, label);
-                    }}
-                  >
-                    <span className={rowClass}>
-                      <AccountSwatch icon={row.icon} color={row.color} />
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span dir="auto">{label}</span>
-                        {row.mark === "nextTurn" ? (
-                          <span className="text-xs font-normal text-foreground/85">
-                            {m(copy.menu.nextTurn)}
-                          </span>
-                        ) : null}
-                        {row.selectable ? (
-                          <span className="text-xs font-normal text-foreground/85 tabular-nums">
-                            {note}
-                            {spends ? ` · ${m(copy.menu.spendKept(label, spends))}` : null}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="grid size-4 shrink-0 place-items-center">
-                        {row.mark === "picked" ? (
-                          <CheckIcon />
-                        ) : row.mark === "pinned" ? (
-                          <PinIcon />
-                        ) : null}
-                      </span>
-                    </span>
-                  </Button>
-                  {row.selectable ? null : (
-                    // Outside the button, so a disabled row does not dim why it is disabled.
-                    <span className="ps-9.5 pe-2 pb-1.5 text-xs text-foreground/85 tabular-nums">
-                      {note}
-                    </span>
+                  {row.selectable ? (
+                    <Button
+                      variant="ghost"
+                      size="sm-multiline"
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onPointerMove={(event) => {
+                        if (event.pointerType === "mouse")
+                          setPreview(selected ? undefined : choice);
+                      }}
+                      onFocus={(event) => {
+                        if (event.currentTarget.matches(":focus-visible"))
+                          setPreview(selected ? undefined : choice);
+                      }}
+                      onBlur={() => setPreview(undefined)}
+                      onClick={() => {
+                        if (!selected || row.crossing) select({ choice }, row.crossing, label);
+                      }}
+                    >
+                      {contents}
+                    </Button>
+                  ) : (
+                    <div className="px-2.5 py-1 text-sm font-medium">{contents}</div>
                   )}
                 </div>
                 {fix ? (
@@ -441,13 +439,14 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                 key={entry.poolId}
                 size="sm-multiline"
                 variant="ghost"
-                disabled={disabled || (entry.selected && !entry.crossing)}
+                disabled={disabled}
                 aria-pressed={entry.selected}
                 aria-label={poolLabel(entry.poolId)}
                 aria-describedby={entry.selected ? undefined : `${noteId}-${entry.poolId}`}
-                onClick={() =>
-                  select({ poolId: entry.poolId }, entry.crossing, poolLabel(entry.poolId))
-                }
+                onClick={() => {
+                  if (!entry.selected || entry.crossing)
+                    select({ poolId: entry.poolId }, entry.crossing, poolLabel(entry.poolId));
+                }}
               >
                 <span className={rowClass}>
                   <span className="flex min-w-0 flex-1 flex-col ps-4">
@@ -474,17 +473,14 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
         aria-live="polite"
         className="border-t border-border px-2.5 py-2 text-xs text-foreground/85 empty:hidden"
       >
-        {details._tag === "ready" ? bottomText(details, name, time, m) : null}
+        {details._tag === "ready"
+          ? bottomText(details, pool, account.machine, name, waitText, words)
+          : null}
       </div>
       {pin ? (
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2.5 text-sm sm:min-h-8">
-          <span className="flex min-w-0 flex-col py-1">
-            <span dir="auto">{m(copy.menu.pinTo(name(pin.accountKey)))}</span>
-            {!pin.checked ? (
-              <span dir="auto" className="text-xs text-foreground/85">
-                {m(copy.menu.pinned(name(pin.accountKey)))}
-              </span>
-            ) : null}
+          <span dir="auto" className="min-w-0 py-1">
+            {m(copy.menu.pinTo(name(pin.accountKey)))}
           </span>
           <Switch
             aria-label={m(copy.menu.pinTo(name(pin.accountKey)))}

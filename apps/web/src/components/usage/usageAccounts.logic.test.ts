@@ -330,7 +330,7 @@ describe("readingStatusText", () => {
     ).toBe(expected);
   });
 
-  it("keeps a stale reading's age before Next", () => {
+  it("keeps a stale reading's age before Next, or only Next where the row says the age itself", () => {
     const stale = {
       kind: "stale" as const,
       window: forecast({ usedPercent: 58, stale: true, observedAt: at("2026-12-16T21:10:00Z") }),
@@ -338,6 +338,8 @@ describe("readingStatusText", () => {
     expect(readingStatusText(stale, now, clock, false, undefined, true)).toBe(
       "Last 42% left, yesterday · Next",
     );
+    expect(readingStatusText(stale, now, clock, false, undefined, true, true)).toBe("Next");
+    expect(readingStatusText(stale, now, clock, false, undefined, false, true)).toBe("");
   });
 
   it("says when a stale reading was taken, in the owner's terms", () => {

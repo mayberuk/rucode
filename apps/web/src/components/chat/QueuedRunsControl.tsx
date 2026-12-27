@@ -21,7 +21,6 @@ import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineToke
 import {
   parseGoalCommand,
   type ChatAttachment as ContractChatAttachment,
-  type AccountKey,
   type EnvironmentId,
   type KeybindingShortcut,
   type MessageId,
@@ -62,7 +61,7 @@ import { toastManager } from "../ui/toast";
 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { AccountWaitingLine } from "./accountPoolNotices";
+import { AccountWaitingLine, type AccountWaitNames } from "./accountPoolNotices";
 import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
@@ -102,7 +101,7 @@ export function QueuedRunsControl({
   ...props
 }: {
   readonly ref?: Ref<QueuedRunsControlHandle>;
-  readonly accountName?: ((key: AccountKey) => string) | undefined;
+  readonly accountNames?: AccountWaitNames | undefined;
   readonly canOperateThread: boolean;
   readonly steerShortcut?: KeybindingShortcut | null;
   readonly editShortcutLabel?: string | null;
@@ -359,12 +358,8 @@ export function QueuedRunsControl({
               aria-current={isEditing ? "true" : undefined}
               className="group/queued flex w-full flex-col items-end gap-1"
             >
-              {item.accountWait ? (
-                <AccountWaitingLine
-                  wait={item.accountWait}
-                  accountName={props.accountName}
-                  timestampFormat={props.timestampFormat}
-                />
+              {item.accountWait && props.accountNames ? (
+                <AccountWaitingLine wait={item.accountWait} names={props.accountNames} />
               ) : null}
               <QueuedMessage
                 environmentId={props.environmentId}

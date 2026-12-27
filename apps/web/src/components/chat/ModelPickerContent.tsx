@@ -29,6 +29,8 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { modelAccountLine } from "@t3tools/client-runtime/state/accountMenu";
+import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
+import { useAccountPoolWords } from "../../hooks/useAccountPoolWords";
 import { accountPoolCopy } from "../../state/accountPoolCopy";
 import { missingModelInstances } from "../../state/accountSwitching";
 import { ModelListRow } from "./ModelListRow";
@@ -535,6 +537,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
   };
 
+  const accountWords = useAccountPoolWords();
   const accountLines = new Map<string, { text: string; disabled: boolean }>();
   if (accountInput) {
     for (const entry of instanceEntries) {
@@ -557,15 +560,20 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             disabled: false,
           });
         } else if (line._tag === "unavailable") {
-          const disabled = line.reason === "pinnedModelMissing";
-          const text =
-            line.reason === "pinnedModelMissing"
-              ? accountPoolCopy.modelPicker.pinnedModelMissing(
+          const disabled = line.pinned && line.wait.reason === "modelMissing";
+          const text = disabled
+            ? messages(
+                accountPoolCopy.modelPicker.pinnedModelMissing(
                   line.name ?? messages(accountPoolCopy.page.account),
                   option.name,
-                )
-              : accountPoolCopy.waitingBox.reasons[line.reason];
-          accountLines.set(key, { text: messages(text), disabled });
+                ),
+              )
+            : threadWaitText(
+                line.wait,
+                { account: line.name, pool: null, machine: "", now: accountInput.now },
+                accountWords,
+              ).short!;
+          accountLines.set(key, { text, disabled });
         }
       }
     }

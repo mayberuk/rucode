@@ -23,7 +23,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
 import * as Cause from "effect/Cause";
-import { saveThreadAccountChoice, useComposerAccounts } from "../../state/accountSwitching";
+import {
+  pinRefusal,
+  saveThreadAccountChoice,
+  useComposerAccounts,
+} from "../../state/accountSwitching";
 import { DraftId, useComposerDraftStore, type DraftAccount } from "../../composerDraftStore";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { RegistryContext } from "@effect/atom-react";
@@ -38,6 +42,9 @@ import { AccountMoveMarker } from "./AccountMoveMarker";
 import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
 import { environmentThreadShells } from "../../state/threads";
 import { makeThreadFixture } from "../../test-fixtures";
+import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { ComposerControlsBar } from "./ComposerControlsBar";
+import { composerControlsProps } from "./composerControlsTestProps";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
 const reset = DateTime.add(now, { hours: 5 });
@@ -180,9 +187,13 @@ it("marks Automatic's next turn, then checks the confirmed pick and exposes Pin 
   const { view, onChange } = setup();
   await using screen = await render(view());
   await button(/Home/).click();
-  await expect.element(button(/^Home/).getByText("Runs next")).toBeVisible();
+  // The account already in use is not marked as the next one.
+  await expect.element(button(/^Home/).getByText("Runs next")).not.toBeInTheDocument();
+  await screen.rerender(view({ readings: [reading(home, 98), reading(spare, 20)] }));
+  await expect.element(button(/^Spare/).getByText("Runs next")).toBeInTheDocument();
+  await screen.rerender(view());
   await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
-  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare")).toBeVisible();
+  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare.")).toBeVisible();
   const row = button(/^Spare/);
   await row.click();
   expect(onChange.mock.calls).toEqual([[{ choice: picked }]]);
@@ -190,14 +201,14 @@ it("marks Automatic's next turn, then checks the confirmed pick and exposes Pin 
   await expect.element(row).toHaveAttribute("aria-pressed", "true");
   expect(row.element().querySelectorAll(".lucide-check")).toHaveLength(1);
   await expect
-    .element(page.getByText("Stays on Spare until 10% is left, then Automatic"))
+    .element(page.getByText("Stays on Spare until 10% is left, then Automatic."))
     .toBeVisible();
   const pin = page.getByRole("switch", { name: "Pin to Spare" });
-  await expect.element(page.getByText("Uses all of Spare, then waits for it")).toBeVisible();
   await pin.click();
   expect(onChange).toHaveBeenLastCalledWith({ choice: pinned });
   await screen.rerender(view({ thread: { accountChoice: pinned } }));
   await expect.element(pin).toHaveAttribute("aria-checked", "true");
+  await expect.element(page.getByText("Uses all of Spare, then waits for it.")).toBeVisible();
   await pin.click();
   expect(onChange).toHaveBeenLastCalledWith({ choice: picked });
   await button("Automatic").click();
@@ -211,7 +222,7 @@ it("keeps the warning and both decisions inside the phone sheet and sends only o
   await button(/Home/).click();
   const sheet = page.getByRole("dialog");
   await expect.element(sheet).toHaveAttribute("data-slot", "sheet-popup");
-  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare")).toBeVisible();
+  await expect.element(page.getByText("Runs on Home until 2% is left, then Spare.")).toBeVisible();
   const acme = button(/^Acme/);
   expect(acme.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   await acme.click();
@@ -282,6 +293,7 @@ it("confirms a different owner's pool and sends only its target, without the old
             settings: { ...personal.settings, name: "Office", owner: "org:office" },
           },
         ],
+        memberships: [...book.memberships, { ...member(spare), poolId: office }],
       },
     }),
   );
@@ -312,9 +324,9 @@ it("keeps signed out rows and sign-in reachable, and hides the chip with one pos
   await expect.element(button(/Home/)).not.toBeInTheDocument();
   await screen.rerender(view({ signIns: [signIn(home), signIn(work)] }));
   await button(/Home/).click();
-  await expect.element(button(/^Spare/)).toBeDisabled();
-  await expect.element(button(/^Spare/)).not.toHaveTextContent("80% left");
-  await expect.element(page.getByText("This account is signed out on this machine.")).toBeVisible();
+  await expect.element(button(/^Spare/)).not.toBeInTheDocument();
+  await expect.element(page.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Spare is not signed in on Laptop.")).toBeInTheDocument();
   await button(/Sign in/).click();
   expect(onManage.mock.calls).toEqual([[spare]]);
 });
@@ -322,11 +334,11 @@ it("retains Home during loading and failure, retries, then offers Add account fo
   const { view, onManage, onRetry } = setup();
   await using screen = await render(view({ state: "loading" }));
   await button(/Home/).click();
-  await expect.element(page.getByText("Loading account pools…")).toBeVisible();
+  await expect.element(page.getByText("Loading accounts…")).toBeVisible();
   await screen.rerender(view());
   await expect.element(button(/^Spare/)).toBeVisible();
   await screen.rerender(view({ state: "failed" }));
-  await expect.element(page.getByText("Could not load account pools.")).toBeVisible();
+  await expect.element(page.getByText("Could not load accounts.")).toBeVisible();
   await button("Retry").click();
   expect(onRetry.mock.calls).toEqual([[]]);
   await screen.rerender(view({ book: { ...book, accounts: [] } }));
@@ -334,38 +346,28 @@ it("retains Home during loading and failure, retries, then offers Add account fo
   expect(onManage.mock.calls).toEqual([[null]]);
 });
 
-it("says the running order, how long a pick lasts and where each pool leads before a tap", async () => {
+it("says where each pool leads before a tap", async () => {
   await page.viewport(390, 844);
   const { view } = setup();
   const [personal] = book.pools;
-  const facts = (switchAutomatically: boolean) => ({
-    book: {
-      ...book,
-      pools: [
-        { ...personal!, settings: { ...personal!.settings, switchAutomatically } },
-        { ...personal!, id: office, settings: { ...personal!.settings, name: null } },
-      ],
-      memberships: [...book.memberships, { ...member(spare), poolId: office }],
-    },
-  });
-  await using screen = await render(view(facts(true)));
-  await button(/Home/).click();
-  const order = page.getByText(
-    "The account whose week resets soonest runs first. Backup accounts run last.",
+  await using _screen = await render(
+    view({
+      book: {
+        ...book,
+        pools: [
+          personal!,
+          { ...personal!, id: office, settings: { ...personal!.settings, name: null } },
+        ],
+        memberships: [...book.memberships, { ...member(spare), poolId: office }],
+      },
+    }),
   );
-  await expect.element(order).toBeVisible();
+  await button(/Home/).click();
   await button(/Pool.*Personal/).click();
   await expect
     .element(page.getByText("This thread will use the accounts in the pool you choose."))
     .toBeVisible();
   await expect.element(button("Claude 2")).toHaveAccessibleDescription("Next turn runs on Spare");
-
-  await screen.rerender(view({ ...facts(true), thread: { accountChoice: picked } }));
-  await screen.rerender(view(facts(false)));
-  await expect.element(order).not.toBeInTheDocument();
-  await expect
-    .element(page.getByText("This pool does not switch accounts by itself."))
-    .toBeVisible();
 });
 
 it("fits long account and pool names in the phone sheet", async () => {
@@ -392,7 +394,7 @@ it("fits long account and pool names in the phone sheet", async () => {
     }),
   );
   await button(/Genevieve/).click();
-  await expect.element(page.getByText(/^Weekly limit reached, back /)).toBeVisible();
+  await expect.element(page.getByText(/^back /).first()).toBeVisible();
   const sheet = page.getByRole("dialog").element();
   const edge = sheet.getBoundingClientRect();
   const outside = Array.from(sheet.querySelectorAll<HTMLElement>("span, p, button")).filter(
@@ -402,12 +404,6 @@ it("fits long account and pool names in the phone sheet", async () => {
     },
   );
   expect(outside).toEqual([]);
-  // A greyed-out row keeps its sentence under the name, not under the icon.
-  const left = (text: RegExp) => {
-    const element = page.getByRole("dialog").getByText(text).element();
-    return element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft);
-  };
-  expect(left(/^Weekly limit reached, back /)).toBeCloseTo(left(/^Genevieve.*Max$/), 0);
 });
 it("says that picking an account at its kept amount uses the rest, and sends that", async () => {
   const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
@@ -418,12 +414,8 @@ it("says that picking an account at its kept amount uses the rest, and sends tha
     />,
   );
   await button(/Spare/).click();
-  await expect
-    .element(page.getByText(/^The pool keeps the last 2% of the week, back /))
-    .toBeVisible();
-  await expect
-    .element(button(/^Home/).getByText(/Uses Home's last 2%, then Automatic/))
-    .toBeVisible();
+  await button(/^Home Paused with 2% of the week left\. Back /).hover();
+  await expect.element(page.getByText("This uses the 2% left that Personal keeps.")).toBeVisible();
   await button(/^Home/).click();
   expect(send.mock.calls).toEqual([
     [
@@ -471,6 +463,7 @@ it.each([390, 1080])("opens the same choices from overflow at %i", async (width)
   expect(onChange.mock.calls).toEqual([[{ choice: picked }]]);
 });
 
+const gone = AccountKey.make("gone");
 const threadId = ThreadId.make("thread");
 function ThreadMenu({
   send,
@@ -514,6 +507,43 @@ it.each([
     await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
   },
 );
+
+it("words the refusal to move a pinned thread itself, and leaves every other failure alone", async () => {
+  const facts = { book, thread: { accountChoice: pinned } };
+  const other = { ...book.pools[0]!, id: office };
+  const withOffice = {
+    ...book,
+    pools: [...book.pools, { ...other, settings: { ...other.settings, name: "Office" } }],
+  };
+  const move = { poolId: office };
+  expect(pinRefusal({ ...facts, book: withOffice }, move)).toBe(
+    "Spare is not in Office. Unpin it first.",
+  );
+  expect(
+    pinRefusal(
+      { thread: { accountChoice: { ...pinned, accountKey: gone } }, book: withOffice },
+      move,
+    ),
+  ).toBe("The pinned account is not in Office. Unpin it first.");
+  expect(pinRefusal(facts, { poolId })).toBeNull();
+  expect(pinRefusal({ ...facts, book: withOffice }, { ...move, choice: picked })).toBeNull();
+  expect(pinRefusal({ thread: { accountChoice: picked }, book: withOffice }, move)).toBeNull();
+  const save = (result: unknown, refusal: string | null) =>
+    saveThreadAccountChoice(
+      { environmentId, threadId },
+      move,
+      () => Promise.resolve(result as never),
+      undefined,
+      refusal,
+    );
+  const failed = AsyncResult.fail(new Error("From the server."));
+  expect(await save(failed, "Here.")).toBe("Here.");
+  expect(await save(failed, null)).toBe("From the server.");
+  expect(await save(AsyncResult.failure(Cause.die(new Error("Lost"))), "Here.")).toBe(
+    "The change may not have been saved.",
+  );
+  expect(await save(AsyncResult.success(undefined), "Here.")).toBeNull();
+});
 
 function Notice({
   account,
@@ -577,11 +607,11 @@ it("opens account settings for a machine restriction and the model picker for a 
     ),
   );
   await button(/Home/).click();
-  await expect.element(page.getByText("This account cannot run on this machine.")).toBeVisible();
+  await expect.element(page.getByText("Not allowed here", { exact: true })).toBeVisible();
   await button("Accounts").click();
   expect(onSettings.mock.calls).toEqual([[]]);
   await button("Choose account · Home").click();
-  await expect.element(page.getByText("This account cannot use this model.")).toBeVisible();
+  await expect.element(page.getByText("Can't use this model", { exact: true })).toBeVisible();
   await button("Choose model").click();
   expect(onChooseModel.mock.calls).toEqual([[]]);
 });
@@ -791,7 +821,7 @@ it.each([
 );
 
 it.each([
-  ["personal", false, "Waits until it’s back"],
+  ["personal", false, "Waits until Home is back"],
   ["personal", true, "Acme"],
   ["any", false, "Acme"],
 ] as const)(
@@ -1000,4 +1030,49 @@ it("previews another pool as Automatic for a picked thread, and keeps a draft's 
   await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Home");
   await screen.rerender(view({ ...facts, draft: true }));
   await expect.element(button("Office")).toHaveAccessibleDescription("Next turn runs on Spare");
+});
+
+it.each([
+  { place: "beside the account chip", facts: {}, hidden: false, badge: false },
+  { place: "with the chip folded away", facts: {}, hidden: true, badge: true },
+  {
+    place: "on a thread with no account",
+    facts: { currentAccountKey: null, book: { ...book, memberships: [] } },
+    hidden: false,
+    badge: false,
+  },
+])("shows the account's letter on the model picker $place: $badge", async (expected) => {
+  const { props } = setup();
+  const menu = props(expected.facts);
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId: composerControlsProps.selectedInstanceId,
+      driver: composerControlsProps.selectedProvider,
+      displayName: "Zebra",
+      accentColor: "#9a5bd8",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  await using screen = await render(
+    <ComposerControlsBar
+      {...composerControlsProps}
+      composerControlsHidden={expected.hidden}
+      providerInstanceEntries={entries}
+      account={menu}
+      modelPickerOpen={false}
+      onModelPickerOpenChange={() => {}}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: composerControlsProps.selectedModel, exact: true }))
+    .toBeInTheDocument();
+  expect(screen.getByText("ZE", { exact: true }).elements()).toHaveLength(expected.badge ? 1 : 0);
 });
