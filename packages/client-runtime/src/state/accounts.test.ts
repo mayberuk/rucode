@@ -82,7 +82,9 @@ const authSession = {
 } satisfies AuthSessionState;
 
 type AccountTestClient = {
-  [Tag in Extract<EnvironmentUnaryRpcTag, `accounts.${string}`>]?: (
+  [
+    Tag in Exclude<Extract<EnvironmentUnaryRpcTag, `accounts.${string}`>, `accounts.pools${string}`>
+  ]?: (
     input: EnvironmentRpcInput<Tag>,
   ) => Effect.Effect<EnvironmentRpcSuccess<Tag>, AccountRegistryError>;
 } & {
