@@ -5311,6 +5311,8 @@
   "a63830b42e8b748c": "files can be up to 50 MiB",
   "8beb6c31d48d48c2": "images can total up to 80 MiB",
   "a92170449a8e3747": "it is on another machine",
+  "de8fbcf1941ff8a2": "its files couldn't be listed",
+  "78b55e3ebd35bfab": "Some note files may not be attached",
   "5954c4e65e482edc": [["count", "plural", { "one": "A note's file wasn't attached", "other": [["count"], " note files weren't attached"] }]],
   "572753eb9ca9d5fa": [["name"], ": ", ["reason"]],
   "4de003568e8815a2": "Checking machine resources",

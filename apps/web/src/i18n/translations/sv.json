@@ -5562,6 +5562,8 @@
   "a63830b42e8b748c": "filer får vara upp till 50 MiB",
   "8beb6c31d48d48c2": "bilder får vara sammanlagt upp till 80 MiB",
   "a92170449a8e3747": "den finns på en annan dator",
+  "de8fbcf1941ff8a2": "det gick inte att lista filerna",
+  "78b55e3ebd35bfab": "Vissa anteckningsfiler kanske inte har bifogats",
   "5954c4e65e482edc": [["count", "plural", { "one": "En anteckningsfil bifogades inte", "other": [["count"], " anteckningsfiler bifogades inte"] }]],
   "572753eb9ca9d5fa": [["name"], ": ", ["reason"]],
   "4de003568e8815a2": "Kontrollerar datorns resurser",

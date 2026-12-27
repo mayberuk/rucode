@@ -6,6 +6,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { noteContextId, type NoteChipRef } from "~/lib/noteContext";
 import { useEnvironmentMachines, useEnvironments } from "~/state/environments";
 import { useIssueList } from "~/state/issues";
+import { useFailedIssueLists } from "~/state/notes";
 
 import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { openNoteCapture } from "../../issue/NoteCaptureDialog";
@@ -61,9 +62,12 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
   const input = { state: "open", host: NOTES_TRACKER, sort: "created", limit: 200 } as const;
   // Two lists: one merged list could not show this machine's rows while another is silent.
   const list = useIssueList([{ environmentId, input: { ...input, projectId } }]);
-  const otherList = useIssueList(
-    searchable.map((machine) => ({ environmentId: machine.environmentId, input })),
-  );
+  const otherTargets = searchable.map((machine) => ({
+    environmentId: machine.environmentId,
+    input,
+  }));
+  const otherList = useIssueList(otherTargets);
+  const failed = useFailedIssueLists(otherTargets);
   const [query, setQuery] = useState("");
   const [highlightedId, setHighlightedId] = useState<ComposerContextId>();
   const [selection, setSelection] = useState<ReadonlySet<string>>(() => new Set());
@@ -93,7 +97,7 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
   const answers = new Map(otherAnswers);
   const notSearched = others.filter((machine) => {
     if (stillConnecting(machine)) return false;
-    if (!searchable.includes(machine)) return true;
+    if (!searchable.includes(machine) || failed.includes(machine.environmentId)) return true;
     const answer = answers.get(machine.environmentId);
     return answer === undefined ? !otherList.isPending : answer.errors.length > 0;
   });

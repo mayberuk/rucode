@@ -5981,6 +5981,8 @@
   "a63830b42e8b748c": "Dateien dürfen bis zu 50 MiB groß sein",
   "8beb6c31d48d48c2": "Bilder dürfen zusammen bis zu 80 MiB groß sein",
   "a92170449a8e3747": "es liegt auf einem anderen Rechner",
+  "de8fbcf1941ff8a2": "die Dateien konnten nicht aufgelistet werden",
+  "78b55e3ebd35bfab": "Einige Notizdateien wurden möglicherweise nicht angehängt",
   "5954c4e65e482edc": [["count", "plural", { "one": "Eine Notiz-Datei wurde nicht angehängt", "other": [["count"], " Notiz-Dateien wurden nicht angehängt"] }]],
   "572753eb9ca9d5fa": [["name"], ": ", ["reason"]],
   "4de003568e8815a2": "Rechnerressourcen werden geprüft",

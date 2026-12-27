@@ -13,18 +13,33 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { AtomRegistry } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { NoteText } from "../components/chat/composerSend.logic";
 import type { NoteChipRef } from "../lib/noteContext";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { issueEnvironment } from "./issues";
+import { issueEnvironment, type IssueListTarget } from "./issues";
 import { threadEnvironment } from "./threads";
 
 export { NOTE_TEXT_MAX_CHARS } from "../lib/noteContext";
 
 export const noteEnvironment = createNoteEnvironmentAtoms(connectionAtomRuntime);
+
+const failedIssueLists = Atom.family((key: string) =>
+  Atom.make((get) =>
+    (JSON.parse(key) as ReadonlyArray<IssueListTarget>).flatMap((target) => {
+      const result = get(issueEnvironment.list(target));
+      return result._tag === "Failure" && !result.waiting ? [target.environmentId] : [];
+    }),
+  ),
+);
+
+/** The merged list keeps a failed machine's earlier answer, so its failure is read here. */
+export function useFailedIssueLists(targets: ReadonlyArray<IssueListTarget>) {
+  return useAtomValue(failedIssueLists(JSON.stringify(targets)));
+}
 
 /** As many steps as the server follows from a note to the one it joined. */
 export const NOTE_JOIN_LIMIT = 10;
@@ -113,13 +128,14 @@ export async function fetchNoteText(note: NoteChipRef, signal: AbortSignal): Pro
     { refresh: true, reportFailure: false, signal },
   );
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  const { title, state, repository, body, attachments = [] } = result.value;
+  const { title, state, repository, body, attachments } = result.value;
   return {
     title,
     state,
     repository: repository ?? null,
     body,
-    fileNames: attachments.map((attachment) => attachment.name),
+    // Notes list their files even when there are none, so a missing list is one that failed.
+    fileNames: attachments?.map((attachment) => attachment.name) ?? null,
   };
 }
 

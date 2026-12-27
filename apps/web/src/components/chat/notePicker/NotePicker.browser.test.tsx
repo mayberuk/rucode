@@ -28,6 +28,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { NoteCaptureDialogHost } from "~/components/issue/NoteCaptureDialog";
 import { environmentCatalog } from "~/connection/catalog";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { refreshIssueLists } from "~/state/issues";
 import { fetchNoteText } from "~/state/notes";
 import { applyThemePalette } from "~/themePalette";
 import "~/index.css";
@@ -559,17 +560,22 @@ const LAPTOP_ID = EnvironmentId.make("laptop");
 const DEVBOX_ID = EnvironmentId.make("devbox");
 
 /** `addSecondEnvironment` has no option for a server that takes notes; Devbox never connects. */
-function otherMachines(options: { readonly laptopTakesNotes: boolean }) {
+function otherMachines(options: {
+  readonly laptopTakesNotes: boolean;
+  readonly devboxStillConnecting?: boolean;
+}) {
   const { connect } = fakeDriver;
   const takingNotes = (config: ServerConfig): ServerConfig => ({
     ...config,
     environment: {
       ...config.environment,
+      platform: { ...config.environment.platform, machine: "laptop" },
       capabilities: { ...config.environment.capabilities, issues: true },
     },
   });
   return vi.spyOn(fakeDriver, "connect").mockImplementation((entry) => {
     if (entry.target.environmentId === DEVBOX_ID) {
+      if (options.devboxStillConnecting) return Effect.never;
       return Effect.fail(
         new ConnectionBlockedError({ reason: "configuration", detail: "Devbox is off." }),
       );
@@ -668,6 +674,7 @@ it("lists another machine's notes beside this project's, marked with its machine
   });
   const marked = remote.getByText("Open · Laptop", { exact: true }).element();
   expect(marked.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  expect(marked.querySelector("svg")?.classList).toContain("lucide-laptop");
   const unmarked = row(checklist.title).getByText("2 images · Open", { exact: true }).element();
   expect(unmarked.querySelector("svg")).toBeNull();
   expect(marked.getBoundingClientRect().height).toBe(unmarked.getBoundingClientRect().height);
@@ -723,6 +730,43 @@ it("keeps this machine's rows while another is silent, and asks it again after i
   expect(laptopList).toHaveBeenCalledTimes(2);
   expect(here).toHaveBeenCalledOnce();
   expect(search.element()).toHaveFocus();
+});
+
+it("does not silently drop a machine whose refetch fails while its earlier rows stay", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true });
+  using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([checklist])));
+  const laptopList = vi
+    .fn<(input: IssueListInput) => Effect.Effect<IssueListResult, IssueOperationError>>()
+    .mockReturnValue(Effect.succeed(issueAnswer([laptopChecklist])))
+    .mockReturnValueOnce(Effect.succeed(issueAnswer([laptopChecklist])))
+    .mockReturnValueOnce(Effect.fail(unreadable));
+  await using _laptop = await addLaptop(laptopList);
+  await using _screen = await render(picker.ui);
+
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+  await act(() => refreshIssueLists(LAPTOP_ID));
+  await expect.element(notSearched("Laptop")).toBeVisible();
+  await expect.element(row(laptopChecklist.title)).toBeVisible();
+
+  await retry.click();
+  await expect.element(notSearched("Laptop")).not.toBeInTheDocument();
+  expect(retry.query()).toBeNull();
+  expect(laptopList).toHaveBeenCalledTimes(3);
+});
+
+it("keeps searching, not empty, while another machine is still connecting", async () => {
+  using picker = setup();
+  using _machines = otherMachines({ laptopTakesNotes: true, devboxStillConnecting: true });
+  const here = vi.fn(() => Effect.succeed(issueAnswer([])));
+  using _rpc = answerRpc(WS_METHODS.issuesList, here);
+  await using _devbox = await addDevbox();
+  await using _screen = await render(picker.ui);
+
+  await vi.waitFor(() => expect(here).toHaveBeenCalled());
+  await expect.element(page.getByText("Loading notes", { exact: true })).toBeVisible();
+  expect(page.getByText("No open notes", { exact: true }).query()).toBeNull();
+  expect(page.getByText(/^Not searched/).query()).toBeNull();
 });
 
 it("shows this machine's failure with Retry under the other machines' notes", async () => {
@@ -879,11 +923,12 @@ it("reads another machine's note afresh for sending, naming its files", async ()
   using _machines = otherMachines({ laptopTakesNotes: true });
   using _rpc = answerRpc(WS_METHODS.issuesList, () => Effect.succeed(issueAnswer([])));
   let body = "before the edit";
+  let attachments: ReadonlyArray<{ name: string }> | undefined = [{ name: "battery.png" }];
   const detail = vi.fn(() =>
     Effect.succeed({
       ...laptopChecklist,
       body,
-      attachments: [{ name: "battery.png" }],
+      ...(attachments ? { attachments } : {}),
     } as unknown as IssueDetail),
   );
   await using _laptop = await addSecondEnvironment([], {
@@ -912,6 +957,8 @@ it("reads another machine's note afresh for sending, naming its files", async ()
     body: "after the edit",
     fileNames: ["battery.png"],
   });
+  attachments = undefined;
+  expect((await fetchNoteText(ref, new AbortController().signal)).fileNames).toBeNull();
   expect(detail).toHaveBeenLastCalledWith({
     projectId: "laptop-project",
     tracker: "notes",

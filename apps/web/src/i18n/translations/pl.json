@@ -6322,6 +6322,8 @@
   "a63830b42e8b748c": "pliki mogą mieć do 50 MiB",
   "8beb6c31d48d48c2": "obrazy mogą mieć łącznie do 80 MiB",
   "a92170449a8e3747": "znajduje się na innym komputerze",
+  "de8fbcf1941ff8a2": "nie udało się wyświetlić listy plików",
+  "78b55e3ebd35bfab": "Niektóre pliki notatki mogły nie zostać załączone",
   "5954c4e65e482edc": [["count", "plural", { "few": [["count"], " pliki notatek nie zostały dołączone"], "many": [["count"], " plików notatek nie zostało dołączonych"], "one": "Plik notatki nie został dołączony", "other": [["count"], " pliku notatek nie zostało dołączonych"] }]],
   "572753eb9ca9d5fa": [["name"], ": ", ["reason"]],
   "4de003568e8815a2": "Sprawdzanie zasobów komputera",

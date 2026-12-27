@@ -5769,6 +5769,8 @@
   "a63830b42e8b748c": "arquivos podem ter até 50 MiB",
   "8beb6c31d48d48c2": "imagens podem somar até 80 MiB",
   "a92170449a8e3747": "está em outra máquina",
+  "de8fbcf1941ff8a2": "não foi possível listar os arquivos",
+  "78b55e3ebd35bfab": "Alguns arquivos da nota podem não ter sido anexados",
   "5954c4e65e482edc": [["count", "plural", { "one": "Um arquivo de nota não foi anexado", "other": [["count"], " arquivos de notas não foram anexados"] }]],
   "572753eb9ca9d5fa": [["name"], ": ", ["reason"]],
   "4de003568e8815a2": "Verificando os recursos das máquinas",

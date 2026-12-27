@@ -5843,6 +5843,8 @@
   "a63830b42e8b748c": "les fichiers peuvent peser jusqu’à 50 Mio",
   "8beb6c31d48d48c2": "les images peuvent totaliser jusqu’à 80 Mio",
   "a92170449a8e3747": "il se trouve sur une autre machine",
+  "de8fbcf1941ff8a2": "impossible de lister ses fichiers",
+  "78b55e3ebd35bfab": "Certains fichiers de la note n’ont peut-être pas été joints",
   "5954c4e65e482edc": [["count", "plural", { "one": "Un fichier de note n’a pas été joint", "other": [["count"], " fichiers de notes n’ont pas été joints"] }]],
   "572753eb9ca9d5fa": [["name"], " : ", ["reason"]],
   "4de003568e8815a2": "Vérification des ressources des machines",

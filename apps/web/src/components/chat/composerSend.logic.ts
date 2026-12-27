@@ -77,15 +77,16 @@ export interface NoteText extends Pick<
   IssueSnapshotResult,
   "title" | "state" | "repository" | "body"
 > {
-  readonly fileNames: ReadonlyArray<string>;
+  /** Null when the note's files could not be listed. */
+  readonly fileNames: ReadonlyArray<string> | null;
 }
 
 export interface SkippedNoteFile {
   readonly note: NoteChipRef;
   readonly file: {
     readonly name: string;
-    /** "other-machine" is decided here and never crosses the wire. */
-    readonly reason: IssueSnapshotSkippedFile["reason"] | "other-machine";
+    /** "other-machine" and "unlisted" are decided here and never cross the wire. */
+    readonly reason: IssueSnapshotSkippedFile["reason"] | "other-machine" | "unlisted";
   };
 }
 
@@ -129,7 +130,10 @@ export async function prepareNoteSend(input: {
       return { snapshot, skipped, machine: undefined };
     }
     const { fileNames, ...text } = await input.fetchText(ref, deadline);
-    const skipped = fileNames.map((name) => ({ name, reason: "other-machine" as const }));
+    const skipped: ReadonlyArray<SkippedNoteFile["file"]> = fileNames?.map((name) => ({
+      name,
+      reason: "other-machine" as const,
+    })) ?? [{ name: text.title, reason: "unlisted" }];
     const snapshot: IssueSnapshotResult = { ...text, attachments: [] };
     return { snapshot, skipped, machine: input.machineLabel(ref.environmentId) };
   };
@@ -181,12 +185,16 @@ export function skippedNoteFilesCopy(
         return resolve(msg("images can total up to 80 MiB"));
       case "other-machine":
         return resolve(msg("it is on another machine"));
+      case "unlisted":
+        return resolve(msg("its files couldn't be listed"));
     }
   };
   return {
-    title: resolve(
-      msg`${plural({ count: skippedFiles.length }, { one: "A note's file wasn't attached", other: part`${{ count: skippedFiles.length }} note files weren't attached` })}`,
-    ),
+    title: skippedFiles.some(({ file }) => file.reason === "unlisted")
+      ? resolve(msg("Some note files may not be attached"))
+      : resolve(
+          msg`${plural({ count: skippedFiles.length }, { one: "A note's file wasn't attached", other: part`${{ count: skippedFiles.length }} note files weren't attached` })}`,
+        ),
     description: skippedFiles
       .map(({ file }) => resolve(msg`${{ name: file.name }}: ${{ reason: reasonOf(file) }}`))
       .join("; "),

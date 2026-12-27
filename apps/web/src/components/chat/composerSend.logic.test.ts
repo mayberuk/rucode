@@ -408,6 +408,65 @@ describe("note chips at send", () => {
     },
   );
 
+  it("does not silently drop files of another machine's note that could not be listed", async () => {
+    const preparation = await prepareNoteSend({
+      notes: [elsewhere],
+      environmentId: local,
+      draftAttachmentCount: 0,
+      fetchSnapshot: async () => {
+        throw new Error("a note elsewhere is never snapshotted");
+      },
+      machineLabel: () => "Devbox",
+      fetchText: async () => ({ ...textRead, fileNames: null }),
+      deadline: neverExpires(),
+    });
+    if (preparation.status !== "ready") throw new Error(preparation.status);
+    expect(preparation.skippedFiles).toEqual([
+      { note: elsewhere, file: { name: "Elsewhere now", reason: "unlisted" } },
+    ]);
+    expect(skippedNoteFilesCopy(preparation.skippedFiles)).toEqual({
+      title: "Some note files may not be attached",
+      description: "Elsewhere now: its files couldn't be listed",
+    });
+  });
+
+  it.each(["failed", "timed-out"] as const)(
+    "keeps the draft and its chip when another machine's note read ends %s",
+    async (status) => {
+      const target = scopeThreadRef(local, ThreadId.make(`note-elsewhere-${status}`));
+      const store = useComposerDraftStore.getState();
+      try {
+        store.setPrompt(target, "Look at");
+        addComposerDraftNoteContexts(target, [elsewhere]);
+        const before = store.getComposerDraft(target)!;
+        const deadline = new AbortController();
+        const preparation = await prepareNoteSend({
+          notes: referencedNoteContexts(before),
+          environmentId: local,
+          draftAttachmentCount: 0,
+          fetchSnapshot: async () => {
+            throw new Error("a note elsewhere is never snapshotted");
+          },
+          machineLabel: () => "Devbox",
+          fetchText: () => {
+            if (status === "failed") return Promise.reject(new Error("gone"));
+            queueMicrotask(() => deadline.abort());
+            return new Promise(() => {});
+          },
+          deadline: deadline.signal,
+        });
+        expect(preparation).toMatchObject({ status, note: elsewhere });
+        const after = useComposerDraftStore.getState().getComposerDraft(target);
+        expect(after).toBe(before);
+        expect(after?.noteContexts).toEqual([elsewhere]);
+        if (preparation.status === "ready") throw new Error(preparation.status);
+        expect(noteSendFailureCopy(preparation).title).toContain("Elsewhere");
+      } finally {
+        store.clearComposerContent(target);
+      }
+    },
+  );
+
   it("treats a read still unanswered at the deadline as failed and reads nothing after it", async () => {
     const deadline = new AbortController();
     const fetched: string[] = [];
