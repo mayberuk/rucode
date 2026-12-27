@@ -668,7 +668,7 @@ const make = Effect.gen(function* () {
         return yield* askAfterHold(change.threadId);
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
-        if (record === null || pausedByCoordinator(record) || !(yield* listensTo(record))) return;
+        if (record === null || !(yield* listensTo(record))) return;
         // A driver's dispatch work can run on between its turns, and then speaks for the driver.
         const nowMs = yield* Clock.currentTimeMillis;
         const latest = yield* latestWork(yield* dispatchRuns, yield* findDriver, nowMs);
@@ -982,7 +982,6 @@ const make = Effect.gen(function* () {
       const newest = work[0]!;
       const sinceRow = nowMs - Date.parse(newest.lastRowAt);
       if (open || sinceRow < STANDSTILL_MARKS_MS[0]! || allPartsMerged(work)) continue;
-      if (pausedByCoordinator(driver)) continue;
       const state = yield* inputs.threadState(driver.threadId);
       if (state?.turnRunning !== false) continue;
       const still =
@@ -1013,10 +1012,6 @@ const make = Effect.gen(function* () {
       });
     }
   });
-
-  /** The coordinator knows this thread is idle. A pause the thread reported itself is news to it. */
-  const pausedByCoordinator = ({ stage }: CoordinatorThreadRecord) =>
-    stage.value?.stage === "paused" && stage.value.stageSource === "coordinator";
 
   /** Nobody waits on a settled or finished driver, whatever its runs still show. */
   const listensTo = Effect.fnUntraced(function* (driver: CoordinatorThreadRecord) {

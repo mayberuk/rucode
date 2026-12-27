@@ -180,7 +180,7 @@ const setup = Effect.gen(function* () {
 const stageOf = (registry: CoordinatorRegistry["Service"]) =>
   registry.record(worker).pipe(Effect.map((record) => record.stage.value));
 
-const report = (stage: "building" | "testing" | "paused" | "done" | "ready-to-merge") => ({
+const report = (stage: "building" | "testing" | "done" | "ready-to-merge") => ({
   stage,
   update: `now ${stage}`,
   needs: "nothing" as const,
@@ -355,53 +355,6 @@ describe("CoordinatorRegistry stage precedence", () => {
         step: null,
         stageSource: "coordinator",
       });
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("a coordinator pause ends once the thread reports another stage", () =>
-    Effect.gen(function* () {
-      const registry = yield* setup;
-      const shownStage = Effect.map(
-        registry.records,
-        (records) => records.find(({ threadId }) => threadId === worker)!.stage.value?.stage,
-      );
-      yield* registry.setStage(worker, { stage: "paused" });
-      yield* TestClock.adjust("1 second");
-      yield* registry.reportStatus(worker, report("paused"));
-      yield* TestClock.adjust("46 minutes");
-      assert.strictEqual(yield* shownStage, "paused");
-
-      yield* registry.reportStatus(worker, report("building"));
-      assert.strictEqual(yield* shownStage, "building");
-      yield* TestClock.adjust("46 minutes");
-      assert.isUndefined(yield* shownStage);
-
-      yield* registry.reportStatus(worker, report("paused"));
-      assert.strictEqual(yield* shownStage, "paused");
-      yield* TestClock.adjust("46 minutes");
-      assert.isUndefined(yield* shownStage);
-
-      yield* registry.setStage(worker, { stage: "paused" });
-      assert.strictEqual(yield* shownStage, "paused");
-    }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("a coordinator pause ends once the thread's dispatch work goes on", () =>
-    Effect.gen(function* () {
-      const registry = yield* setup;
-      const store = yield* CoordinatorStore.CoordinatorStore;
-      const putRow = (lastRowAt: string) =>
-        store.putDispatchRun({ pid: 41, openedAt: START, view: dispatchRun({ lastRowAt }) });
-      yield* putRow(START);
-      yield* TestClock.adjust("46 minutes");
-      yield* registry.setStage(worker, { stage: "paused" });
-      assert.strictEqual((yield* stageOf(registry))?.stage, "paused");
-
-      yield* TestClock.adjust("1 minute");
-      yield* putRow(DateTime.formatIso(yield* DateTime.now));
-      assert.strictEqual((yield* stageOf(registry))?.stage, "building");
-      yield* TestClock.adjust("46 minutes");
-      assert.isNull(yield* stageOf(registry));
     }).pipe(Effect.provide(testLayer)),
   );
 
