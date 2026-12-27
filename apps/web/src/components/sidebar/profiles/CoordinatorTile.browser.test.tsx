@@ -487,7 +487,7 @@ describe("DriverFoldList", () => {
 
   it.each([
     { fact: { kind: "idle", sinceMs: NOW - 38 * 60_000 }, words: "Draft · idle 38m" },
-    { fact: { kind: "parts", merged: 2, total: 5 }, words: "2 of 5 parts merged" },
+    { fact: { kind: "parts", merged: 2, total: 5 }, words: "2 of 5 branches merged" },
     { fact: { kind: "step", text: "Renumbering migrations" }, words: "Renumbering migrations" },
     {
       fact: {

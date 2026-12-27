@@ -110,7 +110,7 @@ const section = () => (
 it("shows the wave of all merged parts, the agents running, open decisions and spend", async () => {
   using _setup = setup(withAgents());
   await using screen = await render(section());
-  await expect.element(screen.getByText("Wave 2 of 4", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Stage 2 of 4", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("2 of 7 merged", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Agents", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("4 running", { exact: true })).toBeVisible();

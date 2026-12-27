@@ -16,6 +16,7 @@ import {
   phaseStatus,
   planSummary,
   runSummary,
+  runTarget,
   tierLabel,
   type CardTone,
 } from "../cards/dispatchCards.logic";
@@ -213,8 +214,7 @@ export function cardSummary(
       return {
         label: [
           resolve(msg({ context: "noun, one agent run of a plan part" })`Run`),
-          card.data.part,
-          resolve(msg`wave ${{ wave: card.data.wave }}`),
+          runTarget(card.data, resolve),
           runSummary(card.data, resolve),
         ].join(" · "),
         outcome: {

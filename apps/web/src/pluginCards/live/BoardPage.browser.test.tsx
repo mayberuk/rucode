@@ -662,17 +662,17 @@ it("puts one segment per part and the matching legend above Needs you and the ex
   // This fixture supplies the board route.
   await using screen = await render(env.ui({ ...view, needsYou: [waiting] }), { router: false });
   await expect
-    .element(screen.getByRole("heading", { level: 2, name: "Waiting for the next wave to open." }))
+    .element(screen.getByRole("heading", { level: 2, name: "Waiting for the next stage to open." }))
     .toBeVisible();
   await expect
     .element(
-      screen.getByText("Wave 2 of 4 · 1 of 4 merged · ~$84.00 · started 5m ago · updated 1m ago", {
+      screen.getByText("Stage 2 of 4 · 1 of 4 merged · ~$84.00 · started 5m ago · updated 1m ago", {
         exact: true,
       }),
     )
     .toBeVisible();
   const bar = screen.getByRole("img", {
-    name: "4 parts: 1 merged, 1 in review, 1 waiting on you, 1 not started",
+    name: "4 branches: 1 merged, 1 in review, 1 waiting on you, 1 not started",
   });
   await expect.element(bar).toBeVisible();
   const segments = [...bar.element().children];
@@ -722,7 +722,7 @@ it("counts duplicate in-progress parts and gate-passed parts in their own bucket
     ],
   });
   await using screen = await render(screenFor(view));
-  const bar = screen.getByRole("img", { name: "4 parts: 1 in review, 3 in progress" });
+  const bar = screen.getByRole("img", { name: "4 branches: 1 in review, 3 in progress" });
   await expect.element(bar).toBeVisible();
   expect([...bar.element().children].map((element) => element.className)).toEqual([
     expect.stringContaining("bg-info/40"),
@@ -937,7 +937,9 @@ it("shows no running agents and opens zero runs without inventing tally rows", a
 it("keeps the parts summary when the board omits agent counts", async () => {
   await using screen = await render(screenFor());
   await expect
-    .element(screen.getByRole("img", { name: "3 parts: 1 merged, 1 in progress, 1 not started" }))
+    .element(
+      screen.getByRole("img", { name: "3 branches: 1 merged, 1 in progress, 1 not started" }),
+    )
     .toBeVisible();
   await expect.element(screen.getByText(/Running now/i)).not.toBeInTheDocument();
   await expect
@@ -951,7 +953,7 @@ it("shows the skeleton before a snapshot and the unavailable link when an initia
   await using screen = await render(env.ui({ status: "loading", board: null, needsYou: [] }), {
     router: false,
   });
-  const bar = screen.getByRole("img", { name: /parts:/ });
+  const bar = screen.getByRole("img", { name: /branches:/ });
   const busy = () => screen.container.querySelector('[aria-busy="true"]');
   await vi.waitFor(() => expect(busy()).toBeVisible());
   expect(busy()?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
@@ -964,7 +966,9 @@ it("shows the skeleton before a snapshot and the unavailable link when an initia
   expect(busy()).toBeNull();
   await expect.element(bar).not.toBeInTheDocument();
   await screen.rerender(env.ui(board()));
-  await expect.element(bar).toHaveAccessibleName("3 parts: 1 merged, 1 in progress, 1 not started");
+  await expect
+    .element(bar)
+    .toHaveAccessibleName("3 branches: 1 merged, 1 in progress, 1 not started");
 });
 
 it("keeps the route's last summary during a disconnect and replaces it after a fresh update", async () => {
@@ -975,7 +979,7 @@ it("keeps the route's last summary during a disconnect and replaces it after a f
     router: false,
   });
   const previous = screen.getByText(
-    "Wave 2 of 3 · 1 of 3 merged · $8.00 · started 5m ago · updated 1m ago",
+    "Stage 2 of 3 · 1 of 3 merged · $8.00 · started 5m ago · updated 1m ago",
     { exact: true },
   );
   const paused = screen.getByText("Updates paused: showing the board as of 1m ago");
@@ -996,7 +1000,7 @@ it("keeps the route's last summary during a disconnect and replaces it after a f
   await screen.rerender(env.ui(fresh));
   await expect
     .element(
-      screen.getByText("Wave 3 of 3 · 1 of 3 merged · $9.00 · started 5m ago · updated just now", {
+      screen.getByText("Stage 3 of 3 · 1 of 3 merged · $9.00 · started 5m ago · updated just now", {
         exact: true,
       }),
     )
@@ -1019,12 +1023,12 @@ it.each([
   [{ kind: "gating", part: "part-a" }, "Account access is running its gate."],
   [
     { kind: "running", part: "part-a", phase: { index: 2, total: 3 }, nextPart: "part-b" },
-    "Account access is on phase 2 of 3. Payment retries is next.",
+    "Account access is on task 2 of 3. Payment retries is next.",
   ],
   [{ kind: "running", part: "part-a", phase: null, nextPart: null }, "Account access is running."],
   [{ kind: "waiting", nextPart: "part-a" }, "Waiting to start Account access."],
-  [{ kind: "waiting", nextPart: null }, "Waiting for the next wave to open."],
-  [{ kind: "done" }, "Every part is settled."],
+  [{ kind: "waiting", nextPart: null }, "Waiting for the next stage to open."],
+  [{ kind: "done" }, "Every branch is settled."],
 ] satisfies ReadonlyArray<readonly [PluginInitiativeBoard["headline"], string]>)(
   "renders the headline as %j and %s",
   async (headline, sentence) => {
@@ -2288,7 +2292,7 @@ it("words the headline from the decisions still unanswered, then falls back to t
   // The first answer's toast now covers this row's right edge, so a pointer click is intercepted.
   await clickWithFakeTimers(group.getByRole("button", { name: "Keep receipts" }));
   await expect
-    .element(screen.getByText("Waiting for the next wave to open.", { exact: true }))
+    .element(screen.getByText("Waiting for the next stage to open.", { exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText(/0 decisions/)).not.toBeInTheDocument();
 
@@ -2310,8 +2314,8 @@ it("keeps a part waiting until its last decision is answered and restores it on 
   using env = setup();
   await using screen = await render(env.ui([decision(), { ...anotherDecision(), part: "part-a" }]));
   using _timers = fakeTimers();
-  const waiting = screen.getByRole("img", { name: "2 parts: 1 waiting on you, 1 not started" });
-  const clear = screen.getByRole("img", { name: "2 parts: 2 not started" });
+  const waiting = screen.getByRole("img", { name: "2 branches: 1 waiting on you, 1 not started" });
+  const clear = screen.getByRole("img", { name: "2 branches: 2 not started" });
   await expect.element(waiting).toBeVisible();
   await clickWithFakeTimers(screen.getByRole("button", { name: "Keep checkout" }));
   await expect.element(waiting).toBeVisible();
@@ -2324,8 +2328,8 @@ it("keeps a part waiting until its last decision is answered and restores it on 
 });
 
 it.each([
-  { refresh: "still open", resolved: false, label: "2 parts: 1 waiting on you, 1 not started" },
-  { refresh: "resolved", resolved: true, label: "2 parts: 2 not started" },
+  { refresh: "still open", resolved: false, label: "2 branches: 1 waiting on you, 1 not started" },
+  { refresh: "resolved", resolved: true, label: "2 branches: 2 not started" },
 ])(
   "shows waiting for an unconfirmed answer before the board refreshes as $refresh",
   async ({ resolved, label }) => {
@@ -2333,11 +2337,15 @@ it.each([
     const item = decision();
     await using screen = await render(env.ui([item]));
     using _timers = fakeTimers();
-    const waiting = screen.getByRole("img", { name: "2 parts: 1 waiting on you, 1 not started" });
+    const waiting = screen.getByRole("img", {
+      name: "2 branches: 1 waiting on you, 1 not started",
+    });
     await expect.element(waiting).toBeVisible();
     await clickWithFakeTimers(screen.getByRole("button", { name: "Keep checkout" }));
     await act(() => vi.advanceTimersByTime(6000));
-    await expect.element(screen.getByRole("img", { name: "2 parts: 2 not started" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("img", { name: "2 branches: 2 not started" }))
+      .toBeVisible();
     await screen.rerender(env.ui([item], now, true, { status: "unavailable" }));
     await expect.element(waiting).toBeVisible();
     await screen.rerender(env.ui(resolved ? [] : [item]));
@@ -2350,7 +2358,7 @@ it.each([
       await expect.element(answer).toBeVisible();
       await clickWithFakeTimers(answer);
       await expect
-        .element(screen.getByRole("img", { name: "2 parts: 2 not started" }))
+        .element(screen.getByRole("img", { name: "2 branches: 2 not started" }))
         .toBeVisible();
     }
   },
@@ -2596,7 +2604,7 @@ it("shows no Needs you group when there are no decisions", async () => {
   using env = setup();
   await using screen = await render(env.ui([]));
   await expect
-    .element(screen.getByRole("heading", { level: 2, name: "Waiting for the next wave to open." }))
+    .element(screen.getByRole("heading", { level: 2, name: "Waiting for the next stage to open." }))
     .toBeVisible();
   await expect.element(screen.getByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
 });
@@ -2680,7 +2688,7 @@ it("names the running phase in the part row and the recomputed headline when an 
     ),
   );
   await expect
-    .element(screen.getByText("Retry checkout is on phase 3 of 3.", { exact: true }))
+    .element(screen.getByText("Retry checkout is on task 3 of 3.", { exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText(/^Running · task 3 of 3/, { exact: false })).toBeVisible();
   await expect.element(screen.getByText(/Running · task 1 of 3/)).not.toBeInTheDocument();
@@ -3079,7 +3087,7 @@ it("settles bare Board from loading to five lanes in order, each sorted by its s
   expect(subscription).not.toHaveBeenCalled();
 });
 
-it("shows each card's machine and merged parts, or that it has no parts yet", async () => {
+it("shows each card's machine and merged parts, or that it has no branches yet", async () => {
   using _connected = connectOnly(environmentId, secondEnvironmentId);
   using _labels = labelEnvironments();
   using _list = vi
@@ -3096,7 +3104,7 @@ it("shows each card's machine and merged parts, or that it has no parts yet", as
   expect(alpha.element().textContent).toMatch(/^devbox.*Alpha.*1 of 2 merged$/);
   const beta = screen.getByRole("link", { name: /beta/ });
   await expect.element(beta).toBeVisible();
-  expect(beta.element().textContent).toMatch(/^MacBook Pro.*beta.*No parts yet$/);
+  expect(beta.element().textContent).toMatch(/^MacBook Pro.*beta.*No branches yet$/);
 });
 
 const notMerged: PluginLiveInitiative["parts"] = [
@@ -4042,7 +4050,7 @@ it("adds an open initiative that is not on the board, listing every connected en
   await vi.waitFor(() => {
     expect(options()).toEqual([
       "Charliedevbox · 1 of 2 merged1h ago",
-      "EchoMacBook Pro · No parts yet2h ago",
+      "EchoMacBook Pro · No branches yet2h ago",
       "Bravodevbox · 1 of 2 merged3d ago",
     ]);
   });

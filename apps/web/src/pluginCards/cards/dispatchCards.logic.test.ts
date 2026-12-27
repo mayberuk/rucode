@@ -72,10 +72,10 @@ describe("phasesByWave", () => {
 
 describe("planSummary", () => {
   it.each([
-    [[], "No phases yet"],
-    [[phase("1", 1)], "1 phase in 1 wave"],
-    [[phase("1", 1), phase("2", 1)], "2 phases in 1 wave"],
-    [[phase("1", 1), phase("2", 2), phase("3", 2)], "3 phases in 2 waves"],
+    [[], "No tasks yet"],
+    [[phase("1", 1)], "1 task in 1 step"],
+    [[phase("1", 1), phase("2", 1)], "2 tasks in 1 step"],
+    [[phase("1", 1), phase("2", 2), phase("3", 2)], "3 tasks in 2 steps"],
   ])("describes %j as %s", (phases, expected) => {
     expect(planSummary({ phases })).toBe(expected);
   });
@@ -95,7 +95,7 @@ describe("checkTone", () => {
 });
 
 describe("runSummary", () => {
-  const base = (done: number, total: number, costUsd: number | null) => ({
+  const base = (done: number, total: number) => ({
     phases: Array.from({ length: total }, (_, index) => ({
       id: String(index + 1),
       name: `P${index + 1}`,
@@ -103,39 +103,30 @@ describe("runSummary", () => {
       attempt: null,
     })),
     phasesTotal: total,
-    costUsd,
   });
 
-  it("counts only done phases against the total", () => {
-    expect(runSummary(base(2, 5, null))).toBe("2 of 5 phases");
+  it("counts only done tasks against the total", () => {
+    expect(runSummary(base(2, 5))).toBe("2 of 5 tasks");
   });
 
-  it("does not count failed, running or stale phases as done", () => {
-    const data = base(0, 4, null);
+  it("does not count failed, running or stale tasks as done", () => {
+    const data = base(0, 4);
     const states = ["done", "failed", "running", "stale"] as const;
     expect(
       runSummary({
         ...data,
         phases: data.phases.map((item, i) => ({ ...item, state: states[i]! })),
       }),
-    ).toBe("1 of 4 phases");
+    ).toBe("1 of 4 tasks");
   });
 
-  it("uses the singular for one phase", () => {
-    expect(runSummary(base(0, 1, null))).toBe("0 of 1 phase");
+  it("uses the singular for one task", () => {
+    expect(runSummary(base(0, 1))).toBe("0 of 1 task");
   });
 
-  it("appends the cost with two decimals and no approximation prefix when known", () => {
-    expect(runSummary(base(2, 5, 1.5))).toBe("2 of 5 phases · $1.50");
-  });
-
-  it("shows a known zero cost rather than hiding it", () => {
-    expect(runSummary(base(0, 2, 0))).toBe("0 of 2 phases · $0.00");
-  });
-
-  it("takes the total from phasesTotal, not the listed phases", () => {
-    const data = base(1, 2, null);
-    expect(runSummary({ ...data, phasesTotal: 6 })).toBe("1 of 6 phases");
+  it("takes the total from phasesTotal, not the listed tasks", () => {
+    const data = base(1, 2);
+    expect(runSummary({ ...data, phasesTotal: 6 })).toBe("1 of 6 tasks");
   });
 });
 
@@ -271,13 +262,11 @@ describe("dispatch card copy", () => {
     expect(phaseStatus("pending", marked).label).toBe("⟦Pending⟧");
     expect(phaseStatus("blocked-on-review", marked).label).toBe("blocked-on-review");
     expect(outcomeLabel("aborted", marked)).toBe("⟦Aborted⟧");
-    expect(planSummary({ phases: [] }, marked)).toBe("⟦No phases yet⟧");
+    expect(planSummary({ phases: [] }, marked)).toBe("⟦No tasks yet⟧");
     expect(runStepTrailing({ state: "stale", attempt: 2 }, marked)).toBe(
       "⟦no heartbeat⟧ · ⟦attempt 2⟧",
     );
-    expect(runSummary({ phases: [], phasesTotal: 1, costUsd: 0.5 }, marked)).toBe(
-      "⟦0 of 1 phase⟧ · $0.50",
-    );
+    expect(runSummary({ phases: [], phasesTotal: 1 }, marked)).toBe("⟦0 of 1 task⟧");
   });
 });
 

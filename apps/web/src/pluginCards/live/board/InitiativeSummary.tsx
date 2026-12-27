@@ -94,7 +94,7 @@ export function PartsBar({
     <div className="flex flex-col gap-1.5">
       <div
         role="img"
-        aria-label={gt`${plural({ count: parts.length }, { one: gtPart`${{ count: parts.length }} part`, other: gtPart`${{ count: parts.length }} parts` })}: ${{ states: buckets.map(({ label }) => label).join(", ") }}`}
+        aria-label={gt`${plural({ count: parts.length }, { one: gtPart`${{ count: parts.length }} branch`, other: gtPart`${{ count: parts.length }} branches` })}: ${{ states: buckets.map(({ label }) => label).join(", ") }}`}
         className="flex gap-0.5"
       >
         {buckets.flatMap(({ parts, segment }) =>

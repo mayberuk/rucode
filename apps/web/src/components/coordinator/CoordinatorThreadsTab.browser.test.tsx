@@ -265,7 +265,7 @@ describe("Desk stage", () => {
     await expect
       .element(
         page.getByText(
-          "Reported done at 13:40 by the thread's status; no merged part or pull request yet",
+          "Reported done at 13:40 by the thread's status; no merged branch or pull request yet",
         ),
       )
       .toBeVisible();

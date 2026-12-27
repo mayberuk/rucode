@@ -7,10 +7,10 @@ import {
   type PluginCheckState,
   type PluginStepState,
 } from "@t3tools/contracts";
-import { formatUsd } from "@t3tools/shared/usageFormat";
 import { mSource, msg, plural, part } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { phaseNameWithoutNumber } from "../live/board/board.logic";
 import { cardAction } from "./shared/cardFormat.logic";
 
 type PlanPhase = DispatchPlanCardData["phases"][number];
@@ -41,10 +41,10 @@ export function planSummary(
   data: { readonly phases: ReadonlyArray<PlanPhase> },
   resolve: MessageResolver = mSource,
 ): string {
-  if (data.phases.length === 0) return resolve(msg("No phases yet"));
-  const waves = new Set(data.phases.map((phase) => phase.wave)).size;
+  if (data.phases.length === 0) return resolve(msg("No tasks yet"));
+  const steps = new Set(data.phases.map((phase) => phase.wave)).size;
   return resolve(
-    msg`${plural({ phases: data.phases.length }, { one: part`${{ phases: data.phases.length }} phase`, other: part`${{ phases: data.phases.length }} phases` })} in ${plural({ waves }, { one: part`${{ waves }} wave`, other: part`${{ waves }} waves` })}`,
+    msg`${plural({ tasks: data.phases.length }, { one: part`${{ tasks: data.phases.length }} task`, other: part`${{ tasks: data.phases.length }} tasks` })} in ${plural({ steps }, { one: part`${{ steps }} step`, other: part`${{ steps }} steps` })}`,
   );
 }
 
@@ -143,14 +143,29 @@ export function checkTone(
 }
 
 export function runSummary(
-  data: Pick<DispatchRunProgressCardData, "phases" | "phasesTotal" | "costUsd">,
+  data: Pick<DispatchRunProgressCardData, "phases" | "phasesTotal">,
   resolve: MessageResolver = mSource,
 ): string {
   const done = data.phases.filter((phase) => phase.state === "done").length;
-  const progress = resolve(
-    msg`${{ done }} of ${plural({ total: data.phasesTotal }, { one: part`${{ total: data.phasesTotal }} phase`, other: part`${{ total: data.phasesTotal }} phases` })}`,
+  return resolve(
+    msg`${{ done }} of ${plural({ total: data.phasesTotal }, { one: part`${{ total: data.phasesTotal }} task`, other: part`${{ total: data.phasesTotal }} tasks` })}`,
   );
-  return data.costUsd === null ? progress : `${progress} · ${formatUsd(data.costUsd)}`;
+}
+
+/** A run started without a branch arrives named `wave-N`, which only repeats the step. */
+export function runTarget(
+  { part: branch, wave: step }: Pick<DispatchRunProgressCardData, "part" | "wave">,
+  resolve: MessageResolver = mSource,
+): string {
+  const label = resolve(msg`step ${{ step }}`);
+  return branch === `wave-${step}` ? label : `${branch} · ${label}`;
+}
+
+export function taskName(
+  { id, name }: { readonly id: string; readonly name: string },
+  resolve: MessageResolver = mSource,
+): string {
+  return phaseNameWithoutNumber(name, Number(id)) || resolve(msg`Task ${{ number: id }}`);
 }
 
 type RunOutcome = DispatchRunProgressCardData["outcome"];

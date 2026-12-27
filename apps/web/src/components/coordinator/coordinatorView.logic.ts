@@ -433,7 +433,7 @@ export const STAGE_LABELS: Record<CoordinatorStage, string | Msg> = {
   done: msg({ context: "coordinator thread stage" })`Done`,
 };
 
-const PART_MERGED_LABEL = msg({ context: "coordinator thread stage" })`Part merged`;
+const PART_MERGED_LABEL = msg({ context: "coordinator thread stage" })`Branch merged`;
 
 /** A dispatch run reports done each time one of its parts merges, while the run stays open. */
 export const runStageLabel = (record: CoordinatorThreadRecord, stage: CoordinatorStage) =>

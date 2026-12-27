@@ -1,7 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import type { DispatchRunChild, EnvironmentId } from "@t3tools/contracts";
-import { formatUsd } from "@t3tools/shared/usageFormat";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleAlertIcon, CopyIcon, XIcon } from "lucide-react";
 import { Fragment, useId } from "react";
@@ -16,7 +15,7 @@ import { PluginCardShell } from "../core/PluginCardShell";
 import { PluginCardStep } from "../core/PluginCardStep";
 import type { PluginCardRendererProps } from "../core/types";
 import { FixLoopCard } from "./FixLoopCard";
-import { agentModelName, engineDriverKind, useAgentModelCatalog } from "../live/agentModels.logic";
+import { engineDriverKind } from "../live/agentModels.logic";
 import {
   childDotClassName,
   childElapsedMs,
@@ -29,7 +28,9 @@ import {
   outcomeTone,
   runStepTrailing,
   runSummary,
+  runTarget,
   settledReason,
+  taskName,
   toneClassName,
   visibleChildren,
 } from "./dispatchCards.logic";
@@ -91,12 +92,8 @@ function ChildRow({
 }) {
   const messages = useMessages();
   const detailId = useId();
-  const catalog = useAgentModelCatalog(environmentId);
   const driverKind = engineDriverKind(child.engine);
-  const model =
-    child.model === null
-      ? null
-      : agentModelName({ engine: child.engine, model: child.model }, catalog, messages);
+  const roleLabel = childRoleLabel(child.role, messages);
   const stateLabel = childStateLabel(child.state, messages);
   const activity = child.activity?.trim() ?? "";
   const hasDetail = activity !== "" || child.turns !== null;
@@ -128,20 +125,14 @@ function ChildRow({
       {driverKind === null ? null : (
         <ProviderInstanceIcon
           driverKind={driverKind}
-          displayName={model ?? childRoleLabel(child.role, messages)}
+          displayName={roleLabel}
           size="compact"
           showBadge={false}
         />
       )}
-      <span className="shrink-0 text-foreground/80">{childRoleLabel(child.role, messages)}</span>
-      {model === null ? null : (
-        <span className="min-w-0 truncate text-muted-foreground">{model}</span>
-      )}
+      <span className="min-w-0 truncate text-foreground/80">{roleLabel}</span>
       <span className="ms-auto flex shrink-0 items-center gap-1.5">
         <ChildElapsed child={child} environmentId={environmentId} />
-        {child.costUsd === null ? null : (
-          <span className="text-muted-foreground tabular-nums">{formatUsd(child.costUsd)}</span>
-        )}
         {child.transcriptPath === null ? null : <CopyPathButton path={child.transcriptPath} />}
       </span>
     </>
@@ -236,7 +227,7 @@ function RunProgressCard({ card, environmentId }: PluginCardRendererProps<"dispa
             {gt({ context: "noun, one agent run of a plan part" })`Run`}
           </span>
           <span className="min-w-0 truncate font-normal text-muted-foreground">
-            {data.part} · {gt`wave ${{ wave: data.wave }}`}
+            {runTarget(data, messages)}
           </span>
           <span className="shrink-0 font-normal text-muted-foreground">
             {runSummary(data, messages)}
@@ -254,7 +245,7 @@ function RunProgressCard({ card, environmentId }: PluginCardRendererProps<"dispa
           <Fragment key={phase.id}>
             <PluginCardStep
               state={phase.state}
-              label={phase.name}
+              label={taskName(phase, messages)}
               trailing={runStepTrailing(phase, messages)}
             />
             <PhaseChildren

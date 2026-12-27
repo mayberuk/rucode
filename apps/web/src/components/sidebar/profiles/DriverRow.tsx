@@ -93,7 +93,7 @@ function DriverRow({
       words = gt`Draft · idle ${{ duration: formatDuration(nowMs - fact.sinceMs, m) }}`;
       break;
     case "parts":
-      words = gt`${{ merged: fact.merged }} of ${{ total: fact.total }} parts merged`;
+      words = gt`${{ merged: fact.merged }} of ${{ total: fact.total }} branches merged`;
       break;
     case "blocker":
       words = fact.waitingOn.label;

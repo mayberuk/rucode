@@ -9,6 +9,7 @@ import {
   phaseStatus,
   phasesByWave,
   planSummary,
+  taskName,
   tierLabel,
 } from "./dispatchCards.logic";
 import { CardStatusLabel } from "./shared/CardStatusLabel";
@@ -37,12 +38,14 @@ export function DispatchPlanCard({ card, threadRef }: PluginCardRendererProps<"d
         {phasesByWave(data.phases).map((group) => (
           <div key={group.wave}>
             <h4 className="mb-1 text-xs font-medium text-muted-foreground">
-              {gt`Wave ${{ wave: group.wave }}`}
+              {gt`Step ${{ step: group.wave }}`}
             </h4>
             <ul>
               {withUniqueKeys(group.phases, (phase) => phase.id).map(({ key, item: phase }) => (
                 <li key={key} className="flex items-center gap-2 py-1 text-sm">
-                  <span className="min-w-0 truncate text-foreground/85">{phase.name}</span>
+                  <span className="min-w-0 truncate text-foreground/85">
+                    {taskName(phase, messages)}
+                  </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {tierLabel(phase.tier)}
                   </span>

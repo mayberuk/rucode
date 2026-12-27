@@ -243,9 +243,9 @@ describe("decision copy", () => {
   });
 
   it("takes the context and outcome wording from the resolver", () => {
-    expect(decisionContextLabel(card.data, marked)).toBe("⟦wave 3⟧");
+    expect(decisionContextLabel(card.data, marked)).toBe("⟦step 3⟧");
     expect(decisionContextLabel({ ...card.data, initiative: "nov18" }, marked)).toBe(
-      "⟦nov18 · wave 3⟧",
+      "⟦nov18 · step 3⟧",
     );
     const resolved = { ...card.data, resolvedAt: at };
     expect(
@@ -278,7 +278,7 @@ describe("decision copy", () => {
       defaultKey: "keep",
     };
     expect(decisionLine(protectedStop, (iso) => iso, marked)).toBe(
-      "⟦Decision⟧ · ⟦wave 3⟧ · ⟦Holding off unless you approve⟧",
+      "⟦Decision⟧ · ⟦step 3⟧ · ⟦Holding off unless you approve⟧",
     );
   });
 });

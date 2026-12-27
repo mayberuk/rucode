@@ -46,17 +46,17 @@ function headlineText(
       const running =
         headline.phase === null
           ? gt`${{ part }} is running.`
-          : gt`${{ part }} is on phase ${{ index: headline.phase.index }} of ${{ total: headline.phase.total }}.`;
+          : gt`${{ part }} is on task ${{ index: headline.phase.index }} of ${{ total: headline.phase.total }}.`;
       return headline.nextPart === null
         ? running
         : gt`${{ running }} ${{ next: partTitle(board, headline.nextPart) }} is next.`;
     }
     case "waiting":
       return headline.nextPart === null
-        ? gt`Waiting for the next wave to open.`
+        ? gt`Waiting for the next stage to open.`
         : gt`Waiting to start ${{ part: partTitle(board, headline.nextPart) }}.`;
     case "done":
-      return gt`Every part is settled.`;
+      return gt`Every branch is settled.`;
   }
 }
 
@@ -90,7 +90,7 @@ export function BoardHeader({
   );
   const spend = spendValue(board.spend) ?? gt`Spend unknown`;
   const beforeSpend = [
-    waveCount > 0 ? gt`Wave ${{ current: board.currentWave }} of ${{ total: waveCount }}` : null,
+    waveCount > 0 ? gt`Stage ${{ current: board.currentWave }} of ${{ total: waveCount }}` : null,
     gt`${{ merged }} of ${{ total: board.parts.total }} merged`,
   ]
     .filter(Boolean)

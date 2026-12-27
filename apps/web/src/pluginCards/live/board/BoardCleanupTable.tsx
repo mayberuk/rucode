@@ -80,7 +80,7 @@ function ReviewRow({
       </TableCell>
       <TableCell>
         <span className="tabular-nums text-muted-foreground">
-          {gt`${{ merged: card.partsMerged }} of ${{ total: card.partsTotal }} parts merged`}
+          {gt`${{ merged: card.partsMerged }} of ${{ total: card.partsTotal }} branches merged`}
         </span>
       </TableCell>
       <TableCell>
@@ -144,7 +144,7 @@ export function BoardCleanupTable({
           <TableHead>{gt({ context: "a multi-part plan an agent runs" })`Initiative`}</TableHead>
           <TableHead>{gt`Environment`}</TableHead>
           <TableHead>{gt`Last activity`}</TableHead>
-          <TableHead>{gt`Parts`}</TableHead>
+          <TableHead>{gt`Branches`}</TableHead>
           <TableHead>{gt`Suggested`}</TableHead>
           <TableHead>
             <span className="sr-only">{gt`Actions`}</span>

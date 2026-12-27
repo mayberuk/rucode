@@ -73,7 +73,7 @@ export function AddInitiativeDialog({
       title: card.title,
       description:
         card.total === 0
-          ? gt`${{ machine: card.environmentLabel }} · No parts yet`
+          ? gt`${{ machine: card.environmentLabel }} · No branches yet`
           : gt`${{ machine: card.environmentLabel }} · ${{ merged: card.merged }} of ${{ total: card.total }} merged`,
       ...(card.activityAt === null
         ? {}

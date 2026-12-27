@@ -253,7 +253,7 @@ const labelled = (metrics: ReturnType<typeof initiativeMetrics>, label: string) 
 
 it("metrics for zero parts have no bars and the stated wording", () => {
   expect(initiativeMetrics(initiative())).toMatchObject([
-    { label: "Wave 1 of 1", value: "None", fill: null, tone: null },
+    { label: "Stage 1 of 1", value: "None", fill: null, tone: null },
     { label: "Agents", value: "0 running", fill: null, tone: null },
     { label: "Decisions", value: "None", fill: null, tone: null },
     { label: "Spend", value: "Unknown", fill: null, tone: null },
@@ -284,7 +284,7 @@ it("the wave row counts merged parts across every wave, not the current wave's s
       ],
     }),
   );
-  expect(labelled(metrics, "Wave 2 of 4")).toMatchObject({
+  expect(labelled(metrics, "Stage 2 of 4")).toMatchObject({
     value: "2 of 7 merged",
     fill: 2 / 7,
     tone: null,
@@ -301,9 +301,9 @@ it("the wave tooltip names only the buckets that have parts", () => {
       ],
     }),
   );
-  expect(labelled(metrics, "Wave 1 of 1").tooltip).toBe("1 in review · 1 in progress");
-  expect(labelled(metrics, "Wave 1 of 1").value).toBe("0 of 2 merged");
-  expect(labelled(metrics, "Wave 1 of 1").fill).toBe(0);
+  expect(labelled(metrics, "Stage 1 of 1").tooltip).toBe("1 in review · 1 in progress");
+  expect(labelled(metrics, "Stage 1 of 1").value).toBe("0 of 2 merged");
+  expect(labelled(metrics, "Stage 1 of 1").fill).toBe(0);
 });
 
 it("agents count the running list when the server sends one, and the running number otherwise", () => {
@@ -378,7 +378,7 @@ it("metrics take their copy from the resolver", () => {
   });
   expect(initiativeMetrics(busy, marked)).toMatchObject([
     {
-      label: "⟦Wave 2 of 3⟧",
+      label: "⟦Stage 2 of 3⟧",
       value: "⟦1 of 2 merged⟧",
       tooltip: "⟦1 merged⟧ · ⟦1 in progress⟧",
     },
