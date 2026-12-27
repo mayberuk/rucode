@@ -7,7 +7,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { accountEnvironment } from "./accounts";
 import { environmentPresentations } from "./presentation";
 
-/** @public The account screens read this one instance; `createAccountPoolAtoms` keeps sync state. */
+/** The account screens read this one instance; `createAccountPoolAtoms` keeps sync state. */
 export const accountPools = createAccountPoolAtoms(
   connectionAtomRuntime,
   environmentPresentations.presentationsAtom,

@@ -104,6 +104,7 @@ function Warning({
   );
 }
 
+/** @public Mounted by the account settings screen. */
 export function AddToPoolDialog({
   account,
   pool,
