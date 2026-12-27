@@ -152,6 +152,7 @@ import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 import type * as AccountSwitchingState from "../accounts/switching/AccountSwitchingState.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { PERSON_CLI_BROWSER } from "./personCliBrowser.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -1659,8 +1660,6 @@ function threadListRowsWithinBudget(
   }
   return count;
 }
-
-export const PERSON_CLI_BROWSER = "RuCode terminal CLI";
 
 export const accountChoiceActor = Effect.fn("OrchestratorMcpService.accountChoiceActor")(function* (
   scope: McpInvocationScope,
