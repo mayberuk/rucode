@@ -187,10 +187,15 @@ export function waveUnstarted({ parts }: PluginInitiativeWave): boolean {
   return parts.every(branchUnstarted);
 }
 
-/** "queued" means the run has opened the branch's stage, so nothing but the run starts it. */
+/** "queued" means the run opened the branch's stage, but a branch in an earlier stage may go first. */
 export function runStartsNext(board: PluginInitiativeBoard, partId: string): boolean {
-  const part = board.waves.flatMap(({ parts }) => parts).find(({ id }) => id === partId);
-  return part?.status === "queued" && branchUnstarted(part);
+  const parts = board.waves.flatMap(({ parts }) => parts);
+  const part = parts.find(({ id }) => id === partId);
+  return (
+    part?.status === "queued" &&
+    branchUnstarted(part) &&
+    !parts.some(({ status, wave }) => wave < part.wave && WAITING_STATUSES.has(status))
+  );
 }
 
 export function stageAwaitingApproval({ waves }: PluginInitiativeBoard): number | null {

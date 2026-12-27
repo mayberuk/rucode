@@ -1065,6 +1065,7 @@ it.each<{
     part?: Partial<PluginInitiativePart>;
     stage?: PluginInitiativeWave["stage"];
   }>;
+  closed?: boolean;
   sentence: string;
   summary: string;
   row: string;
@@ -1115,39 +1116,64 @@ it.each<{
     summary: "Stage 1 of 1 · 0 of 1 merged",
     row: "Stage 1 in the initiative · up next 0 of 1 settled",
   },
-])("promises no more than the records show for $name", async ({ stages, sentence, ...shown }) => {
-  const last = stages.at(-1)!;
-  await using screen = await render(
-    screenFor(
-      board({
-        headline: { kind: "waiting", nextPart: `part-${last.number}` },
-        currentWave: stages.length,
-        startedAt: null,
-        spend: { usd: null, state: "unknown", ceilingUsd: null },
-        parts: { settled: 0, total: stages.length },
-        waves: stages.map(({ number, part: overrides, stage }, index) =>
-          wave(
-            number,
-            "",
-            "active",
-            [
-              part(`part-${number}`, {
-                title: `Branch ${number}`,
-                wave: index + 1,
-                status: "queued",
-                ...overrides,
-              }),
-            ],
-            stage === undefined ? {} : { stage },
+  {
+    name: "a branch behind an earlier stage that is still waiting",
+    stages: [{ number: 1, part: { status: "specced" } }, { number: 2 }],
+    sentence: "Branch 2 is next.",
+    summary: "Stage 2 of 2 · 0 of 2 merged",
+    row: "Stage 2 in the initiative · up next 0 of 1 settled",
+  },
+  {
+    name: "a closed initiative with an unfinished branch",
+    stages: [{ number: 1, part: { status: "specced" } }],
+    closed: true,
+    sentence: "This initiative is closed.",
+    summary: "Stage 1 of 1 · 0 of 1 merged",
+    row: "Stage 1 in the initiative 0 of 1 settled",
+  },
+])(
+  "promises no more than the records show for $name",
+  async ({ stages, closed = false, sentence, ...shown }) => {
+    const last = stages.at(-1)!;
+    await using screen = await render(
+      screenFor(
+        board({
+          closed,
+          headline: closed
+            ? { kind: "closed" }
+            : { kind: "waiting", nextPart: `part-${last.number}` },
+          currentWave: stages.length,
+          startedAt: null,
+          spend: { usd: null, state: "unknown", ceilingUsd: null },
+          parts: { settled: 0, total: stages.length },
+          waves: stages.map(({ number, part: overrides, stage }, index) =>
+            wave(
+              number,
+              "",
+              "active",
+              [
+                part(`part-${number}`, {
+                  title: `Branch ${number}`,
+                  wave: index + 1,
+                  status: "queued",
+                  ...overrides,
+                }),
+              ],
+              stage === undefined ? {} : { stage },
+            ),
           ),
-        ),
-      }),
-    ),
-  );
-  await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(`${shown.summary} · Spend unknown`)).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: shown.row, exact: true })).toBeVisible();
-});
+        }),
+      ),
+    );
+    await expect.element(screen.getByText(sentence, { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText(`${shown.summary} · Spend unknown · updated 1m ago`))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: shown.row, exact: true }))
+      .toBeVisible();
+  },
+);
 
 it("settles loading on a ready board, then keeps rows during a failure and clears the note on recovery", async () => {
   await page.viewport(1000, 700);

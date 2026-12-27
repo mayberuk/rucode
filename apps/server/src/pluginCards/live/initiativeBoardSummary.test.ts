@@ -442,6 +442,20 @@ describe("waves", () => {
     expect(board.headline).toEqual({ kind: "waiting", nextPart: "part-b" });
   });
 
+  it("queues nothing once the initiative is closed", () => {
+    const board = buildInitiativeBoard(
+      inputs({
+        state: state({
+          parts: [ledgerPart("part-a", 1, "specced")],
+          waves: [ledgerWave(1, true, false)],
+          closed: true,
+        }),
+      }),
+    );
+
+    expect(board.waves[0]?.parts[0]?.status).toBe("specced");
+  });
+
   it("reports no waves as current wave 0 with no wave rows", () => {
     const board = buildInitiativeBoard(inputs());
 

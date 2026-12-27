@@ -10,11 +10,13 @@ import { PartRow } from "./PartRow";
 
 export function WaveGroup({
   wave,
+  closed,
   previousName,
   now,
   onOpenPart,
 }: {
   readonly wave: PluginInitiativeWave;
+  readonly closed: boolean;
   readonly previousName: string | null;
   readonly now: string;
   readonly onOpenPart: (partId: string) => void;
@@ -29,13 +31,15 @@ export function WaveGroup({
   const state =
     wave.state === "done"
       ? gt`done`
-      : wave.state === "active"
-        ? waveUnstarted(wave)
-          ? gt`up next`
-          : gt`in progress`
-        : previousName === null
-          ? gt`waiting`
-          : gt`waits on ${{ name: previousName }}`;
+      : closed
+        ? null
+        : wave.state === "active"
+          ? waveUnstarted(wave)
+            ? gt`up next`
+            : gt`in progress`
+          : previousName === null
+            ? gt`waiting`
+            : gt`waits on ${{ name: previousName }}`;
 
   return (
     <Collapsible open={open} onOpenChange={setUserOpen}>
@@ -57,7 +61,9 @@ export function WaveGroup({
         {title
           ? gt`Stage ${{ number: wave.number }} in the initiative · ${{ title }}`
           : gt`Stage ${{ number: wave.number }} in the initiative`}{" "}
-        <span className="ms-1 font-normal text-muted-foreground">{gt`· ${{ state }}`}</span>
+        {state === null ? null : (
+          <span className="ms-1 font-normal text-muted-foreground">{gt`· ${{ state }}`}</span>
+        )}
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col pt-1">
