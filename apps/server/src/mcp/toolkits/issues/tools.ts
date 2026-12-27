@@ -338,7 +338,7 @@ const ReadIssueTool = Tool.make("read_issue", {
   .annotate(Tool.OpenWorld, true);
 
 const CreateIssueTool = Tool.make("create_issue", {
-  description: "File an issue. For RuCode Notes use create_note.",
+  description: "File an issue.",
   parameters: Schema.Struct({
     ...ProjectInput,
     scope: Schema.optional(
@@ -362,7 +362,7 @@ const CreateIssueTool = Tool.make("create_issue", {
 
 const CreateNoteTool = Tool.make("create_note", {
   description:
-    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. Repeats are handled. If the named machine fails, say so; don\'t save it elsewhere.',
+    'Save a RuCode Note: an idea, finding or follow-up. For "note that" or "flag this", pass their words unchanged as said; title and body are dropped. If the named machine fails, say so; don\'t save it elsewhere.',
   parameters: Schema.Struct({
     ...EnvironmentInput,
     ...ProjectInput,
@@ -418,7 +418,7 @@ const ListNotesTool = Tool.make("list_notes", {
 
 const CommentOnIssueTool = Tool.make("comment_on_issue", {
   description:
-    "Post a comment. On Jira Service Management it is internal, unseen by the customer, unless audience is public. Never resend a refused internal note as public.",
+    "Post a comment. On Jira Service Management it is internal unless audience is public. Never resend a refused internal note as public.",
   parameters: Schema.Struct({
     ...EnvironmentInput,
     ...IssueTargetInput.fields,
@@ -462,7 +462,7 @@ const SetIssueStateTool = Tool.make("set_issue_state", {
   .annotate(Tool.OpenWorld, true);
 
 const LinkIssueTool = Tool.make("link_issue", {
-  description: "Link an issue to a thread, shown beside it. Link every issue you work on or file.",
+  description: "Link an issue to a thread. Link every issue you work on or file.",
   parameters: Schema.Struct({ ...IssueTargetInput.fields, ...ThreadTargetInput.fields }),
   success: LinkIssueResult,
   failure: IssueToolError,
