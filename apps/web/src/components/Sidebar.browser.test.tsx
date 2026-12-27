@@ -146,6 +146,7 @@ const inbox = vi.hoisted(() => {
     questions: [],
     loading: [],
     problems: [],
+    current: [],
   };
   return { empty, view: empty, failed: false, incomplete: false, skeleton: false };
 });

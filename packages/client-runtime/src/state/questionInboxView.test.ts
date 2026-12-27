@@ -167,6 +167,7 @@ describe("combineQuestionInboxes", () => {
       overnightCount: 0,
       problems: [],
       loading: [],
+      current: [home, work],
     });
   });
 
@@ -204,6 +205,20 @@ describe("combineQuestionInboxes", () => {
 
     expect(combined.loading).toStrictEqual([home]);
     expect(combined.problems).toStrictEqual([]);
+  });
+
+  it("lists an environment whose subscription failed as a problem, whatever it sent before", () => {
+    const asOf = "2026-12-26T08:30:00.000Z";
+    const combined = combineQuestionInboxes([
+      { environmentId: home, state: state({ asOf }), failed: true },
+      { environmentId: work, state: null, failed: true },
+    ]);
+
+    expect(combined.problems).toStrictEqual([
+      { environmentId: home, status: "failed", asOf },
+      { environmentId: work, status: "failed", asOf: null },
+    ]);
+    expect(combined.loading).toStrictEqual([]);
   });
 
   it("counts questions past the listed ones but not those with a pending answer", () => {
@@ -313,12 +328,12 @@ describe("chatsNotListed", () => {
   const shown = (
     asks: ReadonlyArray<ThreadAsk>,
     list: Partial<QuestionInboxState>,
-    { environmentId = home, id = "thread-1" } = {},
+    { environmentId = home, id = "thread-1", failed = false } = {},
   ) =>
     chatsNotListed(
       [{ thread: { environmentId, id: ThreadId.make(id) }, asks }],
       combineQuestionInboxes([
-        { environmentId: home, state: state(list) },
+        { environmentId: home, state: state(list), failed },
         { environmentId: work, state: null },
       ]),
     ).map(({ ask }) => [ask.kind, ask.text, ask.more]);
@@ -356,6 +371,12 @@ describe("chatsNotListed", () => {
     expect(shown(decision, {})).toEqual([]);
     expect(shown(decision, {}, { environmentId: work })).toHaveLength(1);
     expect(shown(decision, { status: "failed", questions: [listed("a")] })).toHaveLength(1);
+    expect(shown(decision, {}, { failed: true })).toHaveLength(1);
+    expect(
+      shown([asking("a"), ...decision], { questions: [listed("a")] }, { failed: true }),
+    ).toEqual([["decision", null, 0]]);
+    const disconnected = EnvironmentId.make("environment-gone");
+    expect(shown(decision, {}, { environmentId: disconnected })).toHaveLength(1);
   });
 });
 

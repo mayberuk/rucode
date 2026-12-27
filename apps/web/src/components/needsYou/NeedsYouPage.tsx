@@ -175,7 +175,7 @@ function Problems({ inbox, dispatch }: { inbox: Inbox; dispatch: boolean }) {
       text: gt`Update RuCode on ${{ name: inbox.name(environmentId) }} to see its questions`,
       retry: false,
     })),
-    ...(dispatch ? inbox.problems : []).map(({ environmentId, status, asOf }) => {
+    ...(dispatch ? inbox.view.problems : []).map(({ environmentId, status, asOf }) => {
       const name = inbox.name(environmentId);
       if (status === "dp-missing") {
         return { environmentId, text: gt`dispatch is not installed on ${{ name }}`, retry: false };

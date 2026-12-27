@@ -30,7 +30,11 @@ const inboxAtom = Atom.family((key: string) =>
       };
     });
     const combined = combineQuestionInboxes(
-      reads.map(({ environmentId, state }) => ({ environmentId, state: state ?? null })),
+      reads.map(({ environmentId, state, failed }) => ({
+        environmentId,
+        state: state ?? null,
+        failed: failed && state !== null,
+      })),
     );
     // An older server keeps the questions whose time ran out apart. They still need an answer.
     const view = {
@@ -40,25 +44,13 @@ const inboxAtom = Atom.family((key: string) =>
     };
     // A null list is a server without the call; no list at all is still loading.
     const outdated = reads.filter((read) => read.state === null);
-    const unread = reads.filter(
-      (read) => read.failed && read.state !== null && (read.state?.status ?? "ok") === "ok",
-    );
-    const problems = [
-      ...view.problems,
-      ...unread.map(({ environmentId, state }) => ({
-        environmentId,
-        status: "failed" as const,
-        asOf: state?.asOf ?? null,
-      })),
-    ];
-    const failed = problems.some(({ status }) => status === "failed");
+    const failed = view.problems.some(({ status }) => status === "failed");
     const loading = reads
       .filter((read) => read.state === undefined && !read.failed)
       .map((read) => read.environmentId);
     return {
       view,
       outdated: outdated.map((read) => read.environmentId),
-      problems,
       loading,
       /** A list is missing, so more may wait than is counted. */
       incomplete: loading.length > 0 || failed,

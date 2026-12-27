@@ -40,6 +40,8 @@ export interface CombinedQuestionInbox {
     readonly asOf: string | null;
   }>;
   readonly loading: ReadonlyArray<EnvironmentId>;
+  /** The environments whose list is up to date. */
+  readonly current: ReadonlyArray<EnvironmentId>;
 }
 
 const newestFirst = <A>(items: ReadonlyArray<A>, at: (item: A) => string): Array<A> =>
@@ -69,12 +71,13 @@ function byWork(steps: ReadonlyArray<InEnvironment<QuestionInboxItem>>): Readonl
 
 /**
  * One list over every connected environment; a null `state` has sent nothing yet. An environment
- * with a problem still contributes the lists it last read.
+ * with a problem still contributes the lists it last read, also when its subscription `failed`.
  */
 export function combineQuestionInboxes(
   environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly state: QuestionInboxState | null;
+    readonly failed?: boolean;
   }>,
 ): CombinedQuestionInbox {
   const sent = environments.flatMap(({ environmentId, state }) =>
@@ -115,11 +118,18 @@ export function combineQuestionInboxes(
       questions.filter((item) => item.pending !== null).length,
     readyCount: open.filter((item) => item.source !== "night").length,
     overnightCount: open.filter((item) => item.source === "night").length,
-    problems: sent.flatMap(({ environmentId, state }) =>
-      state.status === "ok" ? [] : [{ environmentId, status: state.status, asOf: state.asOf }],
+    problems: environments.flatMap(({ environmentId, state, failed = false }) => {
+      const status = state?.status ?? "ok";
+      if (status === "ok" && !failed) return [];
+      return [
+        { environmentId, status: status === "ok" ? "failed" : status, asOf: state?.asOf ?? null },
+      ];
+    }),
+    loading: environments.flatMap(({ environmentId, state, failed = false }) =>
+      state === null && !failed ? [environmentId] : [],
     ),
-    loading: environments.flatMap(({ environmentId, state }) =>
-      state === null ? [environmentId] : [],
+    current: environments.flatMap(({ environmentId, state, failed = false }) =>
+      state?.status === "ok" && !failed ? [environmentId] : [],
     ),
   };
 }
@@ -165,10 +175,6 @@ export function chatsNotListed<
     readonly asks: ReadonlyArray<ThreadAsk>;
   },
 >(chats: ReadonlyArray<Chat>, inbox: CombinedQuestionInbox) {
-  const unread = new Set([
-    ...inbox.loading,
-    ...inbox.problems.map(({ environmentId }) => environmentId),
-  ]);
   return chats.flatMap((chat) => {
     const { thread } = chat;
     const listedKeys = new Set(
@@ -184,7 +190,9 @@ export function chatsNotListed<
     const ask = chat.asks.flatMap((candidate) => {
       if (candidate.kind === "possible-question") return [];
       // dispatch lists its decisions as questions wherever its list can be read.
-      if (candidate.kind === "decision") return unread.has(thread.environmentId) ? [candidate] : [];
+      if (candidate.kind === "decision") {
+        return inbox.current.includes(thread.environmentId) ? [] : [candidate];
+      }
       return withoutListed(candidate, listedKeys) ?? [];
     })[0];
     return ask === undefined ? [] : [{ ...chat, ask }];

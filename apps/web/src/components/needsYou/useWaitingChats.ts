@@ -49,6 +49,7 @@ export function useWaitingChats(view: InboxView) {
     // The page may list the question or the decision already, and the chat can wait for more.
     const behind = [
       ...(waitsOnUser(thread) ? ["action" as const] : []),
+      ...(decisionThreadKeys.has(key) ? ["decision" as const] : []),
       resolveSidebarRowStatus({
         ...seen,
         hasPendingUserInput: false,

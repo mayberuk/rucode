@@ -349,6 +349,7 @@ const make = Effect.gen(function* () {
   const goesOn = Effect.fnUntraced(function* (
     { threadId, settled }: ReadyToTryItem,
     chiefThreadId: ThreadId | null,
+    asking: ReadonlySet<ThreadId>,
   ) {
     const shell = yield* projections.getThreadShell(threadId);
     const tasks = shell?.pendingBackgroundTasks ?? [];
@@ -360,7 +361,7 @@ const make = Effect.gen(function* () {
       return true;
     }
     if (settled || shell?.status === "failed") return false;
-    if ((shell?.pendingRuntimeRequest ?? null) !== null) return true;
+    if ((shell?.pendingRuntimeRequest ?? null) !== null || asking.has(threadId)) return true;
     if (threadId === chiefThreadId || threadId === (yield* registry.coordinatorThreadId)) {
       return true;
     }
@@ -434,9 +435,13 @@ const make = Effect.gen(function* () {
     laidProgress = new Map([...laidProgress, ...(yield* answers.progress)]);
     const progress = laidProgress;
     const { shown, older } = yield* splitReady;
+    const asking = new Set([
+      ...forPerson.flatMap(placesOf),
+      ...cards.flatMap(({ threadId }) => threadId ?? []),
+    ]);
     const ready = yield* Effect.filter(yield* readyItems(shown), (item) =>
       item.source === "night"
-        ? Effect.map(goesOn(item, chiefThreadId), (goes) => !goes)
+        ? Effect.map(goesOn(item, chiefThreadId, asking), (goes) => !goes)
         : Effect.succeed(true),
     );
 

@@ -1353,8 +1353,22 @@ it.effect("leaves out a night's finish of a chat that goes on by itself or asks 
     const done = id("done");
     const settled = id("settled");
     const asks = id("asks");
-    const threads = [own, chief, coordinator, testing, noStage, done, settled, asks];
+    const listedNow = id("listed-now");
+    const listedLater = id("listed-later");
+    const carded = id("carded");
+    const asked = [listedNow, listedLater, carded];
+    const threads = [own, chief, coordinator, testing, noStage, done, settled, asks].concat(asked);
     const h = yield* harness({
+      questions: [
+        question(Q1, { places: [listedNow, settled] }),
+        question(Q2, {
+          question: "Judge the paper kite",
+          places: [listedLater],
+          later: true,
+          waitsFor: "The first build",
+        }),
+      ],
+      cards: [card("call_carded", { threadId: carded })],
       threads: threads.map((thread) =>
         appThread(thread, {
           ...(thread === settled ? { settledOverride: "settled" as const } : {}),
@@ -1379,6 +1393,7 @@ it.effect("leaves out a night's finish of a chat that goes on by itself or asks 
       [own, "night"],
       [done, "night"],
       [settled, "night"],
+      [listedLater, "night"],
     ]);
 
     yield* h.putRun(own, "running");
@@ -1388,6 +1403,7 @@ it.effect("leaves out a night's finish of a chat that goes on by itself or asks 
       [chief, "night"],
       [done, "night"],
       [settled, "night"],
+      [listedLater, "night"],
     ]);
   }),
 );
