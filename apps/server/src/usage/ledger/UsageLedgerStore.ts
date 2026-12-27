@@ -339,6 +339,7 @@ const MidTurnWait = Schema.Struct({
 });
 const waitJson = Schema.fromJsonString(Schema.toCodecJson(MidTurnWait));
 const encodeWait = Schema.encodeEffect(waitJson);
+const encodeWindowIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeWait = Schema.decodeEffect(waitJson);
 
 // With one max(), SQLite takes rowid and used_percent from the same last pre-reset sample.
@@ -883,11 +884,11 @@ const make = Effect.gen(function* () {
       sql.withTransaction(
         Effect.gen(function* () {
           yield* dropExpired(sql, yield* DateTime.now);
-          const ids = windows.windowIds;
+          const ids = yield* encodeWindowIds(windows.windowIds);
           yield* sql`DELETE FROM meta WHERE key GLOB 'confirmedLimit:*'
             AND json_extract(value,'$.accountKey') = ${accountKey}
             AND ((json_extract(value,'$.windowId') IS NULL AND ${windows.unnamed ? 1 : 0}=1)
-              OR json_extract(value,'$.windowId') IN (SELECT value FROM json_each(${JSON.stringify(ids)})))`;
+              OR json_extract(value,'$.windowId') IN (SELECT value FROM json_each(${ids})))`;
         }),
       ),
     );
