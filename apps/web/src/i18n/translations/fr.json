@@ -4691,6 +4691,8 @@
   "8ed85ebab1f67be1": "Impossible de désactiver le mode plan.",
   "d2fc7f216d9cea79": "Mode plan",
   "271e17a1d7f9d0f5": "La connexion a été interrompue avant la confirmation de la réponse.",
+  "8d625c045c36444b": "Réponse enregistrée, mais nous n'avons pas pu confirmer que ce chat l'a reçue",
+  "80c7a91cf6e8ae08": "Si elle n'apparaît pas ici, envoyez un message pour que l'agent continue.",
   "c839a808fdd4ac49": ["En attente jusqu’à ", ["time"], " sauf si vous approuvez"],
   "ef3d76ebf72441cb": [["option"], " sera retenu à ", ["time"]],
   "05ddde84ab1a664a": ["L’option par défaut ", ["option"], " est en retard ; rien ne l’a appliquée"],

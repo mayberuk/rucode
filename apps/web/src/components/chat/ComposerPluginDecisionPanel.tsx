@@ -3,8 +3,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { DispatchDecisionCard, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  PluginCardError,
+  type DispatchDecisionCard,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useState } from "react";
 
@@ -29,6 +34,8 @@ import { formatShortTimestamp } from "~/timestampFormat";
 import { CommandBlock } from "../CommandBlock";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { toastManager } from "../ui/toast";
+import { stackedThreadToast } from "../ui/toastHelpers";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerOptionRow } from "./ComposerOptionRow";
@@ -40,6 +47,11 @@ const answerAttemptAtom = Atom.family((_key: string) =>
 );
 
 const UNCONFIRMED_ANSWER = msg("The connection dropped before the answer was confirmed.");
+const isPluginCardError = Schema.is(PluginCardError);
+const UNCONFIRMED_SEND_TITLE = msg("Answer recorded, but we could not confirm this chat got it");
+const UNCONFIRMED_SEND_NEXT = msg(
+  "If it does not show here, send a message so the agent carries on.",
+);
 // Older servers can emit an identical failure after the 30-second recording window.
 const REUSED_RETRY_WAIT_MS = 31_000;
 
@@ -134,15 +146,25 @@ export const ComposerPluginDecisionPanel = memo(function ComposerPluginDecisionP
       return;
     }
     const error = isAtomCommandInterrupted(result) ? null : squashAtomCommandFailure(result);
-    setAttempt({
-      status: "failed",
-      optionKey,
-      cardAtSend: decision,
-      message:
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : messages(UNCONFIRMED_ANSWER),
-    });
+    let message =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message
+        : messages(UNCONFIRMED_ANSWER);
+    if (isPluginCardError(error) && error.reason === "message-refused") {
+      // The reason's shared prefix says the message was not queued, which may be false here.
+      message = error.detail ?? messages(UNCONFIRMED_SEND_NEXT);
+      // The recorded answer closes the card, and this panel with it, so only a toast outlives it.
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: messages(UNCONFIRMED_SEND_TITLE),
+          description: messages(UNCONFIRMED_SEND_NEXT),
+          timeout: 0,
+          data: { threadRef },
+        }),
+      );
+    }
+    setAttempt({ status: "failed", optionKey, cardAtSend: decision, message });
   };
 
   const progressStatus = data.answer?.status;

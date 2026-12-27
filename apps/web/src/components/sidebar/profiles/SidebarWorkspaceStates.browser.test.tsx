@@ -49,7 +49,7 @@ await installFakeDriver();
 // The route loads ChatView lazily; importing it here keeps its first load out of the timeout.
 await import("~/components/ChatView");
 const { coordinatorSnapshotAtomFamily } = await import("~/rpc/coordinator");
-const { openApp } = await import("../../../../test/openApp");
+const { finishTestAfter, openApp } = await import("../../../../test/openApp");
 const { coordinatorRowsAtom } = await import("./useWorkspaceArrangement");
 const { environmentCatalog } = await import("~/connection/catalog");
 const { __setClientSettingsForTests, getClientSettings } = await import("~/hooks/useSettings");
@@ -377,6 +377,7 @@ async function openScene(
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
+  finishTestAfter(stack);
   stack.defer(() => {
     vi.useRealTimers();
   });

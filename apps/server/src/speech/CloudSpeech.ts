@@ -232,6 +232,8 @@ function elevenLabsAudioBody(audio: File, language: string, options: SpeechTrans
     form.append("keyterms", term);
   }
   form.set("tag_audio_events", "false");
+  // Drops fillers and false starts, which could take a spoken correction cue with them.
+  form.set("no_verbatim", String(options.speechRemoveFillerWords && !options.speechCorrectionWord));
   form.set("file", audio);
   return HttpClientRequest.bodyFormData(form);
 }

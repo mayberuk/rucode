@@ -652,7 +652,7 @@ it.effect(
           const error = yield* answer.pipe(Effect.flip);
           expect(error).toMatchObject({ reason: "unavailable", detail: message });
           expect((yield* Ref.get(record)).state).toBe("open");
-          expect(yield* Queue.clear(progress)).toEqual(["posting", null]);
+          expect(yield* Queue.size(progress)).toBe(0);
           expect(yield* Queue.size(recordings)).toBe(0);
         }
         expect((yield* threads.getThreadRecords(targetId, ["messages"])).messages).toEqual([]);
@@ -663,21 +663,8 @@ it.effect(
         expect(messages.map(({ text }) => text)).toEqual([
           "Decision build: Retry the build (retry)",
         ]);
-        yield* fs.writeFileString(
-          transcriptPath,
-          `${JSON.stringify({
-            type: "user",
-            uuid: "u-retry",
-            sessionId: "claude-session",
-            timestamp: "2026-11-21T10:05:00Z",
-            message: {
-              role: "user",
-              content: [{ type: "text", text: "Decision build: Retry the build (retry)" }],
-            },
-          })}\n`,
-        );
         const recording = yield* Queue.take(recordings);
-        expect(recording.args).toContain(`${transcriptPath}:u-retry`);
+        expect(recording.args).toContain("--operator=rucode");
         expect((yield* Ref.get(record)).state).toBe("answered");
       }),
     ),

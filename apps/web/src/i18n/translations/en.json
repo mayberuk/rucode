@@ -4176,6 +4176,8 @@
   "8ed85ebab1f67be1": "Could not turn off Plan mode.",
   "d2fc7f216d9cea79": "Plan mode",
   "271e17a1d7f9d0f5": "The connection dropped before the answer was confirmed.",
+  "8d625c045c36444b": "Answer recorded, but we could not confirm this chat got it",
+  "80c7a91cf6e8ae08": "If it does not show here, send a message so the agent carries on.",
   "c839a808fdd4ac49": ["Holding off at ", ["time"], " unless you approve"],
   "ef3d76ebf72441cb": ["Going with ", ["option"], " at ", ["time"]],
   "05ddde84ab1a664a": ["Default ", ["option"], " is overdue; nothing applied it"],
