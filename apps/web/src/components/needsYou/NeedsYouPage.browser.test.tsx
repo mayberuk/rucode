@@ -582,6 +582,18 @@ describe("a question row", () => {
     await expect.element(button("Merge it")).toBeEnabled();
   });
 
+  it("names the work of steps written for agents, never the notes themselves", async () => {
+    const note = (id: string) =>
+      question(id, { question: "purge-old waits: merge", agentNotes: true, initiative: "Kites" });
+    await using _app = await openPage(
+      inbox({ questions: [question("q1")], later: [note("q8"), note("q9")] }),
+    );
+    await userEvent.click(button("For later"));
+    await expect.element(text("2 steps, nothing to do yet")).toBeVisible();
+    await expect.element(text("Kites")).toBeVisible();
+    expect(pageRoot().textContent).not.toContain("purge-old");
+  });
+
   it("stands in another card without its source or number keys", async () => {
     await using _app = await openPage(inbox());
     await using screen = await render(
@@ -590,7 +602,7 @@ describe("a question row", () => {
     await expect.element(screen.getByText("Should we merge q1?")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Merge it" })).toBeEnabled();
     expect(screen.container.textContent).not.toContain("Asked in");
-    expect(screen.container.querySelector("kbd")).toBeNull();
+    expect(screen.container.querySelector("[data-digit]")).toBeNull();
   });
 
   it("wraps a 600 character question at 390 pixels, keeping its line breaks", async () => {

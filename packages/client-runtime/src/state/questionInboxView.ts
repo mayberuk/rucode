@@ -12,10 +12,19 @@ import type { ThreadAsk } from "./sidebarProfiles/attention.ts";
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 
+/** Steps for later that have no wording for a person, counted by the work they belong to. */
+export interface LaterWork {
+  readonly environmentId: EnvironmentId;
+  readonly initiative: string | null;
+  readonly threads: QuestionInboxItem["threads"];
+  readonly count: number;
+}
+
 export interface CombinedQuestionInbox {
   readonly questions: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
   readonly parked: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
   readonly later: ReadonlyArray<InEnvironment<QuestionInboxItem>>;
+  readonly laterWork: ReadonlyArray<LaterWork>;
   readonly ready: ReadonlyArray<InEnvironment<ReadyToTryItem>>;
   readonly notCounted: QuestionInboxState["notCounted"];
   readonly olderTotal: number;
@@ -39,6 +48,21 @@ const byReached = <A extends QuestionInboxItem>(items: ReadonlyArray<A>): Array<
     (left, right) => Number(left.parkedAt !== null) - Number(right.parkedAt !== null),
   );
 
+function byWork(steps: ReadonlyArray<InEnvironment<QuestionInboxItem>>): ReadonlyArray<LaterWork> {
+  const works = new Map<string, LaterWork>();
+  for (const { environmentId, initiative, threads } of steps) {
+    const key = JSON.stringify([environmentId, initiative ?? threads[0]?.threadId]);
+    const work = works.get(key);
+    works.set(key, {
+      environmentId,
+      initiative,
+      threads: work?.threads.length ? work.threads : threads,
+      count: (work?.count ?? 0) + 1,
+    });
+  }
+  return [...works.values()];
+}
+
 /**
  * One list over every connected environment; a null `state` has sent nothing yet. An environment
  * with a problem still contributes the lists it last read.
@@ -60,6 +84,7 @@ export function combineQuestionInboxes(
     sent.reduce((total, { state }) => total + pick(state), 0);
 
   const questions = byReached(join((state) => state.questions));
+  const later = byReached(join((state) => state.later ?? []));
   const ready = newestFirst(
     join((state) => state.ready),
     (item) => item.reportedAt,
@@ -71,7 +96,8 @@ export function combineQuestionInboxes(
   return {
     questions,
     parked: byReached(join((state) => state.parked)),
-    later: byReached(join((state) => state.later ?? [])),
+    later: later.filter((item) => item.agentNotes !== true),
+    laterWork: byWork(later.filter((item) => item.agentNotes === true)),
     ready,
     notCounted: {
       coordinator: sum((state) => state.notCounted.coordinator),

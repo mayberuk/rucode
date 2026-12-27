@@ -9,7 +9,6 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { CommandBlock } from "~/components/CommandBlock";
 import { openNoteSource } from "~/components/notes/openNoteSource";
 import { Button, InlineButton } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
@@ -88,9 +87,13 @@ function Answers(props: { question: InboxQuestion; answer: QuestionAnswer; digit
               {answer.busy && pressed === option.key ? (
                 <Spinner className="size-4 shrink-0" />
               ) : props.digits ? (
-                <Kbd aria-hidden className="shrink-0 pointer-coarse:hidden">
+                <span
+                  aria-hidden
+                  data-digit
+                  className="shrink-0 font-normal text-xs tabular-nums pointer-coarse:hidden"
+                >
                   {index + 1}
-                </Kbd>
+                </span>
               ) : null}
             </Button>
           </li>

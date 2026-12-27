@@ -7347,6 +7347,7 @@
   "c437138069a08cb9": "Dieses Bild ist zu groß oder hat keine verwendbaren Abmessungen. Speichere es stattdessen.",
   "4f4ef19ac038646d": "Bilder können in diesem Browser nicht kopiert werden.",
   "d884ad0270324bcf": "Das Bild konnte nicht in PNG umgewandelt werden.",
+  "9a7326d3f3df287d": [["count", "plural", { "one": [["count"], " Schritt, noch nichts zu tun"], "other": [["count"], " Schritte, noch nichts zu tun"] }]],
   "49907284853c4fab": "Älter",
   "515c5861d39582e7": "Ältere Einträge werden geladen",
   "c8214586ba1c43d9": "Ältere Einträge konnten nicht gelesen werden",

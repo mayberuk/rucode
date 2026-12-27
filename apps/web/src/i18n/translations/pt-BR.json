@@ -7123,6 +7123,7 @@
   "c437138069a08cb9": "Esta imagem é grande demais ou não tem dimensões utilizáveis. Tente salvá-la.",
   "4f4ef19ac038646d": "Não é possível copiar imagens neste navegador.",
   "d884ad0270324bcf": "Não foi possível converter a imagem para PNG.",
+  "9a7326d3f3df287d": [["count", "plural", { "one": [["count"], " etapa, nada a fazer ainda"], "many": [["count"], " de etapas, nada a fazer ainda"], "other": [["count"], " etapas, nada a fazer ainda"] }]],
   "49907284853c4fab": "Mais antigas",
   "515c5861d39582e7": "Carregando entradas mais antigas",
   "c8214586ba1c43d9": "Não foi possível ler as entradas mais antigas",

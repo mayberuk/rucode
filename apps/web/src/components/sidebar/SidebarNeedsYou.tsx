@@ -24,9 +24,9 @@ export function SidebarNeedsYou() {
           render={<Link to="/needs-you" />}
         >
           <CircleHelpIcon aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{gt`Needs you`}</span>
+          <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{gt`Needs you`}</span>
           {waiting > 0 ? (
-            <span className="shrink-0 text-warning-foreground text-xs tabular-nums">{waiting}</span>
+            <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">{waiting}</span>
           ) : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -38,8 +38,12 @@ export function SidebarNeedsYou() {
             render={<Link to="/needs-you" hash="ready-to-try" />}
           >
             <CircleCheckIcon aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{gt`Ready to try`}</span>
-            <span className="shrink-0 text-xs tabular-nums">{view.readyCount}</span>
+            <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
+              {gt`Ready to try`}
+            </span>
+            <span className="shrink-0 text-sidebar-foreground text-xs tabular-nums">
+              {view.readyCount}
+            </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : null}

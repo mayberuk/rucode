@@ -30,8 +30,11 @@ Each question says what happens if you leave it. A question whose time ran out s
 your answer still does.
 
 **For later** at the end of the page holds steps that are planned but not due. They are not counted.
-A step moves up by itself when it becomes due. One recorded by an older dispatch can't tell when it
-is due, so look there when you finish a piece of work. **Answer it early** shows its answers.
+A step moves up by itself when it becomes due. **Answer it early** shows its answers.
+
+Steps recorded by an older dispatch are not written for you to read, so the page shows only the work
+they belong to and leads to its chat. They can't tell when they are due, so look there when you
+finish a piece of work.
 
 ## Answer
 

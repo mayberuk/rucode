@@ -21,7 +21,7 @@ import { questionInboxEnvironment } from "~/state/questionInbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
-import { ChatRow } from "./ChatRow";
+import { ChatRow, LaterWorkRow } from "./ChatRow";
 import { QuestionRow } from "./QuestionRow";
 import { ReadyRow } from "./ReadyRow";
 import { type InboxQuestion, type InboxReadyItem, useQuestionInbox } from "./useQuestionInbox";
@@ -423,11 +423,23 @@ export function NeedsYouPage() {
               ) : null}
             </section>
           ) : null}
-          {view.later.length > 0 ? (
+          {view.later.length + view.laterWork.length > 0 ? (
             <div className="pt-8">
               <Fold label={gt`For later`}>
                 <ul>
                   <Questions inbox={inbox} opener={opener} items={view.later} laterIn={projectOf} />
+                  {view.laterWork.map((work) => (
+                    <li
+                      key={`${work.environmentId}:${work.initiative ?? work.threads[0]?.threadId}`}
+                    >
+                      <LaterWorkRow
+                        work={work}
+                        projectTitle={
+                          projectOf(work.environmentId, work.threads[0]?.threadId)?.title ?? null
+                        }
+                      />
+                    </li>
+                  ))}
                 </ul>
               </Fold>
             </div>

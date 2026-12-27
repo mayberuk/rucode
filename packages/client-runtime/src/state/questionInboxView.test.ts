@@ -153,6 +153,7 @@ describe("combineQuestionInboxes", () => {
         { ...parkedOld, environmentId: home },
       ],
       later: [],
+      laterWork: [],
       ready: [
         { ...readyNew, environmentId: work },
         { ...readyOld, environmentId: home },

@@ -41,6 +41,8 @@ export const QuestionInboxItem = Schema.Struct({
   fallback: Schema.optionalKey(Schema.Struct({ label: AnswerLabel, at: IsoDateTime })),
   /** What has to happen before a step for later can be done. */
   waitsFor: Schema.optionalKey(Fact),
+  /** An older dispatch wrote this step for agents, so show only which work it belongs to. */
+  agentNotes: Schema.optionalKey(Schema.Boolean),
   protected: Schema.Boolean,
   estimateUsd: Schema.NullOr(Schema.Finite),
   raisedAt: IsoDateTime,

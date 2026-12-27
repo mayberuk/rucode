@@ -6657,6 +6657,7 @@
   "c437138069a08cb9": "This image is too large or has no usable dimensions. Try saving it instead.",
   "4f4ef19ac038646d": "Image copying is unavailable in this browser.",
   "d884ad0270324bcf": "The image could not be converted to PNG.",
+  "9a7326d3f3df287d": [["count", "plural", { "one": [["count"], " step, nothing to do yet"], "other": [["count"], " steps, nothing to do yet"] }]],
   "49907284853c4fab": "Older",
   "515c5861d39582e7": "Loading older entries",
   "c8214586ba1c43d9": "Couldn't read the older entries",

@@ -191,6 +191,7 @@ const questionItem = (
         }),
     ...(fallback === null ? {} : { fallback: { label: labelOf(fallback.key), at: fallback.at } }),
     ...(question.waitsFor === null ? {} : { waitsFor: fact(question.waitsFor) }),
+    ...(plain.agentNotes ? { agentNotes: true } : {}),
     options: plain.options
       .filter((option) => isOptionKey(option.key))
       .slice(0, OPTIONS_MAX)

@@ -534,7 +534,11 @@ it.effect.each([
   {
     name: "a step for the end of the work",
     record: { question: stepText("the merge, not this part"), options: stepAnswers },
-    later: { question: "Judge the paper kite on a phone", options: plainAnswers },
+    later: {
+      question: "Judge the paper kite on a phone",
+      options: plainAnswers,
+      agentNotes: true,
+    },
   },
   {
     name: "a step nothing waits for, whose time ran out",
@@ -543,7 +547,7 @@ it.effect.each([
       options: stepAnswers,
       parkedAt: after(MINUTE),
     },
-    later: { question: "Judge the paper kite on a phone" },
+    later: { question: "Judge the paper kite on a phone", agentNotes: true },
   },
   {
     name: "a question with Markdown in it",
@@ -559,6 +563,7 @@ it.effect.each([
     later: {
       question: "Try it by hand: open the kite page",
       why: "This shows whether it works: it loads.",
+      agentNotes: true,
     },
   },
   {
@@ -608,6 +613,7 @@ it.effect.each([
     const [item] = [...state.questions, ...(state.later ?? [])];
     expect(item).toMatchObject(now ?? later);
     expect(item?.open).toEqual(now?.open);
+    expect(item?.agentNotes).toBe(later?.agentNotes);
   }),
 );
 

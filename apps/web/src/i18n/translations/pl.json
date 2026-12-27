@@ -7724,6 +7724,7 @@
   "c437138069a08cb9": "Ten obraz jest zbyt duży lub nie ma użytecznych wymiarów. Spróbuj go zapisać.",
   "4f4ef19ac038646d": "Kopiowanie obrazów jest niedostępne w tej przeglądarce.",
   "d884ad0270324bcf": "Nie udało się przekonwertować obrazu na PNG.",
+  "9a7326d3f3df287d": [["count", "plural", { "one": [["count"], " krok, na razie nic do zrobienia"], "few": [["count"], " kroki, na razie nic do zrobienia"], "many": [["count"], " kroków, na razie nic do zrobienia"], "other": [["count"], " kroku, na razie nic do zrobienia"] }]],
   "49907284853c4fab": "Starsze",
   "515c5861d39582e7": "Wczytywanie starszych wpisów",
   "c8214586ba1c43d9": "Nie udało się odczytać starszych wpisów",

@@ -7204,6 +7204,7 @@
   "c437138069a08cb9": "Cette image est trop grande ou n’a pas de dimensions exploitables. Essayez plutôt de l’enregistrer.",
   "4f4ef19ac038646d": "La copie d’image n’est pas disponible dans ce navigateur.",
   "d884ad0270324bcf": "Impossible de convertir l’image en PNG.",
+  "9a7326d3f3df287d": [["count", "plural", { "one": [["count"], " étape, rien à faire pour l’instant"], "many": [["count"], " d’étapes, rien à faire pour l’instant"], "other": [["count"], " étapes, rien à faire pour l’instant"] }]],
   "49907284853c4fab": "Plus anciens",
   "515c5861d39582e7": "Chargement des entrées plus anciennes",
   "c8214586ba1c43d9": "Impossible de lire les entrées plus anciennes",

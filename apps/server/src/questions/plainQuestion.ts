@@ -8,6 +8,8 @@ export interface PlainQuestion {
   readonly options: ReadonlyArray<Option>;
   /** Nobody can do it yet, so it is not waiting for the person. */
   readonly later: boolean;
+  /** `question` is a note between agents that no rewording makes plain. */
+  readonly agentNotes?: true;
 }
 
 const firstUpper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -60,6 +62,7 @@ function reword(question: DpQuestion): PlainQuestion {
   const { question: text, options, why, later } = question;
   const step = STEP.exec(text);
   if (step !== null) {
+    const notYet = later || !holdsUpWork(step[2] ?? "");
     return {
       question: firstUpper(step[1]!),
       why,
@@ -67,7 +70,8 @@ function reword(question: DpQuestion): PlainQuestion {
       options: options
         .filter((option) => option.key !== "later")
         .map((option) => ({ ...option, ...STEP_LABELS[option.key] })),
-      later: later || !holdsUpWork(step[2] ?? ""),
+      later: notYet,
+      ...(notYet ? { agentNotes: true } : {}),
     };
   }
   const probe = PROBE.exec(text);
@@ -77,6 +81,7 @@ function reword(question: DpQuestion): PlainQuestion {
       why: why ?? `This shows whether it works: ${probe[2]!}.`,
       options,
       later: true,
+      agentNotes: true,
     };
   }
   const grant = GRANT.exec(text);
