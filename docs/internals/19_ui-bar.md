@@ -47,7 +47,7 @@ Someone who didn't build it answers these from the pictures. One "no" and it isn
 
 ## What a pull request shows
 
-The `UI Review` job, part of the required `Check`, reads the **UI review** section of the PR text. It needs before, after and phone images, the data they show, the reader's five-second answer and the commit the reader saw. Changing what the UI draws after that commit makes the review stale; a logic fix or a merge of main does not. A change with nothing to see says `No visible change: <why>` there instead; new wording always needs the review. The job reads the text when it runs, so after editing the text run it again with `gh run rerun <run id> --failed`.
+The `UI Review` job, part of the required `Check`, reads the **UI review** section of the PR text. It needs before, after and phone images, the data they show, the reader's five-second answer and the commit the reader saw. Changing what the UI draws after that commit makes the review stale; a merge of main or an edit that touches only logic does not. A change with nothing to see says `No visible change: <why>` there instead; new wording always needs the review. The job reads the text when it runs, so after editing the text run it again with `gh run rerun <run id> --failed`.
 
 The job checks that the review happened, not that the screen is good, and it never sees a mock. Those rest on the steps above. The images are public: keep the shape and length of the real records and change every name.
 

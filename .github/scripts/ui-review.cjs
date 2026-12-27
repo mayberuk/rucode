@@ -20,9 +20,15 @@ const PATHSPECS = [
 const SYNC_LEDGER = ".agents/skills/upstream-sync/ledger/";
 const CATALOG = /\/i18n\/(translations\/en\.json|en\.ts)$/;
 const NOT_CODE = /^\s*($|\/\/|\/?\*|import\b|\} from ")/;
-// Markup, a prop on its own line, a string or plain text: what a reviewed picture could show.
-const DRAWN =
-  /(^|[^\w.)\]])<\/?[A-Za-z>]|(^|\s)[A-Za-z-]+=[{"]|["'`]|^\s*[^\s(){}[\];=]+(\s+[^\s(){}[\];=]+)*\s*$/;
+// What a picture could show: markup, a prop on its own line, a conditional block, plain text, or a
+// string that is not just being compared.
+const DRAWN = [
+  /(^|[^\w.)\]])<\/?[A-Za-z>]|(^|\s)[A-Za-z-]+=[{"]/,
+  /^\s*\{.*(&&|\?)\s*\(?\s*$/,
+  /^\s*[A-Z][\w '’.!?()-]*$/,
+  /["'`]/,
+];
+const COMPARED = /[!=]==?\s*(["'])[^"']*\1|\bcase\s+(["'])[^"']*\2/g;
 const IMAGE =
   /!\[[^\]]*\]\(https:\/\/[^)\s]+\)|<(?:img|video)\b[^>]*src="https:\/\/[^"]+"|https:\/\/github\.com\/user-attachments\/assets\/\S+/;
 
@@ -47,7 +53,13 @@ function visibleChanges(files) {
   let newWording = false;
   for (const [file, lines] of files) {
     if (CATALOG.test(file)) {
-      const text = (line) => line.slice(1).trim().replace(/,$/, "");
+      const text = (line) =>
+        line
+          .slice(1)
+          .trim()
+          .replace(/^(\/\/|\/?\*).*/, "")
+          .replace(/^("[^"]*"|\w+)\s*:\s*/, "")
+          .replace(/,$/, "");
       const removed = new Set(lines.filter((line) => line[0] === "-").map(text));
       const added = lines.filter(
         (line) => line[0] === "+" && text(line) && !removed.has(text(line)),
@@ -65,11 +77,15 @@ function visibleChanges(files) {
 
 /** What a reader's pictures depend on, so a logic fix does not make their review stale. */
 function drawnLines(files) {
+  const isDrawn = (line) => {
+    const code = line.slice(1).replace(COMPARED, "");
+    return !NOT_CODE.test(line.slice(1)) && DRAWN.some((pattern) => pattern.test(code));
+  };
   return JSON.stringify(
     visibleChanges(files)
       .visible.map((file) => [
         file,
-        files.get(file).filter((line) => !file.endsWith(".tsx") || DRAWN.test(line.slice(1))),
+        file.endsWith(".tsx") ? files.get(file).filter(isDrawn) : files.get(file),
       ])
       .filter(([, lines]) => lines.length > 0),
   );
@@ -80,13 +96,18 @@ function reviewSection(body) {
   return text.match(/^#{2,3}\s+UI review:?\s*$([\s\S]*?)(?=^##?\s|$(?![\s\S]))/im)?.[1] ?? "";
 }
 
-function field(section, name) {
-  const label = (names) => `^(?:[-*+>#\\s]|\\d+\\.\\s|\\[[ x]\\])*(?:${names})\\**\\s*:\\**`;
-  const labels = "Before|After|Phone|Data shown|Reader|Five seconds|Verdict";
-  const match = section.match(
-    new RegExp(`${label(name)}([\\s\\S]*?)(?=${label(labels)}|$(?![\\s\\S]))`, "im"),
-  );
-  return match?.[1].trim() ?? "";
+const LABEL =
+  /^(?:[-*+>#\s]|\d+\.\s|\[[ x]\])*(Before|After|Phone|Data shown|Reader|Five seconds|Verdict|No visible change)\**\s*:\**(.*)$/i;
+
+function readFields(section) {
+  const fields = new Map();
+  let current;
+  for (const line of section.split("\n")) {
+    const match = line.match(LABEL);
+    if (match) fields.set((current = match[1].toLowerCase()), [match[2]]);
+    else if (current) fields.get(current).push(line);
+  }
+  return (name) => (fields.get(name.toLowerCase()) ?? []).join("\n").trim();
 }
 
 /** `isCurrent(commit)`: is the PR's UI still what it was at that commit? Undefined if unknown. */
@@ -96,24 +117,27 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
   const { visible, newWording } = visibleChanges(files);
   if (visible.length === 0) return { ok: true, message: "No visible UI change." };
 
-  const section = reviewSection(body);
-  const wayOut = section.match(/^[-*>\s]*No visible change:\**[ \t]*([^\s<].{9,})/im)?.[1];
-  if (wayOut && !newWording)
+  const field = readFields(reviewSection(body));
+  const wayOut = field("No visible change").match(/^[^\s<].{9,}/)?.[0];
+  if (wayOut && !newWording && !field("Verdict"))
     return { ok: true, message: `Author says there is nothing to see: ${wayOut}` };
 
   const problems = [];
-  if (wayOut) problems.push('"No visible change" cannot cover new wording.');
-  const none = /^none\s*[:,-]\s*\S.{4,}/i;
+  if (wayOut)
+    problems.push(
+      `"No visible change" cannot ${newWording ? "cover new wording" : "sit beside a verdict"}.`,
+    );
+  const none = /^\W*none\W+\w.{4,}/i;
   for (const name of ["Before", "After", "Phone"]) {
-    const value = field(section, name);
+    const value = field(name);
     if (IMAGE.test(value) || (name !== "After" && none.test(value))) continue;
     problems.push(`${name}: ${name === "After" ? "an image" : 'an image, or "none: <why>"'}.`);
   }
-  if (field(section, "Data shown").length < 20)
+  if (field("Data shown").length < 20)
     problems.push("Data shown: which records and states the images show.");
-  if (field(section, "Five seconds").length < 40)
+  if (field("Five seconds").length < 40)
     problems.push("Five seconds: the reader's own words for what the screen asks of them.");
-  const reader = field(section, "Reader");
+  const reader = field("Reader");
   const commits = reader.match(/\b[0-9a-f]{7,40}\b/g) ?? [];
   const states = commits.map((commit) => isCurrent(commit));
   if (commits.length === 0)
@@ -126,7 +150,7 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
     problems.push(
       `Reader: commit ${commits.join(", ")} is unknown. Give the full 40-character id of a pushed commit.`,
     );
-  const verdict = field(section, "Verdict").split("\n")[0].replace(/[*_`]/g, "");
+  const verdict = field("Verdict").split("\n")[0].replace(/[*_`]/g, "");
   if (!/^pass(ed)?[.!]?\s*$/i.test(verdict)) problems.push('Verdict: "pass" and nothing else.');
 
   return {
@@ -138,6 +162,11 @@ function evaluate({ files, upstreamSync, body, isCurrent }) {
             `This PR changes ${visible.length} UI file(s): ${visible.slice(0, 5).join(", ")}${visible.length > 5 ? ", …" : ""}`,
             'Its "## UI review" section (docs/internals/19_ui-bar.md) still needs, as "- Label: value" lines:',
             ...problems.map((problem) => `- ${problem}`),
+            ...(newWording
+              ? []
+              : [
+                  'If a person can see no difference, write "No visible change: <why>" there instead.',
+                ]),
             "Edit the PR text, then run: gh run rerun <run id> --failed",
           ].join("\n"),
   };

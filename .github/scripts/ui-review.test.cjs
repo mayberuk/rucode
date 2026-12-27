@@ -49,7 +49,16 @@ test("a complete review passes until the UI changes after the commit it names", 
 test("a logic fix keeps a review current, a restyle does not", () => {
   const drawn = (...lines) =>
     drawnLines(changedLines(diff("apps/web/src/Page.tsx", "+  <Button>Merge</Button>", ...lines)));
-  assert.equal(drawn("+  const count = rows.length;"), drawn());
+  for (const line of [
+    "+  const count = rows.length;",
+    '+import { useRef } from "react";',
+    "+  // The server's row order is kept.",
+    '+  if (status === "open") return;',
+    "+    onClose,",
+    "+    enabled: true,",
+  ])
+    assert.equal(drawn(line), drawn(), line);
+  assert.notEqual(drawn("+      {count > 3 && ("), drawn());
   assert.notEqual(drawn('+    "hidden text-9xl",'), drawn());
   assert.notEqual(drawn("+      Nothing is waiting"), drawn());
 });
@@ -61,7 +70,7 @@ test("each part of the review is required", () => {
     assert.match(result.message, new RegExp(`- ${name}: `), name);
   }
   assert.equal(
-    run(screen, review.replace(`Before: ${image}`, "Before: none: a new screen")).ok,
+    run(screen, review.replace(`Before: ${image}`, "Before: none (a new screen)")).ok,
     true,
   );
   assert.equal(
@@ -80,7 +89,11 @@ test("Markdown variations of the same answers are read", () => {
 });
 
 test("a verdict other than pass fails", () => {
-  for (const verdict of ["fail. No visible change: was claimed earlier", "pass or fail"])
+  for (const verdict of [
+    "fail. No visible change: was claimed earlier",
+    "fail\n- No visible change: was claimed earlier",
+    "pass or fail",
+  ])
     assert.equal(run(screen, review.replace("Verdict: pass", `Verdict: ${verdict}`)).ok, false);
 });
 
@@ -90,7 +103,7 @@ test("text inside the template's comment does not count", () => {
 
 test("the way out covers an invisible change but never new wording", () => {
   const body =
-    "## UI review\nNo visible change: the button keeps its look, only its handler moved.";
+    "## UI review\n**No visible change**: the button keeps its look, only its handler moved.";
   assert.equal(run(screen, body).ok, true);
   assert.equal(run(wording, body).ok, false);
   assert.equal(run(screen, "## UI review\nNo visible change: <why> and nothing else").ok, false);
@@ -112,5 +125,6 @@ test("imports, comments, catalog reordering and upstream syncs need no review", 
     run(diff("apps/web/src/i18n/translations/en.json", '-  "a": "Old",', '+  "a": "Old"'), "").ok,
     true,
   );
+  assert.equal(run(diff("apps/marketing/src/i18n/en.ts", "+  // A note."), "").ok, true);
   assert.equal(run(screen, "", { upstreamSync: true }).ok, true);
 });
