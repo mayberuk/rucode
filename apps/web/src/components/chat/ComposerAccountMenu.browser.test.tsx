@@ -47,6 +47,7 @@ import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerControlsProps } from "./composerControlsTestProps";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { phone, tap } from "../settings/accountPools/testkit/phone";
 const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
 const reset = DateTime.add(now, { hours: 5 });
 const environmentId = EnvironmentId.make("laptop");
@@ -420,7 +421,8 @@ it.each([390, 1280])("gives long names room and one type size at %i px", async (
   });
   expect(new Set(styles).size).toBe(1);
 });
-it("says that picking an account at its kept amount uses the rest, and sends that", async () => {
+it("says that picking an account at its kept amount uses the rest, and sends that on a tap", async () => {
+  await using _phone = await phone();
   const send = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
   await using _screen = await render(
     <ThreadMenu
@@ -429,9 +431,10 @@ it("says that picking an account at its kept amount uses the rest, and sends tha
     />,
   );
   await button(/Spare/).click();
-  await button(/^Home Paused with 2% of the week left\. Back /).hover();
   await expect.element(page.getByText("This uses the 2% left that Personal keeps.")).toBeVisible();
-  await button(/^Home/).click();
+  await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  await tap(button(/^Home Paused with 2% of the week left\. Back /));
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
   expect(send.mock.calls).toEqual([
     [
       {

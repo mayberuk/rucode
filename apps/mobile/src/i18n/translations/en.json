@@ -7190,6 +7190,7 @@
   "70742f168e3c14b3": ["Sends when ", ["account"], " is back, ", ["time"], "."],
   "2dcaf3c6e07cc767": "Waits for usage",
   "62d3a2d18bff30f6": ["Waits until ", ["time"]],
+  "8f061692e703803d": ["Until ", ["time"]],
   "cb81967c0bc36f12": "Sign-in needed",
   "a6887f721060636b": "Sends after you sign in.",
   "14e8c386408a89e3": "Pinned can't run",

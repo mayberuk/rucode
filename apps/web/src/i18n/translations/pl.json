@@ -12126,6 +12126,7 @@
   "70742f168e3c14b3": ["Wysyłka po powrocie konta ", ["account"], ": ", ["time"], "."],
   "2dcaf3c6e07cc767": "Czeka na odnowienie limitu",
   "62d3a2d18bff30f6": ["Czeka do: ", ["time"]],
+  "8f061692e703803d": ["Do: ", ["time"]],
   "cb81967c0bc36f12": "Wymagane logowanie",
   "a6887f721060636b": "Wysyłka po zalogowaniu.",
   "14e8c386408a89e3": "Przypięte konto nie może działać",

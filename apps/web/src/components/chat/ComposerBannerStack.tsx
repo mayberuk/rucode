@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerBanner, type ComposerBannerVariant } from "./ComposerBanner";
 import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 
 /**
  * Where a notice sits in the stack. The machine comes first, then what needs you; the
@@ -225,7 +226,12 @@ function NoticeCard({
           </ComposerBanner.Content>
         )}
         {item.actions || item.onDismiss ? (
-          <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
+          <ComposerBanner.Actions
+            className={cn(
+              "min-w-14 sm:min-w-12",
+              item.wrap && "py-1 pe-1 [--composer-banner-corner-top:var(--control-radius)]",
+            )}
+          >
             {item.actions}
             {item.onDismiss ? (
               <ComposerBanner.Dismiss

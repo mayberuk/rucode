@@ -592,7 +592,11 @@ it("names a lost login, lets the person retry it, and offers Undo and Dismiss on
   await using screen = await render(
     <Harness model={model} onConversion={conversion} onAddAccount={signIn} />,
   );
-  await expect.element(screen.getByText("Needs attention")).toBeVisible();
+  const attention = screen.getByRole("heading", { name: "Needs attention" });
+  await expect.element(attention).toBeVisible();
+  expect(attention.element().nextElementSibling?.textContent).toBe(
+    "Home is not signed in on Laptop.Sign in",
+  );
   await button("Sign in again on Laptop").click();
   expect(signIn.mock.calls).toEqual([
     [{ accountKey: main, environmentId: laptop, instanceId: ProviderInstanceId.make("a") }],
@@ -1314,4 +1318,38 @@ it("lists only the machines that use a pool, and says when none does", async () 
   expect(panel().getByRole("combobox").all()).toHaveLength(0);
   await button("Studio tools").click();
   await expect.element(panel().getByText("No machine uses this pool.")).toBeVisible();
+});
+
+it("ends the account's pool section with Remove, and spaces the pool's settings like it", async () => {
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <Harness
+      model={accountPoolPageModel(input)}
+      initial={{ _tag: "account", poolId: personal, accountKey: main }}
+    />,
+  );
+  const gap = (first: Element, second: Element) =>
+    second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+  const toggle = (name: string) =>
+    panel().getByRole("switch", { name }).element().closest("label")!;
+  const keep = () => panel().getByRole("group", { name: "Keep at least" }).element();
+  const remove = panel().getByRole("button", { name: "Remove from Personal" });
+  await expect.element(remove).toBeVisible();
+  const section = remove.element().closest("section")!;
+  expect(gap(keep(), remove.element())).toBeGreaterThan(0);
+  expect(remove.element().getBoundingClientRect().left).toBeCloseTo(
+    section.querySelector("h4")!.getBoundingClientRect().left,
+    0,
+  );
+  const normal = gap(toggle("Backup"), keep());
+  expect(normal).toBeGreaterThan(0);
+  await screen.rerender(
+    <Harness
+      key="pool"
+      model={accountPoolPageModel(input)}
+      initial={{ _tag: "pool", poolId: personal }}
+    />,
+  );
+  await expect.element(panel().getByRole("switch", { name: "Switch automatically" })).toBeVisible();
+  expect(gap(toggle("Switch automatically"), keep())).toBe(normal);
 });

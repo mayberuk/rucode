@@ -11512,6 +11512,7 @@
   "70742f168e3c14b3": ["Envoi au retour de ", ["account"], " : ", ["time"], "."],
   "2dcaf3c6e07cc767": "Attend du quota",
   "62d3a2d18bff30f6": ["Attend jusqu’à : ", ["time"]],
+  "8f061692e703803d": ["Jusqu’à : ", ["time"]],
   "cb81967c0bc36f12": "Connexion requise",
   "a6887f721060636b": "Envoi après votre connexion.",
   "14e8c386408a89e3": "Compte épinglé inutilisable",

@@ -115,7 +115,7 @@ export function accountPoolBannerItem(
     title: text.title,
     description: text.description,
     actions: disabled ? null : (
-      <div className="contents max-sm:flex max-sm:w-full max-sm:flex-col max-sm:gap-1.5">
+      <div className="contents max-sm:flex max-sm:w-full max-sm:flex-col max-sm:gap-1.5 max-sm:ps-8">
         {moving ? (
           <>
             {!last ? options.chooseAccount : null}

@@ -521,6 +521,8 @@ export interface ThreadWaitText extends AccountPoolStateText {
   readonly cause: string;
   /** What sends the message by itself; null when nothing will until someone acts. */
   readonly sends: string | null;
+  /** "Until T", for a row whose clock already says that it waits; null without a time. */
+  readonly until: string | null;
 }
 
 /** Why a message waits. `account` is the one the wait names, and `now` ends a passed `until`. */
@@ -552,7 +554,14 @@ export function threadWaitText(
     cause: string,
     sends: string | null,
     ...next: AccountPoolStep[]
-  ): ThreadWaitText => ({ short, long: sentences(cause, sends), next, cause, sends });
+  ): ThreadWaitText => ({
+    short,
+    long: sentences(cause, sends),
+    next,
+    cause,
+    sends,
+    until: null,
+  });
   const blocked = (block: Exclude<AccountState, object>) =>
     accountStateText(block, { account: account ?? "", machine }, words);
   const poolCannotRun = () =>
@@ -592,12 +601,15 @@ export function threadWaitText(
             ? msg`Sends when ${{ account }} is back.`
             : msg`Sends when ${{ account }} is back, ${{ time: until }}.`,
       );
-      return make(
-        resolve(until === null ? msg("Waits for usage") : msg`Waits until ${{ time: until }}`),
-        cause,
-        sends,
-        onPin ? "unpin" : "chooseAccount",
-      );
+      return {
+        ...make(
+          resolve(until === null ? msg("Waits for usage") : msg`Waits until ${{ time: until }}`),
+          cause,
+          sends,
+          onPin ? "unpin" : "chooseAccount",
+        ),
+        until: until === null ? null : resolve(msg`Until ${{ time: until }}`),
+      };
     }
     case "signedOut":
       return make(

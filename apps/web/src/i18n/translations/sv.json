@@ -11169,6 +11169,7 @@
   "70742f168e3c14b3": ["Skickas när ", ["account"], " är tillbaka, ", ["time"], "."],
   "2dcaf3c6e07cc767": "Väntar på kvot",
   "62d3a2d18bff30f6": ["Väntar till ", ["time"]],
+  "8f061692e703803d": ["Till ", ["time"]],
   "cb81967c0bc36f12": "Inloggning krävs",
   "a6887f721060636b": "Skickas när du loggar in.",
   "14e8c386408a89e3": "Fäst konto kan inte användas",

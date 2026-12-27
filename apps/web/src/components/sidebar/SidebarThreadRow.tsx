@@ -866,7 +866,10 @@ function ThreadAccountWaitLabel({
       className="inline-flex min-w-0 items-center gap-1 font-medium text-muted-foreground"
     >
       <ClockIcon aria-hidden className="size-3 shrink-0" />
-      <AccountStateText text={text} className="min-w-0 truncate" />
+      <AccountStateText
+        text={{ short: text.until ?? text.short, long: text.long }}
+        className="min-w-0 truncate"
+      />
     </span>
   );
 }

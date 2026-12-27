@@ -11397,6 +11397,7 @@
   "70742f168e3c14b3": ["É enviada quando ", ["account"], " voltar: ", ["time"], "."],
   "2dcaf3c6e07cc767": "Aguarda cota",
   "62d3a2d18bff30f6": ["Aguarda até: ", ["time"]],
+  "8f061692e703803d": ["Até: ", ["time"]],
   "cb81967c0bc36f12": "Login necessário",
   "a6887f721060636b": "É enviada depois que você entrar.",
   "14e8c386408a89e3": "Conta fixada não pode ser usada",

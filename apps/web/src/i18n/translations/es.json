@@ -11440,6 +11440,7 @@
   "70742f168e3c14b3": ["Se envía cuando vuelva ", ["account"], ": ", ["time"], "."],
   "2dcaf3c6e07cc767": "Espera a tener cuota",
   "62d3a2d18bff30f6": ["Espera hasta: ", ["time"]],
+  "8f061692e703803d": ["Hasta: ", ["time"]],
   "cb81967c0bc36f12": "Inicia sesión",
   "a6887f721060636b": "Se envía cuando inicies sesión.",
   "14e8c386408a89e3": "La cuenta fijada no puede usarse",

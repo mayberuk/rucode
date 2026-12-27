@@ -142,23 +142,14 @@ function Attention({ display }: { display: Display }) {
             key={JSON.stringify([machine.environmentId, signIn.instanceId])}
             className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm wrap-break-word sm:px-4"
           >
-            <span className="min-w-0 flex-1">
-              <span dir="auto" className="block">
-                {name}
-              </span>
-              <span dir="auto" className="block text-xs text-foreground/80">
-                {
-                  accountStateText(
-                    mismatch
-                      ? "otherLogin"
-                      : signIn.status === "expiring"
-                        ? "expiring"
-                        : "signedOut",
-                    { account: name, machine: machine.label },
-                    display.words,
-                  ).long
-                }
-              </span>
+            <span dir="auto" className="min-w-0 flex-1">
+              {
+                accountStateText(
+                  mismatch ? "otherLogin" : signIn.status === "expiring" ? "expiring" : "signedOut",
+                  { account: name, machine: machine.label },
+                  display.words,
+                ).long
+              }
             </span>
             <Button
               size="sm-touch"

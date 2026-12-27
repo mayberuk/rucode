@@ -207,7 +207,7 @@ it("uses the status slot for the waiting account and reset, then clears it on re
     },
   });
   await using screen = await render(withPools(waiting));
-  const label = /^Waits until 11:15/;
+  const label = /^Until 11:15/;
   await expect.element(screen.getByText(label)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Retry the export, Waiting", exact: true }))

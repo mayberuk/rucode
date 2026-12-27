@@ -213,3 +213,32 @@ it("offers sign in on the affected machine", async () => {
   await screen.getByRole("button", { name: "Sign in" }).click();
   expect(onManage.mock.calls).toEqual([[home]]);
 });
+
+it.each([390, 1280])(
+  "gives the buttons the text's distance from the edge at %i px",
+  async (width) => {
+    await page.viewport(width, 844);
+    const { view } = setup({
+      ...waiting,
+      wait: { ...wait, accountKey: spare, until: back },
+      rows: [row(home, "kept", 2, null), row(spare, "reached", 0)],
+      useLast,
+    });
+    await using screen = await render(view);
+    const title = screen.getByText(/^Every account in Personal/);
+    await expect.element(title).toBeVisible();
+    const text = title.element().getBoundingClientRect();
+    const button = screen
+      .getByRole("button", { name: "Use the 2% left on Home" })
+      .element()
+      .getBoundingClientRect();
+    const card = title.element().closest("[data-slot=composer-banner]")!;
+    const edge = card.getBoundingClientRect();
+    // The card runs on under the composer, which covers this much of it.
+    const covered = Number.parseFloat(getComputedStyle(card, "::after").height);
+    const inset = text.top - edge.top;
+    expect(edge.bottom - covered - button.bottom).toBeGreaterThanOrEqual(inset - 1);
+    expect(edge.right - button.right).toBeGreaterThanOrEqual(8);
+    expect(button.left).toBeGreaterThanOrEqual(text.left);
+  },
+);

@@ -7828,6 +7828,7 @@
   "70742f168e3c14b3": ["Wird gesendet, wenn ", ["account"], " wieder verfügbar ist: ", ["time"], "."],
   "2dcaf3c6e07cc767": "Wartet auf Kontingent",
   "62d3a2d18bff30f6": ["Wartet bis ", ["time"]],
+  "8f061692e703803d": ["Bis ", ["time"]],
   "cb81967c0bc36f12": "Anmeldung nötig",
   "a6887f721060636b": "Wird nach deiner Anmeldung gesendet.",
   "14e8c386408a89e3": "Fixiertes Konto kann nicht laufen",

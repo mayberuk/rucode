@@ -237,23 +237,9 @@ function InPool({ display, pool, row }: { display: Display; pool: Pool; row: Mem
   );
   return (
     <section className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 dir="auto" className="text-xs font-medium text-foreground/80">
-          {m(copy.accountDetails.inPool(poolLabel(pool)))}
-        </h4>
-        <div className="flex max-w-full flex-col">
-          <Button
-            size="sm-multiline"
-            variant="ghost-muted"
-            disabled={disabled}
-            onClick={() => onEdit({ _tag: "removeMember", poolId, accountKey })}
-          >
-            <span dir="auto" className="min-w-0 wrap-break-word">
-              {m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
-            </span>
-          </Button>
-        </div>
-      </div>
+      <h4 dir="auto" className="text-xs font-medium text-foreground/80">
+        {m(copy.accountDetails.inPool(poolLabel(pool)))}
+      </h4>
       <SettingSwitch
         label={m(copy.poolDetails.backup)}
         description={m(copy.poolDetails.backupMeans)}
@@ -280,6 +266,18 @@ function InPool({ display, pool, row }: { display: Display; pool: Pool; row: Mem
           </Button>
         </div>
       )}
+      <div className="flex max-w-full flex-col items-start">
+        <Button
+          size="sm-multiline"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => onEdit({ _tag: "removeMember", poolId, accountKey })}
+        >
+          <span dir="auto" className="min-w-0 wrap-break-word">
+            {m(copy.accountDetails.removeFromPool(poolLabel(pool)))}
+          </span>
+        </Button>
+      </div>
     </section>
   );
 }

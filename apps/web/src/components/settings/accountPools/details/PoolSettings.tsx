@@ -304,7 +304,7 @@ export function PoolSettings({ display, pool }: { display: Display; pool: Pool }
           <p className="mt-2 text-xs text-foreground/80">{m(copy.poolDetails.order)}</p>
         )}
       </section>
-      <section>
+      <section className="grid gap-3">
         <SettingSwitch
           label={m(copy.poolDetails.switchAutomatically)}
           description={m(copy.poolDetails.switchMeans)}

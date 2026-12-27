@@ -103,7 +103,13 @@ function bottomText(
         ? m(copy.menu.runsNow(account))
         : m(copy.menu.pickedUntil(account, line.percent));
     case "spendKept":
-      return line.percent === null
+      // A row at its kept amount already carries the sentence.
+      return line.percent === null ||
+        menu.sections.some((section) =>
+          section.rows.some(
+            (row) => row.accountKey === line.accountKey && row.reason === "keepReached",
+          ),
+        )
         ? m(copy.menu.runsNow(account))
         : m(copy.menu.spendKept(pool, Math.round(line.percent)));
     case "pinned":
@@ -371,6 +377,14 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
                     text={{ short: (row.reason && text.when) || text.short, long: text.long }}
                     className="shrink-0 text-xs font-normal whitespace-nowrap text-foreground/85 tabular-nums"
                   />
+                  {row.reason === "keepReached" && row.percent !== null ? (
+                    <span
+                      dir="auto"
+                      className="basis-full text-xs font-normal text-foreground/85 wrap-break-word"
+                    >
+                      {m(copy.menu.spendKept(pool, Math.round(row.percent)))}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="grid size-4 shrink-0 place-items-center">
                   {row.mark === "picked" ? (
