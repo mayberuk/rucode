@@ -188,6 +188,8 @@ interface LauncherSetup {
   streamFailures?: number;
   recordReadFailures?: number;
   startedAt?: number;
+  /** Drivers with a run stored as started, from before this server ran. */
+  startedBeforeRestart?: ReadonlyArray<ThreadId>;
 }
 
 const makeHarness = (setup: LauncherSetup = {}) =>
@@ -292,6 +294,7 @@ const makeHarness = (setup: LauncherSetup = {}) =>
           expect(state.drivers.has(id)).toBe(true);
           return Effect.succeed(state.drivers.get(id) ?? null);
         },
+        hasStartedRun: (id) => Effect.succeed(setup.startedBeforeRestart?.includes(id) === true),
         getSettlementCandidates: (id) => {
           expect(id).toBe(launcher);
           return Effect.succeed(
@@ -1635,6 +1638,17 @@ it.effect("does not let a driver that never started override another's expected 
           }),
         ],
       ],
+    });
+    expect(commands).toEqual([timedSnooze]);
+  }),
+);
+
+it.effect("counts a driver that started before a restart, though its newest run never did", () =>
+  Effect.gen(function* () {
+    const { commands } = yield* launching({
+      facts: [timedLaunch(driverA, inThreeHours)],
+      drivers: [[driverA, driverShell(driverA, { latestRunStartedAt: null, status: "failed" })]],
+      startedBeforeRestart: [driverA],
     });
     expect(commands).toEqual([timedSnooze]);
   }),

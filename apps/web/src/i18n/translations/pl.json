@@ -7747,6 +7747,42 @@
   "5860960c26315a4d": "Wczytywanie gotowych rzeczy",
   "e4a430b267da6fc6": "Teraz nie ma nic do wypróbowania",
   "30345cfd44e9192d": "Ukończona praca pojawia się tutaj, gdy możesz ją wypróbować.",
+  "7b9c83a75bc936ff": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokazano ", ["shown"], " z ", ["count"], " pytań. Odpowiedz na część, aby zobaczyć resztę."],
+        "many": ["Pokazano ", ["shown"], " z ", ["count"], " pytań. Odpowiedz na część, aby zobaczyć resztę."],
+        "one": ["Pokazano ", ["shown"], " z ", ["count"], " pytania. Odpowiedz na część, aby zobaczyć resztę."],
+        "other": ["Pokazano ", ["shown"], " z ", ["count"], " pytania. Odpowiedz na część, aby zobaczyć resztę."]
+      }
+    ]
+  ],
+  "6eb0aeac0841270e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Nie udało się odczytać jeszcze ", ["count"], ". Poproś czat o listę otwartych pytań."],
+        "many": ["Nie udało się odczytać jeszcze ", ["count"], ". Poproś czat o listę otwartych pytań."],
+        "one": ["Nie udało się odczytać jeszcze ", ["count"], ". Poproś czat o listę otwartych pytań."],
+        "other": ["Nie udało się odczytać jeszcze ", ["count"], ". Poproś czat o listę otwartych pytań."]
+      }
+    ]
+  ],
+  "9edf75469f60df68": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Nie udało się odczytać ", ["count"], " pytań. Poproś czat o listę otwartych pytań."],
+        "many": ["Nie udało się odczytać ", ["count"], " pytań. Poproś czat o listę otwartych pytań."],
+        "one": ["Nie udało się odczytać ", ["count"], " pytania. Poproś czat o listę otwartych pytań."],
+        "other": ["Nie udało się odczytać ", ["count"], " pytania. Poproś czat o listę otwartych pytań."]
+      }
+    ]
+  ],
   "a2182ae2792590da": "„Tak” wpisane na czacie nie zostało użyte.",
   "98ccbc857e972630": "Czaty czekające na Ciebie",
   "290da5e05f921716": "Teraz nic na ciebie nie czeka",

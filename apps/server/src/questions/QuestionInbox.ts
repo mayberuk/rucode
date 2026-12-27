@@ -319,8 +319,11 @@ const make = Effect.gen(function* () {
 
   let status: QuestionInboxStatus = "failed";
   let loggedStatus: QuestionInboxStatus = "ok";
-  let lastGood: { readonly questions: ReadonlyArray<DpQuestion>; readonly readAt: number } | null =
-    null;
+  let lastGood: {
+    readonly questions: ReadonlyArray<DpQuestion>;
+    readonly unreadable: number;
+    readonly readAt: number;
+  } | null = null;
   /** What dp last listed, and what it still lists but this server can no longer read. */
   let openInDp: ReadonlyArray<DpQuestion> = [];
   let latest: QuestionInboxState | null = null;
@@ -329,11 +332,12 @@ const make = Effect.gen(function* () {
   let lastHeld: Held | null = null;
 
   /** Null when nothing is known: before a good read, or once the last one is too old to trust. */
-  const knownQuestions = Effect.map(Clock.currentTimeMillis, (now) =>
+  const knownRead = Effect.map(Clock.currentTimeMillis, (now) =>
     lastGood === null || (status !== "ok" && now - lastGood.readAt >= KEEP_LAST_GOOD_MS)
       ? null
-      : lastGood.questions,
+      : lastGood,
   );
+  const knownQuestions = Effect.map(knownRead, (read) => read?.questions ?? null);
 
   const readTitles = (threadIds: ReadonlyArray<ThreadId>) =>
     projections
@@ -392,7 +396,8 @@ const make = Effect.gen(function* () {
   let refusalRead: Effect.Effect<QuestionInboxState["lastRefusal"]> = Effect.succeed(null);
 
   const build = Effect.fn("QuestionInbox.build")(function* () {
-    const listed = (yield* knownQuestions) ?? [];
+    const known = yield* knownRead;
+    const listed = known?.questions ?? [];
     const isLater = (question: DpQuestion) => plainQuestion(question).later;
     const all = listed.filter((question) => question.for === "person");
     const later = all.filter(isLater);
@@ -454,6 +459,7 @@ const make = Effect.gen(function* () {
           : questionItem(row, titles, progress, workNames, locate),
       ),
       questionTotal: open.length,
+      ...(known?.unreadable ? { unreadable: known.unreadable } : {}),
       parked: [],
       later: shownLater.map((question) =>
         questionItem(question, titles, progress, workNames, locate),
@@ -630,7 +636,8 @@ const make = Effect.gen(function* () {
     // Never while a state is being built, which would mix the old questions with the new progress.
     yield* permit.withPermits(1)(
       Effect.sync(() => {
-        lastGood = { questions: result.value, readAt };
+        const unreadable = result.skipped.filter(({ forOthers }) => !forOthers).length;
+        lastGood = { questions: result.value, unreadable, readAt };
         laidProgress = progressBefore;
       }),
     );
