@@ -26,7 +26,7 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 
 export type AddAccountMode =
-  | { kind: "add"; provider?: AccountProvider; environmentId?: EnvironmentId }
+  | { kind: "add"; environmentId?: EnvironmentId }
   | {
       kind: "signInElsewhere";
       accountKey: AccountKey;
@@ -217,7 +217,7 @@ export function initialAddAccountState(mode: AddAccountMode): AddAccountState {
   return {
     kind: mode.kind,
     step: mode.kind === "signInElsewhere" ? ADD_ACCOUNT_STEPS.otherMachines : 0,
-    provider: (mode.kind === "add" ? mode.provider : undefined) ?? "claudeAgent",
+    provider: "claudeAgent",
     environmentId: mode.kind === "signInAgain" ? mode.environmentId : (mode.environmentId ?? null),
     prepared: [],
     confirmedInstances: [],

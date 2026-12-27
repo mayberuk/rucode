@@ -249,7 +249,6 @@ describe("add account steps", () => {
     expect(state.step).toBe(0);
     expect(state.provider).toBe("claudeAgent");
     expect(state.environmentId).toBe(devboxBiruk);
-    expect(initialAddAccountState({ kind: "add", provider: "codex" }).provider).toBe("codex");
   });
 
   it("refuses Next on step 1 until a machine is chosen", () => {

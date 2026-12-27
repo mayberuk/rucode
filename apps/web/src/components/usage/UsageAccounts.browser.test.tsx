@@ -32,11 +32,12 @@ import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { accountPools } from "../../state/accountPools";
 import { accountEnvironment } from "../../state/accounts";
 import type { AccountSwitchListView } from "../../state/accountSwitchList";
 import type { UsageFleetView } from "../../state/usageInsights";
@@ -640,6 +641,8 @@ function setup({
   state.switchListArgs = [];
   state.refreshSwitchList.mockReset();
   state.accountFleet = {
+    enabled: [{ environmentId: devbox, label: LABELS[devbox], connection: { phase: "connected" } }],
+    manageable: new Set(state.canManage ? [devbox] : []),
     fleet,
     load: { snapshots: registrySnapshots(fleet), loading, failed },
     labelOf: (environmentId: EnvironmentId) => LABELS[environmentId] ?? environmentId,
@@ -1762,4 +1765,72 @@ it("shows a shared account in both named pools and counts it once", async () => 
       row.getAttribute("data-account-row"),
     ),
   ).toEqual([accountKey, accountKey]);
+});
+
+function setupNoPools() {
+  setup({ fleet: { machines: [], pools: [], accounts: [] } });
+  state.book = emptyPoolBook();
+}
+
+const newAccountDialog = () => page.getByRole("dialog", { name: "Add a Claude account" });
+
+it("opens the new Add dialog from a page with no pools", async () => {
+  setupNoPools();
+  await using screen = await renderView();
+  await screen.getByRole("button", { name: "Add account" }).click();
+  await expect.element(newAccountDialog().getByRole("textbox", { name: "Name" })).toBeVisible();
+  await expect
+    .element(newAccountDialog().getByRole("checkbox", { name: "devbox · biruk", exact: true }))
+    .toBeVisible();
+  expect(state.dialogs).toEqual([]);
+});
+
+it("keeps the Add dialog and what was typed when the first pool arrives", async () => {
+  setupNoPools();
+  const view = () => (
+    <AppAtomRegistryProvider>
+      <UsageAccountsView frame={frame} />
+    </AppAtomRegistryProvider>
+  );
+  await using screen = await render(view(), { router: "/usage" });
+  await screen.getByRole("button", { name: "Add account" }).click();
+  await userEvent.fill(newAccountDialog().getByRole("textbox", { name: "Name" }), "Side account");
+
+  setupSharedPools(null);
+  await act(() => appAtomRegistry.refresh(accountPools.fleetAtom));
+  await screen.rerender(view());
+
+  await expect.element(page.getByText("1 account", { exact: true })).toBeInTheDocument();
+  await expect
+    .element(newAccountDialog().getByRole("textbox", { name: "Name" }))
+    .toHaveValue("Side account");
+});
+
+it("disables Add account where the session cannot manage accounts", async () => {
+  setupNoPools();
+  state.accountFleet = { ...(state.accountFleet as object), manageable: new Set() };
+  await using screen = await renderView();
+  await expect.element(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
+});
+
+it("shows the Add dialog on a touch phone without sideways scrolling", async () => {
+  const size = { width: globalThis.innerWidth, height: globalThis.innerHeight };
+  await page.viewport(390, 844);
+  const session = cdp();
+  await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  try {
+    setupNoPools();
+    await using screen = await renderView();
+    await screen.getByRole("button", { name: "Add account" }).click();
+    await expect.element(newAccountDialog()).toBeVisible();
+    expect(globalThis.matchMedia("(pointer: coarse)").matches).toBe(true);
+    const popup = newAccountDialog().element();
+    const viewport = popup.querySelector('[data-slot="scroll-area-viewport"]')!;
+    expect(viewport.scrollWidth).toBe(viewport.clientWidth);
+    await expect.poll(() => popup.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => popup.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  } finally {
+    await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await page.viewport(size.width, size.height);
+  }
 });

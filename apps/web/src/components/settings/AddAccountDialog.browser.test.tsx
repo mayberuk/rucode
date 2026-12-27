@@ -1204,8 +1204,9 @@ describe("AddAccountDialog", () => {
     using harness = setup();
     // The desktop shell opens links itself, so no reserved browser tab opens during the test.
     using _bridge = stubGlobal("desktopBridge", {});
-    await using _screen = await render(<Owner mode={{ kind: "add", provider: "codex" }} />);
+    await using _screen = await render(<Owner mode={{ kind: "add" }} />);
 
+    await userEvent.click(page.getByRole("radio", { name: "Codex" }));
     await userEvent.click(button("Next"));
     await expect.element(dialog().getByText("QX7M-4KD2")).toBeVisible();
     await expect.element(button("Open auth.openai.com/codex/device")).toBeVisible();

@@ -20,7 +20,7 @@ import {
 import { collectExternalUsageLinks, collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
-import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon } from "lucide-react";
+import { ArrowUpRightIcon, CircleCheckIcon, GaugeIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
@@ -39,6 +39,7 @@ import {
 } from "../../state/usageInsights";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AddAccountDialog, type AddAccountMode } from "../settings/AddAccountDialog";
+import { AddToAccountsDialog } from "../settings/accountPools/add/AddToAccountsDialog";
 import { poolGroups, type PoolGroup } from "../settings/accountsSettings.logic";
 import { useSwitchingRulesSource } from "../settings/accountsSettingsView";
 import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
@@ -288,10 +289,22 @@ function OtherLimits({
 }
 
 export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) {
+  const [adding, setAdding] = useState(false);
+  const page = useAccountsPage(frame, () => setAdding(true));
+  // Beside the page, so the first account arriving cannot unmount a sign-in still under way.
+  return (
+    <>
+      {page}
+      <AddToAccountsDialog open={adding} onOpenChange={setAdding} />
+    </>
+  );
+}
+
+function useAccountsPage(frame: AccountsFrame, onAddAccount: () => void) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { fleet: wholeFleet, load, labelOf } = useAccountFleet();
+  const { fleet: wholeFleet, load, labelOf, manageable } = useAccountFleet();
   const search = useUsageSearch();
   const sync = useAtomValue(accountPools.fleetAtom);
   const book = sync.knownBook;
@@ -385,8 +398,9 @@ export function UsageAccountsView({ frame }: { readonly frame: AccountsFrame }) 
     return (
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         {m(accountPoolCopy.page.empty)}
-        <Button size="sm" variant="link" render={<Link to="/settings/accounts" />}>
-          {m(accountPoolCopy.page.title)}
+        <Button size="sm" variant="outline" disabled={manageable.size === 0} onClick={onAddAccount}>
+          <PlusIcon aria-hidden />
+          {m(accountPoolCopy.poolDetails.addAccount)}
         </Button>
       </p>
     );

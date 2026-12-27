@@ -52,6 +52,7 @@ import { useAccountPoolNotice } from "./chat/accountPoolNotices";
 import { accountPoolCopy } from "../state/accountPoolCopy";
 import { useAccountFleet } from "../state/accounts";
 import { AddAccountDialog, type AddAccountMode } from "./settings/AddAccountDialog";
+import { AddToAccountsDialog } from "./settings/accountPools/add/AddToAccountsDialog";
 import { accountSwitchBannerItem } from "./chat/accountSwitchBanner";
 import {
   useComposerAccounts,
@@ -130,6 +131,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
   type AccountKey,
+  type AccountProvider,
   type ThreadAccountMode,
   type ThreadContextRecord,
   type ThreadId,
@@ -1669,14 +1671,17 @@ export default function ChatView(props: ChatViewProps) {
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
-  const [accountDialog, setAccountDialog] = useState<AddAccountMode | null>(null);
+  const [accountDialog, setAccountDialog] = useState<
+    | { readonly kind: "add"; readonly provider: AccountProvider }
+    | Exclude<AddAccountMode, { kind: "add" }>
+    | null
+  >(null);
   const { fleet: accountFleet } = useAccountFleet();
   const openAccountDialog = useStableCallback((key: AccountKey | null) => {
     if (key === null) {
       if (selectedProvider === "codex" || selectedProvider === "claudeAgent")
         setAccountDialog({
           kind: "add",
-          environmentId,
           provider: selectedProvider === "codex" ? "codex" : "claudeAgent",
         });
       return;
@@ -4398,7 +4403,15 @@ export default function ChatView(props: ChatViewProps) {
             }}
             className="relative flex min-h-0 flex-1 flex-col bg-background"
           >
-            {accountDialog ? (
+            {accountDialog === null ? null : accountDialog.kind === "add" ? (
+              <AddToAccountsDialog
+                open
+                provider={accountDialog.provider}
+                onOpenChange={(open) => {
+                  if (!open) setAccountDialog(null);
+                }}
+              />
+            ) : (
               <AddAccountDialog
                 open
                 mode={accountDialog}
@@ -4407,7 +4420,7 @@ export default function ChatView(props: ChatViewProps) {
                   if (!open) setAccountDialog(null);
                 }}
               />
-            ) : null}
+            )}
             <MoveAccountContext value={poolAccount}>
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
