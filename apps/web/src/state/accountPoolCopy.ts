@@ -40,6 +40,9 @@ export const accountPoolCopy = {
     waiting: msg("Waiting"),
     addAccount: msg("Add account"),
     deletePool: msg("Delete pool"),
+    lastProviderPool: msg(
+      "You need another pool for this provider before you can delete this one.",
+    ),
     noAccounts: msg("No accounts in this pool yet"),
     nothingForTwoDays: msg("Nothing for the next two days"),
     keeps: (percent: number) => msg`keeps ${{ percent }}%`,
@@ -99,7 +102,12 @@ export const accountPoolCopy = {
     replacementPool: msg("Replacement pool"),
     addToPool: (account: string, pool: string) => msg`Add ${{ account }} to ${{ pool }}`,
     deletePool: (pool: string) => msg`Delete ${{ pool }}?`,
+    deletePoolImpact: (threads: number, projects: number, machines: number) =>
+      msg`${plural({ threads }, { one: part`${{ threads }} thread`, other: part`${{ threads }} threads` })}, ${plural({ projects }, { one: part`${{ projects }} project`, other: part`${{ projects }} projects` })}, and ${plural({ machines }, { one: part`${{ machines }} machine`, other: part`${{ machines }} machines` })} will move to the replacement pool.`,
     removeAccount: (account: string) => msg`Remove ${{ account }}?`,
+    removeAccountImpact: (threads: number) =>
+      msg`${plural({ threads }, { one: part`${{ threads }} thread uses this account.`, other: part`${{ threads }} threads use this account.` })}`,
+    removeAccountOffline: msg("An offline machine will keep using this account until it connects."),
     useAccount: (account: string) => msg`Use ${{ account }}`,
     companyToPersonal: (account: string, pool: string) =>
       msg`${{ account }}'s admins may be able to read conversations that move to it, and ${{ pool }}'s project memory. ${{ account }} may also get usage records for that work.`,
@@ -239,6 +247,7 @@ export const accountPoolCopy = {
   },
   errors: {
     editFailed: msg("Could not save the account pool change."),
+    editOutcomeUnknown: msg("The change may not have been saved."),
     signInFailed: msg("Could not sign in. Try again."),
     updateMachine: (machine: string) => msg`Update ${{ machine }} before moving this thread there.`,
     reasons: {
