@@ -39,7 +39,14 @@ const entities = vi.hoisted(() => ({
   preloadThreadPullRequestsPanel: vi.fn(),
 }));
 const inbox = vi.hoisted(() => {
-  const empty = { needsYou: 0, readyCount: 0, questions: [], parked: [] };
+  const empty = {
+    needsYou: 0,
+    readyCount: 0,
+    questions: [],
+    parked: [],
+    problems: [],
+    loading: [],
+  };
   return { empty, view: empty };
 });
 vi.mock("./needsYou/useQuestionInbox", () => ({ useQuestionInbox: () => inbox }));
