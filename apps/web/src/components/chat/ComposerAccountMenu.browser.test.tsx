@@ -632,13 +632,13 @@ const pickedShell = {
   pendingBackgroundTasks: [],
   latestRun: null,
 } as unknown as EnvironmentThreadShell;
-function ShellMenu() {
+function ShellMenu({ shell }: { shell: EnvironmentThreadShell }) {
   const account = useComposerAccounts({
     ref: { environmentId, threadId },
     threadKey: threadId,
     draftId: null,
     draft: null,
-    shell: pickedShell,
+    shell,
     provider: "claudeAgent",
     entries: [],
     model: null,
@@ -650,10 +650,10 @@ function ShellMenu() {
   });
   return account ? <ComposerAccountMenu account={account} /> : null;
 }
-const renderShellMenu = () =>
+const renderShellMenu = (shell = pickedShell) =>
   render(
     <RegistryContext value={AtomRegistry.make()}>
-      <ShellMenu />
+      <ShellMenu shell={shell} />
     </RegistryContext>,
   );
 
@@ -692,6 +692,57 @@ it("still lets a thread be moved and pinned while the pool book is read-only", a
   await expect.element(button("Automatic")).toBeEnabled();
   await expect.element(button(/^Home/)).toBeEnabled();
   await expect.element(page.getByRole("switch", { name: "Pin to Spare" })).toBeEnabled();
+});
+
+const connectedWith = (shown: AccountPoolBook, signIns: ReadonlyArray<AccountSignIn>) =>
+  mockMachine(
+    "connected",
+    { book: shown, knownBook: shown, machines: [{ environmentId, snapshot: { book: shown } }] },
+    signIns,
+  );
+
+it("keeps a former pool member picked again after its removal", async () => {
+  await page.viewport(1080, 844);
+  // The server dates the pick by its command, so a removal older than the pick does not end it.
+  const removed = {
+    ...member(spare),
+    existence: { removed: true, crossingAcceptedAt: null, stamp: { by: environmentId, at: 5 } },
+  };
+  connectedWith({ ...book, memberships: [member(home), removed] }, [signIn(home), signIn(spare)]);
+  await using _screen = await renderShellMenu();
+  await button(/Choose account/).click();
+  await expect.element(button(/^Spare/)).toHaveAttribute("aria-pressed", "true");
+  await expect.element(button("Automatic")).toHaveAttribute("aria-pressed", "false");
+});
+
+it("lets a thread of a deleted pool say yes to a replacement with another owner", async () => {
+  await page.viewport(1080, 844);
+  const personal = book.pools[0]!;
+  connectedWith(
+    {
+      ...book,
+      pools: [
+        { ...personal, existence: { removed: true, replacedBy: office, stamp } },
+        {
+          ...personal,
+          id: office,
+          settings: { ...personal.settings, name: "Office", owner: "org:acme" },
+        },
+      ],
+      memberships: [{ ...member(work), poolId: office }],
+    },
+    [signIn(home), signIn(work)],
+  );
+  await using _screen = await renderShellMenu({
+    ...pickedShell,
+    providerInstanceId: instance(home),
+    accountChoice: { _tag: "automatic" },
+  });
+  await button(/Choose account/).click();
+  await button(/Pool.*Office/).click();
+  await expect.element(button("Office")).toBeEnabled();
+  await button("Office").click();
+  await expect.element(button("Use Office")).toBeVisible();
 });
 
 const draftId = DraftId.make("menu-draft");

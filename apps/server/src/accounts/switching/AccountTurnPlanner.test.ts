@@ -2025,6 +2025,34 @@ it.effect("a project pool takes precedence over a person's default provider copy
   );
 });
 
+it.effect("the yes for a deleted pool's replacement is taken from the deleted pool's owner", () => {
+  const base = bookOf();
+  const book = {
+    ...base,
+    pools: base.pools.map((pool) =>
+      pool.id === poolKey
+        ? { ...pool, existence: { ...pool.existence, removed: true, replacedBy: otherPoolKey } }
+        : pool,
+    ),
+  };
+  return withPlanner(layerFor({ book, readings: mainLowWeek }), (planner) =>
+    planner.checkCrossing!({
+      modelSelection: createInput.modelSelection,
+      choice: { _tag: "automatic" },
+      poolId: otherPoolKey,
+      crossings: [
+        {
+          target: { _tag: "pool", poolId: otherPoolKey },
+          fromOwner: "personal",
+          toOwner: "org:work",
+        },
+      ],
+      thread: { accountPool: personal },
+      person: true,
+    }),
+  );
+});
+
 it.effect("an unknown pool cannot silently select a default", () =>
   withPlanner(layerFor({ readings: mainLowWeek }), (planner) =>
     Effect.gen(function* () {

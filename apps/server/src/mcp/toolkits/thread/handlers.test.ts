@@ -23,6 +23,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { applyPoolEdit } from "@t3tools/shared/accountPoolBook";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -450,7 +451,10 @@ const ownersBook: AccountPoolBook = {
   ],
 };
 
-const accountPlanning = Effect.fnUntraced(function* (used: number) {
+const accountPlanning = Effect.fnUntraced(function* (
+  used: number,
+  live = { book: ownersBook, spent: new Set<ProviderInstanceId>() },
+) {
   const now = yield* DateTime.now;
   const model = "gpt-5";
   const member = (instanceId: ProviderInstanceId, provider: string, key: AccountKey) => ({
@@ -491,8 +495,8 @@ const accountPlanning = Effect.fnUntraced(function* (used: number) {
     skills: [],
   }));
   const state = Layer.succeed(AccountSwitchingState, {
-    snapshot: Effect.succeed({
-      book: ownersBook,
+    snapshot: Effect.sync(() => ({
+      book: live.book,
       registry: { environmentId, machineScope: "any" as const, accounts: [], pools: [], signIns },
       providers,
       readings: members.map(({ key, instanceId, resetsAt, used }) => ({
@@ -506,7 +510,7 @@ const accountPlanning = Effect.fnUntraced(function* (used: number) {
             windowId: "weekly",
             kind: "weekly" as const,
             label: "Weekly",
-            usedPercent: used,
+            usedPercent: live.spent.has(instanceId) ? 100 : used,
             resetsAt,
             windowDurationMins: 10_080,
             observedAt: now,
@@ -520,7 +524,7 @@ const accountPlanning = Effect.fnUntraced(function* (used: number) {
       })),
       settings: DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
       readAt: now,
-    }),
+    })),
     refresh: () => Effect.die("delegation cannot refresh sign-ins"),
   });
   const base = makeMcpTestBaseLayer({
@@ -970,6 +974,94 @@ it.effect("a person's terminal start on another owner's copy follows that copy's
         ...agentScope,
         thread: undefined,
         client: { sessionId, label: "t3 thread cli", access: "full-access" },
+      }),
+    );
+  }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
+);
+
+it.effect("an agent cannot move a deleted pool's thread to another owner's pool", () =>
+  Effect.gen(function* () {
+    const live = { book: ownersBook, spent: new Set<ProviderInstanceId>() };
+    const serverLayer = McpHttpServer.layerThreadToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(yield* accountPlanning(50, live)),
+    );
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-personal"),
+        threadId,
+        projectId: liveThreadShell(threadId).projectId,
+        title: "Personal work",
+        modelSelection: { instanceId: primaryId, model: "gpt-5" },
+        branch: null,
+        worktreePath: "/fixture",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+      });
+      // Nobody chose this pool on the thread, so an agent is not held back by a person's choice.
+      const created = yield* threads.getThreadShell(threadId);
+      expect(created?.accountPool).toEqual({ poolId, from: "machine" });
+      // Either personal copy; which one the pool picked is not what is under test.
+      const personal = created!.providerInstanceId;
+      expect([primaryId, copyId]).toContain(personal);
+      const deleted = applyPoolEdit(
+        live.book,
+        {
+          _tag: "deletePool",
+          poolId,
+          replacementPoolId: workCodex.poolId,
+          crossingAccepted: true,
+        },
+        { environmentId, now: 1, person: true },
+      );
+      if ("_tag" in deleted) return yield* Effect.die(deleted);
+      live.book = deleted;
+      const send = (id: string) =>
+        threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          text: "Continue",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      const runs = threads
+        .getThreadProjection(threadId)
+        .pipe(
+          Effect.map(({ runs }) =>
+            runs.map((run) => ({ on: run.providerInstanceId, status: run.status })),
+          ),
+        );
+      yield* send("before");
+      expect(yield* runs).toEqual([{ on: personal, status: "failed" }]);
+
+      const configured = yield* server.callTool({
+        name: "t3_thread_configure",
+        arguments: { threadId, pool: workCodex.poolId },
+      });
+      // The deleted pool's accounts stay members of its replacement, so the thread only leaves its
+      // personal account once that one has no room.
+      live.spent.add(primaryId).add(copyId);
+      yield* send("after");
+      expect({
+        agentRefused: configured.isError === true,
+        nextRun: (yield* runs).at(-1),
+      }).toEqual({ agentRefused: true, nextRun: { on: personal, status: "failed" } });
+    }).pipe(
+      Effect.provide(serverLayer),
+      Effect.provideService(McpSchema.McpServerClient, client),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...agentScope,
+        thread: undefined,
+        client: { sessionId: "agent-session", label: "Claude Code", access: "full-access" },
       }),
     );
   }).pipe(Effect.provideService(AccountTurnPlannerSlot, { current: null })),
