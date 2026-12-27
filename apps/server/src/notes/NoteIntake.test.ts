@@ -1075,6 +1075,8 @@ describe("NoteIntake", () => {
       const longest = yield* intake.add({ ...input, said: "x".repeat(65_536) });
       assert.strictEqual(longest.said.length, 65_536);
       assert.strictEqual(longest.title, `${"x".repeat(79)}…`);
+      const trailing = yield* intake.add({ ...input, said: `${"x".repeat(78)}…${"y".repeat(20)}` });
+      assert.strictEqual(trailing.title, `${"x".repeat(78)}…`);
     }).pipe(Effect.provide(layerServer)),
   );
 

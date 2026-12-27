@@ -96,7 +96,7 @@ function atWord(text: string, limit: number): string {
 }
 
 const shortTitle = (title: string) =>
-  title.length <= MAX_TITLE ? title : `${atWord(title, MAX_TITLE - 1)}…`;
+  title.length <= MAX_TITLE ? title : `${atWord(title, MAX_TITLE - 1).replace(/[\s.…]+$/u, "")}…`;
 
 const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
 
