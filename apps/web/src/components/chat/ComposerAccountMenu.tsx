@@ -229,7 +229,7 @@ function AccountRows({ account, close }: { account: ComposerAccount; close: () =
           {m(
             ask.crossing.warning === "personalToCompany"
               ? copy.dialogs.personalToCompany
-              : copy.dialogs.companyInThread(ask.name, pool),
+              : copy.dialogs.companyInThread(ask.name, poolLabel(ask.crossing.poolId)),
           )}
         </p>
         <div className="mt-3 flex flex-wrap justify-end gap-2">

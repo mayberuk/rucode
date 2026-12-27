@@ -139,7 +139,7 @@ function followingAccount(
   return { _tag: "waitsAfterThis", accountKey: key } as const;
 }
 
-type MenuInput = PoolTurnInput & AccountViewInput;
+type MenuInput = PoolTurnInput & AccountViewInput & { readonly draft?: boolean };
 
 export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadAccountChoice }) {
   const issue = accountViewIssue(input);
@@ -160,15 +160,16 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
     accounts.filter((row) => !keys.has(row.key)),
   );
 
+  // The server judges an unsent thread's pool against its default, not the pool picked before.
+  const leaving = input.draft ? resolveThreadPool({ ...input, thread: {} }) : thread.accountPool;
   const crossing = (target: CrossingTarget, toOwner: string | null) => {
     const source =
-      target._tag === "pool" && thread.accountPool
-        ? (book.pools.find((row) => row.id === thread.accountPool?.poolId) ?? pool)
+      target._tag === "pool" && leaving
+        ? (book.pools.find((row) => row.id === leaving.poolId) ?? pool)
         : pool;
     const fromOwner = source?.settings.owner;
     if (!source || !fromOwner || !toOwner || fromOwner === toOwner) return null;
-    const accountPool =
-      target._tag === "pool" && thread.accountPool ? thread.accountPool : (resolved ?? undefined);
+    const accountPool = target._tag === "pool" && leaving ? leaving : (resolved ?? undefined);
     if (crossingAccepted(book, { ...thread, accountPool }, target)) return null;
     const answer: CrossingAnswer = { target, fromOwner, toOwner };
     return {

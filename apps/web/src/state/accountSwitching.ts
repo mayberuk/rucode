@@ -527,7 +527,9 @@ export function useComposerAccounts(options: {
     setKept({ threadKey, input: facts, source, asOf: usage.asOf });
   }
   const input: ComposerAccount["input"] =
-    offline && previous ? { ...previous, thread } : { ...facts, thread, state };
+    offline && previous
+      ? { ...previous, thread, draft: !shell }
+      : { ...facts, thread, state, draft: !shell };
   const onChange = async (update: DraftAccount) => {
     if (offline || !options.canOperate) return;
     if (!shell) {

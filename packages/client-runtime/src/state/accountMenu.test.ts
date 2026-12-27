@@ -121,7 +121,9 @@ const input: PoolTurnInput = {
 };
 const picked = { _tag: "picked", accountKey: spare } as const;
 const pinned = { _tag: "pinned", accountKey: spare } as const;
-function menu(changes: Partial<PoolTurnInput> & { preview?: ThreadAccountChoice } = {}) {
+function menu(
+  changes: Partial<PoolTurnInput> & { preview?: ThreadAccountChoice; draft?: boolean } = {},
+) {
   const result = accountMenuModel({ ...input, ...changes });
   if (result._tag !== "ready") throw new Error(result._tag);
   return result;
@@ -313,6 +315,39 @@ describe("accountMenuModel", () => {
       menu({ thread: { acceptedCrossings: [{ ...answer, toOwner: "org:old", at: now }] } })
         .sections[2]!.rows[0]!.crossing?.answer,
     ).toEqual(answer);
+  });
+
+  it("asks about a draft's pool against its default, not the pool picked before", () => {
+    const pool = book.pools[0]!;
+    const second = AccountPoolKey.make("3");
+    const company = { ...pool.settings, owner: "org:acme" };
+    const picked = { fromOwner: "personal", toOwner: "org:acme" };
+    const result = menu({
+      draft: true,
+      projectPoolId: poolId,
+      currentAccountKey: null,
+      book: {
+        ...book,
+        pools: [
+          ...book.pools,
+          { ...pool, id: office, settings: company },
+          { ...pool, id: second, settings: company },
+        ],
+      },
+      thread: {
+        accountPool: { poolId: office, from: "thread" },
+        acceptedCrossings: [{ ...picked, target: { _tag: "pool", poolId: office }, at: now }],
+      },
+    });
+    const crossingOf = (id: AccountPoolKey) =>
+      result.pools.find((row) => row.poolId === id)!.crossing;
+    expect(crossingOf(second)?.answer).toEqual({
+      ...picked,
+      target: { _tag: "pool", poolId: second },
+    });
+    expect(crossingOf(second)?.poolId).toBe(poolId);
+    expect(crossingOf(poolId)).toBeNull();
+    expect(crossingOf(office)).toBeNull();
   });
 
   it("distinguishes the pool and personal account when leaving a company pool", () => {
