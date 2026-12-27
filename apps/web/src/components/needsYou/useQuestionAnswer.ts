@@ -41,6 +41,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
   const notNeeded = useAtomCommand(questionInboxEnvironment.notNeeded, { reportFailure: false });
   const undo = useAtomCommand(questionInboxEnvironment.undo, { reportFailure: false });
   const [request, setRequest] = useState<Request>(IDLE);
+  const [closing, setClosing] = useState(false);
 
   // The list has moved past the request, so neither it nor its refusal holds any more.
   if (
@@ -71,6 +72,7 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
   };
 
   const drop = async () => {
+    setClosing(true);
     if (await send(() => notNeeded({ environmentId, input: { id } }))) {
       toastManager.add({ type: "success", title: gt`Closed. Nothing was picked.` });
     }
@@ -98,11 +100,15 @@ export function useQuestionAnswer(question: InboxQuestion, onAnswered?: () => vo
     /** An answer is on its way, so no other may be given. */
     busy,
     recording,
+    /** The question is being closed, so there is no answer to speak of. */
+    closing,
     undoing: request.kind === "sending" || request.kind === "sent",
     problem: problem(),
     mustOpenThread: !busy && refused?.reason === "nowhere-to-answer",
-    answer: (optionKey: string) =>
-      void send(() => answer({ environmentId, input: { id, optionKey } })),
+    answer: (optionKey: string) => {
+      setClosing(false);
+      void send(() => answer({ environmentId, input: { id, optionKey } }));
+    },
     drop: () => void drop(),
     undo: () => void send(() => undo({ environmentId, input: { id } }), true),
   };

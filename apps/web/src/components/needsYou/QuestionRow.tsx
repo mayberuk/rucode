@@ -65,7 +65,11 @@ function Answered(props: {
           {props.headline}
         </span>
         <span role="status" className="block wrap-anywhere">
-          {pending ? gt`You answered “${{ answer: pending.label }}”` : gt`Saving your answer`}
+          {pending
+            ? gt`You answered “${{ answer: pending.label }}”`
+            : answer.closing
+              ? gt`Closing...`
+              : gt`Saving your answer`}
         </span>
         {answer.problem ? (
           <span role="alert" className="block text-destructive-foreground wrap-anywhere">

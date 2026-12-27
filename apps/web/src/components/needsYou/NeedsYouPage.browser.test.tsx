@@ -274,6 +274,7 @@ describe("answering", () => {
     await userEvent.click(button("Close without answering"));
     await expect.poll(() => app.calls.notNeeded).toEqual([{ id: "q1" }]);
     await expect.element(page.getByText("Closed. Nothing was picked.").first()).toBeVisible();
+    await expect.element(text("Saving your answer")).not.toBeInTheDocument();
     expect(app.calls.answer).toEqual([]);
   });
 
