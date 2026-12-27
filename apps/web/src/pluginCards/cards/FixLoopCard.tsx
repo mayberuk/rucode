@@ -47,13 +47,8 @@ const TRY_PRESENTATION = {
 const PICK_LABELS = new Map<string, string>([
   ["try-again", "one more try"],
   ["take-over", "the driver goes on by hand"],
-  ["widen", msg("try once more after the driver gives the fixer access to the other file")],
+  ["widen", "give the task the file and try once more"],
 ]);
-
-const choiceLabel = (key: string, resolve: MessageResolver) => {
-  const label = PICK_LABELS.get(key);
-  return label === undefined || key !== "widen" ? label : resolve(label);
-};
 
 const MOMENT_LABELS = {
   asked: msg("Asked the coordinator"),
@@ -263,7 +258,7 @@ function FixLoopTrail({
   resolve: MessageResolver;
 }) {
   const { loop, personPicked } = view;
-  const choice = personPicked === null ? undefined : choiceLabel(personPicked, resolve);
+  const choice = personPicked === null ? undefined : PICK_LABELS.get(personPicked);
   const picked =
     personPicked === null
       ? null
@@ -336,7 +331,7 @@ function NeedsYou({
     : resolve(msg("The fixer couldn’t finish."));
   const options = view.question?.options ?? [];
   const choices = options.flatMap(({ key }) => {
-    const choice = choiceLabel(key, resolve);
+    const choice = PICK_LABELS.get(key);
     return choice === undefined ? [] : [resolve(msg`“${{ text: choice }}”`)];
   });
   const next =

@@ -134,6 +134,11 @@ const question: QuestionInboxItem = {
   progress: null,
 };
 
+const widenOption = {
+  key: "widen",
+  label: "give the task the file and try once more; first run: dp wave widen 3",
+} as const;
+
 const inbox = (questions: ReadonlyArray<QuestionInboxItem> = [question]): QuestionInboxState => ({
   status: "ok",
   asOf: `${now}:00Z`,
@@ -331,7 +336,13 @@ it.each([
     const shortcut = planning.element().closest("[data-chat-driver-link]");
     if (width === 390) {
       expect(shortcut).not.toBeNull();
-      expect(planning.element().getBoundingClientRect().left).toBe(16);
+      const message = app.getByText(`Answer 0 for ${threadId}.`, { exact: true });
+      await expect.element(message).toBeVisible();
+      const text = document.createRange();
+      text.selectNodeContents(message.element());
+      expect(planning.element().getBoundingClientRect().left).toBeCloseTo(
+        text.getBoundingClientRect().left,
+      );
       await tap(planning.element());
     } else {
       expect(shortcut).toBeNull();
@@ -530,17 +541,14 @@ it.each(["light", "dark"])(
       inbox([
         {
           ...question,
-          options: [
-            ...question.options,
-            { key: "widen", label: "Run `dp wave widen 3` and retry" },
-          ],
+          options: [...question.options, widenOption],
         },
       ]),
     );
     await expect
       .element(
         screen.getByText(
-          "You can choose “one more try”, “the driver goes on by hand”, or “try once more after the driver gives the fixer access to the other file”.",
+          "You can choose “one more try”, “the driver goes on by hand”, or “give the task the file and try once more”.",
           { exact: false },
         ),
       )
@@ -595,7 +603,7 @@ it("shows the fault and answer link without a partial list of unfamiliar choices
 });
 
 it("uses the unsuccessful task’s try count and keeps dispatch’s choice labels in Spanish", async () => {
-  using _view = setup(inbox());
+  using _view = setup(inbox([{ ...question, options: [...question.options, widenOption] }]));
   const value = {
     ...asked,
     faults: [
@@ -612,7 +620,7 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
   await expect
     .element(
       screen.getByText(
-        "Un intento no bastó. Puedes elegir «one more try» o «the driver goes on by hand».",
+        "Un intento no bastó. Puedes elegir «one more try», «the driver goes on by hand» o «give the task the file and try once more».",
         { exact: true },
       ),
     )
@@ -622,7 +630,7 @@ it("uses the unsuccessful task’s try count and keeps dispatch’s choice label
 it.each([
   ["try-again", "You picked “one more try”"],
   ["take-over", "You picked “the driver goes on by hand”"],
-  ["widen", "You picked “try once more after the driver gives the fixer access to the other file”"],
+  ["widen", "You picked “give the task the file and try once more”"],
   ["another-choice", "You answered"],
 ] as const)("shows %s before the next try", async (choice, label) => {
   using _view = setup();
@@ -733,6 +741,12 @@ it.each([
     reason: "evidence:test-run, Unit, Design",
     status:
       "La corrección está hecha, pero hubo fallos en las pruebas y la revisión de diseño. El ejecutor debe revisar la causa.",
+  },
+  {
+    locale: "pt-BR",
+    reason: "Unit, Design",
+    status:
+      "A correção foi feita, mas houve falhas nas verificações (os testes e a revisão do design). O executor precisa investigar a causa.",
   },
 ] as const)(
   "describes failed checks in plain language ($locale, $reason)",
