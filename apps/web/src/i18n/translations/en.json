@@ -10585,6 +10585,8 @@
   "ac989396f12021e4": [["from"], " ran out mid-turn · continued on ", ["to"]],
   "bbdcfa9c133c3782": [["from"], " is down to ", ["percent"], "% · now on ", ["to"], ", a company account"],
   "799aab93887c54a5": [["from"], " is down to ", ["percent"], "% · now on ", ["to"], ", with a summary of this thread"],
+  "ab7275ec87eeee9c": ["Moved from ", ["from"], " to ", ["to"], ", a company account"],
+  "f46a8631f39e0975": ["Moved from ", ["from"], " to ", ["to"], ", with a summary of this thread"],
   "03aa02c241667861": [["percent"], "% left, back ", ["time"]],
   "5d3dd0d24befd2ec": "The previous account reached the amount you chose to keep.",
   "20727316a33f3f3b": "The previous account reached its limit.",

@@ -157,6 +157,10 @@ export const accountPoolCopy = {
       msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, a company account`,
     summary: (from: string, percent: number, to: string) =>
       msg`${{ from }} is down to ${{ percent }}% · now on ${{ to }}, with a summary of this thread`,
+    movedToCompany: (from: string, to: string) =>
+      msg`Moved from ${{ from }} to ${{ to }}, a company account`,
+    movedWithSummary: (from: string, to: string) =>
+      msg`Moved from ${{ from }} to ${{ to }}, with a summary of this thread`,
     leftAndBack: (percent: number, time: string) => msg`${{ percent }}% left, back ${{ time }}`,
     causes: {
       keepReached: msg("The previous account reached the amount you chose to keep."),

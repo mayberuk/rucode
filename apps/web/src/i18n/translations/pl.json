@@ -11804,6 +11804,8 @@
   "ac989396f12021e4": ["Konto ", ["from"], " wyczerpało limit w trakcie tury · kontynuowano na koncie ", ["to"]],
   "bbdcfa9c133c3782": ["Na koncie ", ["from"], " zostało ", ["percent"], "% · teraz na koncie firmowym ", ["to"]],
   "799aab93887c54a5": ["Na koncie ", ["from"], " zostało ", ["percent"], "% · teraz na koncie ", ["to"], " ze streszczeniem tego wątku"],
+  "ab7275ec87eeee9c": ["Przeniesiono z ", ["from"], " na konto firmowe ", ["to"]],
+  "f46a8631f39e0975": ["Przeniesiono z ", ["from"], " na ", ["to"], " ze streszczeniem tego wątku"],
   "03aa02c241667861": ["Pozostało ", ["percent"], "%, powrót o ", ["time"]],
   "5d3dd0d24befd2ec": "Na poprzednim koncie pozostał tylko wybrany zapas.",
   "20727316a33f3f3b": "Poprzednie konto osiągnęło limit.",

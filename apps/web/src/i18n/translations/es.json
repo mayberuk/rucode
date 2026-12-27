@@ -11118,6 +11118,8 @@
   "ac989396f12021e4": [["from"], " agotó su cuota a mitad del turno · el turno siguió con ", ["to"]],
   "bbdcfa9c133c3782": ["A ", ["from"], " le queda un ", ["percent"], " % · ahora se usa ", ["to"], ", una cuenta de empresa"],
   "799aab93887c54a5": ["A ", ["from"], " le queda un ", ["percent"], " % · ahora se usa ", ["to"], " con un resumen de este hilo"],
+  "ab7275ec87eeee9c": ["Se movió de ", ["from"], " a ", ["to"], ", una cuenta de empresa"],
+  "f46a8631f39e0975": ["Se movió de ", ["from"], " a ", ["to"], " con un resumen de este hilo"],
   "03aa02c241667861": ["Queda un ", ["percent"], " %, disponible de nuevo: ", ["time"]],
   "5d3dd0d24befd2ec": "A la cuenta anterior solo le quedaba la cuota que elegiste conservar.",
   "20727316a33f3f3b": "La cuenta anterior alcanzó su límite.",

@@ -11075,6 +11075,8 @@
   "ac989396f12021e4": ["A cota de ", ["from"], " acabou durante o turno · o turno continuou em ", ["to"]],
   "bbdcfa9c133c3782": [["from"], " está com ", ["percent"], "% · agora em ", ["to"], ", uma conta empresarial"],
   "799aab93887c54a5": [["from"], " está com ", ["percent"], "% · agora em ", ["to"], ", com um resumo desta conversa"],
+  "ab7275ec87eeee9c": ["Passou de ", ["from"], " para ", ["to"], ", uma conta empresarial"],
+  "f46a8631f39e0975": ["Passou de ", ["from"], " para ", ["to"], ", com um resumo desta conversa"],
   "03aa02c241667861": [["percent"], "% restantes, volta em ", ["time"]],
   "5d3dd0d24befd2ec": "Na conta anterior, só restou a cota que você decidiu reservar.",
   "20727316a33f3f3b": "A conta anterior atingiu seu limite.",

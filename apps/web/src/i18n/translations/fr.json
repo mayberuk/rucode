@@ -11180,6 +11180,8 @@
   "ac989396f12021e4": [["from"], " a atteint sa limite en cours de tour · reprise sur ", ["to"]],
   "bbdcfa9c133c3782": ["Il reste ", ["percent"], " % à ", ["from"], " · maintenant sur ", ["to"], ", un compte d’entreprise"],
   "799aab93887c54a5": ["Il reste ", ["percent"], " % à ", ["from"], " · maintenant sur ", ["to"], ", avec un résumé de ce fil"],
+  "ab7275ec87eeee9c": ["Passé de ", ["from"], " à ", ["to"], ", un compte d’entreprise"],
+  "f46a8631f39e0975": ["Passé de ", ["from"], " à ", ["to"], ", avec un résumé de ce fil"],
   "03aa02c241667861": [["percent"], " % restants, de retour à ", ["time"]],
   "5d3dd0d24befd2ec": "Le compte précédent a atteint la réserve que vous aviez choisie.",
   "20727316a33f3f3b": "Le compte précédent a atteint sa limite.",

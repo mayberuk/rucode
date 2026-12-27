@@ -11353,6 +11353,8 @@
   "ac989396f12021e4": [["from"], " erreichte mitten im Durchlauf sein Limit · mit ", ["to"], " fortgesetzt"],
   "bbdcfa9c133c3782": ["Bei ", ["from"], " sind noch ", ["percent"], " % übrig · jetzt mit ", ["to"], ", einem Firmenkonto"],
   "799aab93887c54a5": ["Bei ", ["from"], " sind noch ", ["percent"], " % übrig · jetzt mit ", ["to"], " und einer Zusammenfassung dieses Threads"],
+  "ab7275ec87eeee9c": ["Von ", ["from"], " zu ", ["to"], " gewechselt, einem Firmenkonto"],
+  "f46a8631f39e0975": ["Von ", ["from"], " zu ", ["to"], " gewechselt, mit einer Zusammenfassung dieses Threads"],
   "03aa02c241667861": [["percent"], " % übrig, wieder verfügbar: ", ["time"]],
   "5d3dd0d24befd2ec": "Beim vorherigen Konto blieb nur noch die Menge übrig, die du behalten wolltest.",
   "20727316a33f3f3b": "Das vorherige Konto hat sein Limit erreicht.",

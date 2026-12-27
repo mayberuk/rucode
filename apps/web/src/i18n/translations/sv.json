@@ -10847,6 +10847,8 @@
   "ac989396f12021e4": [["from"], " nådde sin gräns mitt i turen · fortsatte med ", ["to"]],
   "bbdcfa9c133c3782": [["from"], " har ", ["percent"], " % kvar · körs nu med företagskontot ", ["to"]],
   "799aab93887c54a5": [["from"], " har ", ["percent"], " % kvar · körs nu med ", ["to"], " och en sammanfattning av tråden"],
+  "ab7275ec87eeee9c": ["Flyttad från ", ["from"], " till företagskontot ", ["to"]],
+  "f46a8631f39e0975": ["Flyttad från ", ["from"], " till ", ["to"], " med en sammanfattning av tråden"],
   "03aa02c241667861": [["percent"], " % kvar, tillbaka ", ["time"]],
   "5d3dd0d24befd2ec": "Det förra kontot hade bara mängden du valt att spara kvar.",
   "20727316a33f3f3b": "Det förra kontot nådde sin gräns.",
