@@ -6,6 +6,7 @@ import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentPresentations } from "~/state/presentation";
 import { environmentShell } from "~/state/shell";
 import { ENVIRONMENT_ID } from "./fakeEnvironment";
 import { render } from "./render";
@@ -38,9 +39,9 @@ export function finishTestAfter(stack: AsyncDisposableStack) {
 /**
  * Boots the whole app at `path`, with onboarding done. Install the fake environment first.
  * `beforeRender` gets the loaded router, for a test that watches where the first render goes.
- * Returns once the environment's threads have loaded: a file's first connection can outlast the
- * one second that vi.waitFor allows. The test does not end until the result is disposed; `unmount`
- * alone is not enough.
+ * Returns once the environment has a thread list or refuses to connect: a file's first connection
+ * can outlast the one second that vi.waitFor allows. The test does not end until the result is
+ * disposed; `unmount` alone is not enough.
  */
 export async function openApp(path: string, beforeRender?: (router: AppRouter) => void) {
   await using stack = new AsyncDisposableStack();
@@ -54,9 +55,12 @@ export async function openApp(path: string, beforeRender?: (router: AppRouter) =
   beforeRender?.(router);
   // AppRoot brings its own router.
   const screen = stack.use(await render(<AppRoot router={router} />, { router: false }));
-  await vi.waitUntil(() => appAtomRegistry.get(environmentShell.hasSnapshotAtom(ENVIRONMENT_ID)), {
-    timeout: 10_000,
-  });
+  await vi.waitUntil(
+    () =>
+      appAtomRegistry.get(environmentShell.hasSnapshotAtom(ENVIRONMENT_ID)) ||
+      appAtomRegistry.get(environmentPresentations.connectionPhaseAtom(ENVIRONMENT_ID)) === "error",
+    { timeout: 10_000, message: "The environment never sent its thread list" },
+  );
   const owned = stack.move();
   return { ...screen, router, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
