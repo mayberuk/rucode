@@ -704,24 +704,57 @@ it("folds an old gate failure once a newer run of the same part passes", async (
   await expect.element(gateFailure).toBeVisible();
 });
 
-it("names the failed check without including command output", async () => {
-  await using _phone = await phone();
-  using _view = setup();
-  const value = runCard({ ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" }, "Unit");
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <DispatchRunProgressCard
-        card={value}
-        environmentId={environmentId}
-        threadRef={{ environmentId, threadId }}
-      />
-    </AppAtomRegistryProvider>,
-  );
-  const status = "Fixed, but Unit failed. The driver needs to look into it.";
-  await expect.element(screen.getByText(status, { exact: true }).last()).toBeVisible();
-  expect(screen.getByRole("status").element().textContent).toBe(status);
-  checkFits(screen);
-});
+it.each([
+  {
+    locale: "en",
+    reason: "evidence:test-run, Unit",
+    status: "Fixed, but the tests failed. The driver needs to look into it.",
+  },
+  {
+    locale: "en",
+    reason:
+      "private:check, Executor, Integration, evidence:design, Test review, Ownership, Contract, Review",
+    status:
+      "Fixed, but the implementation check, the integration tests, the design check, the test review, the check for allowed file changes, the public interface check, the code review, and another check failed. The driver needs to look into it.",
+  },
+  {
+    locale: "en",
+    reason: "Precheck, Commit identity, test-policy, evidence:e2e, planted-bug, planted-bug-branch",
+    status:
+      "Fixed, but the initial check, the commit author check, the check for changes to the test rules, the end-to-end tests, and the check that tests catch bugs failed. The driver needs to look into it.",
+  },
+  {
+    locale: "en",
+    reason: "private:check, another:internal-check",
+    status: "Fixed, but a check failed. The driver needs to look into it.",
+  },
+  {
+    locale: "es",
+    reason: "evidence:test-run, Unit, Design",
+    status:
+      "La corrección está hecha, pero hubo fallos en las pruebas y la revisión de diseño. El ejecutor debe revisar la causa.",
+  },
+] as const)(
+  "describes failed checks in plain language ($locale, $reason)",
+  async ({ locale, reason, status }) => {
+    await using _phone = await phone();
+    using _view = setup();
+    const value = runCard({ ...fixed, gateFailedAt: "2026-12-05T10:01:00Z" }, reason);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <DispatchRunProgressCard
+          card={value}
+          environmentId={environmentId}
+          threadRef={{ environmentId, threadId }}
+        />
+      </AppAtomRegistryProvider>,
+      { locale },
+    );
+    expect(screen.getByRole("status").element().textContent).toBe(status);
+    await expect.element(screen.getByText(status, { exact: true }).last()).toBeVisible();
+    checkFits(screen);
+  },
+);
 
 it.each([
   ["fr", "Étape 3 corrigée à la 4e tentative"],

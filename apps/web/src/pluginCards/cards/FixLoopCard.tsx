@@ -63,16 +63,52 @@ const MOMENT_LABELS = {
   "gate-failed": msg("Fixed, but the step’s checks failed. The driver needs to look into it."),
 } as const;
 
+// The run reason can contain Verify’s display names alongside dispatch’s original names.
+const FAILED_CHECK_LABELS = new Map<string, string>(
+  (
+    [
+      [["executor"], msg("the implementation check")],
+      [["unit", "evidence:test-run"], msg("the tests")],
+      [["integration"], msg("the integration tests")],
+      [["evidence:e2e"], msg("the end-to-end tests")],
+      [["design", "evidence:design"], msg("the design check")],
+      [["test review", "test-adversary"], msg("the test review")],
+      [["ownership"], msg("the check for allowed file changes")],
+      [["contract"], msg("the public interface check")],
+      [["review"], msg("the code review")],
+      [["precheck"], msg("the initial check")],
+      [["commit identity", "commit-identity"], msg("the commit author check")],
+      [["test-policy"], msg("the check for changes to the test rules")],
+      [["planted-bug", "planted-bug-branch"], msg("the check that tests catch bugs")],
+    ] as const
+  ).flatMap(([names, label]) => names.map((name) => [name, label] as const)),
+);
+
+function failedCheckSummary(names: string, locale: string, resolve: MessageResolver): string {
+  const labels = new Set(
+    names
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean)
+      .map((name) => FAILED_CHECK_LABELS.get(name)),
+  );
+  const checks = [...labels].flatMap((label) => (label === undefined ? [] : [resolve(label)]));
+  if (labels.has(undefined))
+    checks.push(resolve(checks.length === 0 ? msg("a check") : msg("another check")));
+  return new Intl.ListFormat(locale).format(checks);
+}
+
 function momentLabel(
   view: FixLoopView,
   failedChecks: string | null,
+  locale: string,
   resolve: MessageResolver,
 ): string {
   if (view.moment === "fixed") return fixedStepLabel(view.loop, view.triesUsed, resolve);
-  if (view.moment === "gate-failed" && failedChecks) {
-    return resolve(
-      msg`Fixed, but ${{ checks: failedChecks }} failed. The driver needs to look into it.`,
-    );
+  if (view.moment === "gate-failed" && failedChecks !== null) {
+    const checks = failedCheckSummary(failedChecks, locale, resolve);
+    if (checks)
+      return resolve(msg`Fixed, but ${{ checks }} failed. The driver needs to look into it.`);
   }
   if (view.moment !== "working") return resolve(MOMENT_LABELS[view.moment]);
   const { faults } = view.loop;
@@ -410,6 +446,7 @@ export function FixLoopCard({
   collapsed: boolean;
 }) {
   const resolve = useMessages();
+  const locale = useLocale();
   const inbox = useEnvironmentQuery(
     loop.state === "asked"
       ? questionInboxEnvironment.stateAtomFamily({
@@ -419,7 +456,7 @@ export function FixLoopCard({
       : null,
   );
   const view = fixLoopView(loop, threadRef.threadId, inbox.isSuccess ? inbox.data : null);
-  const status = momentLabel(view, failedChecks, resolve);
+  const status = momentLabel(view, failedChecks, locale, resolve);
   return (
     <>
       <span role="status" className="sr-only">
