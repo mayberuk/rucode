@@ -53,6 +53,17 @@ pick, or after another note. Choose **Back to Open** to return it from Someday.
 
 Use Search to find a note by its words. You can drag a note from the list onto a message box.
 
+## Notes on other machines
+
+Agents and `t3 note` can find and change notes on every machine linked with **Full access**. A note
+stays on the machine where it was made. A machine that is off is named as not searched.
+
+`t3 note` works on this machine unless you name another with `--machine`:
+
+```sh
+t3 note list --since 2026-12-20 --machine Devbox
+```
+
 ## Attach notes to a message
 
 In a project whose environment supports issues, choose **Note…** from the composer paperclip

@@ -59,12 +59,22 @@ it.effect("runCliWith renders full subcommand help for `t3 --help true service`"
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
-it.effect("`t3 note add --help` needs no server and names --thread and --flag", () =>
+it.effect("`t3 note <command> --help` needs no server and names its flags", () =>
   Effect.gen(function* () {
-    yield* runCliWith(["note", "add", "--help"], { version: "0.0.0" });
-    const output = (yield* TestConsole.logLines).map(String).join("\n");
+    for (const [command, ...flags] of [
+      ["add", "--thread", "--flag"],
+      ["read"],
+      ["edit", "--title", "--body"],
+      ["comment"],
+      ["close", "--fixed-by"],
+      ["reopen"],
+      ["list", "--since"],
+    ] as const) {
+      const seen = (yield* TestConsole.logLines).length;
+      yield* runCliWith(["note", command, "--help"], { version: "0.0.0" });
+      const output = (yield* TestConsole.logLines).slice(seen).map(String).join("\n");
 
-    assert.include(output, "--thread");
-    assert.include(output, "--flag");
+      for (const flag of ["--machine", ...flags]) assert.include(output, flag, command);
+    }
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
