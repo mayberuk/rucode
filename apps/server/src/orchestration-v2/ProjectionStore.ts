@@ -7571,9 +7571,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         // Ends with refusedContinuationRetryAt's last backoff step.
         const waitsOnLimit = sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))`;
+        // The first retry after conversion can be the turn that assigns the thread's pool.
         const crossAccountRetry = sql`(
-          (${booleanInt(options.crossAccount === true)} OR
-            (${booleanInt(options.includePoolRetries === true)} AND json_extract(t.payload_json, '$.accountPool') IS NOT NULL))
+          ${booleanInt(options.crossAccount === true || options.includePoolRetries === true)}
           AND julianday(COALESCE(r.completed_at, r.requested_at)) > julianday(${DateTime.formatIso(options.now)}) - ${CROSS_ACCOUNT_RETRY_WINDOW_DAYS}
         )`;
         const rows = yield* sql<{

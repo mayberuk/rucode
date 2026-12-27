@@ -94,8 +94,6 @@ const makeSweep = Effect.gen(function* () {
         turnItemRunIds: [failedRunId],
       },
     );
-    const pooled = records.thread.accountPool !== undefined;
-    if (!pooled && !preferences.accountSwitching.automatic) return false;
     if (yield* projections.hasRunInterruptRequest(thread.id, failedRunId)) return false;
     // Nobody asked for a compaction turn, so its limit must not start a turn of the owner's work.
     if (records.messages.some(isCompactionCommandMessage)) return false;
@@ -114,12 +112,13 @@ const makeSweep = Effect.gen(function* () {
       isInstanceDisabled: (instanceId) =>
         !resolveProjectProviderInstanceEnabled(preferences, records.thread.projectId, instanceId),
     });
+    const pooled = records.thread.accountPool !== undefined || decision.assignPool !== undefined;
+    if (!pooled && !preferences.accountSwitching.automatic) return false;
     if (decision._tag === "wait") return true;
     return (
       decision._tag === "move" &&
       isSwitchingProvider(decision.record.provider) &&
       (pooled ||
-        decision.assignPool !== undefined ||
         !records.turnItems.some(
           (item) =>
             item.type === "account_switch" &&

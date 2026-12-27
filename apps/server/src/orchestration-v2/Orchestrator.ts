@@ -1,4 +1,5 @@
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -3432,6 +3433,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       const accountSwitch = accountDecision._tag === "move" ? accountDecision : null;
+      // A spare account belongs to the interrupted turn first, even before the recovery sweep runs.
+      const recovery = projection.thread.limitRecovery;
+      if (
+        !options?.userStarted &&
+        storedQueuedRun.usageLimitContinuationOfRunId === undefined &&
+        failedRun?.status === "failed" &&
+        failedRun.providerInstanceId === projection.thread.providerInstanceId &&
+        resolvedSelection.instanceId === failedRun.providerInstanceId &&
+        (accountSwitch || (recovery?.autoResume && recovery.runId === failedRun.id)) &&
+        latestRootProviderFailure(failedRun, projection.turnItems)?.class === "usage_limit" &&
+        !projection.runs.some((run) => run.usageLimitContinuationOfRunId === failedRun.id) &&
+        !projection.messages.some(
+          (message) =>
+            message.id === failedRun.userMessageId && isCompactionCommandMessage(message),
+        )
+      ) {
+        return;
+      }
       const modelSelection = accountSwitch?.modelSelection ?? resolvedSelection;
       const queuedRun = {
         ...withoutAccountWait(storedQueuedRun),
@@ -5381,17 +5400,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* refuse("personRequired");
     }
     const planner = accountPlanner.current;
-    if (crossing && planner?.checkCrossing) {
+    if (
+      planner?.checkCrossing &&
+      (crossing ||
+        (thread &&
+          (poolId !== undefined || choice?._tag === "picked" || choice?._tag === "pinned")))
+    ) {
       yield* planner
         .checkCrossing({
           modelSelection,
           choice: choice ?? previous,
           poolId: poolId ?? thread?.accountPool?.poolId,
           crossing,
+          ...((thread?.accountPool || thread?.acceptedCrossings) && { thread }),
+          ...(thread &&
+            command.createdBy !== undefined && { person: command.createdBy === "user" }),
         })
         .pipe(Effect.mapError((error) => refuse(error.reason)));
     }
     const fields = choice && accountChoiceFields(choice);
+    const fieldsForThread = {
+      ...fields,
+      ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
+      ...(crossing && {
+        acceptedCrossings: [...(thread?.acceptedCrossings ?? []), { ...crossing, at: now }],
+      }),
+    };
     if (
       thread &&
       planner &&
@@ -5401,19 +5435,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* planner
         .validateAccountMode(
-          thread,
+          { ...thread, ...fieldsForThread },
           fields.accountMode,
           yield* disabledInstancesFor(thread.projectId),
         )
         .pipe(Effect.mapError((error) => refuse(error.message)));
     }
-    return {
-      ...fields,
-      ...(poolId !== undefined && { accountPool: { poolId, from: "thread" as const } }),
-      ...(crossing && {
-        acceptedCrossings: [...(thread?.acceptedCrossings ?? []), { ...crossing, at: now }],
-      }),
-    };
+    return fieldsForThread;
   });
 
   const planNewThreadSelection = Effect.fn("Orchestrator.planNewThreadSelection")(function* (
@@ -5423,7 +5451,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     input: Omit<
       Parameters<AccountTurnPlanner["Service"]["planThreadCreate"]>[0],
-      "isInstanceDisabled" | "person" | "projectId"
+      "isInstanceDisabled" | "person" | "projectId" | "projectPoolId"
     > & { projectId: ProjectId },
   ) {
     const planner = accountPlanner.current;
@@ -5431,13 +5459,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (planner === null || (command.type === "thread.create" && command.importedNativeThread)) {
       return { modelSelection: input.modelSelection, launchInstanceId: input.launchInstanceId };
     }
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const instanceId = input.modelSelection.instanceId;
+    const driver: string = settings.providerInstances[instanceId]?.driver ?? instanceId;
+    const projectPoolId =
+      driver === "claudeAgent" || driver === "codex"
+        ? resolveProjectSettings(settings, input.projectId).settings.accountPools?.[driver]
+        : undefined;
     const planned = yield* planner
       .planThreadCreate({
         ...input,
+        projectPoolId,
         person:
           command.createdBy === "user" &&
           !(command.type === "thread.create" && command.initialMessage?.scheduledTaskId),
-        isInstanceDisabled: yield* disabledInstancesFor(input.projectId),
+        isInstanceDisabled: (id) => instanceDisabledForProject(settings, input.projectId, id),
       })
       .pipe(
         Effect.mapError(
